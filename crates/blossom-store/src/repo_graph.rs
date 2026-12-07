@@ -544,6 +544,88 @@ impl Repo<'_> {
         )?)
     }
 
+    /// Wie `delete_edges_from`, aber nur Kanten einer Herkunft (z. B. abgeleitete `[[Links]]`).
+    pub fn delete_edges_from_origin(
+        &self,
+        owner: Id,
+        src_kind: NodeKind,
+        src_id: Id,
+        relation: &str,
+        origin: EdgeOrigin,
+    ) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM edge
+             WHERE owner_id = ?1 AND src_kind = ?2 AND src_id = ?3 AND relation = ?4
+               AND origin = ?5",
+            params![
+                blob(&owner),
+                src_kind.as_str(),
+                blob(&src_id),
+                relation,
+                origin.as_str()
+            ],
+        )?)
+    }
+
+    /// Notizen, deren Text `needle` enthält (für eingehende `[[Links]]` auf neue Notizen).
+    pub fn notes_containing(&self, owner: Id, needle: &str, limit: u32) -> Result<Vec<Note>> {
+        let sql = format!(
+            "SELECT {NOTE_COLS} FROM note
+             WHERE owner_id = ?1 AND deleted_at IS NULL AND instr(body_md, ?2) > 0
+             LIMIT ?3"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params![blob(&owner), needle, limit], note_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// Eine Kante löschen, optional nur bei passender Herkunft.
+    pub fn delete_edge(
+        &self,
+        owner: Id,
+        src: (NodeKind, Id),
+        dst: (NodeKind, Id),
+        relation: &str,
+        origin: Option<EdgeOrigin>,
+    ) -> Result<bool> {
+        let n = self.conn.execute(
+            "DELETE FROM edge
+             WHERE owner_id = ?1 AND src_kind = ?2 AND src_id = ?3 AND dst_kind = ?4
+               AND dst_id = ?5 AND relation = ?6 AND (?7 IS NULL OR origin = ?7)",
+            params![
+                blob(&owner),
+                src.0.as_str(),
+                blob(&src.1),
+                dst.0.as_str(),
+                blob(&dst.1),
+                relation,
+                origin.map(EdgeOrigin::as_str)
+            ],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Ziel eines `[[Namens]]` ohne Ordner: Dateiname `<name>.md` in beliebigem Ordner
+    /// (kürzester Pfad gewinnt), sonst gleicher Titel (Groß-/Kleinschreibung egal).
+    pub fn note_id_by_link_name(&self, owner: Id, name: &str) -> Result<Option<Id>> {
+        let file = format!("{name}.md");
+        let in_folder = format!("/{file}");
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id FROM note
+                 WHERE owner_id = ?1 AND deleted_at IS NULL
+                   AND (path = ?2 OR substr(path, -length(?3)) = ?3 OR title = ?4 COLLATE NOCASE)
+                 ORDER BY (path = ?2 OR substr(path, -length(?3)) = ?3) DESC, length(path)
+                 LIMIT 1",
+                params![blob(&owner), file, in_folder, name],
+                |r| id_at(r, 0),
+            )
+            .optional()?)
+    }
+
     /// Alle Kanten, die diesen Knoten berühren (ein- und ausgehend).
     pub fn edges_of(&self, owner: Id, kind: NodeKind, id: Id, limit: u32) -> Result<Vec<Edge>> {
         let sql = format!(

@@ -220,3 +220,87 @@ fn graph_5000_nodes_fast() {
         assert!(ms < 200, "{ms} ms");
     }
 }
+
+#[test]
+fn wikilinks_become_edges() {
+    let (svc, a) = setup();
+    let mk = |path: &str, title: &str, body: &str| {
+        svc.create_note(
+            &a,
+            NewNote {
+                path: Some(path.into()),
+                title: title.into(),
+                body_md: body.into(),
+                ..NewNote::default()
+            },
+        )
+        .unwrap()
+    };
+    let links = |id| {
+        let g = svc.neighbors(&a, NodeKind::Note, id, 1).unwrap();
+        let mut l: Vec<String> = g
+            .nodes
+            .iter()
+            .filter(|n| n.id != id)
+            .map(|n| n.label.clone())
+            .collect();
+        l.sort();
+        l
+    };
+    let b = mk("Projekte/B.md", "B", "");
+    // Ziel existiert noch nicht: C wird beim Anlegen nachträglich verknüpft.
+    let a_note = mk(
+        "",
+        "A",
+        "Siehe [[B]], [[Projekte/B|alias]], [[C#Abschnitt]] und [[Fehlt]].",
+    );
+    assert_eq!(links(a_note.id), ["B"]);
+    let c = mk("Archiv/", "C", "");
+    assert_eq!(links(a_note.id), ["B", "C"]);
+    assert_eq!(links(c.id), ["A"]);
+
+    // Text ändern entfernt abgeleitete Links, explizite bleiben.
+    let a_note = svc
+        .update_note(
+            &a,
+            a_note.id,
+            blossom_service::domain::NotePatch {
+                body_md: Some("nur noch [[c]]".into()),
+                links: Some(vec![b.path.as_str().into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(links(a_note.id), ["B", "C"]);
+    let a_note = svc
+        .update_note(
+            &a,
+            a_note.id,
+            blossom_service::domain::NotePatch {
+                body_md: Some("leer".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(links(a_note.id), ["B"]);
+    // Gelöschte Ziele verlieren den Link.
+    svc.update_note(
+        &a,
+        a_note.id,
+        blossom_service::domain::NotePatch {
+            body_md: Some("[[C]]".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    svc.delete_note(&a, c.id, None).unwrap();
+    assert_eq!(links(a_note.id), ["B"]);
+
+    // Markdown-Links: relativ zum Ordner oder ab der Wurzel, URLs nicht.
+    let d = mk(
+        "Projekte/",
+        "D",
+        "[b](B.md) [a](Inbox/A.md#x) [web](https://x.de/y.md)",
+    );
+    assert_eq!(links(d.id), ["A", "B"]);
+}
