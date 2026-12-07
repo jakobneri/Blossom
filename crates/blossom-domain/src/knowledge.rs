@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::{Id, Timestamp, ValidationError, serde_util::double_option};
 
 pub const MAX_CONTENT_LEN: usize = 64 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum KnowledgeKind {
     #[default]
@@ -32,7 +33,7 @@ impl KnowledgeKind {
 }
 
 /// Agent-Wissen (Spec §7, D8): für Agenten, im Graph sichtbar und korrigierbar.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Knowledge {
     pub id: Id,
     pub content: String,
@@ -49,7 +50,7 @@ pub struct Knowledge {
     pub version: i64,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewKnowledge {
     pub id: Option<Id>,
@@ -63,21 +64,26 @@ pub struct NewKnowledge {
     pub valid_to: Option<Timestamp>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KnowledgePatch {
     pub version: Option<i64>,
     pub content: Option<String>,
     pub kind: Option<KnowledgeKind>,
     #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<String>, nullable)]
     pub scope: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<f64>, nullable)]
     pub confidence: Option<Option<f64>>,
     #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<String>, nullable)]
     pub source_ref: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<i64>, nullable)]
     pub valid_from: Option<Option<Timestamp>>,
     #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<i64>, nullable)]
     pub valid_to: Option<Option<Timestamp>>,
 }
 

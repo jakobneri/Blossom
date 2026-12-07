@@ -1,22 +1,16 @@
 //! `blossomd`: ein Prozess für API, MCP, OAuth, Worker und Web-Assets (Spec §5).
 
+mod cli;
 mod config;
 
-use std::{path::PathBuf, sync::Arc, time::Instant};
+use std::{sync::Arc, time::Instant};
 
 use anyhow::Context;
 use blossom_service::{Service, Store};
+use cli::{Args, Command};
 use config::Config;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
-
-const USAGE: &str = "\
-Usage: blossomd [--config <PATH>]
-
-Options:
-  -c, --config <PATH>  TOML config file (default: built-in defaults)
-  -V, --version        Print version
-  -h, --help           Print help";
 
 fn main() -> anyhow::Result<()> {
     let started = Instant::now();
@@ -27,6 +21,18 @@ fn main() -> anyhow::Result<()> {
     init_tracing();
     let config = Config::load(args.config.as_deref())?;
 
+    if let Command::TokenCreate { name, kind, scopes } = args.command {
+        let service = open_service(&config)?;
+        let owner = service.ensure_owner(&owner_email(&config))?;
+        let (client, token) = service.create_api_token(owner, &name, kind, &scopes)?;
+        eprintln!(
+            "Created client {} ({}). The token is shown only once:",
+            client.name, client.id
+        );
+        println!("{token}");
+        return Ok(());
+    }
+
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(config.server.worker_threads)
         .enable_io()
@@ -36,8 +42,8 @@ fn main() -> anyhow::Result<()> {
 }
 
 async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
-    let store = open_store(&config)?;
-    let service = Arc::new(Service::new(store));
+    let service = Arc::new(open_service(&config)?);
+    service.ensure_owner(&owner_email(&config))?;
     let app = blossom_api::router(service);
 
     let listener = TcpListener::bind(config.server.listen)
@@ -80,6 +86,21 @@ fn open_store(config: &Config) -> anyhow::Result<Store> {
     Ok(store)
 }
 
+fn open_service(config: &Config) -> anyhow::Result<Service> {
+    Ok(Service::new(open_store(config)?))
+}
+
+/// Besitzer der Daten: das erste zugelassene Google-Konto (Spec §11), sonst ein Platzhalter.
+/// Der Google-Login ordnet sich später über die E-Mail zu.
+fn owner_email(config: &Config) -> String {
+    config
+        .auth
+        .allowed_google_accounts
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "owner@localhost".into())
+}
+
 /// Wartet auf SIGINT oder SIGTERM (systemd stop).
 async fn shutdown_signal() {
     let ctrl_c = async {
@@ -107,79 +128,13 @@ async fn shutdown_signal() {
 /// ohne Zeitstempel und Farben, weil journald beides selbst ergänzt.
 fn init_tracing() {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let builder = tracing_subscriber::fmt().with_env_filter(filter);
+    // Logs nach stderr, damit stdout für Ausgaben wie Tokens frei bleibt.
+    let builder = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr);
     if std::env::var_os("JOURNAL_STREAM").is_some() {
         builder.without_time().with_ansi(false).init();
     } else {
         builder.init();
-    }
-}
-
-#[derive(Debug, Default, PartialEq)]
-struct Args {
-    config: Option<PathBuf>,
-}
-
-impl Args {
-    /// Bewusst ohne CLI-Crate: zwei Optionen rechtfertigen keine Abhängigkeit.
-    /// `Ok(None)` heißt: Hilfe oder Version wurde ausgegeben, beenden.
-    fn parse(mut args: impl Iterator<Item = String>) -> anyhow::Result<Option<Self>> {
-        let mut parsed = Self::default();
-        while let Some(arg) = args.next() {
-            match arg.as_str() {
-                "-c" | "--config" => {
-                    let path = args.next().context("--config needs a path")?;
-                    parsed.config = Some(path.into());
-                }
-                "-V" | "--version" => {
-                    println!("blossomd {}", env!("CARGO_PKG_VERSION"));
-                    return Ok(None);
-                }
-                "-h" | "--help" => {
-                    println!("{USAGE}");
-                    return Ok(None);
-                }
-                other => match other.strip_prefix("--config=") {
-                    Some(path) => parsed.config = Some(path.into()),
-                    None => anyhow::bail!("unknown argument: {other}\n\n{USAGE}"),
-                },
-            }
-        }
-        Ok(Some(parsed))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse(args: &[&str]) -> anyhow::Result<Option<Args>> {
-        Args::parse(args.iter().map(|s| s.to_string()))
-    }
-
-    #[test]
-    fn parses_config_flag() {
-        let expected = Args {
-            config: Some("/etc/blossom/config.toml".into()),
-        };
-        assert_eq!(
-            parse(&["--config", "/etc/blossom/config.toml"]).unwrap(),
-            Some(expected)
-        );
-        assert_eq!(
-            parse(&["--config=/x.toml"]).unwrap().unwrap().config,
-            Some("/x.toml".into())
-        );
-    }
-
-    #[test]
-    fn no_args_is_default() {
-        assert_eq!(parse(&[]).unwrap(), Some(Args::default()));
-    }
-
-    #[test]
-    fn rejects_unknown_and_missing_value() {
-        assert!(parse(&["--bogus"]).is_err());
-        assert!(parse(&["--config"]).is_err());
     }
 }

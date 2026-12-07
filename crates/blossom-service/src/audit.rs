@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::{Result, Service, clamp_limit, require};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct AuditEntry {
     pub seq: i64,
     pub client_id: Option<Id>,

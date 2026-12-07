@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::{Error, MAX_LIMIT, Result, Service, require};
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct FolderEntry {
     pub path: FolderPath,
     /// Notizen direkt in diesem Ordner.
@@ -15,7 +15,7 @@ pub struct FolderEntry {
     pub notes_total: u32,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct FolderListing {
     pub path: FolderPath,
     pub folders: Vec<FolderEntry>,

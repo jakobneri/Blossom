@@ -327,3 +327,38 @@ fn knowledge_lifecycle() {
         Err(Error::Forbidden(_))
     ));
 }
+
+#[test]
+fn api_tokens() {
+    use blossom_service::ClientKind;
+    let (svc, a) = setup();
+    let (client, token) = svc
+        .create_api_token(
+            a.owner_id,
+            "Claude Code",
+            ClientKind::Agent,
+            &[Scope::NotesRead],
+        )
+        .unwrap();
+    let actor = svc.authenticate(&token).unwrap();
+    assert_eq!(actor.owner_id, a.owner_id);
+    assert_eq!(actor.client_id, Some(client.id));
+    assert_eq!(actor.source, Source::Agent);
+    assert!(actor.has(Scope::NotesRead) && !actor.has(Scope::NotesWrite));
+
+    // Schreibzugriffe des Agenten landen mit Client-ID im Audit.
+    assert!(matches!(
+        svc.authenticate("bls_nope"),
+        Err(Error::Unauthorized)
+    ));
+    assert!(matches!(
+        svc.authenticate("garbage"),
+        Err(Error::Unauthorized)
+    ));
+
+    let clients = svc.list_clients(&a).unwrap();
+    assert_eq!(clients.len(), 1);
+    assert!(clients[0].last_seen.is_some());
+    assert_eq!(svc.revoke_client(&a, client.id).unwrap(), 1);
+    assert!(matches!(svc.authenticate(&token), Err(Error::Unauthorized)));
+}

@@ -10,7 +10,8 @@ use crate::{Error, Result, Service, audit::record, clamp_limit, error::check_ver
 /// Wie oft bei einem abgeleiteten Pfad ein Suffix `(n)` probiert wird.
 const MAX_SUFFIX: u32 = 1000;
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct NoteQuery {
     pub folder: Option<String>,
     #[serde(default)]
@@ -23,7 +24,7 @@ pub struct NoteQuery {
 }
 
 /// Ein gespeicherter Stand. `snapshot` ist das Objekt nach der jeweiligen Änderung.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Revision<T> {
     pub version: i64,
     pub client_id: Option<Id>,

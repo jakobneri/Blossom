@@ -1,12 +1,16 @@
 use std::{fmt, str::FromStr};
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// UUIDv7: zeitlich sortierbar, offline erzeugbar (Android). In SQLite als 16-Byte-BLOB,
 /// in JSON als String.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
 #[serde(transparent)]
+#[schema(value_type = String, example = "01939a5e-7c2a-7d4e-9f1b-3c5d7e9f1a2b")]
 pub struct Id(Uuid);
 
 impl Id {

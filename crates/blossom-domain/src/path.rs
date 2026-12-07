@@ -4,6 +4,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::ValidationError;
 
@@ -49,8 +50,9 @@ fn check_segments(field: &'static str, path: &str) -> Result<(), ValidationError
 }
 
 /// Ordnerpfad ohne Slash am Anfang und Ende. Die Wurzel ist der leere Pfad.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(try_from = "String", into = "String")]
+#[schema(value_type = String, example = "Projekte/Blossom")]
 pub struct FolderPath(String);
 
 impl FolderPath {
@@ -123,8 +125,9 @@ impl From<FolderPath> for String {
 }
 
 /// Vollständiger Notizpfad inkl. Dateiname, z. B. `Projekte/Blossom/Idee.md`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(try_from = "String", into = "String")]
+#[schema(value_type = String, example = "Projekte/Blossom/Idee.md")]
 pub struct NotePath(String);
 
 impl NotePath {

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::{Id, NotePath, Timestamp, ValidationError};
 
@@ -8,7 +9,7 @@ pub const MAX_TAGS: usize = 64;
 pub const MAX_TAG_LEN: usize = 64;
 
 /// Herkunft eines Inhalts. `Import` wird in MCP-Antworten als Daten markiert (Prompt-Injection).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Web,
@@ -34,7 +35,7 @@ impl Source {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Note {
     pub id: Id,
     pub path: NotePath,
@@ -50,7 +51,7 @@ pub struct Note {
 }
 
 /// Notiz ohne Inhalt, für Listen und Ordneransichten.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct NoteSummary {
     pub id: Id,
     pub path: NotePath,
@@ -79,7 +80,7 @@ impl From<&Note> for NoteSummary {
 
 /// Neue Notiz. `id` darf der Client vorgeben (Android erzeugt UUIDv7 offline);
 /// ein zweites Senden mit derselben ID ist dann idempotent.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewNote {
     pub id: Option<Id>,
@@ -94,7 +95,7 @@ pub struct NewNote {
 
 /// Teiländerung. Nur gesetzte Felder ändern sich. Mit `version` wird gegen den
 /// aktuellen Stand geprüft (409 bei Abweichung).
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NotePatch {
     pub version: Option<i64>,

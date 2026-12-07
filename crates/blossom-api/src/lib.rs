@@ -1,64 +1,128 @@
 //! REST-Handler (/api/v1), OpenAPI.
 //!
-//! Handler sind dünn: Eingaben prüfen, die Service-Schicht aufrufen, Antwort serialisieren.
+//! Handler sind dünn: Eingaben entgegennehmen, die Service-Schicht aufrufen, Antwort
+//! serialisieren. Service-Aufrufe sind synchron (SQLite) und laufen über `spawn_blocking`.
+
+mod admin;
+mod auth;
+mod error;
+mod folders;
+mod knowledge;
+mod notes;
 
 use std::sync::Arc;
 
-use axum::{Json, Router, extract::State, routing::get};
-use blossom_service::{HealthReport, Service};
+use axum::{
+    Json, Router,
+    extract::DefaultBodyLimit,
+    routing::{get, post},
+};
+use blossom_service::{Error, Service};
+use utoipa::{
+    Modify, OpenApi,
+    openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
+};
+
+pub use auth::Auth;
+pub use error::{ApiError, ApiResult, ErrorBody};
 
 pub type AppState = Arc<Service>;
 
+/// Größte Anfrage: Notizen sind auf 1 MiB begrenzt, plus JSON-Overhead.
+const BODY_LIMIT: usize = 2 * 1024 * 1024;
+
+#[derive(OpenApi)]
+#[openapi(
+    info(title = "Blossom API", description = "Persönliches AI-Gedächtnis. Zeitstempel sind Unix-Millisekunden (UTC)."),
+    servers((url = "/api/v1")),
+    paths(
+        admin::health,
+        notes::list, notes::create, notes::by_path, notes::get, notes::update, notes::delete,
+        notes::revisions, notes::restore,
+        folders::tree, folders::list, folders::create, folders::delete,
+        knowledge::list, knowledge::create, knowledge::get, knowledge::update, knowledge::delete,
+        knowledge::revisions, knowledge::restore,
+        admin::audit, admin::clients, admin::revoke_client,
+    ),
+    modifiers(&BearerAuth),
+    tags(
+        (name = "notes", description = "Notizen für Jakob (Ordner, Editor)"),
+        (name = "folders", description = "Virtuelle Ordner"),
+        (name = "knowledge", description = "Agent-Wissen"),
+        (name = "system", description = "Status, Audit, Clients"),
+    )
+)]
+pub struct ApiDoc;
+
+struct BearerAuth;
+
+impl Modify for BearerAuth {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "bearer",
+            SecurityScheme::Http(HttpBuilder::new().scheme(HttpAuthScheme::Bearer).build()),
+        );
+    }
+}
+
+/// Führt einen synchronen Service-Aufruf auf dem Blocking-Pool aus.
+pub async fn blocking<T, F>(service: &AppState, f: F) -> Result<T, ApiError>
+where
+    T: Send + 'static,
+    F: FnOnce(&Service) -> Result<T, Error> + Send + 'static,
+{
+    let service = Arc::clone(service);
+    tokio::task::spawn_blocking(move || f(&service))
+        .await
+        .map_err(|e| ApiError(Error::internal_task(e)))?
+        .map_err(ApiError)
+}
+
 /// Baut den Router für `/health` und `/api/v1/*`.
 pub fn router(service: AppState) -> Router {
-    let v1 = Router::new().route("/health", get(health));
+    let v1 = Router::new()
+        .route("/health", get(admin::health))
+        .route("/openapi.json", get(openapi_json))
+        .route("/notes", get(notes::list).post(notes::create))
+        .route("/notes/by-path", get(notes::by_path))
+        .route(
+            "/notes/{id}",
+            get(notes::get).patch(notes::update).delete(notes::delete),
+        )
+        .route("/notes/{id}/revisions", get(notes::revisions))
+        .route("/notes/{id}/revisions/{rev}/restore", post(notes::restore))
+        .route(
+            "/folders",
+            get(folders::tree)
+                .post(folders::create)
+                .delete(folders::delete),
+        )
+        .route("/folders/list", get(folders::list))
+        .route("/knowledge", get(knowledge::list).post(knowledge::create))
+        .route(
+            "/knowledge/{id}",
+            get(knowledge::get)
+                .patch(knowledge::update)
+                .delete(knowledge::delete),
+        )
+        .route("/knowledge/{id}/revisions", get(knowledge::revisions))
+        .route(
+            "/knowledge/{id}/revisions/{rev}/restore",
+            post(knowledge::restore),
+        )
+        .route("/audit", get(admin::audit))
+        .route("/clients", get(admin::clients))
+        .route("/clients/{id}", axum::routing::delete(admin::revoke_client));
+
     Router::new()
-        // Ohne Präfix für Uptime-Checks und systemd/Reverse-Proxy-Health-Probes.
-        .route("/health", get(health))
+        // Ohne Präfix für Uptime-Checks und Reverse-Proxy-Health-Probes.
+        .route("/health", get(admin::health))
         .nest("/api/v1", v1)
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .with_state(service)
 }
 
-async fn health(State(service): State<AppState>) -> Json<HealthReport> {
-    Json(service.health())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::{
-        body::{Body, to_bytes},
-        http::{Request, StatusCode},
-    };
-    use tower::ServiceExt;
-
-    async fn get_json(path: &str) -> (StatusCode, serde_json::Value) {
-        let service = Service::new(blossom_service::Store::open_in_memory().unwrap());
-        let app = router(Arc::new(service));
-        let res = app
-            .oneshot(Request::get(path).body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        let status = res.status();
-        let body = to_bytes(res.into_body(), 64 * 1024).await.unwrap();
-        let json = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
-        (status, json)
-    }
-
-    #[tokio::test]
-    async fn health_on_both_paths() {
-        for path in ["/health", "/api/v1/health"] {
-            let (status, json) = get_json(path).await;
-            assert_eq!(status, StatusCode::OK, "{path}");
-            assert_eq!(json["status"], "ok");
-            assert_eq!(json["embed_model"], "unloaded");
-            assert_eq!(json["database"]["ok"], true);
-        }
-    }
-
-    #[tokio::test]
-    async fn unknown_path_is_404() {
-        let (status, _) = get_json("/nope").await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-    }
+async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
+    Json(ApiDoc::openapi())
 }
