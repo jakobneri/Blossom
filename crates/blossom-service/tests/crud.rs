@@ -278,8 +278,43 @@ fn knowledge_lifecycle() {
                 ..NewKnowledge::default()
             },
         )
-        .unwrap();
+        .unwrap()
+        .knowledge;
     assert_eq!(k.content, "Jakob mag Rust.");
+
+    // Dubletten-Schutz ohne Modell: gleicher Text (Groß-/Kleinschreibung, Satzzeichen egal).
+    let again = svc
+        .add_knowledge(
+            &agent,
+            NewKnowledge {
+                content: "jakob mag  Rust!".into(),
+                ..NewKnowledge::default()
+            },
+        )
+        .unwrap();
+    let dup = again.duplicate.expect("duplicate");
+    assert_eq!((dup.reason.as_str(), dup.similarity), ("text", 1.0));
+    assert_eq!(again.knowledge.id, k.id);
+    let forced = svc
+        .add_knowledge(
+            &agent,
+            NewKnowledge {
+                content: "jakob mag  Rust!".into(),
+                allow_duplicate: true,
+                ..NewKnowledge::default()
+            },
+        )
+        .unwrap();
+    assert!(forced.duplicate.is_none());
+    assert_ne!(forced.knowledge.id, k.id);
+    svc.forget_knowledge(&agent, forced.knowledge.id, None)
+        .unwrap();
+    assert_eq!(
+        svc.list_knowledge(&agent, &KnowledgeQuery::default())
+            .unwrap()
+            .len(),
+        1
+    );
 
     assert!(matches!(
         svc.add_knowledge(

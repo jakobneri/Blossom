@@ -197,6 +197,9 @@ export interface Stats {
     embed_ms_total: number
     ms_per_chunk: number
     coverage?: [number, number] | null
+    duplicate_checks: number
+    duplicates_prevented: number
+    duplicates_by_embedding: number
   }
   clients: { client_id?: Id | null; name: string; requests: number; mcp_calls: number; searches: number; errors: number; last_seen?: Ts | null }[]
   growth: { notes: number; knowledge: number; entities: number; edges: number; per_day: { day: Ts; notes: number; knowledge: number }[] }

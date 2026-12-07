@@ -65,6 +65,29 @@ pub struct NewKnowledge {
     /// Betroffene Entitäten (Kante `mentions`); unbekannte werden angelegt.
     #[serde(default)]
     pub entities: Vec<EntityRef>,
+    /// Auch anlegen, wenn es schon einen fast gleichen Eintrag gibt (ADR 0005).
+    #[serde(default)]
+    pub allow_duplicate: bool,
+}
+
+/// Ergebnis von `add_knowledge`: der neue Eintrag oder, beim Dubletten-Schutz,
+/// der vorhandene fast gleiche Eintrag mit `duplicate`.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct AddedKnowledge {
+    #[serde(flatten)]
+    pub knowledge: Knowledge,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duplicate: Option<Duplicate>,
+}
+
+/// Hinweis, dass statt eines neuen Eintrags ein vorhandener zurückkommt.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct Duplicate {
+    /// Kosinus-Ähnlichkeit; 1 bei gleichem Text.
+    pub similarity: f64,
+    /// `text` (gleicher Text) oder `embedding` (fast gleiche Bedeutung).
+    pub reason: String,
+    pub hint: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]

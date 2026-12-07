@@ -9,7 +9,7 @@ use std::{
 use blossom_embed::{EmbedModel, HashEmbedder};
 use blossom_service::{
     EmbedModelState, SearchQuery, Service, SimilarSettings, Store,
-    domain::{Actor, NewNote, NodeKind, NotePatch, Scope, Source},
+    domain::{Actor, NewKnowledge, NewNote, NodeKind, NotePatch, Scope, Source},
 };
 
 fn setup() -> (Service, Actor, Arc<AtomicU32>) {
@@ -24,6 +24,7 @@ fn setup() -> (Service, Actor, Arc<AtomicU32>) {
             SimilarSettings {
                 k: 5,
                 threshold: 0.5,
+                duplicate_threshold: 0.8,
             },
         )
         .with_change_hook(move || {
@@ -156,4 +157,45 @@ fn without_model_search_is_fulltext_only() {
         )
         .unwrap();
     assert_eq!(hits.len(), 1);
+}
+
+#[test]
+fn add_knowledge_reports_near_duplicates_by_embedding() {
+    let (svc, a, _) = setup();
+    let fact = |content: &str| NewKnowledge {
+        content: content.into(),
+        ..NewKnowledge::default()
+    };
+    let first = svc
+        .add_knowledge(
+            &a,
+            fact("Jakob trinkt morgens gerne schwarzen Kaffee ohne Zucker"),
+        )
+        .unwrap();
+    assert!(first.duplicate.is_none());
+    drain(&svc);
+
+    let again = svc
+        .add_knowledge(
+            &a,
+            fact("Morgens trinkt Jakob gerne Kaffee schwarz ohne Zucker"),
+        )
+        .unwrap();
+    let dup = again.duplicate.expect("near duplicate");
+    assert_eq!(dup.reason, "embedding");
+    assert!(
+        dup.similarity >= 0.8 && dup.similarity < 1.0,
+        "{}",
+        dup.similarity
+    );
+    assert_eq!(again.knowledge.id, first.knowledge.id);
+
+    let other = svc
+        .add_knowledge(
+            &a,
+            fact("Die Steuererklärung ist bis Juli beim Finanzamt fällig"),
+        )
+        .unwrap();
+    assert!(other.duplicate.is_none());
+    assert_ne!(other.knowledge.id, first.knowledge.id);
 }

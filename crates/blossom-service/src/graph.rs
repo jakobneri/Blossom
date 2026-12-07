@@ -6,10 +6,10 @@
 use std::collections::HashMap;
 
 use blossom_domain::{
-    Actor, Edge, EdgeOrigin, Entity, EntityRef, Id, Knowledge, MAX_ENTITIES, NodeKind, Note,
-    NotePath, REL_LINKS_TO, REL_MENTIONS, REL_SIMILAR, Scope, Source, Timestamp, ValidationError,
-    normalize_entity_name, normalize_entity_type, normalize_tags, now, validate_entity_name,
-    validate_relation,
+    Actor, Duplicate, Edge, EdgeOrigin, Entity, EntityRef, Id, Knowledge, MAX_ENTITIES, NodeKind,
+    Note, NotePath, REL_LINKS_TO, REL_MENTIONS, REL_SIMILAR, Scope, Source, Timestamp,
+    ValidationError, normalize_entity_name, normalize_entity_type, normalize_tags, now,
+    validate_entity_name, validate_relation,
 };
 use blossom_embed::{Kind, quantize, similarity_from_l2};
 use blossom_store::{ChunkHit, Repo, VecHit};
@@ -430,6 +430,107 @@ fn fuse(fts: Vec<ChunkHit>, vec: Vec<VecHit>) -> Vec<Candidate> {
         .collect();
     out.sort_by(|a, b| b.score.total_cmp(&a.score));
     out
+}
+
+/// Kandidaten für den Dubletten-Schutz (Volltext und Vektoren).
+const DUPLICATE_FETCH: u32 = 8;
+
+/// Vergleichsform für den Dubletten-Schutz: Kleinbuchstaben, nur Wörter.
+fn normalized(text: &str) -> String {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+impl Service {
+    /// Fast gleicher vorhandener Eintrag im Agent-Wissen (ADR 0005): zuerst gleicher
+    /// Text (ohne Modell), dann mit Modell der ähnlichste Eintrag ab
+    /// `duplicate_threshold`. Ohne Modell entfällt der zweite Teil still.
+    pub(crate) fn find_duplicate_knowledge(
+        &self,
+        actor: &Actor,
+        content: &str,
+    ) -> Result<Option<(Knowledge, Duplicate)>> {
+        let started = std::time::Instant::now();
+        let norm = normalized(content);
+        if norm.is_empty() {
+            return Ok(None);
+        }
+        let fts = fts_queries(content).ok().map(|(all, _)| all);
+        // Vektor außerhalb der DB-Sperre berechnen.
+        let qvec = self.embed.as_ref().and_then(|m| {
+            m.embed(&[content], Kind::Passage)
+                .map_err(|e| tracing::debug!(error = %e, "duplicate check without vectors"))
+                .ok()
+                .and_then(|mut v| v.pop())
+                .map(|v| quantize(&v))
+        });
+        let threshold = self.similar.duplicate_threshold;
+        let found = self.store.read(|repo| {
+            let live = |id: Id| -> Result<Option<Knowledge>> {
+                Ok(repo
+                    .get_knowledge(actor.owner_id, id)?
+                    .filter(|k| k.deleted_at.is_none()))
+            };
+            if let Some(fts) = &fts {
+                for c in repo.search_chunks(
+                    actor.owner_id,
+                    fts,
+                    Some(NodeKind::Knowledge),
+                    DUPLICATE_FETCH,
+                )? {
+                    if let Some(k) = live(c.id)?
+                        && normalized(&k.content) == norm
+                    {
+                        return Ok(Some((k, 1.0, "text")));
+                    }
+                }
+            }
+            if let Some(v) = &qvec {
+                for h in repo.nearest_chunks(actor.owner_id, v, DUPLICATE_FETCH)? {
+                    let sim = similarity_from_l2(h.distance);
+                    if sim < threshold {
+                        break;
+                    }
+                    if h.kind == NodeKind::Knowledge
+                        && let Some(k) = live(h.id)?
+                    {
+                        return Ok(Some((k, sim, "embedding")));
+                    }
+                }
+            }
+            Ok::<_, Error>(None)
+        })?;
+        self.record_since(
+            crate::metrics::MetricRow {
+                hits: Some(i64::from(found.is_some())),
+                extra: Some(i64::from(qvec.is_some())),
+                ..crate::metrics::MetricRow::new(
+                    "dedupe",
+                    found.as_ref().map_or("none", |f| f.2),
+                    0,
+                    true,
+                )
+                .by(Some((actor.owner_id, actor.client_id)))
+            },
+            started,
+        );
+        Ok(found.map(|(k, similarity, reason)| {
+            (
+                k,
+                Duplicate {
+                    similarity: (similarity * 1000.0).round() / 1000.0,
+                    reason: reason.into(),
+                    hint: "Ein fast gleicher Eintrag existiert schon; es wurde nichts neu \
+                           angelegt. Bei Bedarf mit update_knowledge ergänzen oder mit \
+                           allow_duplicate trotzdem anlegen."
+                        .into(),
+                },
+            )
+        }))
+    }
 }
 
 impl Service {

@@ -1,5 +1,6 @@
 use blossom_domain::{
-    Actor, Id, Knowledge, KnowledgeKind, KnowledgePatch, NewKnowledge, NodeKind, Scope, now,
+    Actor, AddedKnowledge, Id, Knowledge, KnowledgeKind, KnowledgePatch, NewKnowledge, NodeKind,
+    Scope, now,
 };
 use blossom_store::{EntityKind, KnowledgeFilter, Repo};
 use serde::Deserialize;
@@ -29,8 +30,37 @@ fn clean(s: Option<String>) -> Option<String> {
 }
 
 impl Service {
-    pub fn add_knowledge(&self, actor: &Actor, input: NewKnowledge) -> Result<Knowledge> {
+    /// Legt Agent-Wissen an. Gibt es schon einen fast gleichen Eintrag (gleicher Text
+    /// oder, mit Modell, Embedding-Ähnlichkeit ab der Schwelle), kommt dieser mit
+    /// `duplicate` zurück und nichts wird angelegt, außer bei `allow_duplicate`.
+    pub fn add_knowledge(&self, actor: &Actor, input: NewKnowledge) -> Result<AddedKnowledge> {
         require(actor, Scope::KnowledgeWrite)?;
+        if !input.allow_duplicate {
+            let known_id = match input.id {
+                Some(id) => self
+                    .store
+                    .read(|repo| repo.get_knowledge(actor.owner_id, id))?
+                    .is_some(),
+                None => false,
+            };
+            if !known_id
+                && let Some((knowledge, duplicate)) =
+                    self.find_duplicate_knowledge(actor, input.content.trim())?
+            {
+                return Ok(AddedKnowledge {
+                    knowledge,
+                    duplicate: Some(duplicate),
+                });
+            }
+        }
+        self.insert_knowledge(actor, input)
+            .map(|knowledge| AddedKnowledge {
+                knowledge,
+                duplicate: None,
+            })
+    }
+
+    fn insert_knowledge(&self, actor: &Actor, input: NewKnowledge) -> Result<Knowledge> {
         let ts = now();
         let k = Knowledge {
             id: input.id.unwrap_or_default(),

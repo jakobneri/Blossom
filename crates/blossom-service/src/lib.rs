@@ -70,11 +70,13 @@ impl std::fmt::Debug for Service {
     }
 }
 
-/// `similar`-Kanten (Spec §8): Top-k Nachbarn über einer Schwelle.
+/// `similar`-Kanten (Spec §8): Top-k Nachbarn über einer Schwelle; dazu die
+/// Schwelle des Dubletten-Schutzes für Agent-Wissen (ADR 0005).
 #[derive(Debug, Clone, Copy)]
 pub struct SimilarSettings {
     pub k: usize,
     pub threshold: f64,
+    pub duplicate_threshold: f64,
 }
 
 impl Default for SimilarSettings {
@@ -82,6 +84,7 @@ impl Default for SimilarSettings {
         Self {
             k: 5,
             threshold: 0.75,
+            duplicate_threshold: 0.95,
         }
     }
 }

@@ -262,7 +262,8 @@ erwähnte Entitäten und Links zu verwandten Notizen mitgeben."
 
     #[tool(
         description = "Agent-Wissen speichern: ein eigenständig verständlicher Fakt, eine \
-Vorliebe, Referenz oder Zusammenfassung. Betroffene Entitäten mitgeben."
+Vorliebe, Referenz oder Zusammenfassung. Betroffene Entitäten mitgeben. Gibt es schon \
+einen fast gleichen Eintrag, wird nichts angelegt und dieser mit `duplicate` zurückgegeben."
     )]
     async fn add_knowledge(
         &self,
@@ -276,6 +277,7 @@ Vorliebe, Referenz oder Zusammenfassung. Betroffene Entitäten mitgeben."
             confidence: p.confidence,
             source_ref: p.source_ref,
             entities: params::entities(p.entities).unwrap_or_default(),
+            allow_duplicate: p.allow_duplicate.unwrap_or(false),
             ..NewKnowledge::default()
         };
         self.run(&parts, move |svc, a| svc.add_knowledge(a, input))

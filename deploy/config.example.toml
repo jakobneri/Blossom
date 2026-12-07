@@ -24,6 +24,7 @@ unload_after_idle_secs = 600
 threads = 2               # Threads pro Inferenz (Pi 5: 2 lässt Luft für Requests)
 similar_k = 5             # similar-Kanten pro Objekt
 similar_threshold = 0.75  # Mindest-Kosinus-Ähnlichkeit
+duplicate_threshold = 0.95  # Agent-Wissen ab hier als schon vorhanden melden
 
 [llm]
 enabled = false

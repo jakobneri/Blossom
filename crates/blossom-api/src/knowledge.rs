@@ -5,7 +5,7 @@ use axum::{
 };
 use blossom_service::{
     KnowledgeQuery, Revision,
-    domain::{Id, Knowledge, KnowledgePatch, NewKnowledge},
+    domain::{AddedKnowledge, Id, Knowledge, KnowledgePatch, NewKnowledge},
 };
 
 use crate::{
@@ -28,15 +28,23 @@ pub async fn list(
     ))
 }
 
+/// Legt Agent-Wissen an. Gibt es schon einen fast gleichen Eintrag, kommt dieser mit
+/// `duplicate` und Status 200 zurück (Dubletten-Schutz, ADR 0005).
 #[utoipa::path(post, path = "/knowledge", tag = "knowledge", request_body = NewKnowledge,
-    responses((status = 201, body = Knowledge), (status = 422, body = ErrorBody)), security(("bearer" = [])))]
+    responses((status = 201, body = AddedKnowledge), (status = 200, body = AddedKnowledge, description = "Fast gleicher Eintrag vorhanden, nichts angelegt"),
+        (status = 422, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn create(
     State(s): State<AppState>,
     Auth(a): Auth,
     Json(input): Json<NewKnowledge>,
-) -> ApiResult<(StatusCode, Json<Knowledge>)> {
+) -> ApiResult<(StatusCode, Json<AddedKnowledge>)> {
     let k = blocking(&s, move |svc| svc.add_knowledge(&a, input)).await?;
-    Ok((StatusCode::CREATED, Json(k)))
+    let status = if k.duplicate.is_some() {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(k)))
 }
 
 #[utoipa::path(get, path = "/knowledge/{id}", tag = "knowledge", params(("id" = String, Path)),
