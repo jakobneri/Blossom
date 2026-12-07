@@ -15,7 +15,7 @@ Spec §16. Kein Docker: ein Binary, systemd, davor Cloudflare Tunnel oder ein ei
 | `backup/blossom-backup.{service,timer}` | systemd-Timer dafür (03:30) |
 | `backup/backup.env.example` | `/etc/blossom/backup.env` (0600): restic-Repository |
 
-Voraussetzungen: Linux mit systemd und glibc ≥ 2.30 (z. B. Debian 11+, Ubuntu 20.04+, Raspberry Pi OS Bookworm). Das Binary kommt aus dem Release-Workflow (Artefakt `blossomd-<target>`) oder lokal per `cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd`.
+Voraussetzungen: Linux mit systemd und glibc ≥ 2.30 (z. B. Debian 11+, Ubuntu 20.04+, Raspberry Pi OS Bookworm). Das Binary kommt aus dem Release-Workflow (Artefakt `blossomd-<target>`) oder lokal per `cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd`. Die Webapp wird dabei eingebettet, wenn vorher `cd web && npm ci && npm run build` lief (Node.js 22+ nur zum Bauen); ohne sie laufen API, MCP und Login trotzdem.
 
 Ersteinrichtung:
 

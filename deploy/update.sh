@@ -82,6 +82,14 @@ deploy() {
         git -C "$REPO" checkout -q --detach "$ref"
     fi
     log "Building $(git -C "$REPO" log --oneline -1)"
+    # Webapp wird ins Binary eingebettet; Node nur zum Bauen. Ohne npm läuft
+    # blossomd ohne Weboberfläche (API, MCP und OAuth funktionieren trotzdem).
+    if command -v npm >/dev/null; then
+        (cd "$REPO/web" && npm ci --no-audit --no-fund && npm run build)
+    else
+        log "npm not found: building without web app (install Node.js 22+ for the UI)"
+        rm -rf "$REPO/web/dist"
+    fi
     (cd "$REPO" && cargo build --release --locked -p blossomd)
     new="$REPO/target/release/blossomd"
     "$new" --version
