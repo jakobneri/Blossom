@@ -94,7 +94,7 @@ Ohne Modell läuft Blossom mit Volltextsuche. Für die hybride Suche und `simila
 sudo -u blossom deploy/embed/fetch-model.sh /var/lib/blossom/models
 ```
 
-Dann in `config.toml` unter `[embed]` `model_dir = "/var/lib/blossom/models"` setzen und `blossomd` neu starten. Das Modell wird beim ersten Bedarf geladen und nach `unload_after_idle_secs` Leerlauf entladen; vorhandene Inhalte rechnet ein Hintergrund-Worker nach. Fortschritt: `curl -s http://127.0.0.1:8081/health` → `embedded_chunks` (berechnet, gesamt).
+Dann in `config.toml` unter `[embed]` `model_dir = "/var/lib/blossom/models"` setzen und `blossomd` neu starten. Das Modell wird beim ersten Bedarf geladen und nach `unload_after_idle_secs` Leerlauf entladen (geladen ≈ 440 MB RSS auf dem Pi 5). Mit genug RAM `unload_after_idle_secs = 0` (nie entladen) und `preload = true` (beim Start laden) setzen: dann gibt es keine Ladezeit von ≈ 1 s bei der ersten Suche; vorhandene Inhalte rechnet ein Hintergrund-Worker nach. Fortschritt: `curl -s http://127.0.0.1:8081/health` → `embedded_chunks` (berechnet, gesamt).
 
 ## Agenten verbinden (MCP)
 

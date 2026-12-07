@@ -20,7 +20,8 @@ allowed_google_accounts = ["you@example.com"]
 model = "multilingual-e5-small-int8"
 model_dir = "/var/lib/blossom/models"
 # onnxruntime = "/var/lib/blossom/models/libonnxruntime.so"   # Default: <model_dir>/libonnxruntime.so
-unload_after_idle_secs = 600
+unload_after_idle_secs = 600  # 0 = Modell nie entladen (genug RAM, z. B. Pi 5 mit 8 GB)
+preload = false              # true = Modell beim Start laden statt beim ersten Bedarf
 threads = 2               # Threads pro Inferenz (Pi 5: 2 lässt Luft für Requests)
 similar_k = 5             # similar-Kanten pro Objekt
 similar_threshold = 0.75  # Mindest-Kosinus-Ähnlichkeit

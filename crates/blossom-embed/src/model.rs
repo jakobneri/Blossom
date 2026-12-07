@@ -40,6 +40,7 @@ struct Slot {
 }
 
 /// Lädt das Modell beim ersten Bedarf und entlädt es nach Leerlauf (Spec §6).
+/// `idle` = 0 heißt: nie entladen.
 /// Entladen passiert nicht von selbst: der Worker ruft [`EmbedModel::unload_if_idle`]
 /// zu [`EmbedModel::idle_deadline`] auf, ohne Polling.
 pub struct EmbedModel {
@@ -95,6 +96,21 @@ impl EmbedModel {
     /// selbst mehrere Threads.
     pub fn embed(&self, texts: &[&str], kind: Kind) -> Result<Vec<Vec<f32>>, EmbedError> {
         let mut slot = self.lock();
+        self.ensure_loaded(&mut slot)?;
+        slot.last_used = Instant::now();
+        let model = slot.model.as_mut().expect("loaded above");
+        model.embed(texts, kind)
+    }
+
+    /// Lädt das Modell sofort (z. B. beim Start), statt beim ersten Bedarf.
+    pub fn preload(&self) -> Result<(), EmbedError> {
+        let mut slot = self.lock();
+        self.ensure_loaded(&mut slot)?;
+        slot.last_used = Instant::now();
+        Ok(())
+    }
+
+    fn ensure_loaded(&self, slot: &mut Slot) -> Result<(), EmbedError> {
         if slot.model.is_none() {
             if let Some((at, err)) = &slot.failed
                 && at.elapsed() < RETRY_AFTER
@@ -130,19 +146,23 @@ impl EmbedModel {
                 }
             }
         }
-        slot.last_used = Instant::now();
-        let model = slot.model.as_mut().expect("loaded above");
-        model.embed(texts, kind)
+        Ok(())
     }
 
     /// Wann das Modell spätestens entladen werden soll (nur wenn geladen).
     pub fn idle_deadline(&self) -> Option<Instant> {
+        if self.idle.is_zero() {
+            return None;
+        }
         let slot = self.lock();
         slot.model.as_ref().map(|_| slot.last_used + self.idle)
     }
 
     /// Entlädt, wenn das Modell seit `idle` nicht benutzt wurde. `true` = entladen.
     pub fn unload_if_idle(&self) -> bool {
+        if self.idle.is_zero() {
+            return false;
+        }
         let mut slot = self.lock();
         if slot.model.is_some() && slot.last_used.elapsed() >= self.idle {
             slot.model = None;
@@ -202,6 +222,22 @@ mod tests {
         assert_eq!(m.state(), ModelState::Unloaded);
         m.embed(&["c"], Kind::Query).unwrap();
         assert_eq!(loads.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn zero_idle_never_unloads_and_preload_loads() {
+        let loads = Arc::new(AtomicU32::new(0));
+        let l = Arc::clone(&loads);
+        let m = EmbedModel::new(Duration::ZERO, move || {
+            l.fetch_add(1, Ordering::SeqCst);
+            Ok(Box::new(HashEmbedder))
+        });
+        m.preload().unwrap();
+        assert_eq!(m.state(), ModelState::Loaded);
+        assert!(m.idle_deadline().is_none());
+        assert!(!m.unload_if_idle());
+        m.embed(&["a"], Kind::Query).unwrap();
+        assert_eq!(loads.load(Ordering::SeqCst), 1);
     }
 
     #[test]

@@ -85,7 +85,10 @@ pub struct Embed {
     pub model_dir: Option<PathBuf>,
     /// `libonnxruntime.so`; Default: `<model_dir>/libonnxruntime.so`.
     pub onnxruntime: Option<PathBuf>,
+    /// Entladen nach so vielen Sekunden Leerlauf; 0 = nie entladen.
     pub unload_after_idle_secs: u64,
+    /// Modell beim Start laden statt beim ersten Bedarf.
+    pub preload: bool,
     /// Threads pro Inferenz.
     pub threads: usize,
     /// `similar`-Kanten: Anzahl Nachbarn und Mindest-Ähnlichkeit (Kosinus).
@@ -103,6 +106,7 @@ impl Default for Embed {
             model_dir: None,
             onnxruntime: None,
             unload_after_idle_secs: 600,
+            preload: false,
             threads: 2,
             similar_k: 5,
             similar_threshold: 0.75,

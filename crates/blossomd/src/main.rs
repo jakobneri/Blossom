@@ -94,6 +94,16 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
         tokio::spawn(metrics_writer(Arc::clone(&service), Arc::clone(&flush)));
     }
     if service.embed_model().is_some() {
+        if config.embed.preload
+            && let Some(model) = service.embed_model().cloned()
+        {
+            // Im Hintergrund, damit der Start schnell bleibt.
+            tokio::task::spawn_blocking(move || {
+                if let Err(e) = model.preload() {
+                    tracing::warn!(error = %e, "embedding model preload failed");
+                }
+            });
+        }
         notify.notify_one(); // Bestand ohne Vektoren abarbeiten
         tokio::spawn(embed_worker(Arc::clone(&service), Arc::clone(&notify)));
     }
