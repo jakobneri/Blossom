@@ -46,6 +46,7 @@ const BODY_LIMIT: usize = 2 * 1024 * 1024;
         knowledge::list, knowledge::create, knowledge::get, knowledge::update, knowledge::delete,
         knowledge::revisions, knowledge::restore,
         graph::search, graph::entity,
+        graph::graph, graph::neighbors, graph::suggestions, graph::merge,
         admin::audit, admin::clients, admin::revoke_client, session::info, session::logout,
     ),
     modifiers(&BearerAuth),
@@ -54,6 +55,7 @@ const BODY_LIMIT: usize = 2 * 1024 * 1024;
         (name = "folders", description = "Virtuelle Ordner"),
         (name = "knowledge", description = "Agent-Wissen"),
         (name = "search", description = "Suche und Entitäten"),
+        (name = "graph", description = "Graph-Ansicht, Nachbarn, Entitäten zusammenführen"),
         (name = "system", description = "Status, Audit, Clients"),
     )
 )]
@@ -117,7 +119,11 @@ pub fn router(service: AppState) -> Router {
             post(knowledge::restore),
         )
         .route("/search", get(graph::search))
+        .route("/entities/suggestions", get(graph::suggestions))
         .route("/entities/{id}", get(graph::entity))
+        .route("/entities/{id}/merge", post(graph::merge))
+        .route("/graph", get(graph::graph))
+        .route("/graph/node/{kind}/{id}/neighbors", get(graph::neighbors))
         .route("/session", get(session::info))
         .route("/session/logout", post(session::logout))
         .route("/audit", get(admin::audit))

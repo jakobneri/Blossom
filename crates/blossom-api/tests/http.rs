@@ -397,3 +397,80 @@ async fn search_and_entities() {
     assert_eq!(e["entity"]["type"], "device");
     assert_eq!(e["notes"][0]["label"], "Pi");
 }
+
+#[tokio::test]
+async fn graph_neighbors_and_merge() {
+    let a = app();
+    for (title, ent) in [("A", "Raspberry Pi"), ("B", "Raspbery Pi")] {
+        let (s, _) = a
+            .call(
+                Method::POST,
+                "/api/v1/notes",
+                Some(&a.admin),
+                Some(json!({"title": title, "body_md": "x", "entities": [{"name": ent}]})),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED);
+    }
+    let (s, g) = a
+        .call(
+            Method::GET,
+            "/api/v1/graph?layers=notes,entities",
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(g["nodes"].as_array().unwrap().len(), 4);
+    assert_eq!(g["truncated"], false);
+    let note_a = g["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["label"] == "A")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (s, n) = a
+        .call(
+            Method::GET,
+            &format!("/api/v1/graph/node/note/{note_a}/neighbors?depth=2"),
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(n["nodes"].as_array().unwrap().len(), 2);
+
+    let (s, sug) = a
+        .call(
+            Method::GET,
+            "/api/v1/entities/suggestions",
+            Some(&a.admin),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let from = sug[0]["b"]["id"].as_str().unwrap().to_owned();
+    let into = sug[0]["a"]["id"].as_str().unwrap().to_owned();
+    let (s, _) = a
+        .call(
+            Method::POST,
+            &format!("/api/v1/entities/{from}/merge"),
+            Some(&a.reader),
+            Some(json!({"into": into})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, e) = a
+        .call(
+            Method::POST,
+            &format!("/api/v1/entities/{from}/merge"),
+            Some(&a.admin),
+            Some(json!({"into": into})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(e["aliases"].as_array().unwrap().len(), 1);
+}

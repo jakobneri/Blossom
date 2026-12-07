@@ -105,7 +105,7 @@ blossom/
 | CPU idle | ≈ 0 % (keine Polling-Loops, Worker ereignisgesteuert) |
 | Start bis bereit | < 1 s (Modell lädt erst bei Bedarf) |
 | Suche (hybrid, 100k Chunks) | p95 < 100 ms |
-| `/graph` (5.000 Nodes) | < 200 ms, gzip/zstd komprimiert |
+| `/graph` (5.000 Nodes) | < 200 ms, gzip/zstd komprimiert (macht der Reverse-Proxy bzw. Tunnel, nicht `blossomd`) |
 | Notiz speichern (ohne Embedding) | < 20 ms; Embedding asynchron |
 
 Maßnahmen: ein Prozess, SQLite statt DB-Server, Embeddings nur beim Schreiben, Batch-Embedding, int8-Modell, Modell entladen nach 10 min Leerlauf, 3D-Layout im Browser, statische Assets mit Cache-Headern, `release`-Build mit LTO für `x86_64` und `aarch64`.
@@ -193,6 +193,7 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET | `/graph?layers=&path=&tags=&since=&limit=` | Nodes + Edges für 3D |
 | GET | `/graph/node/{kind}/{id}/neighbors?depth=` | Nachladen |
 | GET/PATCH/POST | `/entities`, `/entities/{id}`, `/entities/{id}/merge` | Entitäten |
+| GET | `/entities/suggestions` | Merge-Vorschläge (Embedding ≥ 0,9, sonst ähnliche Schreibweise) |
 | POST | `/import` | Upload (ZIP, MD, PDF, DOCX, JSON) → `import_job` |
 | GET | `/import/{id}` | Status |
 | GET | `/events` | SSE: Änderungen, Job-Status |
