@@ -10,10 +10,20 @@ export const MUTED = '#4a4f63'
 
 // Höchstzahl an Wolken-Sprites: begrenzt Überzeichnung (Fill-Rate) auf schwachen GPUs.
 const MAX_PUFFS = 1500
-const PUFF_SIZE = 110
-const PUFF_OPACITY = 0.14
+const PUFF_SIZE = 80
+const PUFF_OPACITY = 0.15
 
-type Node = { id: string; kind: NodeKind; degree: number; cluster?: number | null; x?: number; y?: number; z?: number }
+type Node = {
+  id: string
+  kind: NodeKind
+  degree: number
+  cluster?: number | null
+  x?: number
+  y?: number
+  z?: number
+  /** Von 3d-force-graph gesetzt: das Objekt aus nodeObject. */
+  __threeObj?: THREE.Object3D
+}
 
 const geometries: Record<NodeKind, THREE.BufferGeometry> = {
   note: new THREE.SphereGeometry(1, 12, 8),
@@ -112,7 +122,9 @@ export function nodeObject(n: Node, s: NodeStyle) {
     const sprite = new THREE.Sprite(
       puffMaterial(TOPICS[n.cluster], off ? 0.025 : Math.round((PUFF_OPACITY * (0.7 + 0.6 * h)) * 100) / 100),
     )
-    sprite.scale.setScalar(PUFF_SIZE * (0.75 + 0.6 * h) * Math.sqrt(s.puffEvery))
+    // Startgröße; TopicOverlay.update passt sie an die Ausdehnung des Themas an.
+    sprite.userData.puff = (0.75 + 0.6 * h) * Math.sqrt(s.puffEvery)
+    sprite.scale.setScalar(PUFF_SIZE * sprite.userData.puff)
     sprite.raycast = noRaycast // Wolken dürfen keine Taps abfangen
     sprite.renderOrder = -1
     group.add(sprite)
@@ -125,14 +137,51 @@ export function puffStride(nodes: Node[]) {
   return Math.max(1, Math.ceil(clustered / MAX_PUFFS))
 }
 
+const labelTextures = new Map<string, { map: THREE.Texture; aspect: number }>()
+function labelTexture(text: string, color: string) {
+  const key = `${color}|${text}`
+  let t = labelTextures.get(key)
+  if (!t) {
+    const c = document.createElement('canvas')
+    const g = c.getContext('2d')!
+    const font = '600 64px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+    g.font = font
+    const w = Math.ceil(g.measureText(text).width) + 48
+    c.width = w
+    c.height = 96
+    g.font = font
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.shadowColor = 'rgba(13,15,21,0.9)'
+    g.shadowBlur = 16
+    g.fillStyle = '#ffffff'
+    g.fillText(text, w / 2, 50)
+    g.shadowBlur = 0
+    g.globalCompositeOperation = 'source-atop'
+    // Leichter Schimmer in der Themenfarbe.
+    const grad = g.createLinearGradient(0, 0, 0, 96)
+    grad.addColorStop(0, '#ffffff')
+    grad.addColorStop(1, color)
+    g.fillStyle = grad
+    g.fillRect(0, 0, w, 96)
+    const map = new THREE.CanvasTexture(c)
+    map.colorSpace = THREE.SRGBColorSpace
+    t = { map, aspect: w / 96 }
+    labelTextures.set(key, t)
+  }
+  return t
+}
+
 /**
- * Gasfäden zwischen verlinkten Themen: Sprites entlang der Linie zwischen den
- * Themen-Schwerpunkten, dichter je mehr Kanten die Themen verbinden.
+ * Überlagerung je Thema: Name mitten in der Wolke und Gasfäden zwischen
+ * verlinkten Themen (Sprites entlang der Linie zwischen den Schwerpunkten,
+ * dichter je mehr Kanten die Themen verbinden).
  */
-export class Filaments {
+export class TopicOverlay {
   readonly group = new THREE.Group()
 
-  update(nodes: Node[], edges: { src: string; dst: string }[], focus: number | null) {
+  update(nodes: Node[], edges: { src: string; dst: string }[], focus: number | null, names: string[]) {
+    for (const c of this.group.children) if (c.userData.label) (c as THREE.Sprite).material.dispose()
     this.group.clear()
     const sum = new Map<number, { x: number; y: number; z: number; n: number }>()
     const byId = new Map<string, Node>()
@@ -145,6 +194,41 @@ export class Filaments {
       s.z += n.z ?? 0
       s.n++
       sum.set(n.cluster, s)
+    }
+    for (const [c, s] of sum) {
+      const name = names[c]
+      if (!name || s.n < 2) continue
+      const center = new THREE.Vector3(s.x / s.n, s.y / s.n, s.z / s.n)
+      let spread = 0
+      for (const n of nodes) {
+        if (n.cluster === c) spread += center.distanceTo(new THREE.Vector3(n.x ?? 0, n.y ?? 0, n.z ?? 0))
+      }
+      spread /= s.n
+      // Wolke so groß wie das Thema: dicht in der Mitte, nur die Ränder überlappen.
+      const puff = Math.max(30, spread * 2.6)
+      for (const n of nodes) {
+        if (n.cluster !== c) continue
+        for (const child of n.__threeObj?.children ?? []) {
+          if (child.userData.puff) child.scale.setScalar(puff * child.userData.puff)
+        }
+      }
+      const { map, aspect } = labelTexture(name, TOPICS[c])
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map,
+          transparent: true,
+          opacity: focus !== null && focus !== c ? 0.25 : 0.95,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      )
+      const h = Math.max(10, spread * 0.7)
+      sprite.scale.set(h * aspect, h, 1)
+      sprite.position.copy(center)
+      sprite.raycast = noRaycast
+      sprite.renderOrder = 10
+      sprite.userData.label = true
+      this.group.add(sprite)
     }
     const pairs = new Map<string, number>()
     for (const e of edges) {

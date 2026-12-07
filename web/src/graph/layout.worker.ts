@@ -18,22 +18,31 @@ type SimLink = { source: string | SimNode; target: string | SimNode; weight: num
 self.onmessage = (e: MessageEvent<LayoutRequest>) => {
   const nodes: SimNode[] = e.data.nodes.map((n) => ({ ...n }))
   const links = e.data.links.map((l) => ({ ...l }))
+  const anchor = anchors(nodes)
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  // Kanten zwischen Themen ziehen kaum, sonst kleben die Wolken aneinander.
+  const cross = (l: SimLink) => {
+    const a = typeof l.source === 'string' ? byId.get(l.source) : l.source
+    const b = typeof l.target === 'string' ? byId.get(l.target) : l.target
+    return a?.cluster != null && b?.cluster != null && a.cluster !== b.cluster
+  }
   const sim = forceSimulation<SimNode>(nodes, 3)
     .force(
       'link',
       forceLink<SimNode, SimLink>(links)
         .id((d) => d.id)
-        .distance((l) => 20 + 30 * (1 - Math.min(1, l.weight)))
-        .strength((l) => 0.3 + 0.5 * Math.min(1, l.weight)),
+        .distance((l) => (cross(l) ? 120 : 20 + 30 * (1 - Math.min(1, l.weight))))
+        .strength((l) => (cross(l) ? 0.01 : 0.3 + 0.5 * Math.min(1, l.weight))),
     )
     .force('charge', forceManyBody().strength(-25).theta(1.2).distanceMax(400))
     .force('center', forceCenter())
-    // Leichte Schwerkraft: Knoten ohne Kanten treiben nicht davon.
-    .force('x', forceX(0).strength(0.03))
-    .force('y', forceY(0).strength(0.03))
-    .force('z', forceZ(0).strength(0.03))
+    // Jedes Thema hat einen eigenen Ankerpunkt, Knoten ohne Thema die Mitte
+    // (leichte Schwerkraft, damit sie nicht davontreiben).
+    .force('x', forceX<SimNode>((n) => anchor(n)[0]).strength(pull))
+    .force('y', forceY<SimNode>((n) => anchor(n)[1]).strength(pull))
+    .force('z', forceZ<SimNode>((n) => anchor(n)[2]).strength(pull))
     // Themen zusammenhalten, damit die Wolken als eigene Bereiche sichtbar werden.
-    .force('cluster', clusterForce(nodes, 0.2))
+    .force('cluster', clusterForce(nodes, 0.1))
     .stop()
   // Große Graphen: weniger Schritte (gut 100 statt 300), das Layout bleibt brauchbar.
   if (nodes.length > 2000) sim.alphaDecay(0.05)
@@ -82,4 +91,38 @@ function clusterForce(nodes: SimNode[], strength: number) {
       n.vz = (n.vz ?? 0) + (s[2] / s[3] - (n.z ?? 0)) * k
     }
   }
+}
+
+const pull = (n: SimNode) => (n.cluster != null ? 0.06 : 0.03)
+
+/**
+ * Ankerpunkte der Themen: auf einer Ellipse (hochkant, fürs Handy), bei vielen
+ * Themen auf einer Kugel. Abstand so, dass sich die Wolken nur am Rand berühren.
+ */
+function anchors(nodes: SimNode[]) {
+  const size = new Map<number, number>()
+  for (const n of nodes) if (n.cluster != null) size.set(n.cluster, (size.get(n.cluster) ?? 0) + 1)
+  const ids = [...size.keys()].sort((a, b) => a - b)
+  const k = ids.length
+  const radius = Math.max(0, ...[...size.values()].map((s) => 15 + 10 * Math.sqrt(s)))
+  const at = new Map<number, [number, number, number]>()
+  if (k === 1) at.set(ids[0], [0, 0, 0])
+  else if (k <= 6) {
+    const ring = (radius * 0.75) / Math.sin(Math.PI / k)
+    ids.forEach((id, i) => {
+      const a = Math.PI / 2 + (2 * Math.PI * i) / k
+      at.set(id, [Math.cos(a) * ring * 0.8, Math.sin(a) * ring * 1.25, 0])
+    })
+  } else {
+    // Fibonacci-Kugel: gleichmäßig verteilt; Fläche je Thema ~ (0,75 r)².
+    const sphere = radius * 0.75 * Math.sqrt(k)
+    const golden = Math.PI * (3 - Math.sqrt(5))
+    ids.forEach((id, i) => {
+      const y = 1 - (2 * (i + 0.5)) / k
+      const r = Math.sqrt(1 - y * y)
+      at.set(id, [Math.cos(golden * i) * r * sphere, y * sphere * 1.25, Math.sin(golden * i) * r * sphere])
+    })
+  }
+  const origin: [number, number, number] = [0, 0, 0]
+  return (n: SimNode) => (n.cluster != null ? (at.get(n.cluster) ?? origin) : origin)
 }
