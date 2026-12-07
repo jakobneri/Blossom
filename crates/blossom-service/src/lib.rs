@@ -11,9 +11,11 @@ mod graph;
 mod graphview;
 mod health;
 mod knowledge;
+pub mod metrics;
 mod notes;
 pub mod oauth;
 mod session;
+mod stats;
 mod tokens;
 mod users;
 
@@ -27,9 +29,14 @@ pub use graph::{EntityDetail, NodeRef, Relation, SearchHit, SearchQuery, SearchS
 pub use graphview::{Graph, GraphEdge, GraphNode, GraphQuery, MergeSuggestion};
 pub use health::{DatabaseHealth, EmbedModelState, HealthReport, HealthStatus};
 pub use knowledge::KnowledgeQuery;
+pub use metrics::{ActorSlot, MetricRow, MetricsConfig};
 pub use notes::{NoteQuery, Revision};
 pub use session::{
     GoogleIdentity, NewSession, SESSION_COOKIE, SESSION_TTL_MS, SessionAuth, SessionInfo,
+};
+pub use stats::{
+    Bucket, ClientUsage, EmbedStats, Growth, GrowthDay, HistoryDay, Overview, QueryCount,
+    QueryEntry, SearchStats, StatsReport, Timing,
 };
 pub use tokens::{Client, ClientKind};
 
@@ -52,6 +59,7 @@ pub struct Service {
     /// Wird nach Änderungen am Suchindex aufgerufen (weckt den Embedding-Worker).
     on_change: Option<Arc<dyn Fn() + Send + Sync>>,
     similar: SimilarSettings,
+    metrics: Option<Arc<metrics::Recorder>>,
 }
 
 impl std::fmt::Debug for Service {
@@ -86,6 +94,7 @@ impl Service {
             embed: None,
             on_change: None,
             similar: SimilarSettings::default(),
+            metrics: None,
         }
     }
 

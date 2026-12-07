@@ -1,6 +1,6 @@
 # Blossom – Spec v1.0
 
-Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002)
+Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002) · v1.2: M4.5 Statistik + Embedding-Funktionen (ADR 0005)
 
 ## 1. Vision
 
@@ -132,6 +132,8 @@ Alle Tabellen tragen `owner_id` (Multi-User-Vorbereitung). IDs sind UUIDv7 (Andr
 | `audit` | seq, client_id, action, target, ts |
 | `import_job` | id, source_kind, status, stats, created_at |
 | `llm_job` | id, kind, target, status, cost_estimate, created_at (nur mit Feature `llm`) |
+| `metric` | id, owner_id, ts, kind (http/mcp/search/embed_*), name, client_id, duration_us, ok, hits, size, extra, text (Rohdaten, 30 Tage, ADR 0005) |
+| `metric_daily` | day, owner_id, kind, name, client_id, count, errors, duration_sum_us, duration_max_us (verdichtet) |
 
 **Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Beide teilen Suche, Entitäten und Kanten.
 
@@ -167,6 +169,7 @@ Endpoint `https://<domain>/mcp`, Transport Streamable HTTP, Auth OAuth 2.1. Tool
 | `update_knowledge(id, patch)` / `forget_knowledge(id)` | Pflege |
 | `get_entity(name or id)` | Entität mit Fakten, Notizen, Nachbarn |
 | `link(src, dst, relation)` | Kante setzen |
+| `recall(context, limit?)` | Passende Notizen und Fakten zum aktuellen Gesprächsthema, kompakt (M4.5, ADR 0005) |
 
 Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/{id}`.
 
@@ -201,6 +204,8 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET | `/audit` | Audit-Log |
 | GET | `/export` | ZIP: Markdown mit Frontmatter + JSON |
 | GET | `/health` | Status, RAM, Modellstatus |
+| GET | `/stats?days=` | Statistik: Antwortzeiten, Suchen, Embeddings, Clients, Wachstum (Scope `admin`, ADR 0005) |
+| GET | `/notes/{id}/suggestions` | Vorschläge für Tags, Ordner und Links aus ähnlichen Notizen (ADR 0005) |
 
 OpenAPI unter `/api/v1/openapi.json`. Optimistic Locking über `version` (409 bei Konflikt).
 
@@ -245,13 +250,14 @@ React + TypeScript + Vite, statisch gebaut und in `blossomd` eingebettet.
 - **Editor:** CodeMirror 6 (Markdown), Autosave, `[[`-Autovervollständigung.
 - **3D-Graph:** three.js über `3d-force-graph`. Ebenen ein-/ausblendbar (Notizen, Agent-Wissen, Entitäten, Tags). Farbe nach Typ, Größe nach Grad, Kantenstärke nach Gewicht. Klick fokussiert und öffnet, Filter nach Ordner, Tag, Zeit, Herkunft. Layout im Web Worker. Ziel 5.000 Nodes flüssig, darüber Level-of-Detail und Cluster.
 - **Agent-Wissen:** Liste + Bearbeiten/Löschen, filterbar nach Agent.
+- **Statistik:** Antwortzeiten je Endpoint und MCP-Tool, Suchen (Texte, Länge, Treffer, Anteil ohne Treffer, Beitrag der Vektoren), Embedding-Nutzung, Nutzung je Client, Wachstum; Zeiträume 24 h, 7 und 30 Tage (ADR 0005).
 - **Einstellungen:** verbundene Clients, Tokens widerrufen, Audit-Log, Import, Export, LLM-Modul und Budget.
 
 ## 15. Android-App
 
 Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 
-- **Screens:** Ordner, Notiz (lesen/bearbeiten), Suche, Quick-Capture, Einstellungen.
+- **Screens:** Ordner, Notiz (lesen/bearbeiten), Suche, Quick-Capture, Statistik (`/stats`), Einstellungen.
 - **Share-Intent:** geteilter Text/Link → neue Notiz in `Inbox/`.
 - **Offline-Warteschlange:** Neue Notizen werden lokal mit UUIDv7 gespeichert und per WorkManager gesendet, sobald Netz da ist. Lesen und Bearbeiten nur online.
 - **3D:** v1 nicht nativ; später WebView auf die Graph-Seite.
@@ -262,7 +268,7 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 - **Deployment:** systemd-Unit (`blossomd.service`), Config in `/etc/blossom/config.toml`, Daten in `/var/lib/blossom/`. Kein Docker nötig. Update = Binary tauschen + Neustart, Migrationen laufen beim Start. Embedding-Modell und ONNX Runtime einmalig per `deploy/embed/fetch-model.sh` nach `embed.model_dir` (ADR 0004); ohne Modell nur Volltextsuche.
 - **Erreichbarkeit:** Cloudflare Tunnel (Referenz: bestehender Tunnel, neuer Hostname → `http://127.0.0.1:8081`) oder eigener Reverse-Proxy (z. B. Caddy) mit TLS. `blossomd` selbst lauscht nur lokal.
 - **Backup:** Nachts SQLite-Snapshot (`VACUUM INTO`) → `restic backup` auf Synology (SFTP oder restic REST-Server), Aufbewahrung 7 täglich, 4 wöchentlich, 12 monatlich. Optional zweites restic-Repo via rclone auf Google Drive. Synology spiegelt selbst aufs externe NAS. Restore-Test monatlich per Skript.
-- **Monitoring:** `/health`, strukturierte Logs (`tracing`, journald), optional Uptime-Check.
+- **Monitoring:** `/health`, strukturierte Logs (`tracing`, journald), optional Uptime-Check. Eingebaute Statistik (`/stats`, Webseite) mit lokal gespeicherten Messwerten, Rohdaten 30 Tage, danach Tageswerte (ADR 0005).
 
 ## 17. Roadmap
 
@@ -273,6 +279,7 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 | M2 MCP | `blossom-mcp` mit allen Tools, Tests mit Claude Connector, Claude Code, Gemini CLI | Agenten nutzen Blossom von überall |
 | M3 Suche + Graph | Embedder, FTS5 + `sqlite-vec` hybrid, Kanten (Links, Mentions, Similar), `/graph` | Gedächtnis durchsuchbar und vernetzt |
 | M4 Webapp | Ordner, Editor, 3D-Graph, Agent-Wissen, Einstellungen | Jakob sieht und pflegt alles |
+| M4.5 Statistik + Embedding-Funktionen | Messpunkte, `/stats`, Statistik-Seite; Dubletten-Schutz, Vorschläge, Themen-Cluster, `recall` (ADR 0005) | Jakob sieht, wie gut Blossom läuft und was die Embeddings bringen |
 | M5 Android | Ordner, Notiz, Suche, Quick-Capture, Share-Intent, Outbox | Mobile Erfassung |
 | M6 Import + Backup komplett | Importer, restic-Retention, Google Drive optional, Restore-Test | Externe Quellen, Datensicherheit |
 | M7 Optionales LLM | Feature `llm`, Inbox-Sortierung, Budget | Automatik nach Bedarf |

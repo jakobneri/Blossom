@@ -9,6 +9,22 @@ use crate::{EmbedError, Embedder, Kind};
 const RETRY_AFTER: Duration = Duration::from_secs(300);
 
 type Loader = Box<dyn Fn() -> Result<Box<dyn Embedder>, EmbedError> + Send + Sync>;
+type Listener = Box<dyn Fn(ModelEvent) + Send + Sync>;
+
+/// Für die Statistik (ADR 0005): Laden und Entladen mit Dauer und RSS.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModelEvent {
+    Loaded {
+        duration: Duration,
+        rss_bytes: Option<u64>,
+    },
+    LoadFailed {
+        duration: Duration,
+    },
+    Unloaded {
+        rss_bytes: Option<u64>,
+    },
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelState {
@@ -30,6 +46,7 @@ pub struct EmbedModel {
     loader: Loader,
     idle: Duration,
     slot: Mutex<Slot>,
+    listener: Option<Listener>,
 }
 
 impl std::fmt::Debug for EmbedModel {
@@ -54,6 +71,19 @@ impl EmbedModel {
                 last_used: Instant::now(),
                 failed: None,
             }),
+            listener: None,
+        }
+    }
+
+    /// Meldet Laden und Entladen (z. B. an die Statistik).
+    pub fn with_listener(mut self, f: impl Fn(ModelEvent) + Send + Sync + 'static) -> Self {
+        self.listener = Some(Box::new(f));
+        self
+    }
+
+    fn emit(&self, e: ModelEvent) {
+        if let Some(l) = &self.listener {
+            l(e);
         }
     }
 
@@ -74,16 +104,24 @@ impl EmbedModel {
             let started = Instant::now();
             match (self.loader)() {
                 Ok(m) => {
+                    let rss_bytes = crate::rss_bytes();
                     tracing::info!(
                         load_ms = started.elapsed().as_millis() as u64,
-                        rss_bytes = crate::rss_bytes(),
+                        rss_bytes,
                         "embedding model loaded"
                     );
+                    self.emit(ModelEvent::Loaded {
+                        duration: started.elapsed(),
+                        rss_bytes,
+                    });
                     slot.model = Some(m);
                     slot.failed = None;
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, "embedding model could not be loaded");
+                    self.emit(ModelEvent::LoadFailed {
+                        duration: started.elapsed(),
+                    });
                     slot.failed = Some((Instant::now(), e.to_string()));
                     return Err(e);
                 }
@@ -107,10 +145,9 @@ impl EmbedModel {
             slot.model = None;
             drop(slot);
             crate::release_memory();
-            tracing::info!(
-                rss_bytes = crate::rss_bytes(),
-                "embedding model unloaded after idle"
-            );
+            let rss_bytes = crate::rss_bytes();
+            tracing::info!(rss_bytes, "embedding model unloaded after idle");
+            self.emit(ModelEvent::Unloaded { rss_bytes });
             true
         } else {
             false

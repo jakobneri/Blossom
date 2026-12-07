@@ -13,6 +13,10 @@ use crate::{Result, StoreError};
 mod graph;
 pub use graph::{ChunkHit, GraphNodeRow, PendingChunk, VecHit};
 
+#[path = "repo_metrics.rs"]
+mod metrics;
+pub use metrics::{MetricDailyRow, MetricRow};
+
 pub struct Repo<'c> {
     pub(crate) conn: &'c Connection,
 }

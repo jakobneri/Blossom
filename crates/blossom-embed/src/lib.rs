@@ -9,7 +9,7 @@ mod onnx;
 
 use std::fmt;
 
-pub use model::{EmbedModel, ModelState};
+pub use model::{EmbedModel, ModelEvent, ModelState};
 pub use onnx::{OnnxConfig, OnnxEmbedder};
 
 /// Dimension der Vektoren (multilingual-e5-small).

@@ -125,6 +125,39 @@ impl Service {
     }
 
     pub fn search(&self, actor: &Actor, q: &SearchQuery) -> Result<Vec<SearchHit>> {
+        let started = std::time::Instant::now();
+        let result = self.search_inner(actor, q);
+        if self.metrics_enabled() {
+            let (hits, vec_only) = match &result {
+                Ok((h, v)) => (Some(h.len() as i64), *v),
+                Err(_) => (None, None),
+            };
+            let scope = match q.scope.unwrap_or_default() {
+                SearchScope::Notes => "notes",
+                SearchScope::Knowledge => "knowledge",
+                SearchScope::All => "all",
+            };
+            let row = crate::metrics::MetricRow {
+                hits,
+                size: Some(q.query.chars().count() as i64),
+                // -1: ohne Vektoren gesucht (kein Modell oder Fehler).
+                extra: Some(vec_only.map_or(-1, |v| v as i64)),
+                text: self.store_queries().then(|| q.query.clone()),
+                ..crate::metrics::MetricRow::new("search", scope, 0, result.is_ok())
+            }
+            .by(Some((actor.owner_id, actor.client_id)));
+            self.record_since(row, started);
+        }
+        result.map(|(h, _)| h)
+    }
+
+    /// Suche plus Anzahl der Treffer, die nur über Vektoren gefunden wurden
+    /// (`None`: ohne Vektoren gesucht).
+    fn search_inner(
+        &self,
+        actor: &Actor,
+        q: &SearchQuery,
+    ) -> Result<(Vec<SearchHit>, Option<usize>)> {
         let scope = q.scope.unwrap_or_default();
         let notes_ok = scope != SearchScope::Knowledge && actor.has(Scope::NotesRead);
         // Ordner- und Tag-Filter gelten nur für Notizen.
@@ -182,11 +215,13 @@ impl Service {
             };
             let candidates = fuse(chunks, vec_hits);
             let mut hits: Vec<SearchHit> = Vec::new();
+            let mut vec_only = 0usize;
             for c in candidates {
                 if hits.len() >= limit {
                     break;
                 }
                 let score = c.score;
+                let before = hits.len();
                 match c.kind {
                     NodeKind::Note => {
                         let Some(n) = repo.get_note(actor.owner_id, c.id)? else {
@@ -229,8 +264,11 @@ impl Service {
                     }
                     NodeKind::Entity | NodeKind::Tag => {}
                 }
+                if c.vector_only && hits.len() > before {
+                    vec_only += 1;
+                }
             }
-            Ok(hits)
+            Ok((hits, qvec.as_ref().map(|_| vec_only)))
         })
     }
 
@@ -332,6 +370,8 @@ struct Candidate {
     id: Id,
     snippet: String,
     score: f64,
+    /// Nur über Vektoren gefunden, nicht im Volltext.
+    vector_only: bool,
 }
 
 /// Reciprocal Rank Fusion über Objekte (nicht Chunks): Rang eines Objekts in einer Liste
@@ -354,6 +394,7 @@ fn fuse(fts: Vec<ChunkHit>, vec: Vec<VecHit>) -> Vec<Candidate> {
                 id: c.id,
                 snippet: c.snippet,
                 score: 1.0 / (RRF_K + rank as f64),
+                vector_only: false,
             },
         );
     }
@@ -376,6 +417,7 @@ fn fuse(fts: Vec<ChunkHit>, vec: Vec<VecHit>) -> Vec<Candidate> {
                         id: h.id,
                         snippet: String::new(),
                         score: add,
+                        vector_only: true,
                     },
                 );
             }
@@ -405,9 +447,17 @@ impl Service {
         }
         let texts: Vec<&str> = pending.iter().map(|c| c.text.as_str()).collect();
         // Rechnen ohne DB-Sperre: Requests laufen weiter.
-        let vectors = model
-            .embed(&texts, Kind::Passage)
-            .map_err(Error::internal)?;
+        let started = std::time::Instant::now();
+        let vectors = model.embed(&texts, Kind::Passage);
+        self.record_since(
+            crate::metrics::MetricRow {
+                hits: Some(texts.len() as i64),
+                size: blossom_embed::rss_bytes().map(|b| b as i64),
+                ..crate::metrics::MetricRow::new("embed_batch", "passage", 0, vectors.is_ok())
+            },
+            started,
+        );
+        let vectors = vectors.map_err(Error::internal)?;
         let rows: Vec<(i64, &[u8], Vec<i8>)> = pending
             .iter()
             .zip(&vectors)

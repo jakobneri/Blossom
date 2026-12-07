@@ -12,9 +12,9 @@ use rusqlite::Connection;
 
 pub use migrate::SCHEMA_VERSION;
 pub use repo::{
-    AuditRow, ChunkHit, ClientRow, CodeRow, EntityKind, GraphNodeRow, KnowledgeFilter, NewToken,
-    NoteFilter, OAuthClientRow, PendingChunk, Repo, RevisionRow, SessionRow, TokenRow, UserRow,
-    VecHit,
+    AuditRow, ChunkHit, ClientRow, CodeRow, EntityKind, GraphNodeRow, KnowledgeFilter,
+    MetricDailyRow, MetricRow, NewToken, NoteFilter, OAuthClientRow, PendingChunk, Repo,
+    RevisionRow, SessionRow, TokenRow, UserRow, VecHit,
 };
 
 #[derive(Debug, thiserror::Error)]

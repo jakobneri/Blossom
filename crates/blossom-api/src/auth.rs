@@ -45,6 +45,7 @@ impl FromRequestParts<AppState> for Auth {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         if let Some(token) = bearer(&parts.headers) {
             let actor = crate::blocking(state, move |svc| svc.authenticate(&token)).await?;
+            note_actor(parts, &actor);
             return Ok(Auth(actor));
         }
         let token =
@@ -56,6 +57,14 @@ impl FromRequestParts<AppState> for Auth {
                 return Err(ApiError(Error::Unauthorized));
             }
         }
+        note_actor(parts, &session.actor);
         Ok(Auth(session.actor))
+    }
+}
+
+/// Für die Statistik: wer die Anfrage gestellt hat (siehe `metrics::layer`).
+fn note_actor(parts: &Parts, actor: &blossom_service::domain::Actor) {
+    if let Some(slot) = parts.extensions.get::<blossom_service::ActorSlot>() {
+        slot.set(actor.owner_id, actor.client_id);
     }
 }
