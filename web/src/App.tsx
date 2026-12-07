@@ -7,6 +7,7 @@ import NoteView from './views/NoteView.tsx'
 import EntityView from './views/EntityView.tsx'
 import KnowledgeView from './views/KnowledgeView.tsx'
 import SettingsView from './views/SettingsView.tsx'
+import StatsView from './views/StatsView.tsx'
 
 // three.js ist groß: nur laden, wenn der Graph geöffnet wird.
 const GraphView = lazy(() => import('./views/GraphView.tsx'))
@@ -65,6 +66,7 @@ const NAV: { route: Route; label: string; page: Route['page'] }[] = [
   { route: { page: 'folder', path: '' }, label: 'Notizen', page: 'folder' },
   { route: { page: 'graph' }, label: 'Graph', page: 'graph' },
   { route: { page: 'knowledge' }, label: 'Agent-Wissen', page: 'knowledge' },
+  { route: { page: 'stats' }, label: 'Statistik', page: 'stats' },
   { route: { page: 'settings' }, label: 'Einstellungen', page: 'settings' },
 ]
 
@@ -124,6 +126,8 @@ function Page({ route, onChanged }: { route: Route; onChanged: () => void }) {
       )
     case 'knowledge':
       return <KnowledgeView focus={route.focus} />
+    case 'stats':
+      return <StatsView />
     case 'settings':
       return <SettingsView />
   }
