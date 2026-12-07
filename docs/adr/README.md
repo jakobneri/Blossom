@@ -1,0 +1,7 @@
+# Architecture Decision Records
+
+Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue oder geänderte Entscheidungen kommen hier als eigene Datei hinzu: `NNNN-kurzer-titel.md`, Vorlage [0000-template.md](0000-template.md).
+
+| Nr. | Titel | Status |
+|---|---|---|
+| 0001 | [Grundentscheidungen aus Spec v1.0](0001-spec-v1-baseline.md) | angenommen |

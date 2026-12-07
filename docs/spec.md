@@ -1,0 +1,288 @@
+# Blossom – Spec v1.0
+
+Stand: 2026-12-07 · Status: final abgestimmt mit Jakob
+
+## 1. Vision
+
+Blossom ist ein persönliches AI-Gedächtnis auf einem Raspberry Pi. Es hat zwei gleichrangige Nutzer: Jakob und seine LLM-Agenten (Claude, Gemini). Agenten lesen und schreiben von überall über MCP. Jakob sieht und bearbeitet alles in einer Webapp (Ordner, Editor, 3D-Graph) und einer Android-App. Der Server braucht kein LLM: Struktur kommt von den Agenten, Suche und Ähnlichkeit von lokalen Embeddings.
+
+## 2. Leitentscheidungen
+
+| # | Entscheidung |
+|---|---|
+| D1 | Zweck: Second Brain für Jakob **und** Memory-Layer für Agenten |
+| D2 | API-first: REST-API und MCP-Server sind der Kern, alle Clients nutzen dieselbe Service-Schicht |
+| D3 | Backend in Rust, **ein Binary** `blossomd` (API, MCP, Worker, Web-Assets) |
+| D4 | Hosting: Raspberry Pi 5, 8 GB RAM, 256 GB M.2 SSD, öffentlich via Cloudflare Tunnel |
+| D5 | Effizienz ist Kernziel: wenig RAM, wenig Strom, flüssig |
+| D6 | Storage: SQLite (WAL) + `sqlite-vec` + FTS5, hinter einem `VectorStore`-Trait |
+| D7 | Kein LLM im Server nötig. Optionales LLM-Modul, standardmäßig aus, kostenoptimiert |
+| D8 | Zwei Bereiche: **Notizen/Doku** (Jakob liest) und **Agent-Wissen** (nur für Agenten, im Graph sichtbar und korrigierbar) |
+| D9 | Ordneransicht (virtuell in DB) + 3D-Graph, Markdown-Export |
+| D10 | Login: Google OAuth als Identität; Blossom ist eigener OAuth 2.1 Server für Agenten |
+| D11 | Datenquellen: eigene Notizen + externe Quellen (Import) |
+| D12 | Web: TypeScript + React + three.js, statisch gebaut, Node nur zur Build-Zeit |
+| D13 | Android: online-first, nur Offline-Warteschlange für neue Notizen |
+| D14 | Keine Disk-Verschlüsselung auf dem Pi; verschlüsselte Backups; Datenmodell multi-user-fähig |
+| D15 | Backup: restic → Synology-NAS (spiegelt auf externes NAS), optional rclone → Google Drive |
+
+## 3. Nicht-Ziele (v1)
+
+- Desktop-App, iOS-App.
+- Multi-User im Betrieb (nur vorbereitet).
+- Chat-UI in Blossom: Gespräche mit dem Gedächtnis laufen in Claude/Gemini.
+- Live-Sync mit Fremdsystemen (Mail, Kalender); nur Import.
+- Volle Ende-zu-Ende-Verschlüsselung.
+
+## 4. Nutzungsszenarien
+
+1. **Agent schreibt:** In Claude sagt Jakob „merk dir, dass …“ oder „leg eine Notiz zu X an“. Claude ruft `add_knowledge` bzw. `create_note` mit Pfad, Tags, Entitäten und Links auf.
+2. **Agent liest:** Claude/Gemini ruft `search` oder `get_entity` auf, bevor es antwortet.
+3. **Quick-Capture:** Jakob tippt am Handy eine Notiz, auch offline. Sie landet in `Inbox/`.
+4. **Aufräumen:** „Räum meine Inbox auf“ → Agent holt `list_folder("Inbox/")`, setzt Pfad, Tags, Entitäten per `update_note`.
+5. **Erkunden:** In der Webapp navigiert Jakob den 3D-Graph, klickt Nodes, bearbeitet Notizen, korrigiert Agent-Wissen.
+6. **Import:** Obsidian-Vault, Dokumente oder Chat-Exports hochladen → Notizen oder Agent-Wissen.
+
+## 5. Architektur
+
+```
+  Claude (Web/Desktop/Mobile/Code)   Gemini CLI       Browser (Webapp)     Android-App
+            │ MCP (Streamable HTTP + OAuth)  │              │ HTTPS             │ HTTPS
+            └───────────────┬───────────────┘              │                    │
+                            ▼                               ▼                    ▼
+                    Cloudflare Edge ──── Cloudflare Tunnel (cloudflared auf dem Pi)
+                                                │ http://127.0.0.1:8080
+                                                ▼
+ ┌──────────────────────────── blossomd (ein Rust-Prozess, tokio) ─────────────────────────────┐
+ │  axum Router                                                                                 │
+ │   ├─ /mcp            MCP-Server (rmcp)                                                        │
+ │   ├─ /api/v1/*       REST-API (OpenAPI via utoipa)                                            │
+ │   ├─ /oauth/*, /.well-known/*   OAuth 2.1 Authorization Server (Login via Google OIDC)        │
+ │   └─ /*              statische Web-Assets (eingebettet via rust-embed)                        │
+ │  Service-Schicht: notes · knowledge · graph · search · import · auth · audit · export         │
+ │  Worker (tokio-Tasks): Embeddings, Ähnlichkeitskanten, Import, optionales LLM, Backup-Snapshot│
+ │  Embedder: ONNX (ort), multilingual-e5-small int8, lazy geladen, nach Leerlauf entladen       │
+ └───────────────────────────────────────────┬─────────────────────────────────────────────────┘
+                                             ▼
+                        SQLite-Datei auf SSD (WAL, FTS5, sqlite-vec)
+                                             │ nachts Snapshot
+                                             ▼
+                restic → Synology-NAS (→ externes NAS)   ·   optional rclone → Google Drive
+```
+
+### Rust-Workspace
+
+| Crate | Inhalt |
+|---|---|
+| `blossom-domain` | Typen, IDs (UUIDv7), Validierung, Fehler. Kein I/O |
+| `blossom-store` | SQLite-Zugriff (`sqlx` oder `rusqlite`), Migrationen, FTS5, `VectorStore`-Trait + `sqlite-vec`-Impl |
+| `blossom-embed` | `Embedder`-Trait, ONNX-Impl (`ort`/`fastembed`), Modell-Lifecycle |
+| `blossom-llm` | Optional (Cargo-Feature `llm`): `LlmProvider`-Trait, Claude/Gemini-Impl, Budget, Cache |
+| `blossom-service` | Use-Cases, Autorisierung, Audit |
+| `blossom-auth` | OAuth 2.1 AS (DCR, CIMD, PKCE S256, Refresh-Rotation), Google OIDC, Sessions, Tokens |
+| `blossom-mcp` | MCP-Tools und Resources mit `rmcp` |
+| `blossom-api` | REST-Handler, OpenAPI |
+| `blossom-ingest` | Importer (Obsidian, Markdown, PDF, DOCX, Chat-Exports) |
+| `blossomd` | Binary: Config, Router, Worker, Web-Assets |
+
+### Monorepo
+
+```
+blossom/
+├─ crates/        Rust-Workspace
+├─ web/           React + TS + Vite
+├─ android/       Kotlin + Compose
+├─ deploy/        systemd-Unit, cloudflared-Config-Beispiel, Backup-Skripte
+└─ docs/          Spec, ADRs
+```
+
+## 6. Effizienz-Budget (Pi 5)
+
+| Metrik | Ziel |
+|---|---|
+| RAM idle (Modell entladen) | < 50 MB |
+| RAM mit geladenem Embedding-Modell | < 300 MB |
+| CPU idle | ≈ 0 % (keine Polling-Loops, Worker ereignisgesteuert) |
+| Start bis bereit | < 1 s (Modell lädt erst bei Bedarf) |
+| Suche (hybrid, 100k Chunks) | p95 < 100 ms |
+| `/graph` (5.000 Nodes) | < 200 ms, gzip/zstd komprimiert |
+| Notiz speichern (ohne Embedding) | < 20 ms; Embedding asynchron |
+
+Maßnahmen: ein Prozess, SQLite statt DB-Server, Embeddings nur beim Schreiben, Batch-Embedding, int8-Modell, Modell entladen nach 10 min Leerlauf, 3D-Layout im Browser, statische Assets mit Cache-Headern, `release`-Build mit LTO für `aarch64`.
+
+## 7. Datenmodell
+
+Alle Tabellen tragen `owner_id` (Multi-User-Vorbereitung). IDs sind UUIDv7 (Android erzeugt sie offline).
+
+| Tabelle | Felder (Auszug) |
+|---|---|
+| `user` | id, google_sub, email, name, role, created_at |
+| `note` | id, owner_id, path (z. B. `Projekte/Blossom/Idee.md`), title, body_md, source (web/android/agent/import), created_by (client_id), created_at, updated_at, deleted_at, version |
+| `folder` | id, owner_id, path (nur für leere Ordner) |
+| `knowledge` | id, owner_id, content, kind (fact/preference/reference/summary), scope, confidence, source_ref, created_by, valid_from, valid_to, deleted_at, version |
+| `chunk` | id, owner_kind (note/knowledge), owner_ref, idx, text, content_hash |
+| `chunk_vec` | `sqlite-vec` virtual table: chunk_id, embedding (384 Dim., int8 quantisiert) |
+| `chunk_fts` | FTS5 virtual table über chunk.text |
+| `entity` | id, owner_id, name, type (person/ort/projekt/konzept/…), aliases (JSON), summary |
+| `edge` | id, owner_id, src_kind, src_id, dst_kind, dst_id, relation, weight, origin (user/agent/system/llm), created_at |
+| `tag`, `note_tag` | Tags |
+| `client` | id, owner_id, name, kind (web/android/agent), scopes (JSON), last_seen |
+| `oauth_client`, `oauth_code`, `oauth_token` | DCR/CIMD-Clients, Auth-Codes, Access/Refresh-Tokens (nur Hashes) |
+| `revision` | id, entity_kind, entity_id, version, snapshot, client_id, ts (Versionierung, Undo) |
+| `audit` | seq, client_id, action, target, ts |
+| `import_job` | id, source_kind, status, stats, created_at |
+| `llm_job` | id, kind, target, status, cost_estimate, created_at (nur mit Feature `llm`) |
+
+**Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Beide teilen Suche, Entitäten und Kanten.
+
+**Ordner** sind virtuell über `path`.
+
+## 8. Graph
+
+Nodes: Notizen, Knowledge-Einträge, Entitäten, Tags (optional einblendbar).
+
+| Kantentyp | Quelle |
+|---|---|
+| `links_to` | `[[Wikilinks]]` und Markdown-Links, deterministisch geparst |
+| `mentions` | Entitäten, die der Agent beim Schreiben übergibt |
+| `relation:*` | Relationen zwischen Entitäten vom Agent (z. B. `works_on`) |
+| `similar` | System: Top-k (k=5) nächste Nachbarn über Embeddings, Schwelle 0,75, beim Schreiben aktualisiert |
+| `tagged` | Tags |
+
+**Entity-Resolution ohne LLM:** normalisierter Name + Aliase exakt, sonst Embedding-Ähnlichkeit des Namens > 0,9 → Merge-Vorschlag in der Webapp, kein Auto-Merge.
+
+## 9. MCP-Server
+
+Endpoint `https://<domain>/mcp`, Transport Streamable HTTP, Auth OAuth 2.1. Tool-Beschreibungen weisen Agenten an, Pfad, Tags, Entitäten und Links mitzuliefern.
+
+| Tool | Zweck |
+|---|---|
+| `search(query, scope?: notes/knowledge/all, path?, tags?, limit?)` | Hybride Suche mit Snippets und IDs |
+| `get_note(id or path)` | Notiz lesen |
+| `create_note(path?, title, body, tags?, entities?, links?)` | Ohne `path` → `Inbox/` |
+| `update_note(id, patch)` | Inhalt, Pfad, Tags, Entitäten ändern (mit Version-Check) |
+| `move_note(id, path)` / `delete_note(id)` | Soft-Delete |
+| `list_folder(path)` | Ordnerinhalt |
+| `add_knowledge(content, kind?, entities?, confidence?, source_ref?)` | Agent-Wissen schreiben |
+| `update_knowledge(id, patch)` / `forget_knowledge(id)` | Pflege |
+| `get_entity(name or id)` | Entität mit Fakten, Notizen, Nachbarn |
+| `link(src, dst, relation)` | Kante setzen |
+
+Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/{id}`.
+
+**Clients**
+
+| Client | Anbindung |
+|---|---|
+| Claude (claude.ai, Desktop, Mobile) | Custom Connector mit MCP-URL; OAuth mit DCR/CIMD, Redirect `https://claude.ai/api/mcp/auth_callback` |
+| Claude Code | `claude mcp add --transport http blossom https://<domain>/mcp`; Loopback-Redirect beliebiger Port |
+| Gemini CLI | MCP-Eintrag in `settings.json` (HTTP + OAuth) |
+| Gemini App | Custom MCP laut Google aktuell nur in den USA, später prüfen |
+
+## 10. REST-API (`/api/v1`)
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET/POST | `/notes` | Liste (Filter: path, tag, q) / anlegen |
+| GET/PATCH/DELETE | `/notes/{id}` | Notiz |
+| GET | `/notes/{id}/revisions` | Versionen, Restore |
+| GET/POST | `/folders` | Baum / leeren Ordner anlegen |
+| GET/POST | `/knowledge` | Agent-Wissen |
+| GET/PATCH/DELETE | `/knowledge/{id}` | Pflege |
+| GET | `/search` | Hybrid-Suche |
+| GET | `/graph?layers=&path=&tags=&since=&limit=` | Nodes + Edges für 3D |
+| GET | `/graph/node/{kind}/{id}/neighbors?depth=` | Nachladen |
+| GET/PATCH/POST | `/entities`, `/entities/{id}`, `/entities/{id}/merge` | Entitäten |
+| POST | `/import` | Upload (ZIP, MD, PDF, DOCX, JSON) → `import_job` |
+| GET | `/import/{id}` | Status |
+| GET | `/events` | SSE: Änderungen, Job-Status |
+| GET/DELETE | `/clients` | Verbundene Clients, Tokens widerrufen |
+| GET | `/audit` | Audit-Log |
+| GET | `/export` | ZIP: Markdown mit Frontmatter + JSON |
+| GET | `/health` | Status, RAM, Modellstatus |
+
+OpenAPI unter `/api/v1/openapi.json`. Optimistic Locking über `version` (409 bei Konflikt).
+
+## 11. Auth und Sicherheit
+
+- **Login:** Google OIDC. Zulassungsliste der erlaubten Google-Konten (anfangs nur Jakob).
+- **OAuth 2.1 Authorization Server** in `blossomd`: Protected Resource Metadata (RFC 9728), AS-Metadata (RFC 8414), DCR + CIMD, PKCE S256, Refresh-Token-Rotation, `401` mit `WWW-Authenticate: Bearer resource_metadata=…`. Endpoints antworten in < 1 s (Claude-Limit 10 s).
+- **Scopes:** `notes:read`, `notes:write`, `knowledge:read`, `knowledge:write`, `admin`. Consent-Screen zeigt Client-Name und Redirect-Host.
+- **Web:** Session-Cookie (HttpOnly, Secure, SameSite=Lax), CSRF-Token.
+- **Android:** OAuth Authorization Code + PKCE über Custom Tabs, Login via Google, Tokens im Android Keystore.
+- **Cloudflare:** Tunnel, nur `blossomd` exponiert, kein offener Port am Router. Kein Cloudflare Access vor `/mcp`, `/oauth`, `/.well-known` (würde Claude/Gemini blockieren).
+- **Härtung:** Rate-Limits pro Client und IP (`tower-governor`), Body-Größenlimits, strikte CSP, Secrets (Google-Client-Secret, Signing-Key) in separater Datei mit `0600`, nicht in der DB.
+- **Agenten-Schreibrechte:** Jede Änderung versioniert (`revision`) und im `audit`, Soft-Delete, Undo in der Webapp. Importierte Inhalte sind als `source=import` markiert; MCP-Antworten kennzeichnen sie als Daten, nicht als Anweisungen (Prompt-Injection).
+- **Multi-User-Vorbereitung:** `owner_id` überall, Autorisierung in der Service-Schicht, Sharing später über eine ACL-Tabelle.
+- **Optional (später):** Tresor-Notizen, im Client verschlüsselt, ohne Suche und Embeddings.
+
+## 12. Optionales LLM-Modul
+
+Cargo-Feature `llm`, zur Laufzeit standardmäßig `enabled = false`.
+
+- Provider austauschbar (`LlmProvider`): Claude, Gemini. Konfiguriert wird das jeweils günstigste Modell.
+- Aufgaben: Inbox automatisch einsortieren, Entitäten/Relationen aus importierten Dokumenten ziehen, Zusammenfassungen.
+- Kostenkontrolle: Jobs gesammelt, Ausführung nachts in Batches; Cache über `content_hash`; hartes Monatsbudget in der Config (z. B. `monthly_budget_usd = 5`), danach stoppt das Modul; Kostenschätzung pro Job in `llm_job`.
+- Nur per Webapp-Button oder Zeitplan, nie automatisch beim Schreiben.
+
+## 13. Import
+
+| Quelle | Ziel | Verarbeitung |
+|---|---|---|
+| Obsidian-Vault (ZIP) | Notizen, Ordner 1:1 | Frontmatter → Tags, `[[Links]]` → Kanten |
+| Markdown/Text | Notizen | – |
+| PDF, DOCX | Notizen oder Agent-Wissen (wählbar) | Text-Extraktion in Rust |
+| Chat-Exports (Claude, Gemini, ChatGPT JSON) | Agent-Wissen (Referenz) | Pro Konversation ein Eintrag, gechunkt |
+
+Dedupe über `content_hash`. Ohne Metadaten landen Notizen unter `Inbox/Import/<Datum>/`.
+
+## 14. Webapp
+
+React + TypeScript + Vite, statisch gebaut und in `blossomd` eingebettet.
+
+- **Layout:** links Ordnerbaum und Suche, Mitte wahlweise Editor oder 3D-Graph, rechts Details (Backlinks, Entitäten, Versionen).
+- **Editor:** CodeMirror 6 (Markdown), Autosave, `[[`-Autovervollständigung.
+- **3D-Graph:** three.js über `3d-force-graph`. Ebenen ein-/ausblendbar (Notizen, Agent-Wissen, Entitäten, Tags). Farbe nach Typ, Größe nach Grad, Kantenstärke nach Gewicht. Klick fokussiert und öffnet, Filter nach Ordner, Tag, Zeit, Herkunft. Layout im Web Worker. Ziel 5.000 Nodes flüssig, darüber Level-of-Detail und Cluster.
+- **Agent-Wissen:** Liste + Bearbeiten/Löschen, filterbar nach Agent.
+- **Einstellungen:** verbundene Clients, Tokens widerrufen, Audit-Log, Import, Export, LLM-Modul und Budget.
+
+## 15. Android-App
+
+Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
+
+- **Screens:** Ordner, Notiz (lesen/bearbeiten), Suche, Quick-Capture, Einstellungen.
+- **Share-Intent:** geteilter Text/Link → neue Notiz in `Inbox/`.
+- **Offline-Warteschlange:** Neue Notizen werden lokal mit UUIDv7 gespeichert und per WorkManager gesendet, sobald Netz da ist. Lesen und Bearbeiten nur online.
+- **3D:** v1 nicht nativ; später WebView auf die Graph-Seite.
+
+## 16. Betrieb
+
+- **Build:** GitHub Actions, Cross-Compile für `aarch64-unknown-linux-gnu` (`cargo-zigbuild`), Web-Build mit Node in CI, Artefakt = ein Binary.
+- **Deployment:** systemd-Unit (`blossomd.service`), Config in `/etc/blossom/config.toml`, Daten in `/var/lib/blossom/`. Kein Docker nötig. Update = Binary tauschen + Neustart, Migrationen laufen beim Start.
+- **Cloudflared:** bestehender Tunnel, neuer Hostname → `http://127.0.0.1:8080`.
+- **Backup:** Nachts SQLite-Snapshot (`VACUUM INTO`) → `restic backup` auf Synology (SFTP oder restic REST-Server), Aufbewahrung 7 täglich, 4 wöchentlich, 12 monatlich. Optional zweites restic-Repo via rclone auf Google Drive. Synology spiegelt selbst aufs externe NAS. Restore-Test monatlich per Skript.
+- **Monitoring:** `/health`, strukturierte Logs (`tracing`, journald), optional Uptime-Check.
+
+## 17. Roadmap
+
+| Meilenstein | Inhalt | Ergebnis |
+|---|---|---|
+| M0 Fundament | Monorepo, Cargo-Workspace, CI mit aarch64-Build, SQLite-Schema + Migrationen, systemd, Tunnel-Hostname | `blossomd` läuft auf dem Pi |
+| M1 Kern + Auth | Notes/Folders/Knowledge-CRUD, Revisionen, Google-Login, OAuth-Server, REST + OpenAPI, nächtlicher Backup-Snapshot | Sichere API, Daten gesichert |
+| M2 MCP | `blossom-mcp` mit allen Tools, Tests mit Claude Connector, Claude Code, Gemini CLI | Agenten nutzen Blossom von überall |
+| M3 Suche + Graph | Embedder, FTS5 + `sqlite-vec` hybrid, Kanten (Links, Mentions, Similar), `/graph` | Gedächtnis durchsuchbar und vernetzt |
+| M4 Webapp | Ordner, Editor, 3D-Graph, Agent-Wissen, Einstellungen | Jakob sieht und pflegt alles |
+| M5 Android | Ordner, Notiz, Suche, Quick-Capture, Share-Intent, Outbox | Mobile Erfassung |
+| M6 Import + Backup komplett | Importer, restic-Retention, Google Drive optional, Restore-Test | Externe Quellen, Datensicherheit |
+| M7 Optionales LLM | Feature `llm`, Inbox-Sortierung, Budget | Automatik nach Bedarf |
+
+## 18. Risiken
+
+| Risiko | Gegenmaßnahme |
+|---|---|
+| `sqlite-vec` noch jung, Performance bei großer Datenmenge | `VectorStore`-Trait, Benchmark in M3, Fallback HNSW in-memory (`usearch`) oder Qdrant |
+| Agenten liefern unvollständige Metadaten | klare Tool-Beschreibungen, Inbox als Auffangbecken, optionales LLM |
+| `similar`-Kanten überladen den Graph | Top-k + Schwelle, im Graph ausblendbar |
+| OAuth-Details der Clients ändern sich | an Claude-/MCP-Spec orientieren, Integrationstests pro Client |
+| Gemini App ohne Custom MCP in DE | Gemini CLI nutzen, App später prüfen |
+| SSD-Ausfall | nächtliche restic-Backups, doppelt gespiegelt |

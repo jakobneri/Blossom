@@ -1,0 +1,24 @@
+name: Feature / Aufgabe
+description: Neue Funktion oder Arbeitspaket
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Bereich
+      options: [backend, mcp, auth, search, web, android, deploy, docs]
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: Was soll entstehen?
+    validations: { required: true }
+  - type: textarea
+    id: spec
+    attributes:
+      label: Bezug zur Spec
+      description: Abschnitt in docs/spec.md
+  - type: textarea
+    id: done
+    attributes:
+      label: Fertig, wenn …

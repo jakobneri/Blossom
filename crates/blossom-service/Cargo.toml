@@ -1,0 +1,13 @@
+[package]
+name = "blossom-service"
+description = "Use-Cases, Autorisierung, Audit. Gemeinsame Schicht für REST und MCP."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

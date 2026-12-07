@@ -1,0 +1,40 @@
+# Blossom: Hinweise für Claude
+
+Persönliches AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Quelle der Wahrheit (Entscheidungen D1 bis D15, Datenmodell, MCP-Tools, REST-API, Roadmap M0 bis M7). Lies den passenden Abschnitt, bevor du etwas baust. Weicht eine Änderung von der Spec ab, lege ein ADR in `docs/adr/` an und passe die Spec im selben PR an.
+
+## Struktur
+
+- `crates/`: Rust-Workspace. Abhängigkeiten zeigen nur nach innen: `blossomd` → `api`/`mcp`/`auth` → `service` → `store`/`embed`/`llm`/`ingest` → `domain`.
+- `web/`: React + TypeScript + Vite. Siehe `web/CLAUDE.md`.
+- `android/`: Kotlin + Compose. Siehe `android/CLAUDE.md`.
+- `deploy/`: systemd, cloudflared, Backup. Siehe `deploy/README.md`.
+
+## Leitplanken
+
+- **Ein Binary** (`blossomd`). Kein Docker, kein zweiter Prozess, kein DB-Server.
+- **Effizienz ist Kernziel** (Pi 5): RAM idle < 50 MB, CPU idle ≈ 0 %, Start < 1 s. Keine Polling-Loops, Worker ereignisgesteuert, Embedding-Modell lazy laden und nach 10 min Leerlauf entladen. Neue Abhängigkeiten nur mit Grund; Features schlank halten (`default-features = false`).
+- **REST und MCP teilen die Service-Schicht.** Logik gehört in `blossom-service`, nicht in Handler oder Tools.
+- **Kein LLM im Server nötig.** Alles LLM-Bezogene nur in `blossom-llm` hinter dem Cargo-Feature `llm`, zur Laufzeit standardmäßig aus.
+- **Multi-User-vorbereitet:** Jede Tabelle hat `owner_id`; Autorisierung in der Service-Schicht.
+- **IDs:** UUIDv7 überall (Android erzeugt sie offline).
+- **Agenten-Schreibzugriffe:** Jede Änderung erzeugt eine `revision` und einen `audit`-Eintrag. Löschen ist Soft-Delete. Optimistic Locking über `version` (409 bei Konflikt).
+- **Prompt-Injection:** Importierte Inhalte (`source=import`) in MCP-Antworten als Daten kennzeichnen.
+- **Secrets** nie in DB oder Repo; separate Datei mit Rechten `0600`.
+
+## Konventionen
+
+- Rust: Edition 2024, `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `unsafe` nur lokal mit `#[allow(unsafe_code)]` und Begründung (z. B. `sqlite-vec` laden). Fehler mit `thiserror` in Bibliotheken, `anyhow` nur in `blossomd`. Logging mit `tracing`.
+- Migrationen liegen in `blossom-store` und laufen beim Start.
+- Tests neben dem Code; Integrationstests pro Crate in `tests/`.
+- Sprache: Code, Bezeichner und Commit-Messages auf Englisch, Doku und Spec auf Deutsch.
+- Commits im Imperativ, ein Thema pro PR, PR-Vorlage ausfüllen.
+
+## Befehle
+
+```bash
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p blossomd
+cd web && npm ci && npm run build && npm run lint
+```

@@ -1,0 +1,13 @@
+[package]
+name = "blossom-embed"
+description = "Embedder-Trait, ONNX-Implementierung, Modell-Lifecycle (lazy laden, nach Leerlauf entladen)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true
