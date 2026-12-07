@@ -1,3 +1,69 @@
-# Blossom
+<p align="center">
+  <img src="brand/blossom-logo-rose-dark-512.png" alt="Blossom-Logo" width="160">
+</p>
 
-Persönliches AI-Gedächtnis. Setup folgt per PR.
+<h1 align="center">Blossom</h1>
+
+<p align="center">Persönliches AI-Gedächtnis auf einem Raspberry Pi.<br>
+Für Jakob und seine Agenten (Claude, Gemini) über MCP, mit Webapp (Editor + 3D-Graph) und Android-App.</p>
+
+---
+
+## Was ist Blossom?
+
+Blossom speichert Notizen und Agent-Wissen an einem Ort. Agenten lesen und schreiben von überall über einen MCP-Server mit OAuth. Jakob sieht und bearbeitet alles in einer Webapp mit Ordnerbaum, Markdown-Editor und 3D-Graph, unterwegs in einer Android-App. Der Server braucht kein LLM: Struktur liefern die Agenten, Suche und Ähnlichkeit kommen von lokalen Embeddings.
+
+Die vollständige Spezifikation steht in [docs/spec.md](docs/spec.md).
+
+## Architektur in Kürze
+
+- **`blossomd`**: ein Rust-Binary (tokio, axum) mit REST-API, MCP-Server, OAuth-2.1-Server, Workern und eingebetteten Web-Assets.
+- **Speicher**: SQLite (WAL) mit FTS5 und `sqlite-vec`.
+- **Hosting**: Raspberry Pi 5 hinter Cloudflare Tunnel, Backups mit restic auf ein Synology-NAS.
+- **Web**: React, TypeScript, Vite, three.js. Statisch gebaut, Node nur zur Build-Zeit.
+- **Android**: Kotlin, Jetpack Compose, online-first mit Offline-Outbox für neue Notizen.
+
+## Repository
+
+| Ordner | Inhalt |
+|---|---|
+| [`crates/`](crates) | Rust-Workspace (`blossomd` und Bibliotheks-Crates) |
+| [`web/`](web) | Webapp (React + TS + Vite) |
+| [`android/`](android) | Android-App (Kotlin + Compose), Gerüst folgt in M5 |
+| [`deploy/`](deploy) | systemd-Unit, Config-Beispiele, cloudflared, Backup-Skripte |
+| [`docs/`](docs) | Spec und Architecture Decision Records |
+| [`brand/`](brand) | Logo-Varianten und Generator |
+
+## Entwicklung
+
+```bash
+# Backend
+cargo build
+cargo run -p blossomd
+
+# Webapp (Dev-Server proxyt /api, /oauth, /.well-known auf 127.0.0.1:8080)
+cd web
+npm ci
+npm run dev
+```
+
+Release-Build für den Pi (aarch64), ab M0:
+
+```bash
+cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd
+```
+
+## Roadmap
+
+| Meilenstein | Ergebnis |
+|---|---|
+| M0 Fundament | `blossomd` läuft auf dem Pi |
+| M1 Kern + Auth | Sichere API, Daten gesichert |
+| M2 MCP | Agenten nutzen Blossom von überall |
+| M3 Suche + Graph | Gedächtnis durchsuchbar und vernetzt |
+| M4 Webapp | Jakob sieht und pflegt alles |
+| M5 Android | Mobile Erfassung |
+| M6 Import + Backup | Externe Quellen, Datensicherheit |
+| M7 Optionales LLM | Automatik nach Bedarf |
+
+Details und Aufgaben stehen in den [Milestones](https://github.com/jakobneri/Blossom/milestones).

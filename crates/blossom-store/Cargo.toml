@@ -1,0 +1,13 @@
+[package]
+name = "blossom-store"
+description = "SQLite-Zugriff, Migrationen, FTS5, VectorStore-Trait + sqlite-vec-Implementierung."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

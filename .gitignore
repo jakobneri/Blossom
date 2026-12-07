@@ -1,0 +1,37 @@
+# Rust
+/target/
+
+# Web
+node_modules/
+web/dist/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Lokale Daten und Secrets
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+config.local.toml
+secrets.toml
+*.secret
+.env
+.env.*
+
+# Modelle (werden nicht eingecheckt)
+models/
+*.onnx
+
+# Editor/OS
+.idea/
+.vscode/
+.DS_Store
+*.swp

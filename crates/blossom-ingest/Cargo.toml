@@ -1,0 +1,13 @@
+[package]
+name = "blossom-ingest"
+description = "Importer: Obsidian, Markdown, PDF, DOCX, Chat-Exports."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

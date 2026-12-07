@@ -1,0 +1,26 @@
+# /etc/blossom/config.toml (Entwurf, wird in M0/M1 festgezurrt)
+
+[server]
+listen = "127.0.0.1:8080"
+public_url = "https://blossom.example.com"
+
+[storage]
+data_dir = "/var/lib/blossom"
+database = "/var/lib/blossom/blossom.db"
+
+[auth]
+secrets_file = "/etc/blossom/secrets.toml"
+allowed_google_accounts = ["you@example.com"]
+
+[embed]
+model = "multilingual-e5-small-int8"
+model_dir = "/var/lib/blossom/models"
+unload_after_idle_secs = 600
+
+[llm]
+enabled = false
+provider = "claude"
+monthly_budget_usd = 5
+
+[backup]
+snapshot_dir = "/var/lib/blossom/snapshots"

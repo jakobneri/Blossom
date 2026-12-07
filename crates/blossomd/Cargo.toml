@@ -1,0 +1,13 @@
+[package]
+name = "blossomd"
+description = "Blossom-Server: API, MCP, OAuth, Worker und Web-Assets in einem Binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

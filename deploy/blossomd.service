@@ -1,0 +1,30 @@
+[Unit]
+Description=Blossom AI memory server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=blossom
+Group=blossom
+ExecStart=/usr/local/bin/blossomd --config /etc/blossom/config.toml
+Restart=on-failure
+RestartSec=2
+Environment=RUST_LOG=info
+
+# Härtung
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/blossom
+MemoryMax=600M
+
+[Install]
+WantedBy=multi-user.target

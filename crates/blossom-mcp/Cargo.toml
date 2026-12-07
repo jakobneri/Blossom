@@ -1,0 +1,13 @@
+[package]
+name = "blossom-mcp"
+description = "MCP-Tools und Resources (rmcp)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

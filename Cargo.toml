@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+repository = "https://github.com/jakobneri/Blossom"
+
+[workspace.lints.rust]
+unsafe_code = "deny"  # Ausnahmen (z. B. sqlite-vec laden) lokal mit #[allow] + Begründung
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Pi 5 (aarch64): kleines, schnelles Binary.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"

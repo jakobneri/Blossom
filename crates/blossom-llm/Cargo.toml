@@ -1,0 +1,13 @@
+[package]
+name = "blossom-llm"
+description = "Optionales LLM-Modul (Cargo-Feature llm): LlmProvider-Trait, Claude/Gemini, Budget, Cache."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true
