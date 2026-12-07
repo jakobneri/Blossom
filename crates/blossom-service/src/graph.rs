@@ -1,0 +1,614 @@
+//! Suche, Entitäten und Kanten (Spec §8, §9).
+//!
+//! Der Suchindex (Chunks + FTS5) wird in derselben Transaktion wie die Notiz bzw. das
+//! Wissen aktualisiert. Embeddings und hybride Suche kommen in M3 dazu.
+
+use std::collections::HashMap;
+
+use blossom_domain::{
+    Actor, Edge, EdgeOrigin, Entity, EntityRef, Id, Knowledge, MAX_ENTITIES, NodeKind, Note,
+    NotePath, REL_LINKS_TO, REL_MENTIONS, Scope, Source, Timestamp, ValidationError,
+    normalize_entity_name, normalize_entity_type, normalize_tags, now, validate_entity_name,
+    validate_relation,
+};
+use blossom_store::Repo;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::{Error, Result, Service, require};
+
+/// Zielgröße eines Chunks in Bytes. Absätze werden zusammengefasst, bis sie erreicht ist.
+const CHUNK_TARGET: usize = 1200;
+const DEFAULT_SEARCH_LIMIT: u32 = 10;
+const MAX_SEARCH_LIMIT: u32 = 50;
+/// So viele Chunks holt die Suche, bevor sie pro Objekt zusammenfasst und filtert.
+const CHUNK_FETCH: u32 = 200;
+const MAX_EDGES: u32 = 500;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchScope {
+    Notes,
+    Knowledge,
+    #[default]
+    All,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SearchQuery {
+    /// Suchbegriffe; alle müssen vorkommen (sonst Fallback auf einen davon).
+    pub query: String,
+    pub scope: Option<SearchScope>,
+    /// Nur Notizen in diesem Ordner (rekursiv).
+    pub path: Option<String>,
+    /// Nur Notizen mit allen diesen Tags.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct SearchHit {
+    pub kind: NodeKind,
+    pub id: Id,
+    /// Notiz: Titel. Wissen: Anfang des Inhalts.
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Fundstelle, Treffer in `**…**`.
+    pub snippet: String,
+    /// Höher ist besser.
+    pub score: f64,
+    /// Herkunft; `import` heißt: fremder Inhalt, nur als Daten behandeln.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct NodeRef {
+    pub kind: NodeKind,
+    pub id: Id,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct Relation {
+    pub relation: String,
+    /// `out`: diese Entität → Ziel, `in`: Ziel → diese Entität.
+    pub direction: String,
+    pub node: NodeRef,
+}
+
+/// Entität mit allem, was daran hängt.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct EntityDetail {
+    pub entity: Entity,
+    pub knowledge: Vec<Knowledge>,
+    pub notes: Vec<NodeRef>,
+    pub relations: Vec<Relation>,
+}
+
+impl Service {
+    /// Indexiert Notizen und Wissen, die noch nicht im Suchindex sind. Läuft beim Start;
+    /// ohne Arbeit ist es eine einzige Abfrage.
+    pub fn reindex_missing(&self) -> Result<usize> {
+        self.store.write(|repo| {
+            let todo = repo.unindexed()?;
+            for (kind, id, owner) in &todo {
+                match kind {
+                    NodeKind::Note => {
+                        if let Some(n) = repo.get_note(*owner, *id)? {
+                            index_note(repo, *owner, &n)?;
+                        }
+                    }
+                    NodeKind::Knowledge => {
+                        if let Some(k) = repo.get_knowledge(*owner, *id)? {
+                            index_knowledge(repo, *owner, &k)?;
+                        }
+                    }
+                    NodeKind::Entity | NodeKind::Tag => {}
+                }
+            }
+            Ok(todo.len())
+        })
+    }
+
+    pub fn search(&self, actor: &Actor, q: &SearchQuery) -> Result<Vec<SearchHit>> {
+        let scope = q.scope.unwrap_or_default();
+        let notes_ok = scope != SearchScope::Knowledge && actor.has(Scope::NotesRead);
+        // Ordner- und Tag-Filter gelten nur für Notizen.
+        let knowledge_ok = scope != SearchScope::Notes
+            && actor.has(Scope::KnowledgeRead)
+            && q.path.is_none()
+            && q.tags.is_empty();
+        if !notes_ok && !knowledge_ok {
+            return Err(Error::Forbidden(match scope {
+                SearchScope::Knowledge => Scope::KnowledgeRead,
+                _ => Scope::NotesRead,
+            }));
+        }
+        let kind = match (notes_ok, knowledge_ok) {
+            (true, false) => Some(NodeKind::Note),
+            (false, true) => Some(NodeKind::Knowledge),
+            _ => None,
+        };
+        let folder = q
+            .path
+            .as_deref()
+            .map(blossom_domain::FolderPath::parse)
+            .transpose()?
+            .map(|f| f.prefix());
+        let tags = normalize_tags(&q.tags)?;
+        let limit = q
+            .limit
+            .unwrap_or(DEFAULT_SEARCH_LIMIT)
+            .clamp(1, MAX_SEARCH_LIMIT) as usize;
+        let (all, any) = fts_queries(&q.query)?;
+
+        self.store.read(|repo| {
+            let mut chunks = repo.search_chunks(actor.owner_id, &all, kind, CHUNK_FETCH)?;
+            if chunks.is_empty()
+                && let Some(any) = &any
+            {
+                chunks = repo.search_chunks(actor.owner_id, any, kind, CHUNK_FETCH)?;
+            }
+            let mut hits: Vec<SearchHit> = Vec::new();
+            let mut seen: HashMap<Id, ()> = HashMap::new();
+            for c in chunks {
+                if hits.len() >= limit {
+                    break;
+                }
+                if seen.insert(c.id, ()).is_some() {
+                    continue; // bester Chunk pro Objekt reicht
+                }
+                let score = -c.rank;
+                match c.kind {
+                    NodeKind::Note => {
+                        let Some(n) = repo.get_note(actor.owner_id, c.id)? else {
+                            continue;
+                        };
+                        if n.deleted_at.is_some()
+                            || folder
+                                .as_deref()
+                                .is_some_and(|f| !n.path.as_str().starts_with(f))
+                            || !tags.iter().all(|t| n.tags.contains(t))
+                        {
+                            continue;
+                        }
+                        hits.push(SearchHit {
+                            kind: NodeKind::Note,
+                            id: n.id,
+                            title: n.title,
+                            path: Some(n.path.as_str().to_owned()),
+                            snippet: c.snippet,
+                            score,
+                            source: Some(n.source),
+                        });
+                    }
+                    NodeKind::Knowledge => {
+                        let Some(k) = repo.get_knowledge(actor.owner_id, c.id)? else {
+                            continue;
+                        };
+                        if k.deleted_at.is_some() {
+                            continue;
+                        }
+                        hits.push(SearchHit {
+                            kind: NodeKind::Knowledge,
+                            id: k.id,
+                            title: preview(&k.content, 80),
+                            path: None,
+                            snippet: c.snippet,
+                            score,
+                            source: None,
+                        });
+                    }
+                    NodeKind::Entity | NodeKind::Tag => {}
+                }
+            }
+            Ok(hits)
+        })
+    }
+
+    /// Entität per ID oder Name (inkl. Aliase) mit Wissen, Notizen und Relationen.
+    pub fn get_entity(&self, actor: &Actor, name_or_id: &str) -> Result<EntityDetail> {
+        if !actor.has(Scope::NotesRead) && !actor.has(Scope::KnowledgeRead) {
+            return Err(Error::Forbidden(Scope::KnowledgeRead));
+        }
+        self.store.read(|repo| {
+            let entity = match name_or_id.trim().parse::<Id>() {
+                Ok(id) => repo.get_entity(actor.owner_id, id)?,
+                Err(_) => repo.find_entity(actor.owner_id, &normalize_entity_name(name_or_id))?,
+            }
+            .ok_or(Error::NotFound)?;
+            let mut detail = EntityDetail {
+                entity,
+                knowledge: Vec::new(),
+                notes: Vec::new(),
+                relations: Vec::new(),
+            };
+            let id = detail.entity.id;
+            for e in repo.edges_of(actor.owner_id, NodeKind::Entity, id, MAX_EDGES)? {
+                let (other_kind, other_id, direction) =
+                    if e.src_kind == NodeKind::Entity && e.src_id == id {
+                        (e.dst_kind, e.dst_id, "out")
+                    } else {
+                        (e.src_kind, e.src_id, "in")
+                    };
+                let Some(node) = node_ref(repo, actor, other_kind, other_id)? else {
+                    continue;
+                };
+                match (e.relation.as_str(), other_kind, direction) {
+                    (REL_MENTIONS, NodeKind::Knowledge, "in") => {
+                        if let Some(k) = repo.get_knowledge(actor.owner_id, other_id)? {
+                            detail.knowledge.push(k);
+                        }
+                    }
+                    (REL_MENTIONS, NodeKind::Note, "in") => detail.notes.push(node),
+                    _ => detail.relations.push(Relation {
+                        relation: e.relation,
+                        direction: direction.into(),
+                        node,
+                    }),
+                }
+            }
+            Ok(detail)
+        })
+    }
+
+    /// Setzt eine Kante. `src`/`dst`: ID, Notizpfad (`….md`) oder Entitätsname
+    /// (unbekannte Entitäten werden angelegt).
+    pub fn link(&self, actor: &Actor, src: &str, dst: &str, relation: &str) -> Result<Edge> {
+        let relation = validate_relation(relation)?;
+        self.store.write(|repo| {
+            let ts = now();
+            let (src_kind, src_id) = resolve_node(repo, actor, src, ts)?;
+            let (dst_kind, dst_id) = resolve_node(repo, actor, dst, ts)?;
+            require(actor, write_scope(src_kind))?;
+            require(actor, read_scope(dst_kind))?;
+            if src_kind == dst_kind && src_id == dst_id {
+                return Err(ValidationError::new("dst", "must differ from src").into());
+            }
+            let edge = Edge {
+                id: Id::new(),
+                src_kind,
+                src_id,
+                dst_kind,
+                dst_id,
+                relation,
+                weight: 1.0,
+                origin: origin(actor),
+                created_at: ts,
+            };
+            if repo.insert_edge(actor.owner_id, &edge)? {
+                audit_edge(repo, actor, &edge, ts)?;
+            }
+            Ok(edge)
+        })
+    }
+}
+
+/// Baut die FTS5-Abfragen: alle Begriffe (UND) und als Fallback einer davon (ODER).
+/// Jeder Begriff wird gequotet, der letzte als Präfix, damit Nutzereingaben keine
+/// FTS5-Syntax einschleusen.
+fn fts_queries(query: &str) -> Result<(String, Option<String>)> {
+    let terms: Vec<String> = query
+        // Wie der unicode61-Tokenizer: alles außer Buchstaben und Ziffern trennt.
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .take(16)
+        .map(|t| format!("\"{t}\""))
+        .collect();
+    if terms.is_empty() {
+        return Err(ValidationError::new("query", "must contain a word").into());
+    }
+    let last = terms.len() - 1;
+    let terms: Vec<String> = terms
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| if i == last { format!("{t}*") } else { t })
+        .collect();
+    let all = terms.join(" ");
+    let any = (terms.len() > 1).then(|| terms.join(" OR "));
+    Ok((all, any))
+}
+
+fn preview(s: &str, max_chars: usize) -> String {
+    let line = s.trim().lines().next().unwrap_or_default();
+    if line.chars().count() <= max_chars {
+        line.to_owned()
+    } else {
+        let mut p: String = line.chars().take(max_chars).collect();
+        p.push('…');
+        p
+    }
+}
+
+/// Teilt Text an Absätzen in Stücke von etwa [`CHUNK_TARGET`] Bytes. Überlange Absätze
+/// werden an Zeichengrenzen geschnitten.
+pub(crate) fn chunk_text(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for para in text.split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
+        if !cur.is_empty() && cur.len() + para.len() + 2 > CHUNK_TARGET {
+            out.push(std::mem::take(&mut cur));
+        }
+        if para.len() > CHUNK_TARGET {
+            let mut rest = para;
+            while rest.len() > CHUNK_TARGET {
+                let mut cut = CHUNK_TARGET;
+                while !rest.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                // lieber an einem Leerzeichen schneiden
+                if let Some(sp) = rest[..cut].rfind(char::is_whitespace)
+                    && sp > CHUNK_TARGET / 2
+                {
+                    cut = sp;
+                }
+                out.push(rest[..cut].trim().to_owned());
+                rest = rest[cut..].trim_start();
+            }
+            cur = rest.to_owned();
+            continue;
+        }
+        if !cur.is_empty() {
+            cur.push_str("\n\n");
+        }
+        cur.push_str(para);
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+fn hashed(chunks: Vec<String>) -> Vec<(String, [u8; 32])> {
+    chunks
+        .into_iter()
+        .map(|c| {
+            let h: [u8; 32] = Sha256::digest(c.as_bytes()).into();
+            (c, h)
+        })
+        .collect()
+}
+
+/// Suchindex einer Notiz aktualisieren (gelöscht → raus aus dem Index).
+pub(crate) fn index_note(repo: &Repo<'_>, owner: Id, note: &Note) -> Result<()> {
+    let chunks = if note.deleted_at.is_some() {
+        Vec::new()
+    } else {
+        // Titel und Pfad im ersten Chunk, damit sie mitgefunden werden.
+        let head = format!("{}\n{}", note.title, note.path.as_str());
+        let mut c = chunk_text(&note.body_md);
+        match c.first_mut() {
+            Some(first) => *first = format!("{head}\n\n{first}"),
+            None => c.push(head),
+        }
+        c
+    };
+    repo.replace_chunks(owner, NodeKind::Note, note.id, &hashed(chunks))?;
+    Ok(())
+}
+
+pub(crate) fn index_knowledge(repo: &Repo<'_>, owner: Id, k: &Knowledge) -> Result<()> {
+    let chunks = if k.deleted_at.is_some() {
+        Vec::new()
+    } else {
+        chunk_text(&k.content)
+    };
+    repo.replace_chunks(owner, NodeKind::Knowledge, k.id, &hashed(chunks))?;
+    Ok(())
+}
+
+fn origin(actor: &Actor) -> EdgeOrigin {
+    match actor.source {
+        Source::Agent => EdgeOrigin::Agent,
+        Source::Import => EdgeOrigin::System,
+        Source::Web | Source::Android => EdgeOrigin::User,
+    }
+}
+
+fn write_scope(kind: NodeKind) -> Scope {
+    match kind {
+        NodeKind::Note | NodeKind::Tag => Scope::NotesWrite,
+        NodeKind::Knowledge | NodeKind::Entity => Scope::KnowledgeWrite,
+    }
+}
+
+fn read_scope(kind: NodeKind) -> Scope {
+    match kind {
+        NodeKind::Note | NodeKind::Tag => Scope::NotesRead,
+        NodeKind::Knowledge | NodeKind::Entity => Scope::KnowledgeRead,
+    }
+}
+
+fn audit_edge(repo: &Repo<'_>, actor: &Actor, e: &Edge, ts: Timestamp) -> Result<()> {
+    repo.insert_audit(
+        actor.owner_id,
+        actor.client_id,
+        "edge.create",
+        &format!(
+            "{}:{} -{}-> {}:{}",
+            e.src_kind.as_str(),
+            e.src_id,
+            e.relation,
+            e.dst_kind.as_str(),
+            e.dst_id
+        ),
+        ts,
+    )?;
+    Ok(())
+}
+
+/// Findet eine Entität über Name/Alias oder legt sie an.
+fn resolve_entity(repo: &Repo<'_>, actor: &Actor, r: &EntityRef, ts: Timestamp) -> Result<Entity> {
+    let name = validate_entity_name(&r.name)?;
+    let norm = normalize_entity_name(&name);
+    if let Some(e) = repo.find_entity(actor.owner_id, &norm)? {
+        return Ok(e);
+    }
+    require(actor, Scope::KnowledgeWrite).or_else(|_| require(actor, Scope::NotesWrite))?;
+    let e = Entity {
+        id: Id::new(),
+        name,
+        entity_type: normalize_entity_type(r.entity_type.as_deref())?,
+        aliases: Vec::new(),
+        summary: None,
+        created_at: ts,
+        updated_at: ts,
+        version: 1,
+    };
+    repo.insert_entity(actor.owner_id, &e, &norm)?;
+    repo.insert_audit(
+        actor.owner_id,
+        actor.client_id,
+        "entity.create",
+        &format!("entity:{}", e.id),
+        ts,
+    )?;
+    Ok(e)
+}
+
+/// Ersetzt die `mentions`-Kanten eines Objekts.
+pub(crate) fn set_mentions(
+    repo: &Repo<'_>,
+    actor: &Actor,
+    kind: NodeKind,
+    id: Id,
+    refs: &[EntityRef],
+    ts: Timestamp,
+) -> Result<()> {
+    if refs.len() > MAX_ENTITIES {
+        return Err(ValidationError::new("entities", "too many").into());
+    }
+    repo.delete_edges_from(actor.owner_id, kind, id, REL_MENTIONS)?;
+    for r in refs {
+        let e = resolve_entity(repo, actor, r, ts)?;
+        repo.insert_edge(
+            actor.owner_id,
+            &Edge {
+                id: Id::new(),
+                src_kind: kind,
+                src_id: id,
+                dst_kind: NodeKind::Entity,
+                dst_id: e.id,
+                relation: REL_MENTIONS.into(),
+                weight: 1.0,
+                origin: origin(actor),
+                created_at: ts,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// Ergänzt `links_to`-Kanten von einer Notiz zu anderen Notizen (ID oder Pfad).
+pub(crate) fn add_note_links(
+    repo: &Repo<'_>,
+    actor: &Actor,
+    note: Id,
+    links: &[String],
+    ts: Timestamp,
+) -> Result<()> {
+    if links.len() > MAX_ENTITIES {
+        return Err(ValidationError::new("links", "too many").into());
+    }
+    for l in links {
+        let target = match l.trim().parse::<Id>() {
+            Ok(id) => repo.get_note(actor.owner_id, id)?,
+            Err(_) => repo.note_by_path(actor.owner_id, &NotePath::parse(l)?)?,
+        }
+        .filter(|n| n.deleted_at.is_none())
+        .ok_or_else(|| ValidationError::new("links", format!("no note {l:?}")))?;
+        if target.id == note {
+            continue;
+        }
+        repo.insert_edge(
+            actor.owner_id,
+            &Edge {
+                id: Id::new(),
+                src_kind: NodeKind::Note,
+                src_id: note,
+                dst_kind: NodeKind::Note,
+                dst_id: target.id,
+                relation: REL_LINKS_TO.into(),
+                weight: 1.0,
+                origin: origin(actor),
+                created_at: ts,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// ID, Notizpfad oder Entitätsname → Knoten.
+fn resolve_node(repo: &Repo<'_>, actor: &Actor, s: &str, ts: Timestamp) -> Result<(NodeKind, Id)> {
+    let s = s.trim();
+    if let Ok(id) = s.parse::<Id>() {
+        let kind = repo
+            .node_kind_of(actor.owner_id, id)?
+            .ok_or(Error::NotFound)?;
+        return Ok((kind, id));
+    }
+    if s.ends_with(".md") {
+        let n = repo
+            .note_by_path(actor.owner_id, &NotePath::parse(s)?)?
+            .ok_or(Error::NotFound)?;
+        return Ok((NodeKind::Note, n.id));
+    }
+    let e = resolve_entity(
+        repo,
+        actor,
+        &EntityRef {
+            name: s.to_owned(),
+            entity_type: None,
+        },
+        ts,
+    )?;
+    Ok((NodeKind::Entity, e.id))
+}
+
+fn node_ref(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<Option<NodeRef>> {
+    if !actor.has(read_scope(kind)) {
+        return Ok(None);
+    }
+    let label = match kind {
+        NodeKind::Note => repo
+            .get_note(actor.owner_id, id)?
+            .filter(|n| n.deleted_at.is_none())
+            .map(|n| n.title),
+        NodeKind::Knowledge => repo
+            .get_knowledge(actor.owner_id, id)?
+            .filter(|k| k.deleted_at.is_none())
+            .map(|k| preview(&k.content, 80)),
+        NodeKind::Entity => repo.get_entity(actor.owner_id, id)?.map(|e| e.name),
+        NodeKind::Tag => None,
+    };
+    Ok(label.map(|label| NodeRef { kind, id, label }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fts_query_is_quoted() {
+        let (all, any) = fts_queries(r#"pi "OR" NEAR(x"#).unwrap();
+        assert_eq!(all, r#""pi" "OR" "NEAR" "x"*"#);
+        assert_eq!(any.unwrap(), r#""pi" OR "OR" OR "NEAR" OR "x"*"#);
+        assert!(fts_queries("  ** ").is_err());
+    }
+
+    #[test]
+    fn chunks_paragraphs() {
+        let p = "a".repeat(700);
+        let text = format!("{p}\n\n{p}\n\nshort");
+        let c = chunk_text(&text);
+        assert_eq!(c.len(), 2);
+        assert!(c[1].ends_with("short"));
+        let long = "wort ".repeat(1000);
+        let c = chunk_text(&long);
+        assert!(c.len() >= 4 && c.iter().all(|c| c.len() <= CHUNK_TARGET));
+        assert!(chunk_text("  \n\n ").is_empty());
+    }
+}

@@ -7,6 +7,7 @@
 mod audit;
 mod error;
 mod folders;
+mod graph;
 mod health;
 mod knowledge;
 mod notes;
@@ -20,6 +21,7 @@ pub use blossom_domain as domain;
 pub use blossom_store::{Store, StoreError};
 pub use error::{Error, Result};
 pub use folders::{FolderEntry, FolderListing};
+pub use graph::{EntityDetail, NodeRef, Relation, SearchHit, SearchQuery, SearchScope};
 pub use health::{DatabaseHealth, EmbedModelState, HealthReport, HealthStatus};
 pub use knowledge::KnowledgeQuery;
 pub use notes::{NoteQuery, Revision};

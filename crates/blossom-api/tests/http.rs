@@ -349,3 +349,51 @@ async fn rate_limit_and_security_headers() {
     let res = router.oneshot(get(&a.admin)).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn search_and_entities() {
+    let a = app();
+    let (s, _) = a
+        .call(
+            Method::POST,
+            "/api/v1/notes",
+            Some(&a.admin),
+            Some(
+                json!({"title": "Pi", "body_md": "Läuft mit Cloudflare Tunnel",
+                        "tags": ["ops"], "entities": [{"name": "Raspberry Pi", "type": "device"}]}),
+            ),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, hits) = a
+        .call(
+            Method::GET,
+            "/api/v1/search?q=tunnel&tags=ops,x",
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(hits.as_array().unwrap().is_empty());
+    let (_, hits) = a
+        .call(
+            Method::GET,
+            "/api/v1/search?q=tunnel&tags=ops",
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(hits[0]["title"], "Pi");
+    assert_eq!(hits[0]["source"], "web");
+    let (s, e) = a
+        .call(
+            Method::GET,
+            "/api/v1/entities/raspberry%20pi",
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(e["entity"]["type"], "device");
+    assert_eq!(e["notes"][0]["label"], "Pi");
+}

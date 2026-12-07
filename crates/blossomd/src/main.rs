@@ -52,6 +52,10 @@ fn main() -> anyhow::Result<()> {
 async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
     let service = Arc::new(open_service(&config)?);
     service.ensure_owner(&owner_email(&config))?;
+    let indexed = service.reindex_missing()?;
+    if indexed > 0 {
+        tracing::info!(indexed, "search index backfilled");
+    }
     let mut app = blossom_api::router(Arc::clone(&service));
     let secrets = config::Secrets::load(config.auth.secrets_file.as_deref())?;
     let public_url = config

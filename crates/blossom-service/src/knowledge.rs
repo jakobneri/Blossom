@@ -1,11 +1,16 @@
 use blossom_domain::{
-    Actor, Id, Knowledge, KnowledgeKind, KnowledgePatch, NewKnowledge, Scope, now,
+    Actor, Id, Knowledge, KnowledgeKind, KnowledgePatch, NewKnowledge, NodeKind, Scope, now,
 };
-use blossom_store::{EntityKind, KnowledgeFilter};
+use blossom_store::{EntityKind, KnowledgeFilter, Repo};
 use serde::Deserialize;
 
 use crate::{
-    Error, Result, Revision, Service, audit::record, clamp_limit, error::check_version, require,
+    Error, Result, Revision, Service,
+    audit::record,
+    clamp_limit,
+    error::check_version,
+    graph::{index_knowledge, set_mentions},
+    require,
 };
 
 #[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
@@ -64,6 +69,8 @@ impl Service {
                 "create",
                 ts,
             )?;
+            index_knowledge(repo, actor.owner_id, &k)?;
+            set_mentions(repo, actor, NodeKind::Knowledge, k.id, &input.entities, ts)?;
             Ok(k)
         })
     }
@@ -91,7 +98,7 @@ impl Service {
 
     pub fn update_knowledge(&self, actor: &Actor, id: Id, p: KnowledgePatch) -> Result<Knowledge> {
         require(actor, Scope::KnowledgeWrite)?;
-        self.mutate_knowledge(actor, id, p.version, "update", |k| {
+        self.mutate_knowledge(actor, id, p.version, "update", |repo, k| {
             if k.deleted_at.is_some() {
                 return Err(Error::conflict(
                     "entry is forgotten; restore it first",
@@ -119,6 +126,9 @@ impl Service {
             if let Some(v) = p.valid_to {
                 k.valid_to = v;
             }
+            if let Some(entities) = &p.entities {
+                set_mentions(repo, actor, NodeKind::Knowledge, k.id, entities, now())?;
+            }
             Ok(())
         })
     }
@@ -135,7 +145,7 @@ impl Service {
         if current.deleted_at.is_some() {
             return Ok(current);
         }
-        self.mutate_knowledge(actor, id, version, "forget", |k| {
+        self.mutate_knowledge(actor, id, version, "forget", |_, k| {
             k.deleted_at = Some(now());
             Ok(())
         })
@@ -175,7 +185,7 @@ impl Service {
             .map(|r| serde_json::from_str(&r.snapshot).map_err(Error::internal))
             .transpose()?
             .ok_or(Error::NotFound)?;
-        self.mutate_knowledge(actor, id, version, "restore", |k| {
+        self.mutate_knowledge(actor, id, version, "restore", |_, k| {
             k.content = old.content;
             k.kind = old.kind;
             k.scope = old.scope;
@@ -194,7 +204,7 @@ impl Service {
         id: Id,
         expected: Option<i64>,
         action: &str,
-        change: impl FnOnce(&mut Knowledge) -> Result<()>,
+        change: impl FnOnce(&Repo<'_>, &mut Knowledge) -> Result<()>,
     ) -> Result<Knowledge> {
         self.store.write(|repo| {
             let mut k = repo
@@ -202,7 +212,7 @@ impl Service {
                 .ok_or(Error::NotFound)?;
             check_version(expected, k.version)?;
             let before = k.clone();
-            change(&mut k)?;
+            change(repo, &mut k)?;
             if k == before {
                 return Ok(k);
             }
@@ -211,6 +221,7 @@ impl Service {
             k.version += 1;
             k.updated_at = ts;
             repo.update_knowledge(actor.owner_id, &k)?;
+            index_knowledge(repo, actor.owner_id, &k)?;
             record(
                 repo,
                 actor,

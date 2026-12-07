@@ -7,6 +7,7 @@ mod admin;
 mod auth;
 mod error;
 mod folders;
+mod graph;
 pub mod harden;
 mod knowledge;
 mod notes;
@@ -44,6 +45,7 @@ const BODY_LIMIT: usize = 2 * 1024 * 1024;
         folders::tree, folders::list, folders::create, folders::delete,
         knowledge::list, knowledge::create, knowledge::get, knowledge::update, knowledge::delete,
         knowledge::revisions, knowledge::restore,
+        graph::search, graph::entity,
         admin::audit, admin::clients, admin::revoke_client, session::info, session::logout,
     ),
     modifiers(&BearerAuth),
@@ -51,6 +53,7 @@ const BODY_LIMIT: usize = 2 * 1024 * 1024;
         (name = "notes", description = "Notizen für Jakob (Ordner, Editor)"),
         (name = "folders", description = "Virtuelle Ordner"),
         (name = "knowledge", description = "Agent-Wissen"),
+        (name = "search", description = "Suche und Entitäten"),
         (name = "system", description = "Status, Audit, Clients"),
     )
 )]
@@ -113,6 +116,8 @@ pub fn router(service: AppState) -> Router {
             "/knowledge/{id}/revisions/{rev}/restore",
             post(knowledge::restore),
         )
+        .route("/search", get(graph::search))
+        .route("/entities/{id}", get(graph::entity))
         .route("/session", get(session::info))
         .route("/session/logout", post(session::logout))
         .route("/audit", get(admin::audit))
