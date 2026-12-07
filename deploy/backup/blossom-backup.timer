@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly Blossom backup
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=15min
+# Verpasste Läufe (z. B. Rechner aus) nach dem Start nachholen.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

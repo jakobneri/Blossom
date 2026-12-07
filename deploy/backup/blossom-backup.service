@@ -1,0 +1,21 @@
+[Unit]
+Description=Blossom nightly snapshot and backup
+After=blossomd.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=blossom
+Group=blossom
+EnvironmentFile=-/etc/blossom/backup.env
+ExecStart=/usr/local/lib/blossom/blossom-backup.sh
+# Im Hintergrund, ohne den Server auszubremsen.
+Nice=10
+IOSchedulingClass=idle
+CPUSchedulingPolicy=batch
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/blossom

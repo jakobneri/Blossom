@@ -11,7 +11,9 @@ Spec §16. Kein Docker: ein Binary, systemd, davor Cloudflare Tunnel oder ein ei
 | `Caddyfile.example` | Alternative: Reverse-Proxy mit automatischem TLS |
 | `update.sh` | Update mit Snapshot und Rollback (aus dem Repo-Klon ausführen) |
 | `ops/CLAUDE.md` | Runbook für Claude Code als Deploy-Worker auf dem Server |
-| `backup/blossom-backup.sh` | nächtlicher Snapshot + restic (M1/M6) |
+| `backup/blossom-backup.sh` | nächtlicher Snapshot + optional restic → `/usr/local/lib/blossom/` |
+| `backup/blossom-backup.{service,timer}` | systemd-Timer dafür (03:30) |
+| `backup/backup.env.example` | `/etc/blossom/backup.env` (0600): restic-Repository |
 
 Voraussetzungen: Linux mit systemd und glibc ≥ 2.30 (z. B. Debian 11+, Ubuntu 20.04+, Raspberry Pi OS Bookworm). Das Binary kommt aus dem Release-Workflow (Artefakt `blossomd-<target>`) oder lokal per `cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd`.
 
@@ -39,6 +41,18 @@ curl -s http://127.0.0.1:8081/health           # status, rss_bytes, database.sch
 ```
 
 Budget (Spec §6): RAM idle < 50 MB, Start < 1 s, CPU idle ≈ 0 %. Referenzwerte auf x86_64 (M0): RSS 6,6 MB, Start inkl. Migration 3 ms.
+
+## Backup
+
+```bash
+sudo install -d -m 0755 /usr/local/lib/blossom
+sudo install -m 0755 deploy/backup/blossom-backup.sh /usr/local/lib/blossom/
+sudo install -m 0644 deploy/backup/blossom-backup.service deploy/backup/blossom-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now blossom-backup.timer
+sudo systemctl start blossom-backup.service && journalctl -u blossom-backup -n 20   # Probelauf
+```
+
+Ohne weitere Einrichtung bleiben die letzten 7 Snapshots in `/var/lib/blossom/snapshots`. Für restic (z. B. Synology per SFTP): `restic` installieren, Repository einmal mit `restic init` anlegen, Passwortdatei und `deploy/backup/backup.env.example` als `/etc/blossom/backup.env` (0600, Besitzer `blossom`) ablegen. Aufbewahrung: 7 täglich, 4 wöchentlich, 12 monatlich.
 
 ## Google-Login
 
