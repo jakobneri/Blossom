@@ -2,6 +2,6 @@
 # Kein Cloudflare Access vor /mcp, /oauth, /.well-known (würde Claude/Gemini blockieren).
 ingress:
   - hostname: blossom.example.com
-    service: http://127.0.0.1:8080
+    service: http://127.0.0.1:8081
   # ... bestehende Einträge ...
   - service: http_status:404

@@ -31,7 +31,7 @@ pub struct Server {
 impl Default for Server {
     fn default() -> Self {
         Self {
-            listen: SocketAddr::from(([127, 0, 0, 1], 8080)),
+            listen: SocketAddr::from(([127, 0, 0, 1], 8081)),
             public_url: None,
             worker_threads: 2,
         }
@@ -191,7 +191,7 @@ mod tests {
     fn example_config_parses() {
         let text = include_str!("../../../deploy/config.example.toml");
         let config = Config::parse(text).unwrap();
-        assert_eq!(config.server.listen.to_string(), "127.0.0.1:8080");
+        assert_eq!(config.server.listen.to_string(), "127.0.0.1:8081");
         assert_eq!(
             config.storage.database_path(),
             PathBuf::from("/var/lib/blossom/blossom.db")
