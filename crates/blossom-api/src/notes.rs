@@ -4,7 +4,7 @@ use axum::{
     http::StatusCode,
 };
 use blossom_service::{
-    NoteQuery, Revision,
+    NoteQuery, NoteSuggestions, Revision,
     domain::{Id, NewNote, Note, NotePatch, NoteSummary},
 };
 use serde::Deserialize;
@@ -117,6 +117,21 @@ pub async fn revisions(
 ) -> ApiResult<Json<Vec<Revision<Note>>>> {
     Ok(Json(
         blocking(&s, move |svc| svc.note_revisions(&a, id)).await?,
+    ))
+}
+
+/// Vorschläge für Tags, Ordner und Links aus den ähnlichsten Notizen (ADR 0005).
+/// Ohne Embeddings leer.
+#[utoipa::path(get, path = "/notes/{id}/suggestions", tag = "notes", params(("id" = String, Path)),
+    responses((status = 200, body = NoteSuggestions), (status = 404, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn suggestions(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<NoteSuggestions>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.note_suggestions(&a, id)).await?,
     ))
 }
 

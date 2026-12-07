@@ -1,11 +1,18 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, formatTime, type Note } from '../api.ts'
 import { linkProps, navigate } from '../router.ts'
-import NoteDetails from './NoteDetails.tsx'
+import NoteDetails, { type Apply } from './NoteDetails.tsx'
+import type { EditorHandle } from '../editor/Editor.tsx'
 
 const Editor = lazy(() => import('../editor/Editor.tsx'))
 
 type Patch = { title?: string; body_md?: string; path?: string; tags?: string[] }
+const parseTags = (raw: string) =>
+  raw
+    .split(/[,\s]+/)
+    .map((x) => x.replace(/^#/, '').trim())
+    .filter(Boolean)
+
 type Status = 'saved' | 'dirty' | 'saving' | 'conflict' | 'error'
 
 const AUTOSAVE_MS = 800
@@ -40,6 +47,7 @@ function NoteEditor({ note: initial, onReload, onChanged }: { note: Note; onRelo
   const [status, setStatus] = useState<Status>('saved')
   const [message, setMessage] = useState('')
   const [showDetails, setShowDetails] = useState(true)
+  const editor = useRef<EditorHandle | null>(null)
 
   // Änderungen sammeln und nacheinander senden, immer mit der aktuellen Version.
   const pending = useRef<Patch>({})
@@ -112,16 +120,31 @@ function NoteEditor({ note: initial, onReload, onChanged }: { note: Note; onRelo
     else setTitle(note.title)
   }
   const commitTags = () => {
-    const list = tags
-      .split(/[,\s]+/)
-      .map((x) => x.replace(/^#/, '').trim())
-      .filter(Boolean)
+    const list = parseTags(tags)
     if (list.join(',') !== note.tags.join(',')) queue({ tags: list }, 0)
   }
   const commitPath = () => {
     const p = path.trim()
     if (p && p !== note.path) queue({ path: p }, 0)
     else setPath(note.path)
+  }
+
+  // Vorschläge aus der Seitenleiste übernehmen.
+  const apply: Apply = {
+    tag: (tag) => {
+      const list = parseTags(tags)
+      if (list.includes(tag)) return
+      list.push(tag)
+      setTags(list.join(', '))
+      queue({ tags: list }, 0)
+    },
+    folder: (folder) => {
+      const name = note.path.split('/').pop() ?? note.path
+      const p = folder ? `${folder}/${name}` : name
+      setPath(p)
+      queue({ path: p }, 0)
+    },
+    link: (title) => editor.current?.appendLine(`[[${title}]]`),
   }
 
   const remove = async () => {
@@ -217,10 +240,10 @@ function NoteEditor({ note: initial, onReload, onChanged }: { note: Note; onRelo
           </small>
         </div>
         <Suspense fallback={<p className="muted">Editor lädt …</p>}>
-          <Editor initial={initial.body_md} onChange={onBody} readOnly={deleted} />
+          <Editor initial={initial.body_md} onChange={onBody} readOnly={deleted} handleRef={editor} />
         </Suspense>
       </section>
-      {showDetails && <NoteDetails note={note} onRestored={onReload} />}
+      {showDetails && <NoteDetails note={note} onRestored={onReload} apply={deleted ? undefined : apply} />}
     </div>
   )
 }
