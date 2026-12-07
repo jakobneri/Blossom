@@ -62,7 +62,7 @@ impl Service {
             },
             version: env!("CARGO_PKG_VERSION"),
             uptime_secs: self.started.elapsed().as_secs(),
-            rss_bytes: rss_bytes(),
+            rss_bytes: blossom_embed::rss_bytes(),
             embed_model: match self.embed.as_ref().map(|m| m.state()) {
                 None => EmbedModelState::Disabled,
                 Some(ModelState::Unloaded) => EmbedModelState::Unloaded,
@@ -79,34 +79,10 @@ impl Service {
     }
 }
 
-/// Liest `VmRSS` aus `/proc/self/status`. Bewusst nicht `statm`: dessen Einheit
-/// ist die Seitengröße, und die ist je nach Kernel 4 KiB oder 16 KiB (Pi 5).
-fn rss_bytes() -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    parse_vm_rss(&status)
-}
-
-fn parse_vm_rss(status: &str) -> Option<u64> {
-    let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
-    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kib * 1024)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Store;
-
-    #[test]
-    fn parses_vm_rss() {
-        let status = "Name:\tblossomd\nVmPeak:\t  20000 kB\nVmRSS:\t    8120 kB\nThreads:\t3\n";
-        assert_eq!(parse_vm_rss(status), Some(8120 * 1024));
-    }
-
-    #[test]
-    fn missing_vm_rss_is_none() {
-        assert_eq!(parse_vm_rss("Name:\tx\n"), None);
-    }
 
     #[test]
     fn health_reports_ok() {
