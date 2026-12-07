@@ -199,3 +199,73 @@ fn add_knowledge_reports_near_duplicates_by_embedding() {
     assert!(other.duplicate.is_none());
     assert_ne!(other.knowledge.id, first.knowledge.id);
 }
+
+#[test]
+fn suggests_tags_folder_and_links_from_similar_notes() {
+    let (svc, a, _) = setup();
+    let make = |title: &str, path: &str, tags: &[&str], body: &str| NewNote {
+        title: title.into(),
+        path: Some(path.into()),
+        tags: tags.iter().map(|t| t.to_string()).collect(),
+        body_md: body.into(),
+        ..NewNote::default()
+    };
+    svc.create_note(
+        &a,
+        make(
+            "Tomaten",
+            "Garten/",
+            &["garten", "gemuese"],
+            "Tomaten Basilikum Zucchini Gurken Beet Kompost",
+        ),
+    )
+    .unwrap();
+    let linked = svc
+        .create_note(
+            &a,
+            make(
+                "Zucchini",
+                "Garten/",
+                &["garten"],
+                "Tomaten Basilikum Zucchini Gurken Beet Mulch",
+            ),
+        )
+        .unwrap();
+    svc.create_note(
+        &a,
+        make(
+            "Steuer",
+            "Finanzen/",
+            &["steuer"],
+            "Einkommensteuer Erklärung Frist Finanzamt",
+        ),
+    )
+    .unwrap();
+    let new = svc
+        .create_note(
+            &a,
+            make(
+                "Beet",
+                "Inbox/",
+                &[],
+                "Tomaten Basilikum Zucchini Gurken Beet Erde [[Zucchini]]",
+            ),
+        )
+        .unwrap();
+    // Ohne Vektoren noch keine Vorschläge.
+    let s = svc.note_suggestions(&a, new.id).unwrap();
+    assert_eq!((s.based_on, s.tags.len(), s.links.len()), (0, 0, 0));
+    assert!(s.folder.is_none());
+
+    drain(&svc);
+    let s = svc.note_suggestions(&a, new.id).unwrap();
+    assert_eq!(s.based_on, 2);
+    let tags: Vec<&str> = s.tags.iter().map(|t| t.tag.as_str()).collect();
+    assert_eq!(tags, ["garten", "gemuese"]);
+    assert_eq!(s.tags[0].notes, 2);
+    assert_eq!(s.folder.as_ref().map(|f| f.path.as_str()), Some("Garten"));
+    // Die schon verlinkte Notiz wird nicht noch einmal vorgeschlagen.
+    assert_eq!(s.links.len(), 1);
+    assert_eq!(s.links[0].title, "Tomaten");
+    assert!(s.links.iter().all(|l| l.id != linked.id));
+}

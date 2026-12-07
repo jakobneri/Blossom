@@ -16,6 +16,7 @@ mod notes;
 pub mod oauth;
 mod session;
 mod stats;
+mod suggestions;
 mod tokens;
 mod users;
 
@@ -38,6 +39,7 @@ pub use stats::{
     Bucket, ClientUsage, EmbedStats, Growth, GrowthDay, HistoryDay, Overview, QueryCount,
     QueryEntry, SearchStats, StatsReport, Timing,
 };
+pub use suggestions::{FolderSuggestion, LinkSuggestion, NoteSuggestions, TagSuggestion};
 pub use tokens::{Client, ClientKind};
 
 use std::{sync::Arc, time::Instant};

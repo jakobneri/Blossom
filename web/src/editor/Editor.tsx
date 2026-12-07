@@ -77,14 +77,22 @@ async function linkCompletions(ctx: CompletionContext): Promise<CompletionResult
   }
 }
 
+/** Von außen nutzbare Befehle, z. B. für Link-Vorschläge. */
+export interface EditorHandle {
+  /** Hängt eine Zeile ans Ende an. */
+  appendLine: (text: string) => void
+}
+
 export default function Editor({
   initial,
   onChange,
   readOnly = false,
+  handleRef,
 }: {
   initial: string
   onChange: (text: string) => void
   readOnly?: boolean
+  handleRef?: React.RefObject<EditorHandle | null>
 }) {
   const host = useRef<HTMLDivElement>(null)
   const changeRef = useRef(onChange)
@@ -116,7 +124,19 @@ export default function Editor({
         ],
       }),
     })
-    return () => view.destroy()
+    if (handleRef) {
+      handleRef.current = {
+        appendLine: (text) => {
+          const doc = view.state.doc
+          const sep = doc.length === 0 ? '' : doc.toString().endsWith('\n') ? '' : '\n'
+          view.dispatch({ changes: { from: doc.length, insert: sep + text + '\n' } })
+        },
+      }
+    }
+    return () => {
+      if (handleRef) handleRef.current = null
+      view.destroy()
+    }
     // Nur beim Mount: spätere Updates kommen aus dem Editor selbst.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

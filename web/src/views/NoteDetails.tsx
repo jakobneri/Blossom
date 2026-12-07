@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, formatTime, type Graph, type Note, type Revision } from '../api.ts'
+import { api, formatTime, type Graph, type Note, type NoteSuggestions, type Revision } from '../api.ts'
 import { linkProps, type Route } from '../router.ts'
 
 type Group = { title: string; items: { id: string; label: string; route: Route; detail?: string | null }[] }
@@ -40,7 +40,14 @@ function group(note: Note, g: Graph): Group[] {
   return Object.values(groups).filter((x) => x.items.length)
 }
 
-export default function NoteDetails({ note, onRestored }: { note: Note; onRestored: () => void }) {
+/** Übernimmt einen Vorschlag in die geöffnete Notiz. */
+export interface Apply {
+  tag: (tag: string) => void
+  folder: (folder: string) => void
+  link: (title: string) => void
+}
+
+export default function NoteDetails({ note, onRestored, apply }: { note: Note; onRestored: () => void; apply?: Apply }) {
   const [tab, setTab] = useState<'links' | 'versions'>('links')
   return (
     <aside className="details">
@@ -52,8 +59,64 @@ export default function NoteDetails({ note, onRestored }: { note: Note; onRestor
           Versionen
         </button>
       </div>
-      {tab === 'links' ? <Links note={note} /> : <Versions note={note} onRestored={onRestored} />}
+      {tab === 'links' ? (
+        <>
+          {apply && <Suggestions note={note} apply={apply} />}
+          <Links note={note} />
+        </>
+      ) : (
+        <Versions note={note} onRestored={onRestored} />
+      )}
     </aside>
+  )
+}
+
+/** Vorschläge aus ähnlichen Notizen (nur mit Embeddings). */
+function Suggestions({ note, apply }: { note: Note; apply: Apply }) {
+  const [s, setS] = useState<NoteSuggestions | null>(null)
+  useEffect(() => {
+    let stale = false
+    api
+      .noteSuggestions(note.id)
+      .then((r) => !stale && setS(r))
+      .catch(() => !stale && setS(null))
+    return () => {
+      stale = true
+    }
+  }, [note])
+  if (!s || (!s.tags.length && !s.folder && !s.links.length)) return null
+  return (
+    <section className="detail-group suggest">
+      <h4>Vorschläge</h4>
+      <p className="muted small">Aus {s.based_on === 1 ? 'einer ähnlichen Notiz' : `${s.based_on} ähnlichen Notizen`}</p>
+      {s.tags.length > 0 && (
+        <div className="chips">
+          {s.tags.map((t) => (
+            <button key={t.tag} className="chip" title={`in ${t.notes} ähnlichen Notizen`} onClick={() => apply.tag(t.tag)}>
+              + #{t.tag}
+            </button>
+          ))}
+        </div>
+      )}
+      {s.folder && (
+        <button className="chip" title={`${s.folder.notes} ähnliche Notizen liegen dort`} onClick={() => apply.folder(s.folder!.path)}>
+          → nach {s.folder.path || 'oberste Ebene'} verschieben
+        </button>
+      )}
+      {s.links.length > 0 && (
+        <ul>
+          {s.links.map((l) => (
+            <li key={l.id}>
+              <a {...linkProps({ page: 'note', id: l.id })}>{l.title}</a>
+              <small className="muted"> {Math.round(l.similarity * 100)} %</small>{' '}
+              <button className="button small" title={`[[${l.title}]] am Ende einfügen`} onClick={() => apply.link(l.title)}>
+                verlinken
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

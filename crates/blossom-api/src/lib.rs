@@ -42,7 +42,7 @@ const BODY_LIMIT: usize = 2 * 1024 * 1024;
     paths(
         admin::health,
         notes::list, notes::create, notes::by_path, notes::get, notes::update, notes::delete,
-        notes::revisions, notes::restore,
+        notes::revisions, notes::suggestions, notes::restore,
         folders::tree, folders::list, folders::create, folders::delete,
         knowledge::list, knowledge::create, knowledge::get, knowledge::update, knowledge::delete,
         knowledge::revisions, knowledge::restore,
@@ -99,6 +99,7 @@ pub fn router(service: AppState) -> Router {
             get(notes::get).patch(notes::update).delete(notes::delete),
         )
         .route("/notes/{id}/revisions", get(notes::revisions))
+        .route("/notes/{id}/suggestions", get(notes::suggestions))
         .route("/notes/{id}/revisions/{rev}/restore", post(notes::restore))
         .route(
             "/folders",

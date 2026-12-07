@@ -153,6 +153,13 @@ export interface MergeSuggestion {
   reason: string
 }
 
+export interface NoteSuggestions {
+  based_on: number
+  tags: { tag: string; score: number; notes: number }[]
+  folder?: { path: string; score: number; notes: number } | null
+  links: { id: Id; title: string; path: string; similarity: number }[]
+}
+
 export interface Timing {
   name: string
   count: number
@@ -286,6 +293,7 @@ export const api = {
   ) => request<Note>('PATCH', `/notes/${enc(id)}`, p),
   deleteNote: (id: Id, version?: number) =>
     request<Note>('DELETE', `/notes/${enc(id)}`, undefined, { version }),
+  noteSuggestions: (id: Id) => request<NoteSuggestions>('GET', `/notes/${enc(id)}/suggestions`),
   noteRevisions: (id: Id) => request<Revision<Note>[]>('GET', `/notes/${enc(id)}/revisions`),
   restoreNote: (id: Id, rev: number, version?: number) =>
     request<Note>('POST', `/notes/${enc(id)}/revisions/${rev}/restore`, undefined, { version }),
