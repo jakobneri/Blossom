@@ -1,0 +1,168 @@
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+use crate::{EmbedError, Embedder, Kind};
+
+/// Erst nach dieser Zeit wird ein fehlgeschlagenes Laden erneut versucht.
+const RETRY_AFTER: Duration = Duration::from_secs(300);
+
+type Loader = Box<dyn Fn() -> Result<Box<dyn Embedder>, EmbedError> + Send + Sync>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelState {
+    Unloaded,
+    Loaded,
+    Failed(String),
+}
+
+struct Slot {
+    model: Option<Box<dyn Embedder>>,
+    last_used: Instant,
+    failed: Option<(Instant, String)>,
+}
+
+/// Lädt das Modell beim ersten Bedarf und entlädt es nach Leerlauf (Spec §6).
+/// Entladen passiert nicht von selbst: der Worker ruft [`EmbedModel::unload_if_idle`]
+/// zu [`EmbedModel::idle_deadline`] auf, ohne Polling.
+pub struct EmbedModel {
+    loader: Loader,
+    idle: Duration,
+    slot: Mutex<Slot>,
+}
+
+impl std::fmt::Debug for EmbedModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EmbedModel")
+            .field("idle", &self.idle)
+            .field("state", &self.state())
+            .finish()
+    }
+}
+
+impl EmbedModel {
+    pub fn new(
+        idle: Duration,
+        loader: impl Fn() -> Result<Box<dyn Embedder>, EmbedError> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            loader: Box::new(loader),
+            idle,
+            slot: Mutex::new(Slot {
+                model: None,
+                last_used: Instant::now(),
+                failed: None,
+            }),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Slot> {
+        self.slot.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Lädt bei Bedarf und berechnet die Vektoren. Ein Aufruf zur Zeit; das Modell nutzt
+    /// selbst mehrere Threads.
+    pub fn embed(&self, texts: &[&str], kind: Kind) -> Result<Vec<Vec<f32>>, EmbedError> {
+        let mut slot = self.lock();
+        if slot.model.is_none() {
+            if let Some((at, err)) = &slot.failed
+                && at.elapsed() < RETRY_AFTER
+            {
+                return Err(EmbedError::Unavailable(err.clone()));
+            }
+            let started = Instant::now();
+            match (self.loader)() {
+                Ok(m) => {
+                    tracing::info!(
+                        load_ms = started.elapsed().as_millis() as u64,
+                        "embedding model loaded"
+                    );
+                    slot.model = Some(m);
+                    slot.failed = None;
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "embedding model could not be loaded");
+                    slot.failed = Some((Instant::now(), e.to_string()));
+                    return Err(e);
+                }
+            }
+        }
+        slot.last_used = Instant::now();
+        let model = slot.model.as_mut().expect("loaded above");
+        model.embed(texts, kind)
+    }
+
+    /// Wann das Modell spätestens entladen werden soll (nur wenn geladen).
+    pub fn idle_deadline(&self) -> Option<Instant> {
+        let slot = self.lock();
+        slot.model.as_ref().map(|_| slot.last_used + self.idle)
+    }
+
+    /// Entlädt, wenn das Modell seit `idle` nicht benutzt wurde. `true` = entladen.
+    pub fn unload_if_idle(&self) -> bool {
+        let mut slot = self.lock();
+        if slot.model.is_some() && slot.last_used.elapsed() >= self.idle {
+            slot.model = None;
+            tracing::info!("embedding model unloaded after idle");
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn state(&self) -> ModelState {
+        let slot = self.lock();
+        match (&slot.model, &slot.failed) {
+            (Some(_), _) => ModelState::Loaded,
+            (None, Some((_, e))) => ModelState::Failed(e.clone()),
+            (None, None) => ModelState::Unloaded,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    };
+
+    use super::*;
+    use crate::HashEmbedder;
+
+    #[test]
+    fn lazy_load_and_idle_unload() {
+        let loads = Arc::new(AtomicU32::new(0));
+        let l = Arc::clone(&loads);
+        let m = EmbedModel::new(Duration::from_millis(20), move || {
+            l.fetch_add(1, Ordering::SeqCst);
+            Ok(Box::new(HashEmbedder))
+        });
+        assert_eq!(m.state(), ModelState::Unloaded);
+        assert!(m.idle_deadline().is_none());
+        m.embed(&["a"], Kind::Query).unwrap();
+        m.embed(&["b"], Kind::Query).unwrap();
+        assert_eq!(loads.load(Ordering::SeqCst), 1);
+        assert!(!m.unload_if_idle());
+        std::thread::sleep(Duration::from_millis(25));
+        assert!(m.unload_if_idle());
+        assert_eq!(m.state(), ModelState::Unloaded);
+        m.embed(&["c"], Kind::Query).unwrap();
+        assert_eq!(loads.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn failed_load_backs_off() {
+        let loads = Arc::new(AtomicU32::new(0));
+        let l = Arc::clone(&loads);
+        let m = EmbedModel::new(Duration::from_secs(1), move || {
+            l.fetch_add(1, Ordering::SeqCst);
+            Err(EmbedError::Unavailable("no model".into()))
+        });
+        assert!(m.embed(&["a"], Kind::Query).is_err());
+        assert!(m.embed(&["a"], Kind::Query).is_err());
+        assert_eq!(loads.load(Ordering::SeqCst), 1);
+        assert!(matches!(m.state(), ModelState::Failed(_)));
+    }
+}

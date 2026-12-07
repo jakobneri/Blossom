@@ -13,7 +13,7 @@ mod time;
 pub use actor::{Actor, Scope};
 pub use entity::{
     DEFAULT_ENTITY_TYPE, Edge, EdgeOrigin, Entity, EntityRef, MAX_ENTITIES, NodeKind, REL_LINKS_TO,
-    REL_MENTIONS, normalize_entity_name, normalize_entity_type, validate_entity_name,
+    REL_MENTIONS, REL_SIMILAR, normalize_entity_name, normalize_entity_type, validate_entity_name,
     validate_relation,
 };
 pub use error::ValidationError;

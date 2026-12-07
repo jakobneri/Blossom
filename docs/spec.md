@@ -76,7 +76,7 @@ Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebi
 |---|---|
 | `blossom-domain` | Typen, IDs (UUIDv7), Validierung, Fehler. Kein I/O |
 | `blossom-store` | SQLite-Zugriff (`rusqlite`, SQLite eingebettet), Migrationen, FTS5, `VectorStore`-Trait + `sqlite-vec`-Impl |
-| `blossom-embed` | `Embedder`-Trait, ONNX-Impl (`ort`/`fastembed`), Modell-Lifecycle |
+| `blossom-embed` | `Embedder`-Trait, ONNX-Impl (`ort`, Runtime zur Laufzeit geladen, ADR 0004), Modell-Lifecycle |
 | `blossom-llm` | Optional (Cargo-Feature `llm`): `LlmProvider`-Trait, Claude/Gemini-Impl, Budget, Cache |
 | `blossom-service` | Use-Cases, Autorisierung, Audit |
 | `blossom-auth` | OAuth 2.1 AS (DCR, CIMD, PKCE S256, Refresh-Rotation), Google OIDC, Sessions, Tokens |
@@ -258,7 +258,7 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 ## 16. Betrieb
 
 - **Build:** GitHub Actions, Release-Binaries für `x86_64-unknown-linux-gnu` und `aarch64-unknown-linux-gnu` (`cargo-zigbuild`), Web-Build mit Node in CI, Artefakt = ein Binary.
-- **Deployment:** systemd-Unit (`blossomd.service`), Config in `/etc/blossom/config.toml`, Daten in `/var/lib/blossom/`. Kein Docker nötig. Update = Binary tauschen + Neustart, Migrationen laufen beim Start.
+- **Deployment:** systemd-Unit (`blossomd.service`), Config in `/etc/blossom/config.toml`, Daten in `/var/lib/blossom/`. Kein Docker nötig. Update = Binary tauschen + Neustart, Migrationen laufen beim Start. Embedding-Modell und ONNX Runtime einmalig per `deploy/embed/fetch-model.sh` nach `embed.model_dir` (ADR 0004); ohne Modell nur Volltextsuche.
 - **Erreichbarkeit:** Cloudflare Tunnel (Referenz: bestehender Tunnel, neuer Hostname → `http://127.0.0.1:8081`) oder eigener Reverse-Proxy (z. B. Caddy) mit TLS. `blossomd` selbst lauscht nur lokal.
 - **Backup:** Nachts SQLite-Snapshot (`VACUUM INTO`) → `restic backup` auf Synology (SFTP oder restic REST-Server), Aufbewahrung 7 täglich, 4 wöchentlich, 12 monatlich. Optional zweites restic-Repo via rclone auf Google Drive. Synology spiegelt selbst aufs externe NAS. Restore-Test monatlich per Skript.
 - **Monitoring:** `/health`, strukturierte Logs (`tracing`, journald), optional Uptime-Check.

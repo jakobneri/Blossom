@@ -3,10 +3,14 @@
 mod cli;
 mod config;
 
-use std::{sync::Arc, time::Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use anyhow::Context;
-use blossom_service::{Service, Store};
+use blossom_embed::{EmbedModel, Embedder, OnnxConfig, OnnxEmbedder};
+use blossom_service::{Service, SimilarSettings, Store};
 use cli::{Args, Command};
 use config::Config;
 use tokio::net::TcpListener;
@@ -44,13 +48,34 @@ fn main() -> anyhow::Result<()> {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(config.server.worker_threads)
         .enable_io()
+        .enable_time()
         .build()
         .context("building tokio runtime")?
         .block_on(run(config, started))
 }
 
 async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
-    let service = Arc::new(open_service(&config)?);
+    let notify = Arc::new(tokio::sync::Notify::new());
+    let mut service = open_service(&config)?;
+    if let Some(model) = embed_model(&config) {
+        service = service
+            .with_embedder(
+                model,
+                SimilarSettings {
+                    k: config.embed.similar_k,
+                    threshold: config.embed.similar_threshold,
+                },
+            )
+            .with_change_hook({
+                let notify = Arc::clone(&notify);
+                move || notify.notify_one()
+            });
+    }
+    let service = Arc::new(service);
+    if service.embed_model().is_some() {
+        notify.notify_one(); // Bestand ohne Vektoren abarbeiten
+        tokio::spawn(embed_worker(Arc::clone(&service), Arc::clone(&notify)));
+    }
     service.ensure_owner(&owner_email(&config))?;
     let indexed = service.reindex_missing()?;
     if indexed > 0 {
@@ -199,6 +224,65 @@ fn harden_config(config: &Config) -> anyhow::Result<blossom_api::harden::HardenC
             .as_deref()
             .is_some_and(|u| u.starts_with("https://")),
     })
+}
+
+/// Embedding-Modell aus der Config; geladen wird erst beim ersten Bedarf.
+fn embed_model(config: &Config) -> Option<Arc<EmbedModel>> {
+    let Some(model_dir) = config.embed.model_dir.clone() else {
+        tracing::info!("embeddings disabled (embed.model_dir not set): full-text search only");
+        return None;
+    };
+    let onnx = OnnxConfig {
+        runtime_lib: config
+            .embed
+            .onnxruntime
+            .clone()
+            .unwrap_or_else(|| model_dir.join("libonnxruntime.so")),
+        model_dir,
+        threads: config.embed.threads,
+        max_tokens: 512,
+    };
+    tracing::info!(model = %config.embed.model, dir = %onnx.model_dir.display(), "embeddings enabled (lazy)");
+    Some(Arc::new(EmbedModel::new(
+        Duration::from_secs(config.embed.unload_after_idle_secs),
+        move || Ok(Box::new(OnnxEmbedder::load(&onnx)?) as Box<dyn Embedder>),
+    )))
+}
+
+/// Ereignisgesteuert (kein Polling): wacht bei Änderungen auf, rechnet fehlende Vektoren
+/// in Batches und entlädt das Modell zur Leerlauf-Frist.
+async fn embed_worker(service: Arc<Service>, notify: Arc<tokio::sync::Notify>) {
+    loop {
+        loop {
+            let svc = Arc::clone(&service);
+            match tokio::task::spawn_blocking(move || svc.embed_pending()).await {
+                Ok(Ok(0)) => break,
+                Ok(Ok(n)) => tracing::debug!(chunks = n, "embedded"),
+                Ok(Err(e)) => {
+                    tracing::warn!(error = %e, "embedding paused until next change");
+                    break;
+                }
+                Err(e) => {
+                    tracing::error!(error = %e, "embedding task failed");
+                    break;
+                }
+            }
+        }
+        let deadline = service.embed_model().and_then(|m| m.idle_deadline());
+        match deadline {
+            Some(d) => {
+                tokio::select! {
+                    () = notify.notified() => {}
+                    () = tokio::time::sleep_until(d.into()) => {
+                        if let Some(m) = service.embed_model() {
+                            m.unload_if_idle();
+                        }
+                    }
+                }
+            }
+            None => notify.notified().await,
+        }
+    }
 }
 
 fn open_service(config: &Config) -> anyhow::Result<Service> {

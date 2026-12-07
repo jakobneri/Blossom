@@ -105,6 +105,7 @@ pub struct Edge {
 /// Kantentypen mit fester Bedeutung (Spec §8).
 pub const REL_MENTIONS: &str = "mentions";
 pub const REL_LINKS_TO: &str = "links_to";
+pub const REL_SIMILAR: &str = "similar";
 
 /// Für Entity-Resolution ohne LLM: klein, Leerraum zusammengefasst.
 pub fn normalize_entity_name(name: &str) -> String {

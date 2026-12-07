@@ -20,6 +20,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "oauth_server",
         include_str!("../migrations/0004_oauth_server.sql"),
     ),
+    (
+        "chunk_vec",
+        include_str!("../migrations/0005_chunk_vec.sql"),
+    ),
 ];
 
 /// Schema-Version, die dieses Binary erwartet.

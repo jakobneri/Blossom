@@ -1,1 +1,119 @@
 //! Embedder-Trait, ONNX-Implementierung, Modell-Lifecycle (lazy laden, nach Leerlauf entladen).
+//!
+//! Vektoren sind L2-normiert (Länge 1) und werden für die Datenbank auf int8 quantisiert
+//! ([`quantize`]). Die ONNX Runtime wird zur Laufzeit aus einer Bibliothek geladen
+//! (`libonnxruntime.so`), nicht gelinkt: das Binary bleibt klein und baut überall (ADR 0004).
+
+mod model;
+mod onnx;
+
+use std::fmt;
+
+pub use model::{EmbedModel, ModelState};
+pub use onnx::{OnnxConfig, OnnxEmbedder};
+
+/// Dimension der Vektoren (multilingual-e5-small).
+pub const DIM: usize = 384;
+
+/// e5-Modelle unterscheiden Suchanfragen und Dokumente über ein Präfix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Query,
+    Passage,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum EmbedError {
+    #[error("embedding model unavailable: {0}")]
+    Unavailable(String),
+    #[error("embedding failed: {0}")]
+    Inference(String),
+}
+
+/// Berechnet normierte Vektoren. Implementierungen sind synchron und CPU-gebunden;
+/// Aufrufer aus async-Code nutzen `spawn_blocking`.
+pub trait Embedder: Send {
+    fn embed(&mut self, texts: &[&str], kind: Kind) -> Result<Vec<Vec<f32>>, EmbedError>;
+}
+
+impl fmt::Debug for dyn Embedder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Embedder")
+    }
+}
+
+/// Normierter f32-Vektor → int8 (×127). Verliert kaum Genauigkeit, braucht ein Viertel
+/// des Platzes.
+pub fn quantize(v: &[f32]) -> Vec<i8> {
+    v.iter()
+        .map(|x| (x * 127.0).round().clamp(-127.0, 127.0) as i8)
+        .collect()
+}
+
+/// Kosinus-Ähnlichkeit aus der L2-Distanz zweier quantisierter, normierter Vektoren.
+pub fn similarity_from_l2(distance: f64) -> f64 {
+    1.0 - distance * distance / (2.0 * 127.0 * 127.0)
+}
+
+pub(crate) fn normalize(v: &mut [f32]) {
+    let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if norm > 0.0 {
+        v.iter_mut().for_each(|x| *x /= norm);
+    }
+}
+
+/// Deterministischer Ersatz für Tests: Wörter werden auf Dimensionen gehasht (Bag of
+/// Words). Ähnliche Texte bekommen ähnliche Vektoren, ohne Modell.
+#[derive(Debug, Default)]
+pub struct HashEmbedder;
+
+impl Embedder for HashEmbedder {
+    fn embed(&mut self, texts: &[&str], _kind: Kind) -> Result<Vec<Vec<f32>>, EmbedError> {
+        Ok(texts
+            .iter()
+            .map(|t| {
+                let mut v = vec![0f32; DIM];
+                for w in t
+                    .split(|c: char| !c.is_alphanumeric())
+                    .filter(|w| w.len() > 2)
+                {
+                    let h = w
+                        .to_lowercase()
+                        .bytes()
+                        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+                            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+                        });
+                    v[(h % DIM as u64) as usize] += 1.0;
+                }
+                normalize(&mut v);
+                v
+            })
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quantized_l2_maps_to_cosine() {
+        let mut e = HashEmbedder;
+        let v = e
+            .embed(
+                &["tomaten basilikum garten", "tomaten garten"],
+                Kind::Passage,
+            )
+            .unwrap();
+        let cos: f32 = v[0].iter().zip(&v[1]).map(|(a, b)| a * b).sum();
+        let (a, b) = (quantize(&v[0]), quantize(&v[1]));
+        let d = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| f64::from(i16::from(*x) - i16::from(*y)).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        assert!((similarity_from_l2(d) - f64::from(cos)).abs() < 0.02);
+        assert!(similarity_from_l2(0.0) > 0.999);
+    }
+}

@@ -48,7 +48,7 @@ impl Service {
             version: 1,
         };
         k.validate()?;
-        self.store.write(|repo| {
+        self.notify(self.store.write(|repo| {
             if let Some(existing) = repo.get_knowledge(actor.owner_id, k.id)? {
                 return Ok(existing);
             }
@@ -72,7 +72,7 @@ impl Service {
             index_knowledge(repo, actor.owner_id, &k)?;
             set_mentions(repo, actor, NodeKind::Knowledge, k.id, &input.entities, ts)?;
             Ok(k)
-        })
+        }))
     }
 
     pub fn get_knowledge(&self, actor: &Actor, id: Id) -> Result<Knowledge> {
@@ -206,7 +206,7 @@ impl Service {
         action: &str,
         change: impl FnOnce(&Repo<'_>, &mut Knowledge) -> Result<()>,
     ) -> Result<Knowledge> {
-        self.store.write(|repo| {
+        self.notify(self.store.write(|repo| {
             let mut k = repo
                 .get_knowledge(actor.owner_id, id)?
                 .ok_or(Error::NotFound)?;
@@ -233,6 +233,6 @@ impl Service {
                 ts,
             )?;
             Ok(k)
-        })
+        }))
     }
 }

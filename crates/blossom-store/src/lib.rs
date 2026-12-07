@@ -13,7 +13,7 @@ use rusqlite::Connection;
 pub use migrate::SCHEMA_VERSION;
 pub use repo::{
     AuditRow, ChunkHit, ClientRow, CodeRow, EntityKind, KnowledgeFilter, NewToken, NoteFilter,
-    OAuthClientRow, Repo, RevisionRow, SessionRow, TokenRow, UserRow,
+    OAuthClientRow, PendingChunk, Repo, RevisionRow, SessionRow, TokenRow, UserRow, VecHit,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -49,6 +49,29 @@ impl StoreError {
     }
 }
 
+/// Registriert `sqlite-vec` für alle danach geöffneten Verbindungen (einmal pro Prozess).
+fn register_sqlite_vec() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: sqlite3_vec_init hat die Signatur eines SQLite-Extension-Einstiegspunkts
+        // (sqlite3_loadext_entry); sqlite-vec ist gegen dieselbe, eingebettete SQLite gebaut.
+        // auto_extension wird vor dem Öffnen jeder Verbindung einmalig gesetzt.
+        #[allow(unsafe_code)]
+        unsafe {
+            rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute::<
+                *const (),
+                unsafe extern "C" fn(
+                    *mut rusqlite::ffi::sqlite3,
+                    *mut *mut std::os::raw::c_char,
+                    *const rusqlite::ffi::sqlite3_api_routines,
+                ) -> std::os::raw::c_int,
+            >(
+                sqlite_vec::sqlite3_vec_init as *const (),
+            )));
+        }
+    });
+}
+
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 /// Zugriff auf die SQLite-Datei. Eine Verbindung genügt für einen Nutzer;
@@ -61,6 +84,7 @@ pub struct Store {
 impl Store {
     /// Öffnet (oder erzeugt) die Datenbank und bringt das Schema auf den neuesten Stand.
     pub fn open(path: &Path) -> Result<Self> {
+        register_sqlite_vec();
         let conn = Connection::open(path)?;
         // WAL: Leser blockieren Schreiber nicht; NORMAL ist im WAL-Modus crash-sicher.
         conn.pragma_update(None, "journal_mode", "WAL")?;
@@ -70,6 +94,7 @@ impl Store {
 
     /// Flüchtige Datenbank für Tests.
     pub fn open_in_memory() -> Result<Self> {
+        register_sqlite_vec();
         Self::init(Connection::open_in_memory()?)
     }
 

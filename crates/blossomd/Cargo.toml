@@ -12,10 +12,11 @@ anyhow.workspace = true
 axum.workspace = true
 blossom-api.workspace = true
 blossom-auth.workspace = true
+blossom-embed.workspace = true
 blossom-mcp.workspace = true
 blossom-service.workspace = true
 serde.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

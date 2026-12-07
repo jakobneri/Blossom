@@ -53,7 +53,7 @@ impl Service {
         let wanted = NotePath::resolve(input.path.as_deref(), &title)?;
         let ts = now();
 
-        self.store.write(|repo| {
+        self.notify(self.store.write(|repo| {
             if let Some(id) = input.id
                 && let Some(existing) = repo.get_note(actor.owner_id, id)?
             {
@@ -90,7 +90,7 @@ impl Service {
             set_mentions(repo, actor, NodeKind::Note, note.id, &input.entities, ts)?;
             add_note_links(repo, actor, note.id, &input.links, ts)?;
             Ok(note)
-        })
+        }))
     }
 
     /// Liefert auch gelöschte Notizen (mit `deleted_at`), damit Undo möglich ist.
@@ -253,7 +253,7 @@ impl Service {
         action: &str,
         change: impl FnOnce(&Repo<'_>, &mut Note) -> Result<()>,
     ) -> Result<Note> {
-        self.store.write(|repo| {
+        self.notify(self.store.write(|repo| {
             let mut note = repo.get_note(actor.owner_id, id)?.ok_or(Error::NotFound)?;
             check_version(expected, note.version)?;
             let before = note.clone();
@@ -277,7 +277,7 @@ impl Service {
                 ts,
             )?;
             Ok(note)
-        })
+        }))
     }
 }
 

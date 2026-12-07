@@ -14,12 +14,17 @@ blossom-domain = { path = "crates/blossom-domain" }
 blossom-store = { path = "crates/blossom-store" }
 blossom-service = { path = "crates/blossom-service" }
 blossom-auth = { path = "crates/blossom-auth" }
+blossom-embed = { path = "crates/blossom-embed" }
 blossom-mcp = { path = "crates/blossom-mcp" }
 blossom-api = { path = "crates/blossom-api" }
 anyhow = "1"
-# bundled: SQLite (inkl. FTS5) wird mitkompiliert, keine System-Bibliothek nötig.
 rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "schemars", "transport-streamable-http-server"] }
+# bundled: SQLite (inkl. FTS5) wird mitkompiliert, keine System-Bibliothek nötig.
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
+# ONNX Runtime wird zur Laufzeit geladen (embed.onnxruntime), nicht gelinkt: ADR 0004.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "std", "api-24"] }
+sqlite-vec = "=0.1.7"
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query", "form"] }
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 getrandom = "0.4"
