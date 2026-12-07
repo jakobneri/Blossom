@@ -13,6 +13,7 @@ Dieses Runbook liegt im Repo unter `deploy/ops/CLAUDE.md` und kommt mit jedem `g
 | Config | `/etc/blossom/config.toml` |
 | Secrets | `/etc/blossom/secrets.toml` (0600, Besitzer `blossom`) |
 | Daten | `/var/lib/blossom/blossom.db` |
+| Nächtliche Snapshots | `/var/lib/blossom/snapshots/` (Timer `blossom-backup.timer`, 03:30) |
 | Snapshots vor Deploys | `/var/lib/blossom/deploy-backups/pre-*.db` (die letzten 5) |
 | Dienst | `blossomd.service`, Logs: `journalctl -u blossomd` |
 | Öffentlich | `https://blossom.nerifeige.de` über Cloudflare Tunnel |
@@ -22,6 +23,7 @@ Dieses Runbook liegt im Repo unter `deploy/ops/CLAUDE.md` und kommt mit jedem `g
 - **„deploy main“ / „deploy &lt;tag&gt;“**: `~/src/Blossom/deploy/update.sh <ref>`. Das Skript holt den Stand, baut, macht einen Snapshot mit dem alten Binary, tauscht, startet neu, prüft `/health` und rollt bei Fehler automatisch zurück. Danach `git -C ~/src/Blossom log --oneline -1` und prüfen, ob sich `deploy/` geändert hat (systemd-Unit, Config-Vorlage): Unterschiede zur installierten Fassung zeigen und nur nach Rückfrage übernehmen.
 - **„status“**: `~/src/Blossom/deploy/update.sh --status`, dazu `systemctl status blossomd --no-pager` und RSS aus `/health`.
 - **„rollback“**: `~/src/Blossom/deploy/update.sh --rollback`. Achtung: setzt auch die Datenbank auf den letzten Snapshot zurück; Änderungen seit dem Deploy gehen verloren. Vorher bestätigen lassen.
+- **„backup“**: `systemctl list-timers blossom-backup.timer --no-pager`, `journalctl -u blossom-backup -n 30 --no-pager`, `ls -lh /var/lib/blossom/snapshots`. Ändert sich `deploy/backup/` im Repo, die installierten Dateien (`/usr/local/lib/blossom/blossom-backup.sh`, Units) nach Rückfrage aktualisieren.
 - **„logs“**: `journalctl -u blossomd -b -n 100 --no-pager`.
 - **„token &lt;Name&gt;“**: `sudo -u blossom blossomd --config /etc/blossom/config.toml token create --name "<Name>"` (Optionen siehe `blossomd --help`). Token nur einmal ausgeben, nirgends speichern.
 
