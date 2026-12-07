@@ -10,6 +10,7 @@ mod folders;
 mod health;
 mod knowledge;
 mod notes;
+mod tokens;
 mod users;
 
 pub use audit::AuditEntry;
@@ -20,6 +21,7 @@ pub use folders::{FolderEntry, FolderListing};
 pub use health::{DatabaseHealth, EmbedModelState, HealthReport, HealthStatus};
 pub use knowledge::KnowledgeQuery;
 pub use notes::{NoteQuery, Revision};
+pub use tokens::{Client, ClientKind};
 
 use std::time::Instant;
 

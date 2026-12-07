@@ -10,9 +10,12 @@ publish = false
 [dependencies]
 blossom-domain.workspace = true
 blossom-store.workspace = true
+getrandom.workspace = true
 serde.workspace = true
+sha2.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+utoipa.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

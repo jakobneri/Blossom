@@ -11,7 +11,10 @@ use std::{
 use rusqlite::Connection;
 
 pub use migrate::SCHEMA_VERSION;
-pub use repo::{AuditRow, EntityKind, KnowledgeFilter, NoteFilter, Repo, RevisionRow, UserRow};
+pub use repo::{
+    AuditRow, ClientRow, EntityKind, KnowledgeFilter, NewToken, NoteFilter, Repo, RevisionRow,
+    TokenRow, UserRow,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {

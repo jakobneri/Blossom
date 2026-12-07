@@ -1,0 +1,311 @@
+use std::sync::Arc;
+
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Method, Request, StatusCode, header},
+};
+use blossom_service::{ClientKind, Service, Store, domain::Scope};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+struct App {
+    router: Router,
+    admin: String,
+    reader: String,
+}
+
+fn app() -> App {
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let (_, admin) = svc
+        .create_api_token(owner, "test admin", ClientKind::Web, &[Scope::Admin])
+        .unwrap();
+    let (_, reader) = svc
+        .create_api_token(
+            owner,
+            "reader",
+            ClientKind::Agent,
+            &[Scope::NotesRead, Scope::KnowledgeRead],
+        )
+        .unwrap();
+    App {
+        router: blossom_api::router(Arc::new(svc)),
+        admin,
+        reader,
+    }
+}
+
+impl App {
+    async fn call(
+        &self,
+        method: Method,
+        uri: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut req = Request::builder().method(method).uri(uri);
+        if let Some(t) = token {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        }
+        let req = match body {
+            Some(b) => req
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        let res = self.router.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = to_bytes(res.into_body(), 4 * 1024 * 1024).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn admin(&self, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        self.call(method, uri, Some(&self.admin.clone()), body)
+            .await
+    }
+}
+
+#[tokio::test]
+async fn health_and_openapi_are_public() {
+    let app = app();
+    for path in ["/health", "/api/v1/health"] {
+        let (status, json) = app.call(Method::GET, path, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(json["status"], "ok");
+        assert_eq!(json["database"]["ok"], true);
+    }
+    let (status, doc) = app
+        .call(Method::GET, "/api/v1/openapi.json", None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(doc["paths"]["/notes/{id}"]["patch"].is_object());
+    assert!(doc["components"]["securitySchemes"]["bearer"].is_object());
+    assert!(doc["components"]["schemas"]["Note"].is_object());
+}
+
+#[tokio::test]
+async fn auth_is_required() {
+    let app = app();
+    let res = app
+        .router
+        .clone()
+        .oneshot(Request::get("/api/v1/notes").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(res.headers()[header::WWW_AUTHENTICATE], "Bearer");
+    let (status, json) = app
+        .call(Method::GET, "/api/v1/notes", Some("bls_wrong"), None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(json["error"], "unauthorized");
+}
+
+#[tokio::test]
+async fn note_lifecycle() {
+    let app = app();
+    let (status, note) = app
+        .admin(
+            Method::POST,
+            "/api/v1/notes",
+            Some(json!({"title": "Idee", "body_md": "Hallo", "tags": ["Rust"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(note["path"], "Inbox/Idee.md");
+    assert_eq!(note["source"], "web");
+    let id = note["id"].as_str().unwrap().to_owned();
+
+    let (status, got) = app
+        .admin(Method::GET, &format!("/api/v1/notes/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(got["tags"], json!(["rust"]));
+
+    let (status, got) = app
+        .admin(
+            Method::GET,
+            "/api/v1/notes/by-path?path=Inbox%2FIdee.md",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (status, got["id"].as_str()),
+        (StatusCode::OK, Some(id.as_str()))
+    );
+
+    let uri = format!("/api/v1/notes/{id}");
+    let (status, upd) = app
+        .admin(
+            Method::PATCH,
+            &uri,
+            Some(json!({"version": 1, "path": "Projekte/Idee.md"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(upd["version"], 2);
+
+    let (status, err) = app
+        .admin(
+            Method::PATCH,
+            &uri,
+            Some(json!({"version": 1, "title": "alt"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(err["current_version"], 2);
+
+    let (status, err) = app
+        .admin(Method::PATCH, &uri, Some(json!({"bogus": 1})))
+        .await;
+    assert!(status.is_client_error(), "{err}");
+
+    let (status, _) = app
+        .admin(Method::DELETE, &format!("{uri}?version=2"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, list) = app.admin(Method::GET, "/api/v1/notes", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 0);
+
+    let (_, revs) = app
+        .admin(Method::GET, &format!("{uri}/revisions"), None)
+        .await;
+    assert_eq!(revs.as_array().unwrap().len(), 3);
+    let (status, restored) = app
+        .admin(
+            Method::POST,
+            &format!("{uri}/revisions/2/restore?version=3"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(restored["path"], "Projekte/Idee.md");
+    assert!(restored["deleted_at"].is_null());
+
+    let (status, _) = app
+        .admin(Method::GET, "/api/v1/notes/not-a-uuid", None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn folders_and_validation() {
+    let app = app();
+    app.admin(
+        Method::POST,
+        "/api/v1/notes",
+        Some(json!({"title": "a", "path": "P/Q/"})),
+    )
+    .await;
+    let (status, _) = app
+        .admin(
+            Method::POST,
+            "/api/v1/folders",
+            Some(json!({"path": "Leer"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, tree) = app.admin(Method::GET, "/api/v1/folders", None).await;
+    let paths: Vec<_> = tree
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["Leer", "P", "P/Q"]);
+    let (_, listing) = app
+        .admin(Method::GET, "/api/v1/folders/list?path=P", None)
+        .await;
+    assert_eq!(listing["folders"][0]["path"], "P/Q");
+    let (status, _) = app
+        .admin(Method::DELETE, "/api/v1/folders?path=P", None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = app
+        .admin(Method::DELETE, "/api/v1/folders?path=Leer", None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, err) = app
+        .admin(
+            Method::POST,
+            "/api/v1/notes",
+            Some(json!({"title": "x", "path": "../etc/passwd"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["error"], "invalid");
+}
+
+#[tokio::test]
+async fn knowledge_and_scopes() {
+    let app = app();
+    let (status, k) = app
+        .admin(
+            Method::POST,
+            "/api/v1/knowledge",
+            Some(json!({"content": "Jakob nutzt einen Pi 5", "kind": "fact"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let uri = format!("/api/v1/knowledge/{}", k["id"].as_str().unwrap());
+    let (status, k) = app
+        .admin(
+            Method::PATCH,
+            &uri,
+            Some(json!({"version": 1, "scope": "setup"})),
+        )
+        .await;
+    assert_eq!(
+        (status, k["scope"].as_str()),
+        (StatusCode::OK, Some("setup"))
+    );
+
+    let reader = app.reader.clone();
+    let (status, _) = app.call(Method::GET, &uri, Some(&reader), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, err) = app
+        .call(
+            Method::POST,
+            "/api/v1/knowledge",
+            Some(&reader),
+            Some(json!({"content": "x"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(err["error"], "forbidden");
+    let (status, _) = app
+        .call(Method::GET, "/api/v1/audit", Some(&reader), None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, audit) = app.admin(Method::GET, "/api/v1/audit?limit=2", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(audit[0]["action"], "knowledge.update");
+
+    let (_, clients) = app.admin(Method::GET, "/api/v1/clients", None).await;
+    let reader_id = clients
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "reader")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, _) = app
+        .admin(
+            Method::DELETE,
+            &format!("/api/v1/clients/{reader_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = app.call(Method::GET, &uri, Some(&reader), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

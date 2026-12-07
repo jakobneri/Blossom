@@ -5,6 +5,8 @@ use blossom_store::StoreError;
 pub enum Error {
     #[error("not found")]
     NotFound,
+    #[error("missing or invalid credentials")]
+    Unauthorized,
     /// Versionskonflikt oder belegter Pfad. `current_version` hilft dem Client beim Neuladen.
     #[error("conflict: {message}")]
     Conflict {
@@ -34,6 +36,11 @@ impl Error {
             message: message.into(),
             current_version,
         }
+    }
+
+    /// Für Aufrufer außerhalb des Service (z. B. abgebrochene Tasks).
+    pub fn internal_task(message: impl std::fmt::Display) -> Self {
+        Self::internal(message)
     }
 
     pub(crate) fn internal(message: impl std::fmt::Display) -> Self {

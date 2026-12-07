@@ -55,6 +55,42 @@ pub struct UserRow {
     pub role: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct ClientRow {
+    pub id: Id,
+    pub name: String,
+    pub kind: String,
+    pub scopes: String,
+    pub oauth_client_id: Option<String>,
+    pub created_at: Timestamp,
+    pub last_seen: Option<Timestamp>,
+}
+
+/// Gültigkeit wird vom Aufrufer geprüft (Ablauf, Widerruf, Art).
+#[derive(Debug, Clone)]
+pub struct TokenRow {
+    pub owner_id: Id,
+    pub oauth_client_id: String,
+    pub kind: String,
+    pub scopes: String,
+    pub family_id: Id,
+    pub expires_at: Timestamp,
+    pub revoked_at: Option<Timestamp>,
+    pub client: Option<ClientRow>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewToken<'a> {
+    pub hash: &'a [u8],
+    pub owner_id: Id,
+    pub oauth_client_id: &'a str,
+    pub kind: &'a str,
+    pub scopes: &'a str,
+    pub family_id: Id,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct NoteFilter {
     /// Nur Notizen in diesem Ordner (mit `recursive` auch in Unterordnern).
@@ -97,6 +133,18 @@ fn blob(id: &Id) -> &[u8] {
 
 fn opt_blob(id: &Option<Id>) -> Option<&[u8]> {
     id.as_ref().map(|i| &i.as_bytes()[..])
+}
+
+fn client_from_row(r: &Row<'_>) -> rusqlite::Result<ClientRow> {
+    Ok(ClientRow {
+        id: id_at(r, 0)?,
+        name: r.get(1)?,
+        kind: r.get(2)?,
+        scopes: r.get(3)?,
+        oauth_client_id: r.get(4)?,
+        created_at: r.get(5)?,
+        last_seen: r.get(6)?,
+    })
 }
 
 const NOTE_COLS: &str =
@@ -181,6 +229,147 @@ impl Repo<'_> {
             params![blob(&id), email, role, now],
         )?;
         Ok(())
+    }
+
+    // ---- client / oauth -----------------------------------------------------
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_oauth_client(
+        &self,
+        client_id: &str,
+        owner: Option<Id>,
+        registration: &str,
+        name: &str,
+        redirect_uris: &str,
+        metadata: &str,
+        now: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO oauth_client (client_id, owner_id, registration, name, redirect_uris, metadata, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![client_id, opt_blob(&owner), registration, name, redirect_uris, metadata, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn insert_client(&self, owner: Id, c: &ClientRow) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO client (id, owner_id, name, kind, scopes, created_at, last_seen, oauth_client_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                blob(&c.id),
+                blob(&owner),
+                c.name,
+                c.kind,
+                c.scopes,
+                c.created_at,
+                c.last_seen,
+                c.oauth_client_id
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_clients(&self, owner: Id) -> Result<Vec<ClientRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, kind, scopes, oauth_client_id, created_at, last_seen
+             FROM client WHERE owner_id = ?1 ORDER BY created_at",
+        )?;
+        let rows = stmt.query_map([blob(&owner)], client_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn get_client(&self, owner: Id, id: Id) -> Result<Option<ClientRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, name, kind, scopes, oauth_client_id, created_at, last_seen
+                 FROM client WHERE owner_id = ?1 AND id = ?2",
+                params![blob(&owner), blob(&id)],
+                client_from_row,
+            )
+            .optional()?)
+    }
+
+    /// Setzt `last_seen`, aber höchstens einmal pro `min_interval` ms (spart Schreibzugriffe).
+    pub fn touch_client(&self, id: Id, now: Timestamp, min_interval: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE client SET last_seen = ?2
+             WHERE id = ?1 AND (last_seen IS NULL OR last_seen < ?3)",
+            params![blob(&id), now, now - min_interval],
+        )?;
+        Ok(())
+    }
+
+    pub fn insert_token(&self, t: &NewToken<'_>) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO oauth_token (token_hash, owner_id, client_id, kind, scopes, family_id, created_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                t.hash,
+                blob(&t.owner_id),
+                t.oauth_client_id,
+                t.kind,
+                t.scopes,
+                blob(&t.family_id),
+                t.created_at,
+                t.expires_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn token_by_hash(&self, hash: &[u8]) -> Result<Option<TokenRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT t.owner_id, t.client_id, t.kind, t.scopes, t.family_id, t.expires_at,
+                        t.revoked_at,
+                        c.id, c.name, c.kind, c.scopes, c.oauth_client_id, c.created_at, c.last_seen
+                 FROM oauth_token t
+                 LEFT JOIN client c ON c.owner_id = t.owner_id AND c.oauth_client_id = t.client_id
+                 WHERE t.token_hash = ?1",
+                [hash],
+                |r| {
+                    let client = match r.get::<_, Option<Vec<u8>>>(7)? {
+                        Some(_) => Some(ClientRow {
+                            id: id_at(r, 7)?,
+                            name: r.get(8)?,
+                            kind: r.get(9)?,
+                            scopes: r.get(10)?,
+                            oauth_client_id: r.get(11)?,
+                            created_at: r.get(12)?,
+                            last_seen: r.get(13)?,
+                        }),
+                        None => None,
+                    };
+                    Ok(TokenRow {
+                        owner_id: id_at(r, 0)?,
+                        oauth_client_id: r.get(1)?,
+                        kind: r.get(2)?,
+                        scopes: r.get(3)?,
+                        family_id: id_at(r, 4)?,
+                        expires_at: r.get(5)?,
+                        revoked_at: r.get(6)?,
+                        client,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Widerruft alle noch gültigen Tokens eines OAuth-Clients für diesen Nutzer.
+    pub fn revoke_client_tokens(
+        &self,
+        owner: Id,
+        oauth_client_id: &str,
+        now: Timestamp,
+    ) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE oauth_token SET revoked_at = ?3
+             WHERE owner_id = ?1 AND client_id = ?2 AND revoked_at IS NULL",
+            params![blob(&owner), oauth_client_id, now],
+        )?)
     }
 
     // ---- note ---------------------------------------------------------------

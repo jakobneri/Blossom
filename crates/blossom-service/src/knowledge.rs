@@ -8,7 +8,8 @@ use crate::{
     Error, Result, Revision, Service, audit::record, clamp_limit, error::check_version, require,
 };
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct KnowledgeQuery {
     pub kind: Option<KnowledgeKind>,
     pub scope: Option<String>,

@@ -6,7 +6,13 @@ use rusqlite::Connection;
 
 use crate::{Result, StoreError};
 
-const MIGRATIONS: &[(&str, &str)] = &[("init", include_str!("../migrations/0001_init.sql"))];
+const MIGRATIONS: &[(&str, &str)] = &[
+    ("init", include_str!("../migrations/0001_init.sql")),
+    (
+        "client_oauth_link",
+        include_str!("../migrations/0002_client_oauth_link.sql"),
+    ),
+];
 
 /// Schema-Version, die dieses Binary erwartet.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
