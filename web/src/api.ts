@@ -153,6 +153,56 @@ export interface MergeSuggestion {
   reason: string
 }
 
+export interface Timing {
+  name: string
+  count: number
+  errors: number
+  p50_ms: number
+  p95_ms: number
+  max_ms: number
+}
+
+export interface Stats {
+  days: number
+  since: Ts
+  generated_at: Ts
+  enabled: boolean
+  overview: { requests: number; errors: number; mcp_calls: number; searches: number; p50_ms: number; p95_ms: number }
+  timeline: { ts: Ts; requests: number; errors: number; mcp_calls: number; searches: number; p95_ms: number }[]
+  endpoints: Timing[]
+  tools: Timing[]
+  search: {
+    count: number
+    avg_query_chars: number
+    avg_hits: number
+    zero_hit_rate: number
+    with_vectors: number
+    vector_help_rate: number
+    p50_ms: number
+    p95_ms: number
+    recent: { ts: Ts; text: string; hits: number; vector_hits: number; ms: number; client: string }[]
+    top: { text: string; count: number }[]
+    zero_hits: { text: string; count: number }[]
+  }
+  embed: {
+    state: string
+    loads: number
+    load_failures: number
+    avg_load_ms: number
+    unloads: number
+    max_rss_bytes?: number | null
+    last_unload_rss_bytes?: number | null
+    batches: number
+    chunks: number
+    embed_ms_total: number
+    ms_per_chunk: number
+    coverage?: [number, number] | null
+  }
+  clients: { client_id?: Id | null; name: string; requests: number; mcp_calls: number; searches: number; errors: number; last_seen?: Ts | null }[]
+  growth: { notes: number; knowledge: number; entities: number; edges: number; per_day: { day: Ts; notes: number; knowledge: number }[] }
+  history: { day: Ts; requests: number; errors: number }[]
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -257,6 +307,7 @@ export const api = {
   neighbors: (kind: NodeKind, id: Id, depth = 1) =>
     request<Graph>('GET', `/graph/node/${kind}/${enc(id)}/neighbors`, undefined, { depth }),
 
+  stats: (days: number) => request<Stats>('GET', '/stats', undefined, { days }),
   clients: () => request<Client[]>('GET', '/clients'),
   revokeClient: (id: Id) => request<void>('DELETE', `/clients/${enc(id)}`),
   audit: (before?: number, limit = 50) =>

@@ -7,6 +7,7 @@ export type Route =
   | { page: 'entity'; id: string }
   | { page: 'graph' }
   | { page: 'knowledge'; focus?: string }
+  | { page: 'stats' }
   | { page: 'settings' }
 
 export function parse(pathname: string, search = ''): Route {
@@ -21,6 +22,8 @@ export function parse(pathname: string, search = ''): Route {
       return { page: 'graph' }
     case 'knowledge':
       return { page: 'knowledge', focus: new URLSearchParams(search).get('focus') ?? undefined }
+    case 'stats':
+      return { page: 'stats' }
     case 'settings':
       return { page: 'settings' }
     case 'f':
@@ -41,6 +44,8 @@ export function href(r: Route): string {
       return '/graph'
     case 'knowledge':
       return r.focus ? `/knowledge?focus=${encodeURIComponent(r.focus)}` : '/knowledge'
+    case 'stats':
+      return '/stats'
     case 'settings':
       return '/settings'
     case 'folder':
