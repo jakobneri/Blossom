@@ -134,6 +134,42 @@ pub fn release_memory() {
     }
 }
 
+/// Begrenzt die Zahl der malloc-Arenen (glibc). Standard sind 8 pro CPU-Kern; jede
+/// Arena eines Threads, der einmal embedded hat, hält freigegebenen Speicher fest. Zwei
+/// reichen für einen Server mit wenig Parallelität. Früh im Start aufrufen.
+pub fn tune_allocator() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: mallopt (glibc) ändert nur einen Parameter des Allocators; vor dem Start
+    // weiterer Threads aufgerufen, M_ARENA_MAX = -8.
+    #[allow(unsafe_code)]
+    {
+        unsafe extern "C" {
+            fn mallopt(param: i32, value: i32) -> i32;
+        }
+        const M_ARENA_MAX: i32 = -8;
+        unsafe {
+            mallopt(M_ARENA_MAX, 2);
+        }
+    }
+}
+
+/// Anonymer und dateibasierter Anteil des RSS (`RssAnon`, `RssFile`), in Bytes. Der
+/// dateibasierte Teil (gemappte Bibliotheken wie die ONNX-Runtime) ist teilbar und
+/// verdrängbar; das eigentliche Budget betrifft den anonymen Teil.
+pub fn rss_split() -> Option<(u64, u64)> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    Some((
+        parse_kib(&status, "RssAnon:")?,
+        parse_kib(&status, "RssFile:")?,
+    ))
+}
+
+fn parse_kib(status: &str, key: &str) -> Option<u64> {
+    let line = status.lines().find(|l| l.starts_with(key))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib * 1024)
+}
+
 /// RSS des Prozesses aus `VmRSS` in `/proc/self/status`. Bewusst nicht `statm`: dessen
 /// Einheit ist die Seitengröße, und die ist je nach Kernel 4 KiB oder 16 KiB (Pi 5).
 pub fn rss_bytes() -> Option<u64> {
@@ -142,9 +178,7 @@ pub fn rss_bytes() -> Option<u64> {
 }
 
 fn parse_vm_rss(status: &str) -> Option<u64> {
-    let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
-    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kib * 1024)
+    parse_kib(status, "VmRSS:")
 }
 
 #[cfg(test)]
@@ -156,6 +190,10 @@ mod memory_tests {
         let status = "Name:\tblossomd\nVmPeak:\t  20000 kB\nVmRSS:\t    8120 kB\nThreads:\t3\n";
         assert_eq!(parse_vm_rss(status), Some(8120 * 1024));
         assert_eq!(parse_vm_rss("Name:\tx\n"), None);
+        assert_eq!(
+            parse_kib("RssAnon:\t  512 kB\n", "RssAnon:"),
+            Some(512 * 1024)
+        );
     }
 
     /// Freie Blöcke mitten im Heap (ein späterer Block hält das Heap-Ende fest, wie bei

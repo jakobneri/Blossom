@@ -550,6 +550,8 @@ impl Service {
         // Rechnen ohne DB-Sperre: Requests laufen weiter.
         let started = std::time::Instant::now();
         let vectors = model.embed(&texts, Kind::Passage);
+        // Zwischenpuffer der Inferenz zurückgeben, solange das Modell geladen bleibt.
+        blossom_embed::release_memory();
         self.record_since(
             crate::metrics::MetricRow {
                 hits: Some(texts.len() as i64),

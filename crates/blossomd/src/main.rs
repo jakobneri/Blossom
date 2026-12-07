@@ -19,6 +19,8 @@ use tracing_subscriber::EnvFilter;
 
 fn main() -> anyhow::Result<()> {
     let started = Instant::now();
+    // Vor dem Start weiterer Threads (Tokio, ONNX-Runtime).
+    blossom_service::embed::tune_allocator();
     let Some(args) = Args::parse(std::env::args().skip(1))? else {
         return Ok(());
     };

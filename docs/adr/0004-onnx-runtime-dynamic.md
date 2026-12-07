@@ -30,3 +30,17 @@ Messung auf dem Pi 5: vor dem Laden ≈ 8 MB RSS, nach dem Entladen ≈ 337 MB. 
 - Laden und Entladen loggen den RSS, damit die Wirkung im Betrieb sichtbar bleibt.
 
 Reicht das nicht (Ziel: nach dem Entladen nahe am Ausgangswert, Budget idle < 50 MB), ist der nächste Schritt ein kurzlebiger Kindprozess für Embeddings, der beim Entladen endet. Das bricht „ein Prozess“ (D3) nur zeitweise und braucht ein eigenes ADR.
+
+## Nachtrag 2: Spitze beim Embedden (2026-12-07)
+
+Zweite Messung auf dem Pi 5 nach dem Nachtrag oben: idle ≈ 10 MB, Modell geladen 457 bis 491 MB, Spitze beim Embedden eines Batches ≈ 1,09 GiB, nach dem Entladen ≈ 60 MB. Der erste Fix wirkt also (vorher 337 MB nach dem Entladen), aber die Spitze lag über `MemoryMax=600M` der Unit.
+
+Ursache der Spitze: Die Chunks liefen als ein Batch (bis 16 Texte, bis 512 Token). Der Speicher für die Attention wächst mit Batch × Länge², dazu kommt Padding auf den längsten Text. Gegenmaßnahmen:
+
+- Inferenz einzeln pro Text statt als Batch. Ohne Padding kostet das auf der CPU kaum Durchsatz; die Spitze bleibt wenige MB über dem geladenen Modell.
+- `malloc_trim(0)` auch nach jedem Embedding-Durchlauf, nicht nur beim Entladen.
+- Höchstens zwei malloc-Arenen (`mallopt(M_ARENA_MAX, 2)` beim Start), damit freier Speicher nicht in vielen Thread-Arenen liegen bleibt.
+- Laden und Entladen loggen zusätzlich `rss_anon` und `rss_file`. Der dateibasierte Teil (gemappte ONNX-Runtime) ist teilbar und verdrängbar; die Aufteilung zeigt, was vom Budget idle < 50 MB wirklich belegt ist.
+- Unit: `MemoryHigh=700M`, `MemoryMax=900M` statt 600M, als Puffer für geladenes Modell, Inferenz und Page-Cache.
+
+Offen: Das geladene Modell liegt mit ≈ 490 MB über dem Ziel < 300 MB (Spec §6). Nächste Kandidaten nach der neuen Messung mit Aufteilung: Speicher des Tokenizers (250k-Vokabular), Kopien der Gewichte bei der Graph-Optimierung, und der Kindprozess aus dem ersten Nachtrag.
