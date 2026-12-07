@@ -28,7 +28,8 @@ wenn Jakob darum bittet.
 - Agent-Wissen (knowledge): kurze, eigenständige Fakten, Vorlieben, Referenzen und \
 Zusammenfassungen, die Agenten sich merken. Hier ablegen, was in späteren Gesprächen \
 nützlich ist.
-Vor dem Schreiben mit `search` prüfen, ob es den Eintrag schon gibt; dann aktualisieren \
+Zu Beginn eines Gesprächs oder bei einem neuen Thema mit `recall` holen, was Blossom \
+dazu schon weiß. Vor dem Schreiben mit `search` prüfen, ob es den Eintrag schon gibt; dann aktualisieren \
 statt doppelt anlegen. Beim Schreiben immer passende Tags, Entitäten (Personen, Orte, \
 Projekte, Konzepte) und Links zu verwandten Notizen mitgeben, und für Notizen einen \
 sinnvollen Ordner wählen. Änderungen mit der `version` aus dem letzten Lesen schicken; \
@@ -155,6 +156,21 @@ Pfade und Fundstellen. Vor dem Anlegen neuer Einträge nutzen.",
             limit: p.limit,
         };
         self.run(&parts, move |svc, a| svc.search(a, &q)).await
+    }
+
+    #[tool(
+        description = "Erinnern: passende Notizen und Agent-Wissen zum aktuellen Gesprächsthema, \
+kompakt (Titel, kurzer Text, ID). Zu Beginn eines Gesprächs oder bei Themenwechsel nutzen; \
+Details dann mit get_note lesen.",
+        annotations(read_only_hint = true)
+    )]
+    async fn recall(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::Recall>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| svc.recall(a, &p.context, p.limit))
+            .await
     }
 
     #[tool(

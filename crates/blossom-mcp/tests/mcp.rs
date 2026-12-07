@@ -132,6 +132,7 @@ async fn tools_roundtrip() {
         "forget_knowledge",
         "get_entity",
         "link",
+        "recall",
     ] {
         assert!(names.contains(&n), "missing tool {n}");
     }
@@ -161,6 +162,24 @@ async fn tools_roundtrip() {
 
     let (_, hits) = t.call(&t.token, "search", json!({"query": "tunnel"})).await;
     assert_eq!(hits[0]["id"], id.as_str());
+
+    // recall: langer Kontext, kompakte Treffer aus Notizen und Wissen.
+    let (err, items) = t
+        .call(
+            &t.token,
+            "recall",
+            json!({"context": "Wir richten gerade den Tunnel ein und Jakob will dabei Kaffee."}),
+        )
+        .await;
+    assert!(!err, "{items}");
+    let items = items.as_array().unwrap();
+    let kinds: Vec<&str> = items.iter().map(|i| i["kind"].as_str().unwrap()).collect();
+    assert!(
+        kinds.contains(&"note") && kinds.contains(&"knowledge"),
+        "{items:?}"
+    );
+    let k_item = items.iter().find(|i| i["kind"] == "knowledge").unwrap();
+    assert_eq!(k_item["text"], "Jakob trinkt Kaffee schwarz.");
     let (_, n) = t
         .call(&t.token, "get_note", json!({"note": "Ops/Pi Setup.md"}))
         .await;

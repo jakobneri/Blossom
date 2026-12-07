@@ -68,6 +68,14 @@ pub struct Search {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct Recall {
+    /// Worum es im Gespräch gerade geht, in eigenen Worten (ein paar Sätze reichen)
+    pub context: String,
+    /// Max. Einträge (Standard 8, höchstens 20)
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct GetNote {
     /// Notiz-ID oder voller Pfad wie "Inbox/Idee.md"
     pub note: String,
