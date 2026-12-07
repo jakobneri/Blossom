@@ -2,7 +2,8 @@
 
 mod health;
 
-pub use health::{EmbedModelState, HealthReport, HealthStatus};
+pub use blossom_store::{Store, StoreError};
+pub use health::{DatabaseHealth, EmbedModelState, HealthReport, HealthStatus};
 
 use std::time::Instant;
 
@@ -10,19 +11,15 @@ use std::time::Instant;
 /// halten eine geteilte Instanz und rufen nur hierüber Logik auf.
 #[derive(Debug)]
 pub struct Service {
+    store: Store,
     started: Instant,
 }
 
 impl Service {
-    pub fn new() -> Self {
+    pub fn new(store: Store) -> Self {
         Self {
+            store,
             started: Instant::now(),
         }
-    }
-}
-
-impl Default for Service {
-    fn default() -> Self {
-        Self::new()
     }
 }

@@ -18,6 +18,12 @@ pub enum EmbedModelState {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct DatabaseHealth {
+    pub ok: bool,
+    pub schema_version: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct HealthReport {
     pub status: HealthStatus,
     pub version: &'static str,
@@ -25,16 +31,32 @@ pub struct HealthReport {
     /// Resident Set Size des Prozesses; `None`, wenn das System sie nicht liefert.
     pub rss_bytes: Option<u64>,
     pub embed_model: EmbedModelState,
+    pub database: DatabaseHealth,
 }
 
 impl Service {
     pub fn health(&self) -> HealthReport {
+        let database = match self.store.ping().and_then(|()| self.store.schema_version()) {
+            Ok(v) => DatabaseHealth {
+                ok: true,
+                schema_version: Some(v),
+            },
+            Err(_) => DatabaseHealth {
+                ok: false,
+                schema_version: None,
+            },
+        };
         HealthReport {
-            status: HealthStatus::Ok,
+            status: if database.ok {
+                HealthStatus::Ok
+            } else {
+                HealthStatus::Degraded
+            },
             version: env!("CARGO_PKG_VERSION"),
             uptime_secs: self.started.elapsed().as_secs(),
             rss_bytes: rss_bytes(),
             embed_model: EmbedModelState::Unloaded,
+            database,
         }
     }
 }
@@ -55,6 +77,7 @@ fn parse_vm_rss(status: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Store;
 
     #[test]
     fn parses_vm_rss() {
@@ -69,8 +92,13 @@ mod tests {
 
     #[test]
     fn health_reports_ok() {
-        let report = Service::new().health();
+        let report = Service::new(Store::open_in_memory().unwrap()).health();
         assert_eq!(report.status, HealthStatus::Ok);
+        assert!(report.database.ok);
+        assert_eq!(
+            report.database.schema_version,
+            Some(blossom_store::SCHEMA_VERSION)
+        );
         assert_eq!(report.embed_model, EmbedModelState::Unloaded);
         #[cfg(target_os = "linux")]
         assert!(report.rss_bytes.is_some());

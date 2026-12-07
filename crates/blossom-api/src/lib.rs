@@ -33,7 +33,8 @@ mod tests {
     use tower::ServiceExt;
 
     async fn get_json(path: &str) -> (StatusCode, serde_json::Value) {
-        let app = router(Arc::new(Service::new()));
+        let service = Service::new(blossom_service::Store::open_in_memory().unwrap());
+        let app = router(Arc::new(service));
         let res = app
             .oneshot(Request::get(path).body(Body::empty()).unwrap())
             .await
@@ -51,6 +52,7 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{path}");
             assert_eq!(json["status"], "ok");
             assert_eq!(json["embed_model"], "unloaded");
+            assert_eq!(json["database"]["ok"], true);
         }
     }
 
