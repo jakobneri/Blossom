@@ -4,6 +4,7 @@ import ForceGraph3D, { type ConfigOptions, type ForceGraph3DInstance } from '3d-
 import { api, type Graph, type GraphNode, type NodeKind } from '../api.ts'
 import { navigate, type Route } from '../router.ts'
 import type { LayoutRequest, LayoutUpdate } from '../graph/layout.worker.ts'
+import { Filaments, MUTED, TOPICS, nodeObject, puffStride, type NodeStyle } from '../graph/nebula.ts'
 
 type N = GraphNode & { x?: number; y?: number; z?: number; fx?: number; fy?: number; fz?: number }
 type L = { source: string | N; target: string | N; relation: string; weight: number }
@@ -20,10 +21,8 @@ const LINK_COLORS: Record<string, string> = {
   similar: '#8fc8ff',
   tagged: '#6f7387',
 }
-// Themen-Cluster: feste Reihenfolge, gegen die dunkle Fläche geprüft (dataviz-Validator).
-// Mehr als acht Themen falten in „Weitere“ (grau).
-const TOPICS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263']
-const MUTED = '#4a4f63'
+// Bei „Farbe: Thema“ tragen die Wolken das Thema, die Formen bleiben hell.
+const NODE_LIGHT = '#fbd3e0'
 const LAYERS: { kind: NodeKind; key: string; label: string }[] = [
   { kind: 'note', key: 'notes', label: 'Notizen' },
   { kind: 'knowledge', key: 'knowledge', label: 'Agent-Wissen' },
@@ -59,7 +58,7 @@ export default function GraphView() {
   const [result, setResult] = useState<{ key: string; graph?: Graph; error?: string } | null>(null)
   const [selected, setSelected] = useState<N | null>(null)
   const [settling, setSettling] = useState(false)
-  const [colorBy, setColorBy] = useState<'kind' | 'topic'>('kind')
+  const [colorBy, setColorBy] = useState<'kind' | 'topic'>('topic')
   const [focus, setFocus] = useState<number | null>(null)
 
   const key = JSON.stringify([layers, query, days])
@@ -82,13 +81,13 @@ export default function GraphView() {
   const toggle = (key: string) =>
     setLayers((cur) => (cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]))
 
-  const color = useCallback(
-    (n: N) => {
-      if (colorBy === 'kind') return COLORS[n.kind]
-      const c = n.cluster
-      if (c == null || (focus !== null && c !== focus)) return MUTED
-      return TOPICS[c] ?? MUTED
-    },
+  const style = useCallback(
+    (n: N, puffEvery: number): NodeStyle => ({
+      color: colorBy === 'kind' ? COLORS[n.kind] : NODE_LIGHT,
+      dim: focus !== null && n.cluster !== focus,
+      puffEvery,
+      focus,
+    }),
     [colorBy, focus],
   )
 
@@ -144,7 +143,7 @@ export default function GraphView() {
       {error && <p className="error pad">{error}</p>}
       {!data && !error && <p className="muted pad">Lädt …</p>}
       {data && data.nodes.length === 0 && <p className="muted pad">Keine Knoten für diese Auswahl.</p>}
-      {data && data.nodes.length > 0 && <Scene graph={data} color={color} onSelect={setSelected} onSettling={setSettling} />}
+      {data && data.nodes.length > 0 && <Scene graph={data} style={style} focus={focus} onSelect={setSelected} onSettling={setSettling} />}
       {data && colorBy === 'topic' && <TopicLegend graph={data} focus={focus} onFocus={setFocus} />}
       {selected && (
         <div className="graph-card">
@@ -208,23 +207,29 @@ function TopicLegend({ graph, focus, onFocus }: { graph: Graph; focus: number | 
 
 function Scene({
   graph,
-  color,
+  style,
+  focus,
   onSelect,
   onSettling,
 }: {
   graph: Graph
-  color: (n: N) => string
+  style: (n: N, puffEvery: number) => NodeStyle
+  focus: number | null
   onSelect: (n: N | null) => void
   onSettling: (b: boolean) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const fgRef = useRef<ForceGraph3DInstance<N, L> | null>(null)
-  // Farbe ohne neues Layout umschalten.
-  const colorRef = useRef(color)
+  const filaments = useRef(new Filaments())
+  // Farbe und Fokus ohne neues Layout umschalten: nur die Knotenobjekte neu bauen.
+  const styleRef = useRef(style)
+  const focusRef = useRef(focus)
+  const refresh = useRef(() => {})
   useEffect(() => {
-    colorRef.current = color
-    fgRef.current?.nodeColor((n) => colorRef.current(n))
-  }, [color])
+    styleRef.current = style
+    focusRef.current = focus
+    refresh.current()
+  }, [style, focus])
 
   useEffect(() => {
     const el = host.current!
@@ -237,6 +242,9 @@ function Scene({
       return source && target ? [{ source, target, relation: e.relation, weight: e.weight }] : []
     })
     const big = nodes.length > 2000
+    const puffEvery = puffStride(nodes)
+    const object = (n: N) => nodeObject(n, styleRef.current(n, puffEvery))
+    const fil = filaments.current
 
     const fg: ForceGraph3DInstance<N, L> = new Graph3D(el, { controlType: 'orbit' })
       .backgroundColor('rgba(0,0,0,0)')
@@ -245,14 +253,11 @@ function Scene({
       .showNavInfo(false)
       .nodeId('id')
       .nodeLabel((n) => `${escapeHtml(n.label)}${n.detail ? `<br><small>${escapeHtml(n.detail)}</small>` : ''}`)
-      .nodeColor((n) => colorRef.current(n))
-      .nodeRelSize(3)
-      .nodeVal((n) => 1 + Math.sqrt(n.degree) * 1.5)
-      .nodeResolution(big ? 4 : 10)
-      .nodeOpacity(0.95)
+      .nodeThreeObject(object)
       .linkColor((l) => LINK_COLORS[l.relation] ?? '#b9bccb')
-      .linkOpacity(0.35)
-      .linkWidth((l) => (big ? 0 : 0.2 + Math.min(1, l.weight) * 0.6))
+      .linkOpacity(big ? 0.1 : 0.18)
+      // Haarlinien statt Zylinder: ruhiger und deutlich billiger.
+      .linkWidth(0)
       .enableNodeDrag(false)
       // Kein Layout im Hauptthread: alle Kräfte aus, Positionen kommen vom Worker.
       .d3Force('link', null)
@@ -271,6 +276,12 @@ function Scene({
       .graphData({ nodes, links })
 
     fgRef.current = fg
+    fg.scene().add(fil.group)
+    const updateFilaments = () => fil.update(nodes, graph.edges, focusRef.current)
+    refresh.current = () => {
+      fg.nodeThreeObject(object)
+      updateFilaments()
+    }
     const worker = new Worker(new URL('../graph/layout.worker.ts', import.meta.url), { type: 'module' })
     let fitted = false
     onSettling(true)
@@ -282,6 +293,7 @@ function Scene({
         n.fz = n.z = p[i * 3 + 2]
       })
       fg.d3ReheatSimulation()
+      updateFilaments()
       if (!fitted || e.data.done) {
         // Erst nach dem nächsten Engine-Tick, sonst misst zoomToFit alte Positionen.
         const ms = fitted ? 600 : 0
@@ -291,7 +303,7 @@ function Scene({
       if (e.data.done) onSettling(false)
     }
     worker.postMessage({
-      nodes: nodes.map((n) => ({ id: n.id, degree: n.degree })),
+      nodes: nodes.map((n) => ({ id: n.id, degree: n.degree, cluster: n.cluster })),
       links: graph.edges.map((e) => ({ source: e.src, target: e.dst, weight: e.weight })),
     } satisfies LayoutRequest)
 
@@ -301,6 +313,9 @@ function Scene({
       worker.terminate()
       resize.disconnect()
       fgRef.current = null
+      refresh.current = () => {}
+      fg.scene().remove(fil.group)
+      fil.group.clear()
       fg._destructor()
       el.replaceChildren()
       onSettling(false)
