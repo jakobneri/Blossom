@@ -1,0 +1,79 @@
+// Minimaler History-Router: keine Abhängigkeit, Pfade wie /n/<id>, /f/<ordner>.
+import { useEffect, useState } from 'react'
+
+export type Route =
+  | { page: 'folder'; path: string }
+  | { page: 'note'; id: string }
+  | { page: 'entity'; id: string }
+  | { page: 'graph' }
+  | { page: 'knowledge'; focus?: string }
+  | { page: 'settings' }
+
+export function parse(pathname: string, search = ''): Route {
+  const [, head = '', ...rest] = pathname.split('/')
+  const tail = rest.map(decodeURIComponent).join('/')
+  switch (head) {
+    case 'n':
+      return { page: 'note', id: tail }
+    case 'e':
+      return { page: 'entity', id: tail }
+    case 'graph':
+      return { page: 'graph' }
+    case 'knowledge':
+      return { page: 'knowledge', focus: new URLSearchParams(search).get('focus') ?? undefined }
+    case 'settings':
+      return { page: 'settings' }
+    case 'f':
+      return { page: 'folder', path: tail }
+    default:
+      return { page: 'folder', path: '' }
+  }
+}
+
+export function href(r: Route): string {
+  const seg = (s: string) => s.split('/').map(encodeURIComponent).join('/')
+  switch (r.page) {
+    case 'note':
+      return `/n/${encodeURIComponent(r.id)}`
+    case 'entity':
+      return `/e/${encodeURIComponent(r.id)}`
+    case 'graph':
+      return '/graph'
+    case 'knowledge':
+      return r.focus ? `/knowledge?focus=${encodeURIComponent(r.focus)}` : '/knowledge'
+    case 'settings':
+      return '/settings'
+    case 'folder':
+      return r.path ? `/f/${seg(r.path)}` : '/'
+  }
+}
+
+export function navigate(r: Route | string) {
+  const target = typeof r === 'string' ? r : href(r)
+  if (target === location.pathname + location.search) return
+  history.pushState(null, '', target)
+  dispatchEvent(new PopStateEvent('popstate'))
+}
+
+export function useRoute(): Route {
+  const [route, setRoute] = useState(() => parse(location.pathname, location.search))
+  useEffect(() => {
+    const on = () => setRoute(parse(location.pathname, location.search))
+    addEventListener('popstate', on)
+    return () => removeEventListener('popstate', on)
+  }, [])
+  return route
+}
+
+/** Link-Handler: normale Klicks im SPA, Strg/Cmd-Klick im neuen Tab. */
+export function linkProps(r: Route) {
+  const target = href(r)
+  return {
+    href: target,
+    onClick: (e: React.MouseEvent) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      e.preventDefault()
+      navigate(target)
+    },
+  }
+}
