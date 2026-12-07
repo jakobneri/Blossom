@@ -46,7 +46,8 @@ pub struct GraphNode {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<Timestamp>,
     pub degree: u32,
-    /// Themen-Cluster (Index in `Graph::clusters`), nur für Notizen und Wissen.
+    /// Themen-Cluster (Index in `Graph::clusters`). Notizen und Wissen über `similar`,
+    /// übrige Knoten über das häufigste Thema ihrer Nachbarn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cluster: Option<u32>,
 }
@@ -137,45 +138,146 @@ fn finish(mut nodes: Vec<GraphNode>, edges: Vec<Edge>, truncated: bool) -> Graph
 
 /// Mindestgröße eines Themen-Clusters.
 const MIN_CLUSTER: usize = 3;
-const MAX_LPA_ROUNDS: usize = 20;
+const MAX_MOVE_ROUNDS: usize = 20;
+const MAX_LEVELS: usize = 10;
+/// Grundgewicht jeder `similar`-Kante nach dem Spreizen (siehe [`sharpen`]).
+const BASE_WEIGHT: f64 = 0.05;
 
-/// Themen-Cluster per gewichteter Label Propagation über die `similar`-Kanten
-/// (deterministisch: feste Reihenfolge, Gleichstand → kleineres Label). Setzt
-/// `cluster` an den Knoten und liefert die Cluster, größte zuerst.
-fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
-    let index: HashMap<Id, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
-    let mut adj: Vec<Vec<(usize, f64)>> = vec![Vec::new(); nodes.len()];
-    for e in edges.iter().filter(|e| e.relation == REL_SIMILAR) {
-        if let (Some(&a), Some(&b)) = (index.get(&e.src), index.get(&e.dst))
-            && a != b
-        {
-            adj[a].push((b, e.weight));
-            adj[b].push((a, e.weight));
+/// Spreizt die Ähnlichkeiten auf 0..1 relativ zum Graphen. Modelle wie e5 liefern
+/// für fast alle Texte 0,75 bis 0,9; ohne Spreizen sieht alles gleich ähnlich aus
+/// und die Themen verschmelzen zu einem.
+fn sharpen(weights: &[f64]) -> impl Fn(f64) -> f64 + use<> {
+    let lo = weights.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = weights.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let span = hi - lo;
+    move |w| {
+        if span < 1e-9 {
+            1.0
+        } else {
+            let x = ((w - lo) / span).clamp(0.0, 1.0);
+            BASE_WEIGHT + x * x
         }
     }
-    let mut label: Vec<usize> = (0..nodes.len()).collect();
-    let mut order: Vec<usize> = (0..nodes.len()).filter(|&i| !adj[i].is_empty()).collect();
-    order.sort_by_key(|&i| nodes[i].id);
-    for _ in 0..MAX_LPA_ROUNDS {
-        let mut changed = false;
-        for &i in &order {
-            let mut score: HashMap<usize, f64> = HashMap::new();
-            for &(j, w) in &adj[i] {
-                *score.entry(label[j]).or_default() += w;
+}
+
+/// Louvain (Modularität, gewichtet), deterministisch: Knoten in fester Reihenfolge,
+/// Gleichstand → kleinere Gemeinschaft. Liefert je Knoten eine Gemeinschafts-Nummer.
+fn louvain(adj: &[Vec<(usize, f64)>]) -> Vec<usize> {
+    let n = adj.len();
+    let mut assignment: Vec<usize> = (0..n).collect();
+    // Aktuelle Ebene: Gewichte zwischen Superknoten (inkl. Schleifen).
+    let mut graph: Vec<HashMap<usize, f64>> = adj
+        .iter()
+        .map(|nb| {
+            let mut m = HashMap::new();
+            for &(j, w) in nb {
+                *m.entry(j).or_insert(0.0) += w;
             }
-            let best = score
-                .into_iter()
-                .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
-                .map(|(l, _)| l)
-                .unwrap_or(label[i]);
-            if best != label[i] {
-                label[i] = best;
-                changed = true;
-            }
-        }
-        if !changed {
+            m
+        })
+        .collect();
+    for _ in 0..MAX_LEVELS {
+        let size = graph.len();
+        let k: Vec<f64> = graph.iter().map(|m| m.values().sum()).collect();
+        let m2: f64 = k.iter().sum();
+        if m2 <= 0.0 {
             break;
         }
+        let mut comm: Vec<usize> = (0..size).collect();
+        let mut tot = k.clone();
+        let mut moved_any = false;
+        for _ in 0..MAX_MOVE_ROUNDS {
+            let mut moved = false;
+            for i in 0..size {
+                let own = comm[i];
+                tot[own] -= k[i];
+                let mut to: HashMap<usize, f64> = HashMap::new();
+                for (&j, &w) in &graph[i] {
+                    if j != i {
+                        *to.entry(comm[j]).or_insert(0.0) += w;
+                    }
+                }
+                let gain = |c: usize, w: f64| w - tot[c] * k[i] / m2;
+                let mut best = (own, gain(own, to.get(&own).copied().unwrap_or(0.0)));
+                let mut cands: Vec<(usize, f64)> = to.into_iter().collect();
+                cands.sort_by_key(|c| c.0);
+                for (c, w) in cands {
+                    let g = gain(c, w);
+                    if g > best.1 + 1e-12 {
+                        best = (c, g);
+                    }
+                }
+                comm[i] = best.0;
+                tot[best.0] += k[i];
+                if best.0 != own {
+                    moved = true;
+                    moved_any = true;
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+        if !moved_any {
+            break;
+        }
+        // Gemeinschaften durchnummerieren und zur nächsten Ebene verdichten.
+        let mut renum: HashMap<usize, usize> = HashMap::new();
+        for &c in &comm {
+            let next = renum.len();
+            renum.entry(c).or_insert(next);
+        }
+        let mut next: Vec<HashMap<usize, f64>> = vec![HashMap::new(); renum.len()];
+        for (i, m) in graph.iter().enumerate() {
+            for (&j, &w) in m {
+                *next[renum[&comm[i]]].entry(renum[&comm[j]]).or_insert(0.0) += w;
+            }
+        }
+        for a in &mut assignment {
+            *a = renum[&comm[*a]];
+        }
+        graph = next;
+    }
+    assignment
+}
+
+/// Themen-Cluster per Louvain über die (gespreizten) `similar`-Kanten. Setzt
+/// `cluster` an den Knoten und liefert die Cluster, größte zuerst. Knoten ohne
+/// `similar`-Kanten (Entitäten, Tags, Notizen ohne Embedding) bekommen danach das
+/// häufigste Thema ihrer direkten Nachbarn.
+fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
+    let index: HashMap<Id, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+    let similar: Vec<(usize, usize, f64)> = edges
+        .iter()
+        .filter(|e| e.relation == REL_SIMILAR)
+        .filter_map(|e| match (index.get(&e.src), index.get(&e.dst)) {
+            (Some(&a), Some(&b)) if a != b => Some((a, b, e.weight)),
+            _ => None,
+        })
+        .collect();
+    let spread = sharpen(&similar.iter().map(|e| e.2).collect::<Vec<_>>());
+    let mut adj: Vec<Vec<(usize, f64)>> = vec![Vec::new(); nodes.len()];
+    for &(a, b, w) in &similar {
+        let w = spread(w);
+        adj[a].push((b, w));
+        adj[b].push((a, w));
+    }
+    let mut order: Vec<usize> = (0..nodes.len()).filter(|&i| !adj[i].is_empty()).collect();
+    order.sort_by_key(|&i| nodes[i].id);
+    // Louvain auf den Knoten mit Kanten, in fester Reihenfolge.
+    let pos: HashMap<usize, usize> = order.iter().enumerate().map(|(p, &i)| (i, p)).collect();
+    let local: Vec<Vec<(usize, f64)>> = order
+        .iter()
+        .map(|&i| {
+            let mut nb: Vec<(usize, f64)> = adj[i].iter().map(|&(j, w)| (pos[&j], w)).collect();
+            nb.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            nb
+        })
+        .collect();
+    let comm = louvain(&local);
+    let mut label: Vec<usize> = (0..nodes.len()).collect();
+    for (p, &i) in order.iter().enumerate() {
+        label[i] = comm[p];
     }
     let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
     for &i in &order {
@@ -197,7 +299,7 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
             mentions.entry(a).or_default().push(b);
         }
     }
-    groups
+    let mut clusters: Vec<GraphCluster> = groups
         .into_iter()
         .enumerate()
         .map(|(id, m)| {
@@ -234,7 +336,30 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
                 label,
             }
         })
-        .collect()
+        .collect();
+    // Übrige Knoten: häufigstes Thema der direkten Nachbarn (eine Runde, keine Ketten).
+    let before: Vec<Option<u32>> = nodes.iter().map(|n| n.cluster).collect();
+    let mut votes: Vec<HashMap<u32, u32>> = vec![HashMap::new(); nodes.len()];
+    for e in edges.iter().filter(|e| e.relation != REL_SIMILAR) {
+        if let (Some(&a), Some(&b)) = (index.get(&e.src), index.get(&e.dst)) {
+            if let (None, Some(c)) = (before[a], before[b]) {
+                *votes[a].entry(c).or_default() += 1;
+            }
+            if let (Some(c), None) = (before[a], before[b]) {
+                *votes[b].entry(c).or_default() += 1;
+            }
+        }
+    }
+    for (i, v) in votes.into_iter().enumerate() {
+        if let Some((c, _)) = v
+            .into_iter()
+            .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+        {
+            nodes[i].cluster = Some(c);
+            clusters[c as usize].size += 1;
+        }
+    }
+    clusters
 }
 
 fn tag_edges(rows: &[(Id, Id, String)]) -> Vec<Edge> {
@@ -545,4 +670,73 @@ fn jaccard(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
     let inter = a.intersection(b).count() as f64;
     let union = (a.len() + b.len()) as f64 - inter;
     if union == 0.0 { 0.0 } else { inter / union }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gnode(kind: NodeKind, label: &str) -> GraphNode {
+        GraphNode {
+            id: Id::new(),
+            kind,
+            label: label.into(),
+            detail: None,
+            updated_at: None,
+            degree: 0,
+            cluster: None,
+        }
+    }
+
+    fn edge(a: &GraphNode, b: &GraphNode, relation: &str, weight: f64) -> GraphEdge {
+        GraphEdge {
+            src: a.id,
+            dst: b.id,
+            relation: relation.into(),
+            weight,
+        }
+    }
+
+    /// Wie e5 auf echten Notizen: alles ist sich ähnlich (≥ 0,8), innerhalb eines
+    /// Themas nur etwas mehr. Früher wurde daraus ein einziges Thema.
+    #[test]
+    fn splits_topics_when_everything_is_similar() {
+        let mut nodes: Vec<GraphNode> = (0..12)
+            .map(|i| gnode(NodeKind::Note, &format!("N{i}")))
+            .collect();
+        let mut edges = Vec::new();
+        for i in 0..12 {
+            for j in (i + 1)..12 {
+                let same = (i < 6) == (j < 6);
+                let w = if same {
+                    0.88 + 0.002 * ((i + j) % 5) as f64
+                } else {
+                    0.82
+                };
+                edges.push(edge(&nodes[i], &nodes[j], REL_SIMILAR, w));
+            }
+        }
+        let tag = gnode(NodeKind::Tag, "netzwerk");
+        let ent = gnode(NodeKind::Entity, "Pi");
+        edges.push(edge(&nodes[7], &tag, "tagged", 1.0));
+        edges.push(edge(&nodes[8], &tag, "tagged", 1.0));
+        edges.push(edge(&nodes[1], &tag, "tagged", 1.0));
+        edges.push(edge(&nodes[2], &ent, REL_MENTIONS, 1.0));
+        nodes.push(tag);
+        nodes.push(ent);
+        nodes.push(gnode(NodeKind::Entity, "allein"));
+
+        let clusters = cluster(&mut nodes, &edges);
+        assert_eq!(clusters.len(), 2, "{clusters:?}");
+        let a = nodes[0].cluster.unwrap();
+        let b = nodes[6].cluster.unwrap();
+        assert_ne!(a, b);
+        assert!(nodes[..6].iter().all(|n| n.cluster == Some(a)));
+        assert!(nodes[6..12].iter().all(|n| n.cluster == Some(b)));
+        // Tag: zwei Stimmen für b, eine für a. Entität folgt ihrer Notiz.
+        assert_eq!(nodes[12].cluster, Some(b));
+        assert_eq!(nodes[13].cluster, Some(a));
+        assert_eq!(nodes[14].cluster, None);
+        assert_eq!(clusters.iter().map(|c| c.size).sum::<u32>(), 14);
+    }
 }
