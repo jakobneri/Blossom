@@ -1,0 +1,145 @@
+use std::collections::BTreeMap;
+
+use blossom_domain::{Actor, FolderPath, Id, NoteSummary, Scope, now};
+use blossom_store::NoteFilter;
+use serde::Serialize;
+
+use crate::{Error, MAX_LIMIT, Result, Service, require};
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FolderEntry {
+    pub path: FolderPath,
+    /// Notizen direkt in diesem Ordner.
+    pub notes: u32,
+    /// Notizen in diesem Ordner und allen Unterordnern.
+    pub notes_total: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FolderListing {
+    pub path: FolderPath,
+    pub folders: Vec<FolderEntry>,
+    pub notes: Vec<NoteSummary>,
+}
+
+impl Service {
+    /// Ordnerbaum als flache, sortierte Liste: aus den Pfaden lebender Notizen plus
+    /// explizit angelegten (leeren) Ordnern. Die Wurzel ist nicht enthalten.
+    pub fn folder_tree(&self, actor: &Actor) -> Result<Vec<FolderEntry>> {
+        require(actor, Scope::NotesRead)?;
+        let (note_paths, folder_paths) = self.store.read(|repo| {
+            Ok::<_, Error>((
+                repo.live_note_paths(actor.owner_id)?,
+                repo.folder_paths(actor.owner_id)?,
+            ))
+        })?;
+
+        let mut tree: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+        let mut add_ancestors = |folder: &str, direct: bool| {
+            let mut first = true;
+            let mut current = Some(folder);
+            while let Some(f) = current.filter(|f| !f.is_empty()) {
+                let entry = tree.entry(f.to_owned()).or_default();
+                if direct {
+                    if first {
+                        entry.0 += 1;
+                    }
+                    entry.1 += 1;
+                }
+                first = false;
+                current = f.rsplit_once('/').map(|(p, _)| p);
+            }
+        };
+        for path in &note_paths {
+            if let Some((folder, _)) = path.rsplit_once('/') {
+                add_ancestors(folder, true);
+            }
+        }
+        for folder in &folder_paths {
+            add_ancestors(folder, false);
+        }
+        tree.into_iter()
+            .map(|(path, (notes, notes_total))| {
+                Ok(FolderEntry {
+                    path: FolderPath::parse(&path)?,
+                    notes,
+                    notes_total,
+                })
+            })
+            .collect()
+    }
+
+    /// Inhalt eines Ordners: direkte Unterordner und Notizen (Spec §9 `list_folder`).
+    pub fn list_folder(&self, actor: &Actor, path: &str) -> Result<FolderListing> {
+        let path = FolderPath::parse(path)?;
+        let folders = self
+            .folder_tree(actor)?
+            .into_iter()
+            .filter(|f| f.path.parent().as_ref() == Some(&path))
+            .collect();
+        let filter = NoteFilter {
+            folder: Some(path.clone()),
+            recursive: false,
+            limit: MAX_LIMIT,
+            ..NoteFilter::default()
+        };
+        let notes = self
+            .store
+            .read(|repo| repo.list_notes(actor.owner_id, &filter))?;
+        Ok(FolderListing {
+            path,
+            folders,
+            notes,
+        })
+    }
+
+    /// Legt einen (leeren) Ordner an. Existiert er schon, passiert nichts.
+    pub fn create_folder(&self, actor: &Actor, path: &str) -> Result<FolderPath> {
+        require(actor, Scope::NotesWrite)?;
+        let path = FolderPath::parse(path)?;
+        if path.is_root() {
+            return Err(blossom_domain::ValidationError::new("path", "must not be empty").into());
+        }
+        self.store.write(|repo| {
+            let ts = now();
+            if repo.insert_folder(actor.owner_id, Id::new(), &path, ts)? {
+                repo.insert_audit(
+                    actor.owner_id,
+                    actor.client_id,
+                    "folder.create",
+                    &format!("folder:{path}"),
+                    ts,
+                )?;
+            }
+            Ok(path)
+        })
+    }
+
+    /// Entfernt einen leeren Ordner. Ordner mit Notizen sind ein Konflikt.
+    pub fn delete_folder(&self, actor: &Actor, path: &str) -> Result<()> {
+        require(actor, Scope::NotesWrite)?;
+        let path = FolderPath::parse(path)?;
+        let filter = NoteFilter {
+            folder: Some(path.clone()),
+            recursive: true,
+            limit: 1,
+            ..NoteFilter::default()
+        };
+        self.store.write(|repo| {
+            if !repo.list_notes(actor.owner_id, &filter)?.is_empty() {
+                return Err(Error::conflict("folder is not empty", None));
+            }
+            if !repo.delete_folder(actor.owner_id, &path)? {
+                return Err(Error::NotFound);
+            }
+            repo.insert_audit(
+                actor.owner_id,
+                actor.client_id,
+                "folder.delete",
+                &format!("folder:{path}"),
+                now(),
+            )?;
+            Ok(())
+        })
+    }
+}
