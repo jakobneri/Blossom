@@ -1,0 +1,77 @@
+import { useEffect, useState } from 'react'
+import { api, type EntityDetail, type NodeRef } from '../api.ts'
+import { linkProps, type Route } from '../router.ts'
+
+function routeOf(n: NodeRef): Route {
+  if (n.kind === 'note') return { page: 'note', id: n.id }
+  if (n.kind === 'entity') return { page: 'entity', id: n.id }
+  return { page: 'knowledge', focus: n.id }
+}
+
+export default function EntityView({ id }: { id: string }) {
+  const [d, setD] = useState<EntityDetail | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api
+      .entity(id)
+      .then(setD)
+      .catch((e: Error) => setError(e.message))
+  }, [id])
+  if (error) return <p className="error pad">{error}</p>
+  if (!d) return <p className="muted pad">Lädt …</p>
+  const { entity } = d
+  return (
+    <section className="page">
+      <header className="page-head">
+        <div>
+          <span className="kind kind-entity">{entity.type}</span>
+          <h2>{entity.name}</h2>
+          {entity.aliases.length > 0 && <p className="muted">Auch: {entity.aliases.join(', ')}</p>}
+          {entity.summary && <p>{entity.summary}</p>}
+        </div>
+      </header>
+      <div className="columns">
+        <RefList title="Notizen" items={d.notes} />
+        <section>
+          <h4>Agent-Wissen</h4>
+          {d.knowledge.length === 0 && <p className="muted">Keine</p>}
+          <ul className="plain">
+            {d.knowledge.map((k) => (
+              <li key={k.id}>
+                <a {...linkProps({ page: 'knowledge', focus: k.id })}>{k.content}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h4>Beziehungen</h4>
+          {d.relations.length === 0 && <p className="muted">Keine</p>}
+          <ul className="plain">
+            {d.relations.map((r, i) => (
+              <li key={i}>
+                <small className="muted">{r.direction === 'out' ? `${r.relation} →` : `← ${r.relation}`}</small>{' '}
+                <a {...linkProps(routeOf(r.node))}>{r.node.label}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </section>
+  )
+}
+
+function RefList({ title, items }: { title: string; items: NodeRef[] }) {
+  return (
+    <section>
+      <h4>{title}</h4>
+      {items.length === 0 && <p className="muted">Keine</p>}
+      <ul className="plain">
+        {items.map((n) => (
+          <li key={n.id}>
+            <a {...linkProps(routeOf(n))}>{n.label}</a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

@@ -1,0 +1,269 @@
+// REST-Client für /api/v1 (Spec §10). Auth per Session-Cookie, CSRF-Token bei Schreibzugriffen.
+
+export type Id = string
+export type Ts = number
+export type Source = 'web' | 'android' | 'agent' | 'import'
+export type NodeKind = 'note' | 'knowledge' | 'entity' | 'tag'
+export type KnowledgeKind = 'fact' | 'preference' | 'reference' | 'summary'
+
+export interface Session {
+  user_id: Id
+  email: string
+  name?: string | null
+  role: string
+  csrf_token: string
+  expires_at: Ts
+}
+
+export interface NoteSummary {
+  id: Id
+  path: string
+  title: string
+  tags: string[]
+  source: Source
+  updated_at: Ts
+  version: number
+  deleted_at?: Ts | null
+}
+
+export interface Note extends NoteSummary {
+  body_md: string
+  created_at: Ts
+  created_by?: Id | null
+}
+
+export interface FolderEntry {
+  path: string
+  notes: number
+  notes_total: number
+}
+
+export interface FolderListing {
+  path: string
+  folders: FolderEntry[]
+  notes: NoteSummary[]
+}
+
+export interface Knowledge {
+  id: Id
+  kind: KnowledgeKind
+  content: string
+  scope?: string | null
+  source_ref?: string | null
+  confidence?: number | null
+  created_by?: Id | null
+  created_at: Ts
+  updated_at: Ts
+  deleted_at?: Ts | null
+  version: number
+}
+
+export interface SearchHit {
+  id: Id
+  kind: NodeKind
+  title: string
+  path?: string | null
+  snippet: string
+  score: number
+  source?: Source | null
+}
+
+export interface Entity {
+  id: Id
+  name: string
+  type: string
+  aliases: string[]
+  summary?: string | null
+  version: number
+}
+
+export interface NodeRef {
+  id: Id
+  kind: NodeKind
+  label: string
+}
+
+export interface EntityDetail {
+  entity: Entity
+  notes: NodeRef[]
+  knowledge: Knowledge[]
+  relations: { direction: string; relation: string; node: NodeRef }[]
+}
+
+export interface GraphNode {
+  id: Id
+  kind: NodeKind
+  label: string
+  detail?: string | null
+  updated_at?: Ts | null
+  degree: number
+}
+
+export interface GraphEdge {
+  src: Id
+  dst: Id
+  relation: string
+  weight: number
+}
+
+export interface Graph {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  truncated: boolean
+}
+
+export interface Revision<T> {
+  version: number
+  ts: Ts
+  client_id?: Id | null
+  snapshot: T
+}
+
+export interface Client {
+  id: Id
+  name: string
+  kind: 'web' | 'android' | 'agent'
+  scopes: string[]
+  created_at: Ts
+  last_seen?: Ts | null
+}
+
+export interface AuditEntry {
+  seq: number
+  ts: Ts
+  client_id?: Id | null
+  action: string
+  target: string
+}
+
+export interface Health {
+  status: 'ok' | 'degraded'
+  version: string
+  uptime_secs: number
+  rss_bytes?: number | null
+  embed_model: 'disabled' | 'unloaded' | 'loaded' | 'failed'
+  embedded_chunks?: [number, number] | null
+  database: { ok: boolean; schema_version?: number | null }
+}
+
+export interface MergeSuggestion {
+  a: Entity
+  b: Entity
+  score: number
+  reason: string
+}
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string
+  readonly currentVersion?: number | null
+
+  constructor(status: number, code: string, message: string, currentVersion?: number | null) {
+    super(message)
+    this.status = status
+    this.code = code
+    this.currentVersion = currentVersion
+  }
+}
+
+let csrf = ''
+
+export function setCsrf(token: string) {
+  csrf = token
+}
+
+type Query = Record<string, string | number | boolean | undefined | null>
+
+function url(path: string, query?: Query) {
+  const params = new URLSearchParams()
+  for (const [k, v] of Object.entries(query ?? {})) {
+    if (v !== undefined && v !== null && v !== '') params.set(k, String(v))
+  }
+  const qs = params.toString()
+  return `/api/v1${path}${qs ? `?${qs}` : ''}`
+}
+
+/** Wird bei 401 aufgerufen (Session abgelaufen). */
+export const onUnauthorized = new EventTarget()
+
+async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (method !== 'GET' && csrf) headers['X-CSRF-Token'] = csrf
+  const res = await fetch(url(path, query), {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin',
+  })
+  if (res.status === 204) return undefined as T
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    if (res.status === 401 && path !== '/session') onUnauthorized.dispatchEvent(new Event('401'))
+    throw new ApiError(
+      res.status,
+      data.error ?? 'error',
+      data.message ?? res.statusText,
+      data.current_version,
+    )
+  }
+  return data as T
+}
+
+const enc = encodeURIComponent
+
+export const api = {
+  session: () => request<Session>('GET', '/session'),
+  logout: () => request<void>('POST', '/session/logout'),
+  health: () => request<Health>('GET', '/health'),
+
+  folders: () => request<FolderEntry[]>('GET', '/folders'),
+  folder: (path: string) => request<FolderListing>('GET', '/folders/list', undefined, { path }),
+  createFolder: (path: string) => request<string>('POST', '/folders', { path }),
+  deleteFolder: (path: string) => request<void>('DELETE', '/folders', undefined, { path }),
+
+  notes: (q: { folder?: string; tag?: string; limit?: number }) =>
+    request<NoteSummary[]>('GET', '/notes', undefined, q),
+  note: (id: Id) => request<Note>('GET', `/notes/${enc(id)}`),
+  createNote: (n: { title: string; path?: string; body_md?: string; tags?: string[] }) =>
+    request<Note>('POST', '/notes', n),
+  updateNote: (
+    id: Id,
+    p: { title?: string; body_md?: string; path?: string; tags?: string[]; version?: number },
+  ) => request<Note>('PATCH', `/notes/${enc(id)}`, p),
+  deleteNote: (id: Id, version?: number) =>
+    request<Note>('DELETE', `/notes/${enc(id)}`, undefined, { version }),
+  noteRevisions: (id: Id) => request<Revision<Note>[]>('GET', `/notes/${enc(id)}/revisions`),
+  restoreNote: (id: Id, rev: number, version?: number) =>
+    request<Note>('POST', `/notes/${enc(id)}/revisions/${rev}/restore`, undefined, { version }),
+
+  knowledge: (q: { kind?: string; include_deleted?: boolean; limit?: number; offset?: number }) =>
+    request<Knowledge[]>('GET', '/knowledge', undefined, q),
+  knowledgeItem: (id: Id) => request<Knowledge>('GET', `/knowledge/${enc(id)}`),
+  updateKnowledge: (id: Id, p: { content?: string; kind?: KnowledgeKind; version?: number }) =>
+    request<Knowledge>('PATCH', `/knowledge/${enc(id)}`, p),
+  deleteKnowledge: (id: Id, version?: number) =>
+    request<Knowledge>('DELETE', `/knowledge/${enc(id)}`, undefined, { version }),
+
+  search: (q: string, scope?: 'notes' | 'knowledge' | 'all', limit = 20) =>
+    request<SearchHit[]>('GET', '/search', undefined, { q, scope, limit }),
+  entity: (idOrName: string) => request<EntityDetail>('GET', `/entities/${enc(idOrName)}`),
+  suggestions: () => request<MergeSuggestion[]>('GET', '/entities/suggestions'),
+  mergeEntity: (from: Id, into: Id) =>
+    request<Entity>('POST', `/entities/${enc(from)}/merge`, { into }),
+
+  graph: (q: { layers?: string; path?: string; tags?: string; since?: number; limit?: number }) =>
+    request<Graph>('GET', '/graph', undefined, q),
+  neighbors: (kind: NodeKind, id: Id, depth = 1) =>
+    request<Graph>('GET', `/graph/node/${kind}/${enc(id)}/neighbors`, undefined, { depth }),
+
+  clients: () => request<Client[]>('GET', '/clients'),
+  revokeClient: (id: Id) => request<void>('DELETE', `/clients/${enc(id)}`),
+  audit: (before?: number, limit = 50) =>
+    request<AuditEntry[]>('GET', '/audit', undefined, { before, limit }),
+}
+
+export function formatTime(ts: Ts | null | undefined) {
+  if (!ts) return ''
+  return new Date(ts).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
+}

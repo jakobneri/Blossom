@@ -16,5 +16,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
+    // three.js (Graph) und CodeMirror (Editor) sind groß, werden aber erst bei Bedarf geladen.
+    chunkSizeWarningLimit: 1600,
   },
 })
