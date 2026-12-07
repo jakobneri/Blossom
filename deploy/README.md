@@ -84,6 +84,8 @@ In `config.toml` `server.public_url` auf die öffentliche URL setzen und `server
 
 **Alternativ Caddy:** `Caddyfile.example` übernehmen; Caddy holt das TLS-Zertifikat selbst.
 
+**Kompression:** `blossomd` komprimiert selbst nicht (spart Abhängigkeiten und CPU). Cloudflare komprimiert JSON automatisch, bei Caddy sorgt `encode zstd gzip` dafür. Das betrifft vor allem `/api/v1/graph`.
+
 ## Embeddings (semantische Suche)
 
 Ohne Modell läuft Blossom mit Volltextsuche. Für die hybride Suche und `similar`-Kanten einmalig Modell und ONNX Runtime holen (ADR 0004):

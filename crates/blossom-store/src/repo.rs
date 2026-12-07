@@ -11,7 +11,7 @@ use crate::{Result, StoreError};
 
 #[path = "repo_graph.rs"]
 mod graph;
-pub use graph::{ChunkHit, PendingChunk, VecHit};
+pub use graph::{ChunkHit, GraphNodeRow, PendingChunk, VecHit};
 
 pub struct Repo<'c> {
     pub(crate) conn: &'c Connection,

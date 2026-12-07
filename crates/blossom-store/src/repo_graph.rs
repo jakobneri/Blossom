@@ -34,6 +34,17 @@ pub struct VecHit {
     pub distance: f64,
 }
 
+/// Knoten für `/graph` (schlank: nur, was die 3D-Ansicht braucht).
+#[derive(Debug, Clone)]
+pub struct GraphNodeRow {
+    pub kind: NodeKind,
+    pub id: Id,
+    pub label: String,
+    /// Notiz: Pfad; Wissen: Art; Entität: Typ.
+    pub detail: String,
+    pub updated_at: Timestamp,
+}
+
 fn i8_bytes(v: &[i8]) -> Vec<u8> {
     v.iter().map(|x| x.to_ne_bytes()[0]).collect()
 }
@@ -268,6 +279,161 @@ impl Repo<'_> {
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?)
+    }
+
+    // ---- graph --------------------------------------------------------------
+
+    /// Lebende Notizen, optional unter einem Pfad-Präfix und ab einem Zeitpunkt.
+    pub fn graph_notes(
+        &self,
+        owner: Id,
+        prefix: Option<&str>,
+        since: Option<Timestamp>,
+        limit: u32,
+    ) -> Result<Vec<GraphNodeRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, path, updated_at FROM note
+             WHERE owner_id = ?1 AND deleted_at IS NULL
+               AND (?2 IS NULL OR path LIKE ?2 ESCAPE '\\')
+               AND (?3 IS NULL OR updated_at >= ?3)
+             ORDER BY updated_at DESC LIMIT ?4",
+        )?;
+        let like = prefix.map(super::like_prefix);
+        let rows = stmt
+            .query_map(params![blob(&owner), like, since, limit], |r| {
+                Ok(GraphNodeRow {
+                    kind: NodeKind::Note,
+                    id: id_at(r, 0)?,
+                    label: r.get(1)?,
+                    detail: r.get(2)?,
+                    updated_at: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    pub fn graph_knowledge(
+        &self,
+        owner: Id,
+        since: Option<Timestamp>,
+        limit: u32,
+    ) -> Result<Vec<GraphNodeRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, substr(content, 1, 120), kind, updated_at FROM knowledge
+             WHERE owner_id = ?1 AND deleted_at IS NULL AND (?2 IS NULL OR updated_at >= ?2)
+             ORDER BY updated_at DESC LIMIT ?3",
+        )?;
+        let rows = stmt
+            .query_map(params![blob(&owner), since, limit], |r| {
+                Ok(GraphNodeRow {
+                    kind: NodeKind::Knowledge,
+                    id: id_at(r, 0)?,
+                    label: r.get(1)?,
+                    detail: r.get(2)?,
+                    updated_at: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    pub fn graph_entities(&self, owner: Id, limit: u32) -> Result<Vec<GraphNodeRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, type, updated_at FROM entity
+             WHERE owner_id = ?1 AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![blob(&owner), limit], |r| {
+                Ok(GraphNodeRow {
+                    kind: NodeKind::Entity,
+                    id: id_at(r, 0)?,
+                    label: r.get(1)?,
+                    detail: r.get(2)?,
+                    updated_at: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Alle Tag-Zuordnungen lebender Notizen: (Notiz, Tag-ID, Tag-Name).
+    pub fn graph_note_tags(&self, owner: Id) -> Result<Vec<(Id, Id, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT nt.note_id, t.id, t.name FROM note_tag nt
+             JOIN tag t ON t.id = nt.tag_id JOIN note n ON n.id = nt.note_id
+             WHERE nt.owner_id = ?1 AND n.deleted_at IS NULL",
+        )?;
+        let rows = stmt
+            .query_map(params![blob(&owner)], |r| {
+                Ok((id_at(r, 0)?, id_at(r, 1)?, r.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    pub fn all_edges(&self, owner: Id) -> Result<Vec<Edge>> {
+        let sql = format!("SELECT {EDGE_COLS} FROM edge WHERE owner_id = ?1");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params![blob(&owner)], edge_from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    // ---- entity merge -------------------------------------------------------
+
+    /// Hängt alle Kanten von `from` auf `into` um (Duplikate fallen weg), übernimmt Name
+    /// und Aliase als Aliase und löscht `from` (soft).
+    pub fn merge_entity(
+        &self,
+        owner: Id,
+        from: &Entity,
+        into: &Entity,
+        ts: Timestamp,
+    ) -> Result<()> {
+        for (col_kind, col_id) in [("src_kind", "src_id"), ("dst_kind", "dst_id")] {
+            self.conn.execute(
+                &format!(
+                    "UPDATE OR IGNORE edge SET {col_id} = ?3
+                     WHERE owner_id = ?1 AND {col_kind} = 'entity' AND {col_id} = ?2"
+                ),
+                params![blob(&owner), blob(&from.id), blob(&into.id)],
+            )?;
+            self.conn.execute(
+                &format!(
+                    "DELETE FROM edge WHERE owner_id = ?1 AND {col_kind} = 'entity' AND {col_id} = ?2"
+                ),
+                params![blob(&owner), blob(&from.id)],
+            )?;
+        }
+        // Selbstkanten, die durch das Umhängen entstanden sind.
+        self.conn.execute(
+            "DELETE FROM edge WHERE owner_id = ?1 AND src_kind = 'entity' AND dst_kind = 'entity'
+               AND src_id = ?2 AND dst_id = ?2",
+            params![blob(&owner), blob(&into.id)],
+        )?;
+        let mut aliases = into.aliases.clone();
+        for a in std::iter::once(&from.name).chain(&from.aliases) {
+            if !a.eq_ignore_ascii_case(&into.name)
+                && !aliases.iter().any(|x| x.eq_ignore_ascii_case(a))
+            {
+                aliases.push(a.clone());
+            }
+        }
+        let aliases =
+            serde_json::to_string(&aliases).map_err(|e| StoreError::Internal(e.to_string()))?;
+        self.conn.execute(
+            "UPDATE entity SET aliases = ?3, updated_at = ?4, version = version + 1
+             WHERE id = ?2 AND owner_id = ?1",
+            params![blob(&owner), blob(&into.id), aliases, ts],
+        )?;
+        self.conn.execute(
+            "UPDATE entity SET deleted_at = ?3, updated_at = ?3, version = version + 1
+             WHERE id = ?2 AND owner_id = ?1",
+            params![blob(&owner), blob(&from.id), ts],
+        )?;
+        Ok(())
     }
 
     // ---- entities -----------------------------------------------------------
