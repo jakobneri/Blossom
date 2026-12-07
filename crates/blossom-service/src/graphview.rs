@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use blossom_domain::{
-    Actor, Edge, Entity, Id, NodeKind, Scope, Timestamp, ValidationError, normalize_entity_name,
-    normalize_tags, now,
+    Actor, Edge, Entity, Id, NodeKind, REL_MENTIONS, REL_SIMILAR, Scope, Timestamp,
+    ValidationError, normalize_entity_name, normalize_tags, now,
 };
 use blossom_embed::Kind;
 use blossom_store::{GraphNodeRow, Repo};
@@ -46,6 +46,9 @@ pub struct GraphNode {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<Timestamp>,
     pub degree: u32,
+    /// Themen-Cluster (Index in `Graph::clusters`), nur für Notizen und Wissen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -62,6 +65,16 @@ pub struct Graph {
     pub edges: Vec<GraphEdge>,
     /// `true`, wenn das Limit Knoten abgeschnitten hat.
     pub truncated: bool,
+    /// Themen-Cluster aus den `similar`-Kanten, größte zuerst (ADR 0005).
+    pub clusters: Vec<GraphCluster>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct GraphCluster {
+    pub id: u32,
+    pub size: u32,
+    /// Häufigste Entität der Mitglieder, sonst das zentralste Mitglied.
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -81,6 +94,7 @@ fn node(r: GraphNodeRow) -> GraphNode {
         detail: Some(r.detail),
         updated_at: Some(r.updated_at),
         degree: 0,
+        cluster: None,
     }
 }
 
@@ -112,11 +126,115 @@ fn finish(mut nodes: Vec<GraphNode>, edges: Vec<Edge>, truncated: bool) -> Graph
             weight: e.weight,
         });
     }
+    let clusters = cluster(&mut nodes, &out);
     Graph {
         nodes,
         edges: out,
         truncated,
+        clusters,
     }
+}
+
+/// Mindestgröße eines Themen-Clusters.
+const MIN_CLUSTER: usize = 3;
+const MAX_LPA_ROUNDS: usize = 20;
+
+/// Themen-Cluster per gewichteter Label Propagation über die `similar`-Kanten
+/// (deterministisch: feste Reihenfolge, Gleichstand → kleineres Label). Setzt
+/// `cluster` an den Knoten und liefert die Cluster, größte zuerst.
+fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
+    let index: HashMap<Id, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+    let mut adj: Vec<Vec<(usize, f64)>> = vec![Vec::new(); nodes.len()];
+    for e in edges.iter().filter(|e| e.relation == REL_SIMILAR) {
+        if let (Some(&a), Some(&b)) = (index.get(&e.src), index.get(&e.dst))
+            && a != b
+        {
+            adj[a].push((b, e.weight));
+            adj[b].push((a, e.weight));
+        }
+    }
+    let mut label: Vec<usize> = (0..nodes.len()).collect();
+    let mut order: Vec<usize> = (0..nodes.len()).filter(|&i| !adj[i].is_empty()).collect();
+    order.sort_by_key(|&i| nodes[i].id);
+    for _ in 0..MAX_LPA_ROUNDS {
+        let mut changed = false;
+        for &i in &order {
+            let mut score: HashMap<usize, f64> = HashMap::new();
+            for &(j, w) in &adj[i] {
+                *score.entry(label[j]).or_default() += w;
+            }
+            let best = score
+                .into_iter()
+                .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+                .map(|(l, _)| l)
+                .unwrap_or(label[i]);
+            if best != label[i] {
+                label[i] = best;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
+    for &i in &order {
+        members.entry(label[i]).or_default().push(i);
+    }
+    let mut groups: Vec<Vec<usize>> = members
+        .into_values()
+        .filter(|m| m.len() >= MIN_CLUSTER)
+        .collect();
+    groups.sort_by(|a, b| {
+        b.len()
+            .cmp(&a.len())
+            .then_with(|| nodes[a[0]].id.cmp(&nodes[b[0]].id))
+    });
+    // Entitäten, die Mitglieder erwähnen, für die Beschriftung.
+    let mut mentions: HashMap<usize, Vec<usize>> = HashMap::new();
+    for e in edges.iter().filter(|e| e.relation == REL_MENTIONS) {
+        if let (Some(&a), Some(&b)) = (index.get(&e.src), index.get(&e.dst)) {
+            mentions.entry(a).or_default().push(b);
+        }
+    }
+    groups
+        .into_iter()
+        .enumerate()
+        .map(|(id, m)| {
+            let id = id as u32;
+            for &i in &m {
+                nodes[i].cluster = Some(id);
+            }
+            let mut count: HashMap<usize, usize> = HashMap::new();
+            for i in &m {
+                for &ent in mentions.get(i).into_iter().flatten() {
+                    *count.entry(ent).or_default() += 1;
+                }
+            }
+            let entity = count
+                .into_iter()
+                .filter(|(_, c)| *c >= 2)
+                .max_by(|a, b| a.1.cmp(&b.1).then(nodes[b.0].label.cmp(&nodes[a.0].label)))
+                .map(|(e, _)| nodes[e].label.clone());
+            let label = entity.unwrap_or_else(|| {
+                let central = m
+                    .iter()
+                    .copied()
+                    .max_by(|&a, &b| {
+                        let wa: f64 = adj[a].iter().map(|x| x.1).sum();
+                        let wb: f64 = adj[b].iter().map(|x| x.1).sum();
+                        wa.total_cmp(&wb).then(nodes[b].id.cmp(&nodes[a].id))
+                    })
+                    .unwrap_or(m[0]);
+                nodes[central].label.clone()
+            });
+            GraphCluster {
+                id,
+                size: m.len() as u32,
+                label,
+            }
+        })
+        .collect()
 }
 
 fn tag_edges(rows: &[(Id, Id, String)]) -> Vec<Edge> {
@@ -230,6 +348,7 @@ impl Service {
                             detail: None,
                             updated_at: None,
                             degree: 0,
+                            cluster: None,
                         });
                     }
                 }
@@ -390,6 +509,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
                 detail: Some(n.path.as_str().to_owned()),
                 updated_at: Some(n.updated_at),
                 degree: 0,
+                cluster: None,
             }),
         NodeKind::Knowledge => repo
             .get_knowledge(actor.owner_id, id)?
@@ -401,6 +521,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
                 detail: Some(k.kind.as_str().to_owned()),
                 updated_at: Some(k.updated_at),
                 degree: 0,
+                cluster: None,
             }),
         NodeKind::Entity => repo.get_entity(actor.owner_id, id)?.map(|e| GraphNode {
             id,
@@ -409,6 +530,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
             detail: Some(e.entity_type),
             updated_at: Some(e.updated_at),
             degree: 0,
+            cluster: None,
         }),
         NodeKind::Tag => None,
     })

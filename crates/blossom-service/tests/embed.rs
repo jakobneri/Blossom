@@ -8,7 +8,7 @@ use std::{
 
 use blossom_embed::{EmbedModel, HashEmbedder};
 use blossom_service::{
-    EmbedModelState, SearchQuery, Service, SimilarSettings, Store,
+    EmbedModelState, GraphQuery, SearchQuery, Service, SimilarSettings, Store,
     domain::{Actor, NewKnowledge, NewNote, NodeKind, NotePatch, Scope, Source},
 };
 
@@ -268,4 +268,37 @@ fn suggests_tags_folder_and_links_from_similar_notes() {
     assert_eq!(s.links.len(), 1);
     assert_eq!(s.links[0].title, "Tomaten");
     assert!(s.links.iter().all(|l| l.id != linked.id));
+}
+
+#[test]
+fn graph_groups_similar_notes_into_clusters() {
+    let (svc, a, _) = setup();
+    let garden = "Tomaten Basilikum Zucchini Gurken Beet Kompost";
+    let tax = "Einkommensteuer Erklärung Frist Finanzamt Belege Werbungskosten";
+    let mut ids = Vec::new();
+    for (i, body) in [garden, garden, garden, tax, tax, tax].iter().enumerate() {
+        let n = svc
+            .create_note(&a, note(&format!("N{i}"), &format!("{body} Variante{i}")))
+            .unwrap();
+        ids.push(n.id);
+    }
+    svc.create_note(&a, note("Allein", "Quantenphysik Teilchen Welle"))
+        .unwrap();
+    drain(&svc);
+    let g = svc.graph(&a, &GraphQuery::default()).unwrap();
+    assert_eq!(g.clusters.len(), 2, "{:?}", g.clusters);
+    assert!(g.clusters.iter().all(|c| c.size == 3));
+    let of = |id| g.nodes.iter().find(|n| n.id == id).unwrap().cluster;
+    assert!(of(ids[0]).is_some());
+    assert_eq!(of(ids[0]), of(ids[2]));
+    assert_eq!(of(ids[3]), of(ids[5]));
+    assert_ne!(of(ids[0]), of(ids[3]));
+    let alone = g.nodes.iter().find(|n| n.label == "Allein").unwrap();
+    assert_eq!(alone.cluster, None);
+    // Deterministisch: gleiche Anfrage, gleiche Cluster.
+    let again = svc.graph(&a, &GraphQuery::default()).unwrap();
+    assert_eq!(
+        g.nodes.iter().map(|n| n.cluster).collect::<Vec<_>>(),
+        again.nodes.iter().map(|n| n.cluster).collect::<Vec<_>>()
+    );
 }
