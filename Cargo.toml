@@ -14,9 +14,11 @@ blossom-domain = { path = "crates/blossom-domain" }
 blossom-store = { path = "crates/blossom-store" }
 blossom-service = { path = "crates/blossom-service" }
 blossom-auth = { path = "crates/blossom-auth" }
+blossom-mcp = { path = "crates/blossom-mcp" }
 blossom-api = { path = "crates/blossom-api" }
 anyhow = "1"
 # bundled: SQLite (inkl. FTS5) wird mitkompiliert, keine System-Bibliothek nötig.
+rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "schemars", "transport-streamable-http-server"] }
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query", "form"] }
 base64 = { version = "0.23", default-features = false, features = ["std"] }
