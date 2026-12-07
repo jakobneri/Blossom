@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{Id, NotePath, Timestamp, ValidationError};
+use crate::{EntityRef, Id, NotePath, Timestamp, ValidationError};
 
 pub const MAX_TITLE_LEN: usize = 300;
 pub const MAX_BODY_LEN: usize = 1024 * 1024;
@@ -91,6 +91,12 @@ pub struct NewNote {
     pub body_md: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Erwähnte Entitäten (Kante `mentions`); unbekannte werden angelegt.
+    #[serde(default)]
+    pub entities: Vec<EntityRef>,
+    /// Verknüpfte Notizen per ID oder Pfad (Kante `links_to`).
+    #[serde(default)]
+    pub links: Vec<String>,
 }
 
 /// Teiländerung. Nur gesetzte Felder ändern sich. Mit `version` wird gegen den
@@ -103,6 +109,10 @@ pub struct NotePatch {
     pub title: Option<String>,
     pub body_md: Option<String>,
     pub tags: Option<Vec<String>>,
+    /// Ersetzt die erwähnten Entitäten.
+    pub entities: Option<Vec<EntityRef>>,
+    /// Ergänzt Verknüpfungen zu Notizen (ID oder Pfad).
+    pub links: Option<Vec<String>>,
 }
 
 pub fn validate_title(title: &str) -> Result<String, ValidationError> {

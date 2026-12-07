@@ -1,11 +1,18 @@
 use blossom_domain::{
-    Actor, FolderPath, Id, NewNote, Note, NotePatch, NotePath, NoteSummary, Scope, Timestamp,
-    normalize_tags, now, validate_body, validate_title,
+    Actor, FolderPath, Id, NewNote, NodeKind, Note, NotePatch, NotePath, NoteSummary, Scope,
+    Timestamp, normalize_tags, now, validate_body, validate_title,
 };
 use blossom_store::{EntityKind, NoteFilter, Repo};
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, Service, audit::record, clamp_limit, error::check_version, require};
+use crate::{
+    Error, Result, Service,
+    audit::record,
+    clamp_limit,
+    error::check_version,
+    graph::{add_note_links, index_note, set_mentions},
+    require,
+};
 
 /// Wie oft bei einem abgeleiteten Pfad ein Suffix `(n)` probiert wird.
 const MAX_SUFFIX: u32 = 1000;
@@ -79,6 +86,9 @@ impl Service {
                 "create",
                 ts,
             )?;
+            index_note(repo, actor.owner_id, &note)?;
+            set_mentions(repo, actor, NodeKind::Note, note.id, &input.entities, ts)?;
+            add_note_links(repo, actor, note.id, &input.links, ts)?;
             Ok(note)
         })
     }
@@ -144,6 +154,12 @@ impl Service {
             }
             if let Some(tags) = tags {
                 note.tags = tags;
+            }
+            if let Some(entities) = &patch.entities {
+                set_mentions(repo, actor, NodeKind::Note, note.id, entities, now())?;
+            }
+            if let Some(links) = &patch.links {
+                add_note_links(repo, actor, note.id, links, now())?;
             }
             Ok(())
         })
@@ -249,6 +265,7 @@ impl Service {
             note.version += 1;
             note.updated_at = ts;
             repo.update_note(actor.owner_id, &note)?;
+            index_note(repo, actor.owner_id, &note)?;
             record(
                 repo,
                 actor,

@@ -176,6 +176,7 @@ version = "0.1.0"
 dependencies = [
  "blossom-domain",
  "rusqlite",
+ "serde_json",
  "thiserror",
  "tracing",
 ]

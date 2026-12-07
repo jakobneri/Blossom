@@ -9,6 +9,10 @@ use rusqlite::{Connection, OptionalExtension, Row, params, types::Type};
 
 use crate::{Result, StoreError};
 
+#[path = "repo_graph.rs"]
+mod graph;
+pub use graph::ChunkHit;
+
 pub struct Repo<'c> {
     pub(crate) conn: &'c Connection,
 }

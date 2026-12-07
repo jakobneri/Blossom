@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{Id, Timestamp, ValidationError, serde_util::double_option};
+use crate::{EntityRef, Id, Timestamp, ValidationError, serde_util::double_option};
 
 pub const MAX_CONTENT_LEN: usize = 64 * 1024;
 
@@ -62,6 +62,9 @@ pub struct NewKnowledge {
     pub source_ref: Option<String>,
     pub valid_from: Option<Timestamp>,
     pub valid_to: Option<Timestamp>,
+    /// Betroffene Entitäten (Kante `mentions`); unbekannte werden angelegt.
+    #[serde(default)]
+    pub entities: Vec<EntityRef>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
@@ -85,6 +88,8 @@ pub struct KnowledgePatch {
     #[serde(default, deserialize_with = "double_option")]
     #[schema(value_type = Option<i64>, nullable)]
     pub valid_to: Option<Option<Timestamp>>,
+    /// Ersetzt die betroffenen Entitäten.
+    pub entities: Option<Vec<EntityRef>>,
 }
 
 impl Knowledge {

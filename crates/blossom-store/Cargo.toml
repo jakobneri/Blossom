@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 blossom-domain.workspace = true
 rusqlite.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

@@ -1,6 +1,7 @@
 //! Typen, IDs (UUIDv7), Validierung, Fehler. Kein I/O.
 
 mod actor;
+mod entity;
 mod error;
 mod id;
 mod knowledge;
@@ -10,6 +11,11 @@ mod serde_util;
 mod time;
 
 pub use actor::{Actor, Scope};
+pub use entity::{
+    DEFAULT_ENTITY_TYPE, Edge, EdgeOrigin, Entity, EntityRef, MAX_ENTITIES, NodeKind, REL_LINKS_TO,
+    REL_MENTIONS, normalize_entity_name, normalize_entity_type, validate_entity_name,
+    validate_relation,
+};
 pub use error::ValidationError;
 pub use id::Id;
 pub use knowledge::{Knowledge, KnowledgeKind, KnowledgePatch, NewKnowledge};
