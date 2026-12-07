@@ -74,8 +74,11 @@ deploy() {
     log "Fetching $ref"
     git -C "$REPO" fetch --tags origin
     if git -C "$REPO" rev-parse -q --verify "refs/remotes/origin/$ref" >/dev/null; then
-        git -C "$REPO" checkout -q --detach "origin/$ref"
+        # Branch lokal auf den Remote-Stand setzen statt detached, damit ein späteres
+        # `git pull` im Klon weiter funktioniert. Der Deploy-Klon trägt keine eigenen Commits.
+        git -C "$REPO" checkout -q -B "$ref" "origin/$ref"
     else
+        # Tag oder Commit: bewusst detached.
         git -C "$REPO" checkout -q --detach "$ref"
     fi
     log "Building $(git -C "$REPO" log --oneline -1)"

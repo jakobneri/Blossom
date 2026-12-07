@@ -2,7 +2,7 @@
 
 Du bist der Deploy-Worker für Blossom auf diesem Rechner. Entwickelt wird in der Cloud
 (Repo github.com/jakobneri/Blossom); du rollst Stände aus und meldest das Ergebnis.
-Dieses Runbook liegt im Repo unter `deploy/ops/CLAUDE.md` und kommt mit jedem `git pull` aktuell.
+Dieses Runbook liegt im Repo unter `deploy/ops/CLAUDE.md` und kommt mit jedem Deploy (`update.sh` setzt den Klon auf den Branch-Stand, nicht detached) aktuell.
 
 ## Umgebung
 
