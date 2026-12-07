@@ -25,7 +25,11 @@ RestrictSUIDSGID=true
 LockPersonality=true
 ReadWritePaths=/var/lib/blossom
 UMask=0027
-MemoryMax=600M
+# Idle ≈ 10 MB; mit geladenem Embedding-Modell ≈ 500 MB (davon ein Teil gemappte
+# Dateien). Ab MemoryHigh drosselt und verdrängt der Kernel, MemoryMax ist die harte
+# Grenze mit Puffer für Inferenz und Page-Cache (ADR 0004).
+MemoryHigh=700M
+MemoryMax=900M
 
 [Install]
 WantedBy=multi-user.target

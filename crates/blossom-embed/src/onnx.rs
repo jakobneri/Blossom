@@ -106,10 +106,18 @@ impl OnnxEmbedder {
 }
 
 impl Embedder for OnnxEmbedder {
+    /// Texte einzeln rechnen statt als Batch: Der Speicher für die Attention wächst mit
+    /// Batch × Länge², ein Batch aus 16 langen Chunks brauchte auf dem Pi ≈ 1 GiB Spitze.
+    /// Einzeln bleibt die Spitze bei wenigen MB über dem geladenen Modell, und es gibt
+    /// kein Padding; auf der CPU kostet das kaum Durchsatz (ADR 0004, Nachtrag).
     fn embed(&mut self, texts: &[&str], kind: Kind) -> Result<Vec<Vec<f32>>, EmbedError> {
-        if texts.is_empty() {
-            return Ok(Vec::new());
-        }
+        texts.iter().map(|t| self.embed_one(t, kind)).collect()
+    }
+}
+
+impl OnnxEmbedder {
+    fn embed_one(&mut self, text: &str, kind: Kind) -> Result<Vec<f32>, EmbedError> {
+        let texts = [text];
         let fail = |e: &dyn std::fmt::Display| EmbedError::Inference(e.to_string());
         let prefix = match kind {
             Kind::Query => "query: ",
@@ -169,6 +177,8 @@ impl Embedder for OnnxEmbedder {
             normalize(&mut v);
             result.push(v);
         }
-        Ok(result)
+        result
+            .pop()
+            .ok_or_else(|| EmbedError::Inference("empty output".into()))
     }
 }

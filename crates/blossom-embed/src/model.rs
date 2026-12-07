@@ -105,9 +105,12 @@ impl EmbedModel {
             match (self.loader)() {
                 Ok(m) => {
                     let rss_bytes = crate::rss_bytes();
+                    let (rss_anon, rss_file) = crate::rss_split().unzip();
                     tracing::info!(
                         load_ms = started.elapsed().as_millis() as u64,
                         rss_bytes,
+                        rss_anon,
+                        rss_file,
                         "embedding model loaded"
                     );
                     self.emit(ModelEvent::Loaded {
@@ -146,7 +149,13 @@ impl EmbedModel {
             drop(slot);
             crate::release_memory();
             let rss_bytes = crate::rss_bytes();
-            tracing::info!(rss_bytes, "embedding model unloaded after idle");
+            let (rss_anon, rss_file) = crate::rss_split().unzip();
+            tracing::info!(
+                rss_bytes,
+                rss_anon,
+                rss_file,
+                "embedding model unloaded after idle"
+            );
             self.emit(ModelEvent::Unloaded { rss_bytes });
             true
         } else {
