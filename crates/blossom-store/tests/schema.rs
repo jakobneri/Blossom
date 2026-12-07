@@ -1,0 +1,140 @@
+use blossom_store::{SCHEMA_VERSION, Store, StoreError};
+use rusqlite::{Connection, params};
+
+const TABLES: &[&str] = &[
+    "user",
+    "client",
+    "note",
+    "folder",
+    "knowledge",
+    "chunk",
+    "chunk_fts",
+    "entity",
+    "edge",
+    "tag",
+    "note_tag",
+    "oauth_client",
+    "oauth_code",
+    "oauth_token",
+    "revision",
+    "audit",
+    "import_job",
+];
+
+fn temp_db(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("blossom-store-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.join("blossom.db")
+}
+
+#[test]
+fn fresh_database_is_migrated_and_reopen_is_idempotent() {
+    let path = temp_db("reopen");
+    {
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+        store.ping().unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+
+    let conn = Connection::open(&path).unwrap();
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode, "wal");
+    for table in TABLES {
+        let n: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name = ?1",
+                [table],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1, "table {table} missing");
+    }
+}
+
+#[test]
+fn newer_schema_is_refused() {
+    let path = temp_db("too-new");
+    drop(Store::open(&path).unwrap());
+    Connection::open(&path)
+        .unwrap()
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
+    assert!(matches!(
+        Store::open(&path),
+        Err(StoreError::SchemaTooNew { .. })
+    ));
+}
+
+#[test]
+fn constraints_and_fts_work() {
+    let path = temp_db("constraints");
+    drop(Store::open(&path).unwrap());
+    let conn = Connection::open(&path).unwrap();
+    conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+
+    let user = [1u8; 16];
+    conn.execute(
+        "INSERT INTO user (id, email, created_at) VALUES (?1, 'a@example.com', 0)",
+        [&user[..]],
+    )
+    .unwrap();
+
+    let insert_note = |id: u8, path: &str, deleted: Option<i64>| {
+        conn.execute(
+            "INSERT INTO note (id, owner_id, path, title, source, created_at, updated_at, deleted_at)
+             VALUES (?1, ?2, ?3, 't', 'web', 0, 0, ?4)",
+            params![&[id; 16][..], &user[..], path, deleted],
+        )
+    };
+    insert_note(10, "Inbox/a.md", None).unwrap();
+    // Gleicher Pfad für eine zweite lebende Notiz: verboten.
+    assert!(insert_note(11, "Inbox/a.md", None).is_err());
+    // Für eine gelöschte Notiz erlaubt.
+    insert_note(12, "Inbox/a.md", Some(1)).unwrap();
+    // Unbekannte Quelle: CHECK greift.
+    assert!(
+        conn.execute(
+            "INSERT INTO note (id, owner_id, path, title, source, created_at, updated_at)
+             VALUES (?1, ?2, 'x.md', 't', 'fax', 0, 0)",
+            params![&[13u8; 16][..], &user[..]],
+        )
+        .is_err()
+    );
+    // Fremdschlüssel auf user greift.
+    assert!(insert_note(14, "y.md", None).is_ok());
+    assert!(
+        conn.execute(
+            "INSERT INTO folder (id, owner_id, path, created_at) VALUES (?1, ?2, 'Leer', 0)",
+            params![&[15u8; 16][..], &[9u8; 16][..]],
+        )
+        .is_err()
+    );
+
+    // FTS5 bleibt per Trigger synchron, inkl. Umlaut-Normalisierung.
+    conn.execute(
+        "INSERT INTO chunk (owner_id, owner_kind, owner_ref, idx, text, content_hash)
+         VALUES (?1, 'note', ?2, 0, 'Kirschblüten im Frühling', x'00')",
+        params![&user[..], &[10u8; 16][..]],
+    )
+    .unwrap();
+    let hits = |q: &str| -> i64 {
+        conn.query_row(
+            "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH ?1",
+            [q],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(hits("fruhling"), 1);
+    conn.execute("UPDATE chunk SET text = 'Herbstlaub'", [])
+        .unwrap();
+    assert_eq!(hits("fruhling"), 0);
+    assert_eq!(hits("herbstlaub"), 1);
+    conn.execute("DELETE FROM chunk", []).unwrap();
+    assert_eq!(hits("herbstlaub"), 0);
+}

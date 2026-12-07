@@ -56,7 +56,6 @@ impl Default for Storage {
 }
 
 impl Storage {
-    #[allow(dead_code)] // wird mit blossom-store (M0, nächster PR) genutzt
     pub fn database_path(&self) -> PathBuf {
         self.database
             .clone()

@@ -24,6 +24,7 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
 ReadWritePaths=/var/lib/blossom
+UMask=0027
 MemoryMax=600M
 
 [Install]

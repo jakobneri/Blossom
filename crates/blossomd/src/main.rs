@@ -5,7 +5,7 @@ mod config;
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use anyhow::Context;
-use blossom_service::Service;
+use blossom_service::{Service, Store};
 use config::Config;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -36,7 +36,8 @@ fn main() -> anyhow::Result<()> {
 }
 
 async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
-    let service = Arc::new(Service::new());
+    let store = open_store(&config)?;
+    let service = Arc::new(Service::new(store));
     let app = blossom_api::router(service);
 
     let listener = TcpListener::bind(config.server.listen)
@@ -55,6 +56,28 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
         .context("serving HTTP")?;
     tracing::info!("blossomd stopped");
     Ok(())
+}
+
+/// Legt das Datenverzeichnis an (nur für den Dienstnutzer lesbar) und öffnet die
+/// Datenbank. Migrationen laufen dabei; ein zu neues Schema bricht den Start ab.
+fn open_store(config: &Config) -> anyhow::Result<Store> {
+    let data_dir = &config.storage.data_dir;
+    let mut dir = std::fs::DirBuilder::new();
+    dir.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o750);
+    dir.create(data_dir)
+        .with_context(|| format!("creating data dir {}", data_dir.display()))?;
+
+    let path = config.storage.database_path();
+    let store =
+        Store::open(&path).with_context(|| format!("opening database {}", path.display()))?;
+    tracing::info!(
+        database = %path.display(),
+        schema_version = store.schema_version()?,
+        "database ready"
+    );
+    Ok(store)
 }
 
 /// Wartet auf SIGINT oder SIGTERM (systemd stop).

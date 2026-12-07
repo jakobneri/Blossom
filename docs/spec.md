@@ -75,7 +75,7 @@ Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebi
 | Crate | Inhalt |
 |---|---|
 | `blossom-domain` | Typen, IDs (UUIDv7), Validierung, Fehler. Kein I/O |
-| `blossom-store` | SQLite-Zugriff (`sqlx` oder `rusqlite`), Migrationen, FTS5, `VectorStore`-Trait + `sqlite-vec`-Impl |
+| `blossom-store` | SQLite-Zugriff (`rusqlite`, SQLite eingebettet), Migrationen, FTS5, `VectorStore`-Trait + `sqlite-vec`-Impl |
 | `blossom-embed` | `Embedder`-Trait, ONNX-Impl (`ort`/`fastembed`), Modell-Lifecycle |
 | `blossom-llm` | Optional (Cargo-Feature `llm`): `LlmProvider`-Trait, Claude/Gemini-Impl, Budget, Cache |
 | `blossom-service` | Use-Cases, Autorisierung, Audit |
