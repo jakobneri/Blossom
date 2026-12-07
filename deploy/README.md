@@ -11,6 +11,8 @@ Spec §16. Kein Docker: ein Binary, systemd, davor Cloudflare Tunnel oder ein ei
 | `Caddyfile.example` | Alternative: Reverse-Proxy mit automatischem TLS |
 | `backup/blossom-backup.sh` | nächtlicher Snapshot + restic (M1/M6) |
 
+Voraussetzungen: Linux mit systemd und glibc ≥ 2.30 (z. B. Debian 11+, Ubuntu 20.04+, Raspberry Pi OS Bookworm). Das Binary kommt aus dem Release-Workflow (Artefakt `blossomd-<target>`) oder lokal per `cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd`.
+
 Ersteinrichtung:
 
 ```bash
@@ -25,3 +27,27 @@ sudo systemctl daemon-reload && sudo systemctl enable --now blossomd
 ```
 
 Update: Binary tauschen, `sudo systemctl restart blossomd`. Migrationen laufen beim Start.
+
+## Prüfen
+
+```bash
+systemctl status blossomd                      # läuft, Speicher in der Zeile „Memory“
+journalctl -u blossomd -b | grep ready          # startup_ms: Zeit bis bereit
+curl -s http://127.0.0.1:8080/health           # status, rss_bytes, database.schema_version
+```
+
+Budget (Spec §6): RAM idle < 50 MB, Start < 1 s, CPU idle ≈ 0 %. Referenzwerte auf x86_64 (M0): RSS 6,6 MB, Start inkl. Migration 3 ms.
+
+## Erreichbarkeit
+
+**Cloudflare Tunnel:** In der bestehenden cloudflared-Config einen Ingress-Eintrag wie in `cloudflared.example.yml` ergänzen (vor dem `http_status:404`-Fallback), dann den DNS-Eintrag anlegen und cloudflared neu starten:
+
+```bash
+cloudflared tunnel route dns <tunnel-name> blossom.example.com
+sudo systemctl restart cloudflared
+curl -s https://blossom.example.com/health
+```
+
+In `config.toml` `server.public_url` auf die öffentliche URL setzen. Kein Cloudflare Access vor `/mcp`, `/oauth`, `/.well-known`.
+
+**Alternativ Caddy:** `Caddyfile.example` übernehmen; Caddy holt das TLS-Zertifikat selbst.
