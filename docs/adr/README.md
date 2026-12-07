@@ -5,3 +5,4 @@ Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue ode
 | Nr. | Titel | Status |
 |---|---|---|
 | 0001 | [Grundentscheidungen aus Spec v1.0](0001-spec-v1-baseline.md) | angenommen |
+| 0002 | [Self-hosted statt Pi-only](0002-self-hosted.md) | angenommen |
