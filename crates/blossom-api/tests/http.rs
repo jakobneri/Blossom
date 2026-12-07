@@ -309,3 +309,43 @@ async fn knowledge_and_scopes() {
     let (status, _) = app.call(Method::GET, &uri, Some(&reader), None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn rate_limit_and_security_headers() {
+    use blossom_api::harden::{Harden, HardenConfig, layer};
+    let a = app();
+    let router = a.router.clone().layer(axum::middleware::from_fn_with_state(
+        Harden::new(HardenConfig {
+            requests_per_minute: 2,
+            hsts: true,
+            ..Default::default()
+        }),
+        layer,
+    ));
+    let get = |token: &str| {
+        Request::get("/api/v1/notes")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    for _ in 0..2 {
+        let res = router.clone().oneshot(get(&a.reader)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let h = res.headers();
+        assert_eq!(h["x-content-type-options"], "nosniff");
+        assert!(
+            h["content-security-policy"]
+                .to_str()
+                .unwrap()
+                .contains("default-src 'none'")
+        );
+        assert!(h.contains_key(header::STRICT_TRANSPORT_SECURITY));
+    }
+    let res = router.clone().oneshot(get(&a.reader)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(res.headers().contains_key(header::RETRY_AFTER));
+    assert_eq!(res.headers()["x-frame-options"], "DENY");
+    // Anderer Client hat ein eigenes Kontingent.
+    let res = router.oneshot(get(&a.admin)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+}

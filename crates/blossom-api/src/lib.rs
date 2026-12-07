@@ -7,6 +7,7 @@ mod admin;
 mod auth;
 mod error;
 mod folders;
+pub mod harden;
 mod knowledge;
 mod notes;
 mod session;

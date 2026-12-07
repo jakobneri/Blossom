@@ -10,7 +10,7 @@ use utoipa::ToSchema;
 /// Fehlerantwort aller Endpunkte.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ErrorBody {
-    /// Maschinenlesbar: `not_found`, `conflict`, `invalid`, `forbidden`, `unauthorized`, `internal`.
+    /// Maschinenlesbar: `not_found`, `conflict`, `invalid`, `forbidden`, `unauthorized`, `rate_limited`, `internal`.
     pub error: &'static str,
     pub message: String,
     /// Bei `conflict`: aktuelle Version des Objekts.
