@@ -1,1 +1,188 @@
 //! OAuth 2.1 Authorization Server (DCR, CIMD, PKCE S256, Refresh-Rotation), Google OIDC, Sessions.
+//!
+//! Bisher: Login über Google (`/oauth/google/login` → Google → `/oauth/google/callback`),
+//! danach ein Session-Cookie. Die Prüfung des Cookies passiert in `blossom-api`.
+
+mod google;
+mod pending;
+mod util;
+
+use std::sync::Arc;
+
+use axum::{
+    Router,
+    extract::{Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Redirect, Response},
+    routing::get,
+};
+use blossom_service::{Error, SESSION_COOKIE, SESSION_TTL_MS, Service};
+use serde::Deserialize;
+
+pub use google::{GoogleError, GoogleOidc};
+pub use util::{cookie, read_cookie};
+
+use pending::Pending;
+
+/// Bindet einen angefangenen Login an den Browser (Login-CSRF).
+const LOGIN_COOKIE: &str = "blossom_login";
+
+#[derive(Debug, Clone)]
+pub struct GoogleLogin {
+    pub oidc: Arc<GoogleOidc>,
+    /// Zugelassene Google-Konten (Spec §11).
+    pub allowed_accounts: Arc<Vec<String>>,
+    /// `Secure`-Flag für Cookies (bei HTTPS).
+    pub secure_cookies: bool,
+}
+
+#[derive(Debug, Clone)]
+struct AuthState {
+    service: Arc<Service>,
+    google: GoogleLogin,
+    pending: Arc<Pending>,
+}
+
+/// Routen für den Google-Login.
+pub fn google_router(service: Arc<Service>, google: GoogleLogin) -> Router {
+    let state = AuthState {
+        service,
+        google,
+        pending: Arc::new(Pending::default()),
+    };
+    Router::new()
+        .route("/oauth/google/login", get(login))
+        .route("/oauth/google/callback", get(callback))
+        .with_state(state)
+}
+
+#[derive(Debug, Deserialize)]
+struct LoginQuery {
+    next: Option<String>,
+}
+
+async fn login(State(s): State<AuthState>, Query(q): Query<LoginQuery>) -> Response {
+    let (Ok(state), Ok(nonce), Ok(verifier)) = (
+        util::random_b64(24),
+        util::random_b64(24),
+        util::random_b64(32),
+    ) else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "no randomness").into_response();
+    };
+    let url = s
+        .google
+        .oidc
+        .authorize_url(&state, &nonce, &util::pkce_challenge(&verifier));
+    s.pending.insert(
+        state.clone(),
+        nonce,
+        verifier,
+        util::safe_next(q.next.as_deref()),
+    );
+    let login_cookie = cookie(
+        LOGIN_COOKIE,
+        &state,
+        "/oauth/google",
+        600,
+        s.google.secure_cookies,
+    );
+    let mut res = Redirect::to(&url).into_response();
+    if let Ok(v) = HeaderValue::from_str(&login_cookie) {
+        res.headers_mut().append(header::SET_COOKIE, v);
+    }
+    res
+}
+
+#[derive(Debug, Deserialize)]
+struct CallbackQuery {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
+
+fn fail(status: StatusCode, msg: &str) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        format!("Login fehlgeschlagen: {msg}\n"),
+    )
+        .into_response()
+}
+
+async fn callback(
+    State(s): State<AuthState>,
+    headers: HeaderMap,
+    Query(q): Query<CallbackQuery>,
+) -> Response {
+    if let Some(e) = q.error {
+        return fail(StatusCode::BAD_REQUEST, &format!("Google meldet {e}"));
+    }
+    let (Some(code), Some(state)) = (q.code, q.state) else {
+        return fail(StatusCode::BAD_REQUEST, "code oder state fehlt");
+    };
+    if read_cookie(&headers, LOGIN_COOKIE).as_deref() != Some(state.as_str()) {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "Login wurde in einem anderen Browser begonnen",
+        );
+    }
+    let Some(pending) = s.pending.take(&state) else {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "Login abgelaufen, bitte neu starten",
+        );
+    };
+
+    let oidc = Arc::clone(&s.google.oidc);
+    let service = Arc::clone(&s.service);
+    let allowed = Arc::clone(&s.google.allowed_accounts);
+    let result = tokio::task::spawn_blocking(move || {
+        let now_secs = (blossom_service::domain::now() / 1000) as i64;
+        let identity = oidc
+            .exchange(&code, &pending.verifier, &pending.nonce, now_secs)
+            .map_err(|e| {
+                tracing::warn!(error = %e, "google token exchange failed");
+                Error::Unauthorized
+            })?;
+        service
+            .login_google(&identity, &allowed)
+            .map(|s| (s, pending.next))
+    })
+    .await;
+
+    match result {
+        Ok(Ok((session, next))) => {
+            let secure = s.google.secure_cookies;
+            let mut res = Redirect::to(&next).into_response();
+            let h = res.headers_mut();
+            for c in [
+                cookie(
+                    SESSION_COOKIE,
+                    &session.token,
+                    "/",
+                    SESSION_TTL_MS / 1000,
+                    secure,
+                ),
+                cookie(LOGIN_COOKIE, "", "/oauth/google", 0, secure),
+            ] {
+                if let Ok(v) = HeaderValue::from_str(&c) {
+                    h.append(header::SET_COOKIE, v);
+                }
+            }
+            res
+        }
+        Ok(Err(Error::AccountNotAllowed)) => fail(
+            StatusCode::FORBIDDEN,
+            "dieses Google-Konto ist nicht zugelassen",
+        ),
+        Ok(Err(Error::Unauthorized)) => fail(StatusCode::BAD_GATEWAY, "Google-Antwort ungültig"),
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "google login failed");
+            fail(StatusCode::INTERNAL_SERVER_ERROR, "interner Fehler")
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "login task failed");
+            fail(StatusCode::INTERNAL_SERVER_ERROR, "interner Fehler")
+        }
+    }
+}

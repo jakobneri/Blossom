@@ -9,6 +9,7 @@ mod error;
 mod folders;
 mod knowledge;
 mod notes;
+mod session;
 
 use std::sync::Arc;
 
@@ -23,7 +24,7 @@ use utoipa::{
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
 };
 
-pub use auth::Auth;
+pub use auth::{Auth, CSRF_HEADER};
 pub use error::{ApiError, ApiResult, ErrorBody};
 
 pub type AppState = Arc<Service>;
@@ -42,7 +43,7 @@ const BODY_LIMIT: usize = 2 * 1024 * 1024;
         folders::tree, folders::list, folders::create, folders::delete,
         knowledge::list, knowledge::create, knowledge::get, knowledge::update, knowledge::delete,
         knowledge::revisions, knowledge::restore,
-        admin::audit, admin::clients, admin::revoke_client,
+        admin::audit, admin::clients, admin::revoke_client, session::info, session::logout,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -111,6 +112,8 @@ pub fn router(service: AppState) -> Router {
             "/knowledge/{id}/revisions/{rev}/restore",
             post(knowledge::restore),
         )
+        .route("/session", get(session::info))
+        .route("/session/logout", post(session::logout))
         .route("/audit", get(admin::audit))
         .route("/clients", get(admin::clients))
         .route("/clients/{id}", axum::routing::delete(admin::revoke_client));

@@ -36,7 +36,9 @@ impl IntoResponse for ApiError {
                 current_version, ..
             } => (StatusCode::CONFLICT, "conflict", *current_version),
             Error::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid", None),
-            Error::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden", None),
+            Error::Forbidden(_) | Error::AccountNotAllowed => {
+                (StatusCode::FORBIDDEN, "forbidden", None)
+            }
             Error::Store(e) => {
                 tracing::error!(error = %e, "internal error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", None)

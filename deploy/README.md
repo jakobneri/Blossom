@@ -40,6 +40,10 @@ curl -s http://127.0.0.1:8080/health           # status, rss_bytes, database.sch
 
 Budget (Spec §6): RAM idle < 50 MB, Start < 1 s, CPU idle ≈ 0 %. Referenzwerte auf x86_64 (M0): RSS 6,6 MB, Start inkl. Migration 3 ms.
 
+## Google-Login
+
+Im Google-Cloud-Projekt einen OAuth-Client vom Typ „Webanwendung“ anlegen, Weiterleitungs-URI `https://<domain>/oauth/google/callback`. Client-ID und Secret in `/etc/blossom/secrets.toml` eintragen (`sudoedit`), `server.public_url` und `auth.allowed_google_accounts` in der Config setzen, dann `sudo systemctl restart blossomd`. Im Log steht `google login enabled`. Anmelden über `https://<domain>/oauth/google/login`; danach zeigt `/api/v1/session` die Session.
+
 ## API-Token
 
 Bis Google-Login und OAuth fertig sind (M1), greifen Clients mit einem API-Token zu:

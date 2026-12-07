@@ -362,3 +362,56 @@ fn api_tokens() {
     assert_eq!(svc.revoke_client(&a, client.id).unwrap(), 1);
     assert!(matches!(svc.authenticate(&token), Err(Error::Unauthorized)));
 }
+
+#[test]
+fn google_sessions() {
+    use blossom_service::GoogleIdentity;
+    let (svc, a) = setup();
+    let allowed = vec!["jakob@example.com".to_owned()];
+    let id = GoogleIdentity {
+        sub: "g-123".into(),
+        email: "Jakob@example.com".into(),
+        email_verified: true,
+        name: Some("Jakob".into()),
+    };
+    let s = svc.login_google(&id, &allowed).unwrap();
+    let auth = svc.authenticate_session(&s.token).unwrap();
+    assert_eq!(
+        auth.actor.owner_id, a.owner_id,
+        "matched by email to the owner"
+    );
+    assert!(auth.actor.has(Scope::Admin));
+    let info = svc.session_info(&s.token).unwrap();
+    assert_eq!(info.name.as_deref(), Some("Jakob"));
+    assert_eq!(info.csrf_token, auth.csrf);
+
+    // Gleicher Web-Client bei weiteren Sessions.
+    let s2 = svc.login_google(&id, &allowed).unwrap();
+    assert_eq!(
+        svc.authenticate_session(&s2.token).unwrap().actor.client_id,
+        auth.actor.client_id
+    );
+
+    // Nicht zugelassen oder unbestätigt.
+    let other = GoogleIdentity {
+        email: "x@example.com".into(),
+        sub: "g-9".into(),
+        ..id.clone()
+    };
+    assert!(matches!(
+        svc.login_google(&other, &allowed),
+        Err(Error::AccountNotAllowed)
+    ));
+    let unverified = GoogleIdentity {
+        email_verified: false,
+        ..id.clone()
+    };
+    assert!(svc.login_google(&unverified, &allowed).is_err());
+
+    svc.logout(&s.token).unwrap();
+    assert!(matches!(
+        svc.authenticate_session(&s.token),
+        Err(Error::Unauthorized)
+    ));
+    assert!(svc.authenticate_session(&s2.token).is_ok());
+}

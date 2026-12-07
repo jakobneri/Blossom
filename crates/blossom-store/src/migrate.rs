@@ -12,6 +12,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "client_oauth_link",
         include_str!("../migrations/0002_client_oauth_link.sql"),
     ),
+    (
+        "web_session",
+        include_str!("../migrations/0003_web_session.sql"),
+    ),
 ];
 
 /// Schema-Version, die dieses Binary erwartet.

@@ -7,6 +7,8 @@ pub enum Error {
     NotFound,
     #[error("missing or invalid credentials")]
     Unauthorized,
+    #[error("this account is not allowed to sign in")]
+    AccountNotAllowed,
     /// Versionskonflikt oder belegter Pfad. `current_version` hilft dem Client beim Neuladen.
     #[error("conflict: {message}")]
     Conflict {

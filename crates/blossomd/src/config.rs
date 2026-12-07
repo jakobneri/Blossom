@@ -112,6 +112,57 @@ pub struct Backup {
     pub snapshot_dir: Option<PathBuf>,
 }
 
+/// Inhalt von `secrets.toml` (Rechte 0600, nie im Repo oder in der DB).
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Secrets {
+    pub google_client_id: String,
+    pub google_client_secret: String,
+    pub signing_key: String,
+    pub llm_api_key: String,
+}
+
+impl std::fmt::Debug for Secrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Secrets")
+            .field("google_client_id", &self.google_client_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Secrets {
+    /// Fehlt die Datei, gibt es leere Secrets (Google-Login bleibt dann aus).
+    pub fn load(path: Option<&std::path::Path>) -> anyhow::Result<Self> {
+        let Some(path) = path else {
+            return Ok(Self::default());
+        };
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                tracing::warn!(path = %path.display(), "secrets file not found");
+                return Ok(Self::default());
+            }
+            Err(e) => return Err(e).with_context(|| format!("reading secrets {}", path.display())),
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(meta) = std::fs::metadata(path)
+                && meta.permissions().mode() & 0o077 != 0
+            {
+                tracing::warn!(path = %path.display(), "secrets file is readable by others, use chmod 600");
+            }
+        }
+        toml::from_str(&text).with_context(|| format!("parsing secrets {}", path.display()))
+    }
+
+    pub fn google(&self) -> Option<(&str, &str)> {
+        let id = self.google_client_id.trim();
+        let secret = self.google_client_secret.trim();
+        (!id.is_empty() && !secret.is_empty()).then_some((id, secret))
+    }
+}
+
 impl Config {
     pub fn load(path: Option<&std::path::Path>) -> anyhow::Result<Self> {
         let Some(path) = path else {
@@ -146,6 +197,20 @@ mod tests {
             PathBuf::from("/var/lib/blossom/blossom.db")
         );
         assert!(!config.llm.enabled);
+    }
+
+    #[test]
+    fn example_secrets_parse_and_hide() {
+        let s: Secrets =
+            toml::from_str(include_str!("../../../deploy/secrets.example.toml")).unwrap();
+        assert!(s.google().is_none());
+        let s = Secrets {
+            google_client_id: "id".into(),
+            google_client_secret: "very-secret".into(),
+            ..Secrets::default()
+        };
+        assert_eq!(s.google(), Some(("id", "very-secret")));
+        assert!(!format!("{s:?}").contains("very-secret"));
     }
 
     #[test]

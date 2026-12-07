@@ -52,7 +52,16 @@ pub struct AuditRow {
 pub struct UserRow {
     pub id: Id,
     pub email: String,
+    pub name: Option<String>,
     pub role: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SessionRow {
+    pub owner_id: Id,
+    pub csrf: String,
+    pub expires_at: Timestamp,
+    pub last_seen: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone)]
@@ -207,23 +216,120 @@ impl Repo<'_> {
     // ---- user ---------------------------------------------------------------
 
     pub fn user_by_email(&self, email: &str) -> Result<Option<UserRow>> {
+        self.user_where("email = ?1", email)
+    }
+
+    pub fn user_by_google_sub(&self, sub: &str) -> Result<Option<UserRow>> {
+        self.user_where("google_sub = ?1", sub)
+    }
+
+    pub fn user_by_id(&self, id: Id) -> Result<Option<UserRow>> {
+        self.user_where("id = ?1", &id.as_bytes()[..])
+    }
+
+    fn user_where(&self, cond: &str, arg: impl rusqlite::ToSql) -> Result<Option<UserRow>> {
+        let sql = format!("SELECT id, email, name, role FROM user WHERE {cond}");
+        Ok(self
+            .conn
+            .query_row(&sql, [arg], |r| {
+                Ok(UserRow {
+                    id: id_at(r, 0)?,
+                    email: r.get(1)?,
+                    name: r.get(2)?,
+                    role: r.get(3)?,
+                })
+            })
+            .optional()?)
+    }
+
+    pub fn set_user_google(&self, id: Id, sub: &str, name: Option<&str>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE user SET google_sub = ?2, name = COALESCE(?3, name) WHERE id = ?1",
+            params![blob(&id), sub, name],
+        )?;
+        Ok(())
+    }
+
+    // ---- web session --------------------------------------------------------
+
+    pub fn insert_session(
+        &self,
+        hash: &[u8],
+        owner: Id,
+        csrf: &str,
+        now: Timestamp,
+        expires_at: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO web_session (token_hash, owner_id, csrf, created_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![hash, blob(&owner), csrf, now, expires_at],
+        )?;
+        // Abgelaufene Sessions bei Gelegenheit entfernen (kein Hintergrund-Job nötig).
+        self.conn
+            .execute("DELETE FROM web_session WHERE expires_at < ?1", [now])?;
+        Ok(())
+    }
+
+    pub fn session_by_hash(&self, hash: &[u8]) -> Result<Option<SessionRow>> {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, email, role FROM user WHERE email = ?1",
-                [email],
+                "SELECT owner_id, csrf, expires_at, last_seen FROM web_session WHERE token_hash = ?1",
+                [hash],
                 |r| {
-                    Ok(UserRow {
-                        id: id_at(r, 0)?,
-                        email: r.get(1)?,
-                        role: r.get(2)?,
+                    Ok(SessionRow {
+                        owner_id: id_at(r, 0)?,
+                        csrf: r.get(1)?,
+                        expires_at: r.get(2)?,
+                        last_seen: r.get(3)?,
                     })
                 },
             )
             .optional()?)
     }
 
+    pub fn touch_session(&self, hash: &[u8], now: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "UPDATE web_session SET last_seen = ?2 WHERE token_hash = ?1",
+            params![hash, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_session(&self, hash: &[u8]) -> Result<bool> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM web_session WHERE token_hash = ?1", [hash])?
+            == 1)
+    }
+
+    pub fn oauth_client_exists(&self, client_id: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT 1 FROM oauth_client WHERE client_id = ?1",
+                [client_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+
+    pub fn client_by_oauth(&self, owner: Id, oauth_client_id: &str) -> Result<Option<ClientRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, name, kind, scopes, oauth_client_id, created_at, last_seen
+                 FROM client WHERE owner_id = ?1 AND oauth_client_id = ?2",
+                params![blob(&owner), oauth_client_id],
+                client_from_row,
+            )
+            .optional()?)
+    }
+
     pub fn insert_user(&self, id: Id, email: &str, role: &str, now: Timestamp) -> Result<()> {
+        // Doppelte Einträge verhindert der UNIQUE-Index auf email.
         self.conn.execute(
             "INSERT INTO user (id, email, role, created_at) VALUES (?1, ?2, ?3, ?4)",
             params![blob(&id), email, role, now],
