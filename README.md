@@ -47,7 +47,7 @@ npm ci
 npm run dev
 ```
 
-Release-Builds (ab M0, CI liefert beide als Artefakt):
+Release-Builds (CI baut beide bei Tags `v*` oder manuell):
 
 ```bash
 cargo zigbuild --release --target x86_64-unknown-linux-gnu -p blossomd
