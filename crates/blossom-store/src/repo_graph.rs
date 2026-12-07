@@ -14,6 +14,30 @@ pub struct ChunkHit {
     pub rank: f64,
 }
 
+/// Chunk ohne Vektor (Arbeit für den Embedding-Worker).
+#[derive(Debug, Clone)]
+pub struct PendingChunk {
+    pub chunk_id: i64,
+    pub owner: Id,
+    pub kind: NodeKind,
+    pub id: Id,
+    pub text: String,
+    pub content_hash: Vec<u8>,
+}
+
+/// Nächster Nachbar aus `chunk_vec`. `distance`: L2 auf int8-Vektoren.
+#[derive(Debug, Clone)]
+pub struct VecHit {
+    pub chunk_id: i64,
+    pub kind: NodeKind,
+    pub id: Id,
+    pub distance: f64,
+}
+
+fn i8_bytes(v: &[i8]) -> Vec<u8> {
+    v.iter().map(|x| x.to_ne_bytes()[0]).collect()
+}
+
 const ENTITY_COLS: &str = "id, name, type, aliases, summary, created_at, updated_at, version";
 
 fn entity_from_row(row: &Row<'_>) -> rusqlite::Result<Entity> {
@@ -149,6 +173,101 @@ impl Repo<'_> {
             )?
             .collect::<rusqlite::Result<_>>()?;
         Ok(rows)
+    }
+
+    // ---- vectors ------------------------------------------------------------
+
+    /// Chunks ohne Vektor, älteste zuerst.
+    pub fn pending_chunks(&self, limit: u32) -> Result<Vec<PendingChunk>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT c.id, c.owner_id, c.owner_kind, c.owner_ref, c.text, c.content_hash FROM chunk c
+             WHERE NOT EXISTS (SELECT 1 FROM chunk_vec v WHERE v.rowid = c.id)
+             ORDER BY c.id LIMIT ?1",
+        )?;
+        let rows = stmt
+            .query_map(params![limit], |r| {
+                let k: String = r.get(2)?;
+                Ok(PendingChunk {
+                    chunk_id: r.get(0)?,
+                    owner: id_at(r, 1)?,
+                    kind: NodeKind::parse(&k).ok_or_else(|| conv_err(2, k))?,
+                    id: id_at(r, 3)?,
+                    text: r.get(4)?,
+                    content_hash: r.get(5)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Schreibt Vektoren `(chunk_id, content_hash, vektor)`. Chunks, die inzwischen
+    /// gelöscht oder geändert wurden (anderer Hash), werden übersprungen.
+    pub fn insert_vectors(&self, vectors: &[(i64, &[u8], Vec<i8>)]) -> Result<usize> {
+        let mut n = 0;
+        for (chunk_id, hash, v) in vectors {
+            let current: bool = self.conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM chunk WHERE id = ?1 AND content_hash = ?2)
+                    AND NOT EXISTS (SELECT 1 FROM chunk_vec WHERE rowid = ?1)",
+                params![chunk_id, hash],
+                |r| r.get(0),
+            )?;
+            if current {
+                n += self.conn.execute(
+                    "INSERT INTO chunk_vec (rowid, embedding) VALUES (?1, vec_int8(?2))",
+                    params![chunk_id, i8_bytes(v)],
+                )?;
+            }
+        }
+        Ok(n)
+    }
+
+    /// Die `k` nächsten Chunks zu einem Vektor. `k` gilt vor dem Besitzer-Filter
+    /// (bei einem Nutzer egal; bei mehreren später Partitionierung nach Besitzer).
+    pub fn nearest_chunks(&self, owner: Id, v: &[i8], k: u32) -> Result<Vec<VecHit>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT n.rowid, c.owner_kind, c.owner_ref, n.distance
+             FROM (SELECT rowid, distance FROM chunk_vec
+                   WHERE embedding MATCH vec_int8(?1) AND k = ?2) n
+             JOIN chunk c ON c.id = n.rowid
+             WHERE c.owner_id = ?3
+             ORDER BY n.distance",
+        )?;
+        let rows = stmt
+            .query_map(params![i8_bytes(v), k, blob(&owner)], |r| {
+                let kind: String = r.get(1)?;
+                Ok(VecHit {
+                    chunk_id: r.get(0)?,
+                    kind: NodeKind::parse(&kind).ok_or_else(|| conv_err(1, kind))?,
+                    id: id_at(r, 2)?,
+                    distance: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Vektoren aller Chunks eines Objekts.
+    pub fn vectors_of(&self, kind: NodeKind, id: Id) -> Result<Vec<Vec<i8>>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT v.embedding FROM chunk c JOIN chunk_vec v ON v.rowid = c.id
+             WHERE c.owner_kind = ?1 AND c.owner_ref = ?2 ORDER BY c.idx",
+        )?;
+        let rows = stmt
+            .query_map(params![kind.as_str(), blob(&id)], |r| {
+                let b: Vec<u8> = r.get(0)?;
+                Ok(b.into_iter().map(|x| i8::from_ne_bytes([x])).collect())
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Anzahl Chunks und davon mit Vektor (für /health).
+    pub fn vector_progress(&self) -> Result<(i64, i64)> {
+        Ok(self.conn.query_row(
+            "SELECT (SELECT count(*) FROM chunk), (SELECT count(*) FROM chunk_vec)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
     }
 
     // ---- entities -----------------------------------------------------------

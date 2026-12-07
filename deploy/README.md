@@ -84,6 +84,16 @@ In `config.toml` `server.public_url` auf die öffentliche URL setzen und `server
 
 **Alternativ Caddy:** `Caddyfile.example` übernehmen; Caddy holt das TLS-Zertifikat selbst.
 
+## Embeddings (semantische Suche)
+
+Ohne Modell läuft Blossom mit Volltextsuche. Für die hybride Suche und `similar`-Kanten einmalig Modell und ONNX Runtime holen (ADR 0004):
+
+```bash
+sudo -u blossom deploy/embed/fetch-model.sh /var/lib/blossom/models
+```
+
+Dann in `config.toml` unter `[embed]` `model_dir = "/var/lib/blossom/models"` setzen und `blossomd` neu starten. Das Modell wird beim ersten Bedarf geladen und nach `unload_after_idle_secs` Leerlauf entladen; vorhandene Inhalte rechnet ein Hintergrund-Worker nach. Fortschritt: `curl -s http://127.0.0.1:8081/health` → `embedded_chunks` (berechnet, gesamt).
+
 ## Agenten verbinden (MCP)
 
 Endpoint `https://<domain>/mcp` (Streamable HTTP, zustandslos). Anmeldung über den eingebauten OAuth-Server: der Client bekommt beim ersten Aufruf 401 mit Verweis auf `/.well-known/oauth-protected-resource/mcp`, registriert sich selbst und öffnet die Anmeldeseite (Google-Login, dann Freigabe der Scopes). Voraussetzung: `server.public_url` ist gesetzt.

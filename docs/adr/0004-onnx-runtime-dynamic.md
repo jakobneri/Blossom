@@ -1,0 +1,22 @@
+# 0004: ONNX Runtime zur Laufzeit laden, Modell außerhalb des Binarys
+
+- Status: angenommen
+- Datum: 2026-12-07
+
+## Kontext
+
+Spec §5/§6 sieht einen ONNX-Embedder (`ort`, multilingual-e5-small int8) im Binary vor. `ort` lädt beim Bauen standardmäßig vorgebaute ONNX-Runtime-Bibliotheken herunter und linkt sie statisch. Das macht den Build abhängig von einem Download-CDN (in der Cloud-Entwicklungsumgebung gesperrt, in CI und auf dem Pi zusätzliche Fehlerquelle), vergrößert das Binary um rund 20 MB und erschwert Cross-Builds. Das Modell selbst (~120 MB) gehört ohnehin nicht ins Binary.
+
+## Entscheidung
+
+- `ort` mit Feature `load-dynamic`: `blossomd` lädt `libonnxruntime.so` erst, wenn das Modell zum ersten Mal gebraucht wird (lazy, Spec §6). Pfad über `embed.onnxruntime`, Default `<model_dir>/libonnxruntime.so`.
+- Modell (`model.onnx`, `tokenizer.json`) und Runtime holt `deploy/embed/fetch-model.sh` einmalig nach `embed.model_dir` (HuggingFace, GitHub-Release von ONNX Runtime, passend zur Architektur).
+- Ohne `embed.model_dir` oder wenn Laden scheitert, läuft Blossom mit Volltextsuche weiter (`/health`: `embed_model`).
+- Tokenizer: `tokenizers` 0.22 ohne Default-Features (kein Oniguruma, kein Download-Client).
+
+## Konsequenzen
+
+- Build ohne Netzzugriff auf Fremd-CDNs, Binary wächst nur um Glue-Code (9,6 → 12,5 MB inkl. Tokenizer und sqlite-vec).
+- Ein zusätzlicher, einmaliger Deploy-Schritt; Runtime-Updates unabhängig vom Binary.
+- Die Session wird nach Leerlauf entladen; die geladene Runtime-Bibliothek bleibt im Prozess (wenige MB).
+- Spec §5 und §16 angepasst.

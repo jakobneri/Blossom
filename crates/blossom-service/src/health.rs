@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use blossom_embed::ModelState;
+
 use crate::Service;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -13,8 +15,12 @@ pub enum HealthStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum EmbedModelState {
+    /// Kein Modell konfiguriert: nur Volltextsuche.
+    Disabled,
     Unloaded,
     Loaded,
+    /// Laden fehlgeschlagen (Details im Log); Suche läuft ohne Vektoren.
+    Failed,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -31,6 +37,8 @@ pub struct HealthReport {
     /// Resident Set Size des Prozesses; `None`, wenn das System sie nicht liefert.
     pub rss_bytes: Option<u64>,
     pub embed_model: EmbedModelState,
+    /// Chunks mit Vektor / alle Chunks.
+    pub embedded_chunks: Option<(i64, i64)>,
     pub database: DatabaseHealth,
 }
 
@@ -55,7 +63,17 @@ impl Service {
             version: env!("CARGO_PKG_VERSION"),
             uptime_secs: self.started.elapsed().as_secs(),
             rss_bytes: rss_bytes(),
-            embed_model: EmbedModelState::Unloaded,
+            embed_model: match self.embed.as_ref().map(|m| m.state()) {
+                None => EmbedModelState::Disabled,
+                Some(ModelState::Unloaded) => EmbedModelState::Unloaded,
+                Some(ModelState::Loaded) => EmbedModelState::Loaded,
+                Some(ModelState::Failed(_)) => EmbedModelState::Failed,
+            },
+            embedded_chunks: self
+                .store
+                .read(|repo| repo.vector_progress())
+                .ok()
+                .map(|(all, done)| (done, all)),
             database,
         }
     }
@@ -99,7 +117,7 @@ mod tests {
             report.database.schema_version,
             Some(blossom_store::SCHEMA_VERSION)
         );
-        assert_eq!(report.embed_model, EmbedModelState::Unloaded);
+        assert_eq!(report.embed_model, EmbedModelState::Disabled);
         #[cfg(target_os = "linux")]
         assert!(report.rss_bytes.is_some());
     }

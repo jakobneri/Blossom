@@ -25,6 +25,7 @@ Dieses Runbook liegt im Repo unter `deploy/ops/CLAUDE.md` und kommt mit jedem De
 - **„status“**: `~/src/Blossom/deploy/update.sh --status`, dazu `systemctl status blossomd --no-pager` und RSS aus `/health`.
 - **„rollback“**: `~/src/Blossom/deploy/update.sh --rollback`. Achtung: setzt auch die Datenbank auf den letzten Snapshot zurück; Änderungen seit dem Deploy gehen verloren. Vorher bestätigen lassen.
 - **„backup“**: `systemctl list-timers blossom-backup.timer --no-pager`, `journalctl -u blossom-backup -n 30 --no-pager`, `ls -lh /var/lib/blossom/snapshots`. Ändert sich `deploy/backup/` im Repo, die installierten Dateien (`/usr/local/lib/blossom/blossom-backup.sh`, Units) nach Rückfrage aktualisieren.
+- **„embed setup“**: `sudo -u blossom ~/src/Blossom/deploy/embed/fetch-model.sh /var/lib/blossom/models`, dann in `/etc/blossom/config.toml` unter `[embed]` `model_dir = "/var/lib/blossom/models"` setzen (nach Rückfrage), `sudo systemctl restart blossomd`. Prüfen: `/health` zeigt `embed_model` (`unloaded` → nach dem ersten Schreiben `loaded`) und `embedded_chunks` (berechnet/gesamt). RSS vorher/nachher melden.
 - **„logs“**: `journalctl -u blossomd -b -n 100 --no-pager`.
 - **„token &lt;Name&gt;“**: `sudo -u blossom blossomd --config /etc/blossom/config.toml token create --name "<Name>"` (Optionen siehe `blossomd --help`). Token nur einmal ausgeben, nirgends speichern.
 

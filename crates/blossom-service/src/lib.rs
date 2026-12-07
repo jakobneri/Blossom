@@ -18,6 +18,7 @@ mod users;
 
 pub use audit::AuditEntry;
 pub use blossom_domain as domain;
+pub use blossom_embed as embed;
 pub use blossom_store::{Store, StoreError};
 pub use error::{Error, Result};
 pub use folders::{FolderEntry, FolderListing};
@@ -30,7 +31,9 @@ pub use session::{
 };
 pub use tokens::{Client, ClientKind};
 
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
+
+use blossom_embed::EmbedModel;
 
 use blossom_domain::{Actor, Scope};
 
@@ -39,10 +42,38 @@ pub(crate) const MAX_LIMIT: u32 = 1000;
 
 /// Einstiegspunkt der Service-Schicht. REST (`blossom-api`) und MCP (`blossom-mcp`)
 /// halten eine geteilte Instanz und rufen nur hierüber Logik auf.
-#[derive(Debug)]
 pub struct Service {
     store: Store,
     started: Instant,
+    /// Embedding-Modell; ohne Modell gibt es nur Volltextsuche.
+    embed: Option<Arc<EmbedModel>>,
+    /// Wird nach Änderungen am Suchindex aufgerufen (weckt den Embedding-Worker).
+    on_change: Option<Arc<dyn Fn() + Send + Sync>>,
+    similar: SimilarSettings,
+}
+
+impl std::fmt::Debug for Service {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Service")
+            .field("embed", &self.embed)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `similar`-Kanten (Spec §8): Top-k Nachbarn über einer Schwelle.
+#[derive(Debug, Clone, Copy)]
+pub struct SimilarSettings {
+    pub k: usize,
+    pub threshold: f64,
+}
+
+impl Default for SimilarSettings {
+    fn default() -> Self {
+        Self {
+            k: 5,
+            threshold: 0.75,
+        }
+    }
 }
 
 impl Service {
@@ -50,7 +81,35 @@ impl Service {
         Self {
             store,
             started: Instant::now(),
+            embed: None,
+            on_change: None,
+            similar: SimilarSettings::default(),
         }
+    }
+
+    pub fn with_embedder(mut self, model: Arc<EmbedModel>, similar: SimilarSettings) -> Self {
+        self.embed = Some(model);
+        self.similar = similar;
+        self
+    }
+
+    pub fn with_change_hook(mut self, hook: impl Fn() + Send + Sync + 'static) -> Self {
+        self.on_change = Some(Arc::new(hook));
+        self
+    }
+
+    pub fn embed_model(&self) -> Option<&Arc<EmbedModel>> {
+        self.embed.as_ref()
+    }
+
+    /// Reicht ein Schreib-Ergebnis durch und weckt bei Erfolg den Embedding-Worker.
+    pub(crate) fn notify<T>(&self, r: Result<T>) -> Result<T> {
+        if r.is_ok()
+            && let Some(hook) = &self.on_change
+        {
+            hook();
+        }
+        r
     }
 }
 

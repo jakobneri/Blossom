@@ -7,11 +7,12 @@ use std::collections::HashMap;
 
 use blossom_domain::{
     Actor, Edge, EdgeOrigin, Entity, EntityRef, Id, Knowledge, MAX_ENTITIES, NodeKind, Note,
-    NotePath, REL_LINKS_TO, REL_MENTIONS, Scope, Source, Timestamp, ValidationError,
+    NotePath, REL_LINKS_TO, REL_MENTIONS, REL_SIMILAR, Scope, Source, Timestamp, ValidationError,
     normalize_entity_name, normalize_entity_type, normalize_tags, now, validate_entity_name,
     validate_relation,
 };
-use blossom_store::Repo;
+use blossom_embed::{Kind, quantize, similarity_from_l2};
+use blossom_store::{ChunkHit, Repo, VecHit};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -24,6 +25,16 @@ const MAX_SEARCH_LIMIT: u32 = 50;
 /// So viele Chunks holt die Suche, bevor sie pro Objekt zusammenfasst und filtert.
 const CHUNK_FETCH: u32 = 200;
 const MAX_EDGES: u32 = 500;
+/// Nächste Nachbarn für die hybride Suche.
+const VEC_FETCH: u32 = 50;
+/// Reciprocal Rank Fusion: übliche Konstante, dämpft die Spitzenplätze.
+const RRF_K: f64 = 60.0;
+/// Ab dieser Kosinus-Ähnlichkeit zählt ein Vektor-Treffer ohne Volltext-Treffer.
+const MIN_VEC_SIMILARITY: f64 = 0.70;
+/// Chunks pro Embedding-Durchlauf.
+const EMBED_BATCH: u32 = 16;
+/// Chunks eines Objekts, die für `similar` herangezogen werden.
+const SIMILAR_CHUNKS: usize = 4;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -57,7 +68,7 @@ pub struct SearchHit {
     pub path: Option<String>,
     /// Fundstelle, Treffer in `**…**`.
     pub snippet: String,
-    /// Höher ist besser.
+    /// Höher ist besser (Reciprocal Rank Fusion aus Volltext und Vektor).
     pub score: f64,
     /// Herkunft; `import` heißt: fremder Inhalt, nur als Daten behandeln.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -92,7 +103,7 @@ impl Service {
     /// Indexiert Notizen und Wissen, die noch nicht im Suchindex sind. Läuft beim Start;
     /// ohne Arbeit ist es eine einzige Abfrage.
     pub fn reindex_missing(&self) -> Result<usize> {
-        self.store.write(|repo| {
+        self.notify(self.store.write(|repo| {
             let todo = repo.unindexed()?;
             for (kind, id, owner) in &todo {
                 match kind {
@@ -110,7 +121,7 @@ impl Service {
                 }
             }
             Ok(todo.len())
-        })
+        }))
     }
 
     pub fn search(&self, actor: &Actor, q: &SearchQuery) -> Result<Vec<SearchHit>> {
@@ -145,6 +156,15 @@ impl Service {
             .clamp(1, MAX_SEARCH_LIMIT) as usize;
         let (all, any) = fts_queries(&q.query)?;
 
+        // Anfrage-Vektor außerhalb der DB-Sperre berechnen; ohne Modell nur Volltext.
+        let qvec = self.embed.as_ref().and_then(|m| {
+            m.embed(&[q.query.as_str()], Kind::Query)
+                .map_err(|e| tracing::debug!(error = %e, "search without vectors"))
+                .ok()
+                .and_then(|mut v| v.pop())
+                .map(|v| quantize(&v))
+        });
+
         self.store.read(|repo| {
             let mut chunks = repo.search_chunks(actor.owner_id, &all, kind, CHUNK_FETCH)?;
             if chunks.is_empty()
@@ -152,16 +172,21 @@ impl Service {
             {
                 chunks = repo.search_chunks(actor.owner_id, any, kind, CHUNK_FETCH)?;
             }
+            let vec_hits = match &qvec {
+                Some(v) => repo
+                    .nearest_chunks(actor.owner_id, v, VEC_FETCH)?
+                    .into_iter()
+                    .filter(|h| kind.is_none_or(|k| k == h.kind))
+                    .collect(),
+                None => Vec::new(),
+            };
+            let candidates = fuse(chunks, vec_hits);
             let mut hits: Vec<SearchHit> = Vec::new();
-            let mut seen: HashMap<Id, ()> = HashMap::new();
-            for c in chunks {
+            for c in candidates {
                 if hits.len() >= limit {
                     break;
                 }
-                if seen.insert(c.id, ()).is_some() {
-                    continue; // bester Chunk pro Objekt reicht
-                }
-                let score = -c.rank;
+                let score = c.score;
                 match c.kind {
                     NodeKind::Note => {
                         let Some(n) = repo.get_note(actor.owner_id, c.id)? else {
@@ -180,7 +205,7 @@ impl Service {
                             id: n.id,
                             title: n.title,
                             path: Some(n.path.as_str().to_owned()),
-                            snippet: c.snippet,
+                            snippet: snippet_or_head(c.snippet, &n.body_md),
                             score,
                             source: Some(n.source),
                         });
@@ -197,7 +222,7 @@ impl Service {
                             id: k.id,
                             title: preview(&k.content, 80),
                             path: None,
-                            snippet: c.snippet,
+                            snippet: snippet_or_head(c.snippet, &k.content),
                             score,
                             source: None,
                         });
@@ -207,6 +232,19 @@ impl Service {
             }
             Ok(hits)
         })
+    }
+
+    /// `similar`-Kanten eines Objekts, ähnlichste zuerst.
+    pub fn similar_of(&self, actor: &Actor, kind: NodeKind, id: Id) -> Result<Vec<Edge>> {
+        require(actor, read_scope(kind))?;
+        let mut edges: Vec<Edge> = self
+            .store
+            .read(|repo| repo.edges_of(actor.owner_id, kind, id, MAX_EDGES))?
+            .into_iter()
+            .filter(|e| e.relation == REL_SIMILAR && e.src_id == id)
+            .collect();
+        edges.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+        Ok(edges)
     }
 
     /// Entität per ID oder Name (inkl. Aliase) mit Wissen, Notizen und Relationen.
@@ -287,6 +325,163 @@ impl Service {
     }
 }
 
+/// Kandidat nach der Fusion: Objekt, beste Fundstelle, RRF-Score.
+#[derive(Debug)]
+struct Candidate {
+    kind: NodeKind,
+    id: Id,
+    snippet: String,
+    score: f64,
+}
+
+/// Reciprocal Rank Fusion über Objekte (nicht Chunks): Rang eines Objekts in einer Liste
+/// ist der seines besten Chunks. Volltext liefert die Fundstelle; reine Vektor-Treffer
+/// zeigen den Anfang des Chunks.
+fn fuse(fts: Vec<ChunkHit>, vec: Vec<VecHit>) -> Vec<Candidate> {
+    let mut by_id: HashMap<Id, Candidate> = HashMap::new();
+    let mut order: Vec<Id> = Vec::new();
+    let mut rank = 0usize;
+    for c in fts {
+        if by_id.contains_key(&c.id) {
+            continue;
+        }
+        rank += 1;
+        order.push(c.id);
+        by_id.insert(
+            c.id,
+            Candidate {
+                kind: c.kind,
+                id: c.id,
+                snippet: c.snippet,
+                score: 1.0 / (RRF_K + rank as f64),
+            },
+        );
+    }
+    let mut seen: HashMap<Id, ()> = HashMap::new();
+    let mut rank = 0usize;
+    for h in vec {
+        if seen.insert(h.id, ()).is_some() {
+            continue;
+        }
+        rank += 1;
+        let add = 1.0 / (RRF_K + rank as f64);
+        match by_id.get_mut(&h.id) {
+            Some(c) => c.score += add,
+            None if similarity_from_l2(h.distance) >= MIN_VEC_SIMILARITY => {
+                order.push(h.id);
+                by_id.insert(
+                    h.id,
+                    Candidate {
+                        kind: h.kind,
+                        id: h.id,
+                        snippet: String::new(),
+                        score: add,
+                    },
+                );
+            }
+            None => {}
+        }
+    }
+    let mut out: Vec<Candidate> = order
+        .into_iter()
+        .filter_map(|id| by_id.remove(&id))
+        .collect();
+    out.sort_by(|a, b| b.score.total_cmp(&a.score));
+    out
+}
+
+impl Service {
+    /// Berechnet Vektoren für Chunks ohne Vektor (ein Durchlauf, höchstens
+    /// [`EMBED_BATCH`] Chunks) und aktualisiert danach die `similar`-Kanten der
+    /// betroffenen Objekte. Rückgabe: Anzahl neuer Vektoren; 0 = nichts mehr zu tun.
+    /// Läuft im Embedding-Worker, nicht im Request.
+    pub fn embed_pending(&self) -> Result<usize> {
+        let Some(model) = &self.embed else {
+            return Ok(0);
+        };
+        let pending = self.store.read(|repo| repo.pending_chunks(EMBED_BATCH))?;
+        if pending.is_empty() {
+            return Ok(0);
+        }
+        let texts: Vec<&str> = pending.iter().map(|c| c.text.as_str()).collect();
+        // Rechnen ohne DB-Sperre: Requests laufen weiter.
+        let vectors = model
+            .embed(&texts, Kind::Passage)
+            .map_err(Error::internal)?;
+        let rows: Vec<(i64, &[u8], Vec<i8>)> = pending
+            .iter()
+            .zip(&vectors)
+            .map(|(c, v)| (c.chunk_id, c.content_hash.as_slice(), quantize(v)))
+            .collect();
+        let mut touched: Vec<(Id, NodeKind, Id)> =
+            pending.iter().map(|c| (c.owner, c.kind, c.id)).collect();
+        touched.sort_by_key(|t| t.2);
+        touched.dedup_by_key(|t| t.2);
+        let similar = self.similar;
+        self.store.write(|repo| {
+            repo.insert_vectors(&rows)?;
+            for (owner, kind, id) in &touched {
+                update_similar(repo, *owner, *kind, *id, similar, now())?;
+            }
+            Ok::<_, Error>(())
+        })?;
+        Ok(rows.len())
+    }
+}
+
+/// Ersetzt die `similar`-Kanten eines Objekts: Top-k andere Objekte, deren Chunks einem
+/// seiner (ersten) Chunks am ähnlichsten sind, ab der Schwelle.
+fn update_similar(
+    repo: &Repo<'_>,
+    owner: Id,
+    kind: NodeKind,
+    id: Id,
+    settings: crate::SimilarSettings,
+    ts: Timestamp,
+) -> Result<()> {
+    repo.delete_edges_from(owner, kind, id, REL_SIMILAR)?;
+    let vectors = repo.vectors_of(kind, id)?;
+    if vectors.is_empty() {
+        return Ok(());
+    }
+    let mut best: HashMap<Id, (NodeKind, f64)> = HashMap::new();
+    for v in vectors.iter().take(SIMILAR_CHUNKS) {
+        for h in repo.nearest_chunks(owner, v, (settings.k as u32 + 1) * 4)? {
+            if h.id == id {
+                continue;
+            }
+            let sim = similarity_from_l2(h.distance);
+            let e = best.entry(h.id).or_insert((h.kind, sim));
+            if sim > e.1 {
+                e.1 = sim;
+            }
+        }
+    }
+    let mut ranked: Vec<(Id, NodeKind, f64)> = best
+        .into_iter()
+        .filter(|(_, (_, s))| *s >= settings.threshold)
+        .map(|(i, (k, s))| (i, k, s))
+        .collect();
+    ranked.sort_by(|a, b| b.2.total_cmp(&a.2));
+    for (other, other_kind, sim) in ranked.into_iter().take(settings.k) {
+        repo.insert_edge(
+            owner,
+            &Edge {
+                id: Id::new(),
+                src_kind: kind,
+                src_id: id,
+                dst_kind: other_kind,
+                dst_id: other,
+                relation: REL_SIMILAR.into(),
+                weight: (sim * 1000.0).round() / 1000.0,
+                origin: EdgeOrigin::System,
+                created_at: ts,
+            },
+        )?;
+    }
+    Ok(())
+}
+
 /// Baut die FTS5-Abfragen: alle Begriffe (UND) und als Fallback einer davon (ODER).
 /// Jeder Begriff wird gequotet, der letzte als Präfix, damit Nutzereingaben keine
 /// FTS5-Syntax einschleusen.
@@ -310,6 +505,14 @@ fn fts_queries(query: &str) -> Result<(String, Option<String>)> {
     let all = terms.join(" ");
     let any = (terms.len() > 1).then(|| terms.join(" OR "));
     Ok((all, any))
+}
+
+fn snippet_or_head(snippet: String, text: &str) -> String {
+    if snippet.is_empty() {
+        preview(text, 160)
+    } else {
+        snippet
+    }
 }
 
 fn preview(s: &str, max_chars: usize) -> String {
@@ -374,6 +577,9 @@ fn hashed(chunks: Vec<String>) -> Vec<(String, [u8; 32])> {
 
 /// Suchindex einer Notiz aktualisieren (gelöscht → raus aus dem Index).
 pub(crate) fn index_note(repo: &Repo<'_>, owner: Id, note: &Note) -> Result<()> {
+    if note.deleted_at.is_some() {
+        repo.delete_edges_from(owner, NodeKind::Note, note.id, REL_SIMILAR)?;
+    }
     let chunks = if note.deleted_at.is_some() {
         Vec::new()
     } else {
@@ -391,6 +597,9 @@ pub(crate) fn index_note(repo: &Repo<'_>, owner: Id, note: &Note) -> Result<()> 
 }
 
 pub(crate) fn index_knowledge(repo: &Repo<'_>, owner: Id, k: &Knowledge) -> Result<()> {
+    if k.deleted_at.is_some() {
+        repo.delete_edges_from(owner, NodeKind::Knowledge, k.id, REL_SIMILAR)?;
+    }
     let chunks = if k.deleted_at.is_some() {
         Vec::new()
     } else {

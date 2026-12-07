@@ -75,12 +75,21 @@ pub struct Auth {
     pub allowed_google_accounts: Vec<String>,
 }
 
+/// Embeddings (Spec §6, ADR 0004). Ohne `model_dir` gibt es nur Volltextsuche.
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Embed {
     pub model: String,
+    /// Verzeichnis mit `model.onnx` und `tokenizer.json` (deploy/embed/fetch-model.sh).
     pub model_dir: Option<PathBuf>,
+    /// `libonnxruntime.so`; Default: `<model_dir>/libonnxruntime.so`.
+    pub onnxruntime: Option<PathBuf>,
     pub unload_after_idle_secs: u64,
+    /// Threads pro Inferenz.
+    pub threads: usize,
+    /// `similar`-Kanten: Anzahl Nachbarn und Mindest-Ähnlichkeit (Kosinus).
+    pub similar_k: usize,
+    pub similar_threshold: f64,
 }
 
 impl Default for Embed {
@@ -88,7 +97,11 @@ impl Default for Embed {
         Self {
             model: "multilingual-e5-small-int8".into(),
             model_dir: None,
+            onnxruntime: None,
             unload_after_idle_secs: 600,
+            threads: 2,
+            similar_k: 5,
+            similar_threshold: 0.75,
         }
     }
 }

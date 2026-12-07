@@ -1,0 +1,159 @@
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::Duration,
+};
+
+use blossom_embed::{EmbedModel, HashEmbedder};
+use blossom_service::{
+    EmbedModelState, SearchQuery, Service, SimilarSettings, Store,
+    domain::{Actor, NewNote, NodeKind, NotePatch, Scope, Source},
+};
+
+fn setup() -> (Service, Actor, Arc<AtomicU32>) {
+    let calls = Arc::new(AtomicU32::new(0));
+    let c = Arc::clone(&calls);
+    let model = Arc::new(EmbedModel::new(Duration::from_secs(60), || {
+        Ok(Box::new(HashEmbedder))
+    }));
+    let svc = Service::new(Store::open_in_memory().unwrap())
+        .with_embedder(
+            model,
+            SimilarSettings {
+                k: 5,
+                threshold: 0.5,
+            },
+        )
+        .with_change_hook(move || {
+            c.fetch_add(1, Ordering::SeqCst);
+        });
+    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let actor = Actor {
+        owner_id: owner,
+        client_id: None,
+        source: Source::Web,
+        scopes: vec![Scope::Admin],
+    };
+    (svc, actor, calls)
+}
+
+fn note(title: &str, body: &str) -> NewNote {
+    NewNote {
+        title: title.into(),
+        body_md: body.into(),
+        ..NewNote::default()
+    }
+}
+
+fn drain(svc: &Service) -> usize {
+    let mut total = 0;
+    loop {
+        let n = svc.embed_pending().unwrap();
+        if n == 0 {
+            return total;
+        }
+        total += n;
+    }
+}
+
+#[test]
+fn embeds_and_links_similar_notes() {
+    let (svc, a, calls) = setup();
+    let g1 = svc
+        .create_note(&a, note("Garten", "Tomaten Basilikum Zucchini Gurken Beet"))
+        .unwrap();
+    let g2 = svc
+        .create_note(
+            &a,
+            note("Beet", "Tomaten Basilikum Zucchini Kartoffeln Beet"),
+        )
+        .unwrap();
+    let other = svc
+        .create_note(
+            &a,
+            note("Steuer", "Einkommensteuer Erklärung Frist Finanzamt"),
+        )
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert_eq!(svc.health().embedded_chunks, Some((0, 3)));
+
+    assert_eq!(drain(&svc), 3);
+    let h = svc.health();
+    assert_eq!(h.embedded_chunks, Some((3, 3)));
+    assert_eq!(h.embed_model, EmbedModelState::Loaded);
+
+    // similar: Gartennotizen hängen zusammen, Steuer nicht.
+    let edges = svc.similar_of(&a, NodeKind::Note, g1.id).unwrap();
+    assert_eq!(edges.len(), 1);
+    assert_eq!(edges[0].dst_id, g2.id);
+    assert!(edges[0].weight >= 0.5);
+    assert!(
+        svc.similar_of(&a, NodeKind::Note, other.id)
+            .unwrap()
+            .is_empty()
+    );
+
+    // Hybride Suche liefert weiter Volltext-Treffer mit Fundstelle.
+    let hits = svc
+        .search(
+            &a,
+            &SearchQuery {
+                query: "zucchini".into(),
+                ..SearchQuery::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(hits.len(), 2);
+    assert!(hits[0].snippet.contains("**Zucchini**"));
+
+    // Änderung invalidiert den Vektor, der Worker rechnet neu.
+    svc.update_note(
+        &a,
+        g2.id,
+        NotePatch {
+            body_md: Some("Einkommensteuer Erklärung Frist Finanzamt Beleg".into()),
+            ..NotePatch::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(svc.health().embedded_chunks, Some((2, 3)));
+    assert_eq!(drain(&svc), 1);
+    let edges = svc.similar_of(&a, NodeKind::Note, g2.id).unwrap();
+    assert_eq!(edges[0].dst_id, other.id);
+
+    // Löschen entfernt Chunks, Vektoren und eigene similar-Kanten.
+    svc.delete_note(&a, g2.id, None).unwrap();
+    assert_eq!(svc.health().embedded_chunks, Some((2, 2)));
+    assert!(
+        svc.similar_of(&a, NodeKind::Note, g2.id)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn without_model_search_is_fulltext_only() {
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let owner = svc.ensure_owner("x@example.com").unwrap();
+    let a = Actor {
+        owner_id: owner,
+        client_id: None,
+        source: Source::Web,
+        scopes: vec![Scope::Admin],
+    };
+    svc.create_note(&a, note("A", "hallo welt")).unwrap();
+    assert_eq!(svc.embed_pending().unwrap(), 0);
+    assert_eq!(svc.health().embed_model, EmbedModelState::Disabled);
+    let hits = svc
+        .search(
+            &a,
+            &SearchQuery {
+                query: "welt".into(),
+                ..SearchQuery::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+}
