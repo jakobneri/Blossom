@@ -1,0 +1,300 @@
+use blossom_domain::{
+    Actor, FolderPath, Id, NewNote, Note, NotePatch, NotePath, NoteSummary, Scope, Timestamp,
+    normalize_tags, now, validate_body, validate_title,
+};
+use blossom_store::{EntityKind, NoteFilter, Repo};
+use serde::{Deserialize, Serialize};
+
+use crate::{Error, Result, Service, audit::record, clamp_limit, error::check_version, require};
+
+/// Wie oft bei einem abgeleiteten Pfad ein Suffix `(n)` probiert wird.
+const MAX_SUFFIX: u32 = 1000;
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NoteQuery {
+    pub folder: Option<String>,
+    #[serde(default)]
+    pub recursive: bool,
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub include_deleted: bool,
+    pub limit: Option<u32>,
+    pub offset: Option<u32>,
+}
+
+/// Ein gespeicherter Stand. `snapshot` ist das Objekt nach der jeweiligen Änderung.
+#[derive(Debug, Clone, Serialize)]
+pub struct Revision<T> {
+    pub version: i64,
+    pub client_id: Option<Id>,
+    pub ts: Timestamp,
+    pub snapshot: T,
+}
+
+impl Service {
+    pub fn create_note(&self, actor: &Actor, input: NewNote) -> Result<Note> {
+        require(actor, Scope::NotesWrite)?;
+        let title = validate_title(&input.title)?;
+        validate_body(&input.body_md)?;
+        let tags = normalize_tags(&input.tags)?;
+        // Ein voller Pfad ist verbindlich; ein abgeleiteter (Inbox, Ordner + Titel) weicht aus.
+        let explicit = input
+            .path
+            .as_deref()
+            .is_some_and(|p| !p.trim().is_empty() && !p.trim().ends_with('/'));
+        let wanted = NotePath::resolve(input.path.as_deref(), &title)?;
+        let ts = now();
+
+        self.store.write(|repo| {
+            if let Some(id) = input.id
+                && let Some(existing) = repo.get_note(actor.owner_id, id)?
+            {
+                // Erneutes Senden derselben Notiz (Android-Outbox): idempotent.
+                return Ok(existing);
+            }
+            let path = free_path(repo, actor.owner_id, wanted, explicit, None)?;
+            let note = Note {
+                id: input.id.unwrap_or_default(),
+                path,
+                title,
+                body_md: input.body_md,
+                tags,
+                source: actor.source,
+                created_by: actor.client_id,
+                created_at: ts,
+                updated_at: ts,
+                deleted_at: None,
+                version: 1,
+            };
+            repo.insert_note(actor.owner_id, &note)
+                .map_err(|e| id_clash(e, "a note with this id already exists"))?;
+            record(
+                repo,
+                actor,
+                EntityKind::Note,
+                note.id,
+                1,
+                &note,
+                "create",
+                ts,
+            )?;
+            Ok(note)
+        })
+    }
+
+    /// Liefert auch gelöschte Notizen (mit `deleted_at`), damit Undo möglich ist.
+    pub fn get_note(&self, actor: &Actor, id: Id) -> Result<Note> {
+        require(actor, Scope::NotesRead)?;
+        self.store
+            .read(|repo| repo.get_note(actor.owner_id, id))?
+            .ok_or(Error::NotFound)
+    }
+
+    pub fn get_note_by_path(&self, actor: &Actor, path: &str) -> Result<Note> {
+        require(actor, Scope::NotesRead)?;
+        let path = NotePath::parse(path)?;
+        self.store
+            .read(|repo| repo.note_by_path(actor.owner_id, &path))?
+            .ok_or(Error::NotFound)
+    }
+
+    pub fn list_notes(&self, actor: &Actor, q: &NoteQuery) -> Result<Vec<NoteSummary>> {
+        require(actor, Scope::NotesRead)?;
+        let filter = NoteFilter {
+            folder: q.folder.as_deref().map(FolderPath::parse).transpose()?,
+            recursive: q.recursive,
+            tag: match &q.tag {
+                Some(t) => normalize_tags(std::slice::from_ref(t))?.into_iter().next(),
+                None => None,
+            },
+            include_deleted: q.include_deleted,
+            limit: clamp_limit(q.limit),
+            offset: q.offset.unwrap_or(0),
+        };
+        Ok(self
+            .store
+            .read(|repo| repo.list_notes(actor.owner_id, &filter))?)
+    }
+
+    pub fn update_note(&self, actor: &Actor, id: Id, patch: NotePatch) -> Result<Note> {
+        require(actor, Scope::NotesWrite)?;
+        let title = patch.title.as_deref().map(validate_title).transpose()?;
+        if let Some(body) = &patch.body_md {
+            validate_body(body)?;
+        }
+        let tags = patch.tags.as_deref().map(normalize_tags).transpose()?;
+        let path = patch.path.as_deref().map(NotePath::parse).transpose()?;
+
+        self.mutate_note(actor, id, patch.version, "update", |repo, note| {
+            if note.deleted_at.is_some() {
+                return Err(Error::conflict(
+                    "note is deleted; restore it first",
+                    Some(note.version),
+                ));
+            }
+            if let Some(path) = path {
+                note.path = free_path(repo, actor.owner_id, path, true, Some(note.id))?;
+            }
+            if let Some(title) = title {
+                note.title = title;
+            }
+            if let Some(body) = patch.body_md {
+                note.body_md = body;
+            }
+            if let Some(tags) = tags {
+                note.tags = tags;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn move_note(
+        &self,
+        actor: &Actor,
+        id: Id,
+        path: &str,
+        version: Option<i64>,
+    ) -> Result<Note> {
+        self.update_note(
+            actor,
+            id,
+            NotePatch {
+                version,
+                path: Some(path.to_owned()),
+                ..NotePatch::default()
+            },
+        )
+    }
+
+    /// Soft-Delete. Zweites Löschen ist ein No-op.
+    pub fn delete_note(&self, actor: &Actor, id: Id, version: Option<i64>) -> Result<Note> {
+        require(actor, Scope::NotesWrite)?;
+        let current = self.get_note(actor, id)?;
+        if current.deleted_at.is_some() {
+            return Ok(current);
+        }
+        self.mutate_note(actor, id, version, "delete", |_, note| {
+            note.deleted_at = Some(now());
+            Ok(())
+        })
+    }
+
+    pub fn note_revisions(&self, actor: &Actor, id: Id) -> Result<Vec<Revision<Note>>> {
+        require(actor, Scope::NotesRead)?;
+        self.store.read(|repo| {
+            if repo.get_note(actor.owner_id, id)?.is_none() {
+                return Err(Error::NotFound);
+            }
+            repo.list_revisions(actor.owner_id, EntityKind::Note, id)?
+                .into_iter()
+                .map(|r| {
+                    Ok(Revision {
+                        version: r.version,
+                        client_id: r.client_id,
+                        ts: r.ts,
+                        snapshot: serde_json::from_str(&r.snapshot).map_err(Error::internal)?,
+                    })
+                })
+                .collect()
+        })
+    }
+
+    /// Stellt Pfad, Titel, Inhalt, Tags und Lösch-Status eines früheren Stands wieder her.
+    /// Das ist selbst eine Änderung mit neuer Version (Undo ist nachvollziehbar).
+    pub fn restore_note(
+        &self,
+        actor: &Actor,
+        id: Id,
+        to_version: i64,
+        version: Option<i64>,
+    ) -> Result<Note> {
+        require(actor, Scope::NotesWrite)?;
+        self.mutate_note(actor, id, version, "restore", |repo, note| {
+            let rev = repo
+                .get_revision(actor.owner_id, EntityKind::Note, id, to_version)?
+                .ok_or(Error::NotFound)?;
+            let old: Note = serde_json::from_str(&rev.snapshot).map_err(Error::internal)?;
+            if old.deleted_at.is_none() {
+                note.path = free_path(repo, actor.owner_id, old.path, true, Some(note.id))?;
+            } else {
+                note.path = old.path;
+            }
+            note.title = old.title;
+            note.body_md = old.body_md;
+            note.tags = old.tags;
+            note.deleted_at = old.deleted_at;
+            Ok(())
+        })
+    }
+
+    /// Lädt, prüft Version, ändert, erhöht Version, schreibt Revision + Audit.
+    fn mutate_note(
+        &self,
+        actor: &Actor,
+        id: Id,
+        expected: Option<i64>,
+        action: &str,
+        change: impl FnOnce(&Repo<'_>, &mut Note) -> Result<()>,
+    ) -> Result<Note> {
+        self.store.write(|repo| {
+            let mut note = repo.get_note(actor.owner_id, id)?.ok_or(Error::NotFound)?;
+            check_version(expected, note.version)?;
+            let before = note.clone();
+            change(repo, &mut note)?;
+            if note == before {
+                return Ok(note);
+            }
+            let ts = now();
+            note.version += 1;
+            note.updated_at = ts;
+            repo.update_note(actor.owner_id, &note)?;
+            record(
+                repo,
+                actor,
+                EntityKind::Note,
+                id,
+                note.version,
+                &note,
+                action,
+                ts,
+            )?;
+            Ok(note)
+        })
+    }
+}
+
+/// Liefert einen freien Pfad. Ist `strict` gesetzt, ist ein belegter Pfad ein Konflikt,
+/// sonst wird `Name (2).md`, `Name (3).md`, … probiert.
+fn free_path(
+    repo: &Repo<'_>,
+    owner: Id,
+    wanted: NotePath,
+    strict: bool,
+    except: Option<Id>,
+) -> Result<NotePath> {
+    if !repo.note_path_taken(owner, &wanted, except)? {
+        return Ok(wanted);
+    }
+    if strict {
+        return Err(Error::conflict(
+            format!("path {wanted} is already taken"),
+            None,
+        ));
+    }
+    for n in 2..=MAX_SUFFIX {
+        let candidate = wanted.with_suffix(n);
+        if !repo.note_path_taken(owner, &candidate, except)? {
+            return Ok(candidate);
+        }
+    }
+    Err(Error::conflict(format!("no free name for {wanted}"), None))
+}
+
+/// Primärschlüssel-Kollision mit einer fremden ID ist ein Konflikt, kein Serverfehler.
+fn id_clash(e: blossom_store::StoreError, msg: &str) -> Error {
+    if e.is_constraint() {
+        Error::conflict(msg, None)
+    } else {
+        e.into()
+    }
+}

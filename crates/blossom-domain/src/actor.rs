@@ -1,0 +1,83 @@
+use serde::{Deserialize, Serialize};
+
+use crate::{Id, Source};
+
+/// Berechtigungen (Spec §11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Scope {
+    #[serde(rename = "notes:read")]
+    NotesRead,
+    #[serde(rename = "notes:write")]
+    NotesWrite,
+    #[serde(rename = "knowledge:read")]
+    KnowledgeRead,
+    #[serde(rename = "knowledge:write")]
+    KnowledgeWrite,
+    #[serde(rename = "admin")]
+    Admin,
+}
+
+impl Scope {
+    pub const ALL: [Scope; 5] = [
+        Scope::NotesRead,
+        Scope::NotesWrite,
+        Scope::KnowledgeRead,
+        Scope::KnowledgeWrite,
+        Scope::Admin,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Scope::NotesRead => "notes:read",
+            Scope::NotesWrite => "notes:write",
+            Scope::KnowledgeRead => "knowledge:read",
+            Scope::KnowledgeWrite => "knowledge:write",
+            Scope::Admin => "admin",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|scope| scope.as_str() == s)
+    }
+}
+
+/// Wer handelt: Besitzer der Daten, Client (für Audit/Revision) und gewährte Scopes.
+/// Wird von der Auth-Schicht gebaut; die Service-Schicht prüft nur dagegen.
+#[derive(Debug, Clone)]
+pub struct Actor {
+    pub owner_id: Id,
+    pub client_id: Option<Id>,
+    /// Herkunft neuer Inhalte (web/android/agent).
+    pub source: Source,
+    pub scopes: Vec<Scope>,
+}
+
+impl Actor {
+    pub fn has(&self, scope: Scope) -> bool {
+        self.scopes.contains(&scope) || self.scopes.contains(&Scope::Admin)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn admin_implies_all() {
+        let actor = Actor {
+            owner_id: Id::new(),
+            client_id: None,
+            source: Source::Web,
+            scopes: vec![Scope::Admin],
+        };
+        assert!(actor.has(Scope::KnowledgeWrite));
+    }
+
+    #[test]
+    fn scope_strings_roundtrip() {
+        for scope in Scope::ALL {
+            assert_eq!(Scope::parse(scope.as_str()), Some(scope));
+        }
+        assert_eq!(Scope::parse("root"), None);
+    }
+}

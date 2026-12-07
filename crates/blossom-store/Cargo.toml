@@ -8,6 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+blossom-domain.workspace = true
 rusqlite.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

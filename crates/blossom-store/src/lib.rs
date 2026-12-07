@@ -1,6 +1,7 @@
 //! SQLite-Zugriff, Migrationen, FTS5, VectorStore-Trait + sqlite-vec-Implementierung.
 
 mod migrate;
+mod repo;
 
 use std::{
     path::Path,
@@ -10,6 +11,7 @@ use std::{
 use rusqlite::Connection;
 
 pub use migrate::SCHEMA_VERSION;
+pub use repo::{AuditRow, EntityKind, KnowledgeFilter, NoteFilter, Repo, RevisionRow, UserRow};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -27,6 +29,21 @@ pub enum StoreError {
     SchemaTooNew { found: u32, supported: u32 },
     #[error("database connection poisoned by a panic")]
     Poisoned,
+    #[error("row not found")]
+    NotFound,
+    #[error("{0}")]
+    Internal(String),
+}
+
+impl StoreError {
+    /// UNIQUE-, CHECK- oder Fremdschlüssel-Verletzung.
+    pub fn is_constraint(&self) -> bool {
+        matches!(
+            self,
+            StoreError::Sqlite(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::ConstraintViolation
+        )
+    }
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
@@ -71,6 +88,29 @@ impl Store {
     pub fn ping(&self) -> Result<()> {
         self.conn()?.query_row("SELECT 1", [], |_| Ok(()))?;
         Ok(())
+    }
+
+    /// Lesezugriff ohne Transaktion.
+    pub fn read<T, E: From<StoreError>>(
+        &self,
+        f: impl FnOnce(&Repo<'_>) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        let conn = self.conn()?;
+        f(&Repo { conn: &conn })
+    }
+
+    /// Schreibzugriff in einer Transaktion: Commit bei `Ok`, Rollback bei `Err`.
+    pub fn write<T, E: From<StoreError>>(
+        &self,
+        f: impl FnOnce(&Repo<'_>) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        let mut conn = self.conn()?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(StoreError::from)?;
+        let out = f(&Repo { conn: &tx })?;
+        tx.commit().map_err(StoreError::from)?;
+        Ok(out)
     }
 
     fn conn(&self) -> Result<MutexGuard<'_, Connection>> {
