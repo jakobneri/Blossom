@@ -4,7 +4,7 @@ import ForceGraph3D, { type ConfigOptions, type ForceGraph3DInstance } from '3d-
 import { api, type Graph, type GraphNode, type NodeKind } from '../api.ts'
 import { navigate, type Route } from '../router.ts'
 import type { LayoutRequest, LayoutUpdate } from '../graph/layout.worker.ts'
-import { Filaments, MUTED, TOPICS, nodeObject, puffStride, type NodeStyle } from '../graph/nebula.ts'
+import { TopicOverlay, MUTED, TOPICS, nodeObject, puffStride, type NodeStyle } from '../graph/nebula.ts'
 
 type N = GraphNode & { x?: number; y?: number; z?: number; fx?: number; fy?: number; fz?: number }
 type L = { source: string | N; target: string | N; relation: string; weight: number }
@@ -220,7 +220,7 @@ function Scene({
 }) {
   const host = useRef<HTMLDivElement>(null)
   const fgRef = useRef<ForceGraph3DInstance<N, L> | null>(null)
-  const filaments = useRef(new Filaments())
+  const overlay = useRef(new TopicOverlay())
   // Farbe und Fokus ohne neues Layout umschalten: nur die Knotenobjekte neu bauen.
   const styleRef = useRef(style)
   const focusRef = useRef(focus)
@@ -244,7 +244,7 @@ function Scene({
     const big = nodes.length > 2000
     const puffEvery = puffStride(nodes)
     const object = (n: N) => nodeObject(n, styleRef.current(n, puffEvery))
-    const fil = filaments.current
+    const fil = overlay.current
 
     const fg: ForceGraph3DInstance<N, L> = new Graph3D(el, { controlType: 'orbit' })
       .backgroundColor('rgba(0,0,0,0)')
@@ -277,10 +277,11 @@ function Scene({
 
     fgRef.current = fg
     fg.scene().add(fil.group)
-    const updateFilaments = () => fil.update(nodes, graph.edges, focusRef.current)
+    const names = graph.clusters.map((c) => c.label)
+    const updateOverlay = () => fil.update(nodes, graph.edges, focusRef.current, names)
     refresh.current = () => {
       fg.nodeThreeObject(object)
-      updateFilaments()
+      updateOverlay()
     }
     const worker = new Worker(new URL('../graph/layout.worker.ts', import.meta.url), { type: 'module' })
     let fitted = false
@@ -293,7 +294,7 @@ function Scene({
         n.fz = n.z = p[i * 3 + 2]
       })
       fg.d3ReheatSimulation()
-      updateFilaments()
+      updateOverlay()
       if (!fitted || e.data.done) {
         // Erst nach dem nächsten Engine-Tick, sonst misst zoomToFit alte Positionen.
         const ms = fitted ? 600 : 0
