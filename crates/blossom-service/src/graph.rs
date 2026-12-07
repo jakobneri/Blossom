@@ -153,7 +153,7 @@ impl Service {
 
     /// Suche plus Anzahl der Treffer, die nur über Vektoren gefunden wurden
     /// (`None`: ohne Vektoren gesucht).
-    fn search_inner(
+    pub(crate) fn search_inner(
         &self,
         actor: &Actor,
         q: &SearchQuery,

@@ -14,6 +14,7 @@ mod knowledge;
 pub mod metrics;
 mod notes;
 pub mod oauth;
+mod recall;
 mod session;
 mod stats;
 mod suggestions;
@@ -32,6 +33,7 @@ pub use health::{DatabaseHealth, EmbedModelState, HealthReport, HealthStatus};
 pub use knowledge::KnowledgeQuery;
 pub use metrics::{ActorSlot, MetricRow, MetricsConfig};
 pub use notes::{NoteQuery, Revision};
+pub use recall::RecallItem;
 pub use session::{
     GoogleIdentity, NewSession, SESSION_COOKIE, SESSION_TTL_MS, SessionAuth, SessionInfo,
 };
