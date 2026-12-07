@@ -57,6 +57,14 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
         tracing::info!(indexed, "search index backfilled");
     }
     let mut app = blossom_api::router(Arc::clone(&service));
+    let mcp_hosts: Vec<String> = config
+        .server
+        .public_url
+        .as_deref()
+        .and_then(public_host)
+        .into_iter()
+        .collect();
+    app = app.merge(blossom_mcp::router(Arc::clone(&service), &mcp_hosts));
     let secrets = config::Secrets::load(config.auth.secrets_file.as_deref())?;
     let public_url = config
         .server
@@ -164,6 +172,13 @@ fn with_resource_metadata(
             .insert(axum::http::header::WWW_AUTHENTICATE, v);
     }
     res
+}
+
+/// Host (mit Port, falls angegeben) aus der öffentlichen URL.
+fn public_host(url: &str) -> Option<String> {
+    let rest = url.split_once("://")?.1;
+    let host = rest.split(['/', '?', '#']).next()?;
+    (!host.is_empty()).then(|| host.to_owned())
 }
 
 fn harden_config(config: &Config) -> anyhow::Result<blossom_api::harden::HardenConfig> {

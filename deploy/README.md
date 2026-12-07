@@ -83,3 +83,20 @@ curl -s https://blossom.example.com/health
 In `config.toml` `server.public_url` auf die öffentliche URL setzen und `server.client_ip_header = "CF-Connecting-IP"`, damit die Rate-Limits pro echter Client-IP greifen (bei Caddy `X-Forwarded-For`). Den Header nur setzen, wenn `listen` auf `127.0.0.1` steht, sonst ist er fälschbar. Kein Cloudflare Access vor `/mcp`, `/oauth`, `/.well-known`.
 
 **Alternativ Caddy:** `Caddyfile.example` übernehmen; Caddy holt das TLS-Zertifikat selbst.
+
+## Agenten verbinden (MCP)
+
+Endpoint `https://<domain>/mcp` (Streamable HTTP, zustandslos). Anmeldung über den eingebauten OAuth-Server: der Client bekommt beim ersten Aufruf 401 mit Verweis auf `/.well-known/oauth-protected-resource/mcp`, registriert sich selbst und öffnet die Anmeldeseite (Google-Login, dann Freigabe der Scopes). Voraussetzung: `server.public_url` ist gesetzt.
+
+- **Claude (claude.ai, Desktop, Mobile):** Einstellungen → Connectors → Custom Connector hinzufügen, URL `https://<domain>/mcp`.
+- **Claude Code:** `claude mcp add --transport http blossom https://<domain>/mcp`, dann in Claude Code `/mcp` → blossom → Authenticate.
+- **Gemini CLI:** in `~/.gemini/settings.json`:
+
+  ```json
+  { "mcpServers": { "blossom": { "httpUrl": "https://<domain>/mcp" } } }
+  ```
+
+  Danach `/mcp auth blossom`.
+- **Ohne OAuth** (Skripte, Tests): API-Token wie oben erzeugen und als Header mitgeben, z. B. `claude mcp add --transport http blossom https://<domain>/mcp --header "Authorization: Bearer bls_…"`.
+
+Tools: `search`, `get_note`, `create_note`, `update_note`, `move_note`, `delete_note`, `list_folder`, `add_knowledge`, `update_knowledge`, `forget_knowledge`, `get_entity`, `link`. Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/{id}`.

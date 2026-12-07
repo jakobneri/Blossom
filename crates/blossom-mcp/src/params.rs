@@ -1,0 +1,175 @@
+//! Tool-Parameter. Eigene Typen statt der Domain-Typen, damit das JSON-Schema für
+//! Agenten knapp und gut beschrieben ist.
+
+use blossom_service::domain::{EntityRef, KnowledgeKind};
+use rmcp::schemars::{self, JsonSchema};
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct Entity {
+    /// Name, z. B. "Jakob", "Raspberry Pi", "Blossom"
+    pub name: String,
+    /// Typ, z. B. person, place, project, device, concept (Standard: concept)
+    #[serde(rename = "type")]
+    pub entity_type: Option<String>,
+}
+
+pub fn entities(v: Option<Vec<Entity>>) -> Option<Vec<EntityRef>> {
+    v.map(|v| {
+        v.into_iter()
+            .map(|e| EntityRef {
+                name: e.name,
+                entity_type: e.entity_type,
+            })
+            .collect()
+    })
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Fact,
+    Preference,
+    Reference,
+    Summary,
+}
+
+impl From<Kind> for KnowledgeKind {
+    fn from(k: Kind) -> Self {
+        match k {
+            Kind::Fact => KnowledgeKind::Fact,
+            Kind::Preference => KnowledgeKind::Preference,
+            Kind::Reference => KnowledgeKind::Reference,
+            Kind::Summary => KnowledgeKind::Summary,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    Notes,
+    Knowledge,
+    All,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct Search {
+    /// Suchbegriffe (Volltext, alle Wörter; letzter Begriff auch als Wortanfang)
+    pub query: String,
+    /// notes = Jakobs Notizen, knowledge = Agent-Wissen, all = beides (Standard)
+    pub scope: Option<Scope>,
+    /// Nur Notizen in diesem Ordner (rekursiv), z. B. "Projekte/Blossom"
+    pub path: Option<String>,
+    /// Nur Notizen mit allen diesen Tags
+    pub tags: Option<Vec<String>>,
+    /// Max. Treffer (Standard 10, höchstens 50)
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct GetNote {
+    /// Notiz-ID oder voller Pfad wie "Inbox/Idee.md"
+    pub note: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CreateNote {
+    pub title: String,
+    /// Inhalt in Markdown
+    #[serde(default)]
+    pub body_md: String,
+    /// Voller Pfad ("Projekte/Plan.md") oder Ordner mit "/" am Ende ("Projekte/").
+    /// Ohne Angabe landet die Notiz in "Inbox/".
+    pub path: Option<String>,
+    pub tags: Option<Vec<String>>,
+    /// Erwähnte Personen, Orte, Projekte, Konzepte
+    pub entities: Option<Vec<Entity>>,
+    /// Verwandte Notizen (ID oder Pfad)
+    pub links: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpdateNote {
+    pub id: String,
+    /// Erwartete aktuelle Version (aus get_note); bei Abweichung Konflikt statt Überschreiben
+    pub version: Option<i64>,
+    pub title: Option<String>,
+    /// Ersetzt den ganzen Inhalt
+    pub body_md: Option<String>,
+    /// Neuer voller Pfad (verschiebt die Notiz)
+    pub path: Option<String>,
+    /// Ersetzt alle Tags
+    pub tags: Option<Vec<String>>,
+    /// Ersetzt die erwähnten Entitäten
+    pub entities: Option<Vec<Entity>>,
+    /// Ergänzt Verknüpfungen zu Notizen (ID oder Pfad)
+    pub links: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct MoveNote {
+    pub id: String,
+    /// Neuer voller Pfad, z. B. "Archiv/Alt.md"
+    pub path: String,
+    pub version: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ById {
+    pub id: String,
+    /// Erwartete aktuelle Version (optional)
+    pub version: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListFolder {
+    /// Ordner, z. B. "Projekte"; leer = oberste Ebene
+    #[serde(default)]
+    pub path: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AddKnowledge {
+    /// Ein Fakt, eine Vorliebe, eine Referenz oder eine Zusammenfassung, eigenständig
+    /// verständlich formuliert
+    pub content: String,
+    pub kind: Option<Kind>,
+    /// Betroffene Entitäten
+    pub entities: Option<Vec<Entity>>,
+    /// Wie sicher (0 bis 1)
+    pub confidence: Option<f64>,
+    /// Woher das Wissen stammt (URL, Gespräch, Notiz-ID)
+    pub source_ref: Option<String>,
+    /// Kontext, z. B. "arbeit", "privat"
+    pub scope: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpdateKnowledge {
+    pub id: String,
+    pub version: Option<i64>,
+    pub content: Option<String>,
+    pub kind: Option<Kind>,
+    pub confidence: Option<f64>,
+    pub source_ref: Option<String>,
+    pub scope: Option<String>,
+    /// Ersetzt die betroffenen Entitäten
+    pub entities: Option<Vec<Entity>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct GetEntity {
+    /// Name (auch Alias) oder ID
+    pub name_or_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct Link {
+    /// Quelle: ID (Notiz, Wissen, Entität), Notizpfad ("….md") oder Entitätsname
+    pub src: String,
+    /// Ziel, wie src
+    pub dst: String,
+    /// Beziehung in snake_case, z. B. works_on, lives_in, part_of, about
+    pub relation: String,
+}
