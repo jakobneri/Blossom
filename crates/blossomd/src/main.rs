@@ -73,7 +73,7 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
             move |full| flush.wake(full)
         },
     );
-    if let Some(model) = embed_model(&config, Arc::clone(&service_ref)) {
+    if let Some(model) = embed_model(&config, Arc::clone(&service_ref), Arc::clone(&notify)) {
         service = service
             .with_embedder(
                 model,
@@ -259,7 +259,11 @@ fn harden_config(config: &Config) -> anyhow::Result<blossom_api::harden::HardenC
 }
 
 /// Embedding-Modell aus der Config; geladen wird erst beim ersten Bedarf.
-fn embed_model(config: &Config, service: Arc<OnceLock<Weak<Service>>>) -> Option<Arc<EmbedModel>> {
+fn embed_model(
+    config: &Config,
+    service: Arc<OnceLock<Weak<Service>>>,
+    worker: Arc<tokio::sync::Notify>,
+) -> Option<Arc<EmbedModel>> {
     let Some(model_dir) = config.embed.model_dir.clone() else {
         tracing::info!("embeddings disabled (embed.model_dir not set): full-text search only");
         return None;
@@ -281,6 +285,11 @@ fn embed_model(config: &Config, service: Arc<OnceLock<Weak<Service>>>) -> Option
             move || Ok(Box::new(OnnxEmbedder::load(&onnx)?) as Box<dyn Embedder>),
         )
         .with_listener(move |e| {
+            // Lädt eine Suche das Modell, schläft der Worker ohne Frist; wecken, damit er
+            // die Leerlauf-Frist zum Entladen setzt.
+            if matches!(e, ModelEvent::Loaded { .. }) {
+                worker.notify_one();
+            }
             if let Some(svc) = service.get().and_then(Weak::upgrade) {
                 svc.record(model_metric(e));
             }
