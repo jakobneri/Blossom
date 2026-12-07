@@ -52,7 +52,29 @@ fn main() -> anyhow::Result<()> {
 async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
     let service = Arc::new(open_service(&config)?);
     service.ensure_owner(&owner_email(&config))?;
-    let app = blossom_api::router(service);
+    let mut app = blossom_api::router(Arc::clone(&service));
+    let secrets = config::Secrets::load(config.auth.secrets_file.as_deref())?;
+    match (secrets.google(), config.server.public_url.as_deref()) {
+        (Some((id, secret)), Some(public_url)) => {
+            let public_url = public_url.trim_end_matches('/');
+            let redirect = format!("{public_url}/oauth/google/callback");
+            let google = blossom_auth::GoogleLogin {
+                oidc: Arc::new(blossom_auth::GoogleOidc::new(
+                    id.to_owned(),
+                    secret.to_owned(),
+                    redirect.clone(),
+                )),
+                allowed_accounts: Arc::new(config.auth.allowed_google_accounts.clone()),
+                secure_cookies: public_url.starts_with("https://"),
+            };
+            app = app.merge(blossom_auth::google_router(Arc::clone(&service), google));
+            tracing::info!(%redirect, "google login enabled");
+        }
+        _ => tracing::info!(
+            "google login disabled (needs google_client_id/secret in secrets file and server.public_url)"
+        ),
+    }
+    drop(secrets);
 
     let listener = TcpListener::bind(config.server.listen)
         .await

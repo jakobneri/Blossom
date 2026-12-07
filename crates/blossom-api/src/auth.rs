@@ -1,26 +1,61 @@
-use axum::{extract::FromRequestParts, http::request::Parts};
-use blossom_service::{Error, domain::Actor};
+use axum::{
+    extract::FromRequestParts,
+    http::{HeaderMap, Method, request::Parts},
+};
+use blossom_service::{Error, SESSION_COOKIE, domain::Actor};
 
 use crate::{AppState, error::ApiError};
 
-/// Authentifizierter Aufrufer aus `Authorization: Bearer <token>`.
+/// Header, in dem die Webapp das CSRF-Token bei schreibenden Anfragen mitschickt.
+pub const CSRF_HEADER: &str = "x-csrf-token";
+
+/// Authentifizierter Aufrufer: `Authorization: Bearer <token>` (Agenten, Android, CLI)
+/// oder Session-Cookie der Webapp. Mit Cookie brauchen schreibende Anfragen das CSRF-Token.
 pub struct Auth(pub Actor);
+
+pub(crate) fn read_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(axum::http::header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|kv| kv.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v.to_owned())
+}
+
+fn bearer(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| {
+            v.strip_prefix("Bearer ")
+                .or_else(|| v.strip_prefix("bearer "))
+        })
+        .map(|t| t.trim().to_owned())
+}
+
+fn is_safe(method: &Method) -> bool {
+    matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+}
 
 impl FromRequestParts<AppState> for Auth {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let token = parts
-            .headers
-            .get(axum::http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| {
-                v.strip_prefix("Bearer ")
-                    .or_else(|| v.strip_prefix("bearer "))
-            })
-            .map(|t| t.trim().to_owned())
-            .ok_or(ApiError(Error::Unauthorized))?;
-        let actor = crate::blocking(state, move |svc| svc.authenticate(&token)).await?;
-        Ok(Auth(actor))
+        if let Some(token) = bearer(&parts.headers) {
+            let actor = crate::blocking(state, move |svc| svc.authenticate(&token)).await?;
+            return Ok(Auth(actor));
+        }
+        let token =
+            read_cookie(&parts.headers, SESSION_COOKIE).ok_or(ApiError(Error::Unauthorized))?;
+        let session = crate::blocking(state, move |svc| svc.authenticate_session(&token)).await?;
+        if !is_safe(&parts.method) {
+            let sent = parts.headers.get(CSRF_HEADER).and_then(|v| v.to_str().ok());
+            if sent != Some(session.csrf.as_str()) {
+                return Err(ApiError(Error::Unauthorized));
+            }
+        }
+        Ok(Auth(session.actor))
     }
 }

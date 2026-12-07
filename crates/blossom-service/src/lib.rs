@@ -10,6 +10,7 @@ mod folders;
 mod health;
 mod knowledge;
 mod notes;
+mod session;
 mod tokens;
 mod users;
 
@@ -21,6 +22,9 @@ pub use folders::{FolderEntry, FolderListing};
 pub use health::{DatabaseHealth, EmbedModelState, HealthReport, HealthStatus};
 pub use knowledge::KnowledgeQuery;
 pub use notes::{NoteQuery, Revision};
+pub use session::{
+    GoogleIdentity, NewSession, SESSION_COOKIE, SESSION_TTL_MS, SessionAuth, SessionInfo,
+};
 pub use tokens::{Client, ClientKind};
 
 use std::time::Instant;

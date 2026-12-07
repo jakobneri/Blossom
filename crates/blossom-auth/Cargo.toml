@@ -8,6 +8,21 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+axum.workspace = true
+base64.workspace = true
+blossom-service.workspace = true
+getrandom.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+blossom-api.workspace = true
+tower.workspace = true
 
 [lints]
 workspace = true

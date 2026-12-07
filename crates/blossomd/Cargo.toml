@@ -11,6 +11,7 @@ publish = false
 anyhow.workspace = true
 axum.workspace = true
 blossom-api.workspace = true
+blossom-auth.workspace = true
 blossom-service.workspace = true
 serde.workspace = true
 tokio.workspace = true
