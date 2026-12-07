@@ -76,6 +76,7 @@ impl EmbedModel {
                 Ok(m) => {
                     tracing::info!(
                         load_ms = started.elapsed().as_millis() as u64,
+                        rss_bytes = crate::rss_bytes(),
                         "embedding model loaded"
                     );
                     slot.model = Some(m);
@@ -104,7 +105,12 @@ impl EmbedModel {
         let mut slot = self.lock();
         if slot.model.is_some() && slot.last_used.elapsed() >= self.idle {
             slot.model = None;
-            tracing::info!("embedding model unloaded after idle");
+            drop(slot);
+            crate::release_memory();
+            tracing::info!(
+                rss_bytes = crate::rss_bytes(),
+                "embedding model unloaded after idle"
+            );
             true
         } else {
             false

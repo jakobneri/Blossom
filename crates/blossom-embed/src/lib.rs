@@ -117,3 +117,71 @@ mod tests {
         assert!(similarity_from_l2(0.0) > 0.999);
     }
 }
+
+/// Gibt freigegebenen Heap-Speicher ans System zurück (glibc). Nach dem Entladen des
+/// Modells bleiben sonst Hunderte MB in den malloc-Arenen der Worker-Threads liegen.
+pub fn release_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim (glibc) hat keine Vorbedingungen; es gibt nur freie Seiten zurück.
+    #[allow(unsafe_code)]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        unsafe {
+            malloc_trim(0);
+        }
+    }
+}
+
+/// RSS des Prozesses aus `VmRSS` in `/proc/self/status`. Bewusst nicht `statm`: dessen
+/// Einheit ist die Seitengröße, und die ist je nach Kernel 4 KiB oder 16 KiB (Pi 5).
+pub fn rss_bytes() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    parse_vm_rss(&status)
+}
+
+fn parse_vm_rss(status: &str) -> Option<u64> {
+    let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib * 1024)
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+
+    #[test]
+    fn parses_vm_rss() {
+        let status = "Name:\tblossomd\nVmPeak:\t  20000 kB\nVmRSS:\t    8120 kB\nThreads:\t3\n";
+        assert_eq!(parse_vm_rss(status), Some(8120 * 1024));
+        assert_eq!(parse_vm_rss("Name:\tx\n"), None);
+    }
+
+    /// Freie Blöcke mitten im Heap (ein späterer Block hält das Heap-Ende fest, wie bei
+    /// der ONNX Runtime) gibt glibc von selbst nicht zurück, `release_memory` schon.
+    #[test]
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    fn release_memory_returns_heap() {
+        // Viele kleine Blöcke (< mmap-Schwelle), damit sie im Heap landen; dazwischen
+        // kleine Blöcke, die bleiben und jede Heap-Region festhalten.
+        let mut pins = Vec::new();
+        let mut blocks = Vec::new();
+        for i in 0..40_000u32 {
+            blocks.push(vec![(i % 251) as u8 + 1; 4000]);
+            if i % 500 == 0 {
+                pins.push(std::hint::black_box(vec![1u8; 64]));
+            }
+        }
+        drop(std::hint::black_box(blocks));
+        let held = rss_bytes().unwrap();
+        release_memory();
+        let after = rss_bytes().unwrap();
+        eprintln!("rss held {held} after {after}");
+        assert!(
+            held - after > 40 << 20,
+            "trim freed too little: {held} -> {after}"
+        );
+        drop(pins);
+    }
+}

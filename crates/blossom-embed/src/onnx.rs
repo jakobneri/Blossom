@@ -9,6 +9,7 @@ use std::{
 
 use ort::{
     environment::Environment,
+    ep,
     session::{Session, SessionInputValue},
     value::Tensor,
 };
@@ -70,6 +71,16 @@ impl OnnxEmbedder {
             .map_err(|e| unavailable(&e))?
             // Kein Speicher-Muster vorhalten: weniger RAM bei wechselnden Längen.
             .with_memory_pattern(false)
+            .map_err(|e| unavailable(&e))?
+            // Ohne Arena gibt ORT Puffer nach jedem Lauf frei, statt sie bis zum Entladen
+            // zu horten (ADR 0004: RAM nach dem Entladen wieder nahe am Ausgangswert).
+            .with_execution_providers([ep::CPU::default().with_arena_allocator(false).build()])
+            .map_err(|e| unavailable(&e))?
+            // Vorgepackte Gewichte wären eine zweite Kopie des Modells im RAM.
+            .with_prepacking(false)
+            .map_err(|e| unavailable(&e))?
+            // Worker-Threads nicht aktiv warten lassen: CPU im Leerlauf ≈ 0 %.
+            .with_intra_op_spinning(false)
             .map_err(|e| unavailable(&e))?
             .commit_from_file(&model)
             .map_err(|e| unavailable(&e))?;

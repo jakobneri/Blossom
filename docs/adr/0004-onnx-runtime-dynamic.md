@@ -20,3 +20,13 @@ Spec §5/§6 sieht einen ONNX-Embedder (`ort`, multilingual-e5-small int8) im Bi
 - Ein zusätzlicher, einmaliger Deploy-Schritt; Runtime-Updates unabhängig vom Binary.
 - Die Session wird nach Leerlauf entladen; die geladene Runtime-Bibliothek bleibt im Prozess (wenige MB).
 - Spec §5 und §16 angepasst.
+
+## Nachtrag: Speicher nach dem Entladen (2026-12-07)
+
+Messung auf dem Pi 5: vor dem Laden ≈ 8 MB RSS, nach dem Entladen ≈ 337 MB. Die Session war frei, aber glibc behielt die freien Blöcke in den malloc-Arenen der ORT-Threads, und die CPU-Arena der ONNX Runtime hortet Puffer bis zum Ende der Session. Gegenmaßnahmen:
+
+- Session ohne CPU-Arena (`DisableCpuMemArena`), ohne Prepacking (sonst zweite Kopie der Gewichte) und ohne Spinning der Worker-Threads.
+- Nach dem Entladen `malloc_trim(0)` (nur glibc; einziger weiterer `unsafe`-Block, in `blossom-embed`).
+- Laden und Entladen loggen den RSS, damit die Wirkung im Betrieb sichtbar bleibt.
+
+Reicht das nicht (Ziel: nach dem Entladen nahe am Ausgangswert, Budget idle < 50 MB), ist der nächste Schritt ein kurzlebiger Kindprozess für Embeddings, der beim Entladen endet. Das bricht „ein Prozess“ (D3) nur zeitweise und braucht ein eigenes ADR.
