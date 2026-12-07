@@ -4,10 +4,11 @@
 //! danach ein Session-Cookie. Die Prüfung des Cookies passiert in `blossom-api`.
 
 mod google;
+mod oauth;
 mod pending;
 mod util;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Router,
@@ -20,9 +21,29 @@ use blossom_service::{Error, SESSION_COOKIE, SESSION_TTL_MS, Service};
 use serde::Deserialize;
 
 pub use google::{GoogleError, GoogleOidc};
+pub use oauth::{OAuthServer, oauth_router};
 pub use util::{cookie, read_cookie};
 
 use pending::Pending;
+
+/// HTTP-Client für ausgehende Aufrufe (Google, Client-Metadaten). TLS mit rustls + ring.
+pub(crate) fn http_agent(timeout: Duration) -> ureq::Agent {
+    // ring statt aws-lc (baut ohne cmake). Post-Quantum-Kex fehlt dort; für kurze
+    // Aufrufe an Google und Client-Metadaten vertretbar.
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let tls = ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::Rustls)
+        .unversioned_rustls_crypto_provider(provider)
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .build()
+        .new_agent()
+}
 
 /// Bindet einen angefangenen Login an den Browser (Login-CSRF).
 const LOGIN_COOKIE: &str = "blossom_login";

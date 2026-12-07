@@ -207,7 +207,7 @@ OpenAPI unter `/api/v1/openapi.json`. Optimistic Locking über `version` (409 be
 
 - **Login:** Google OIDC. Zulassungsliste der erlaubten Google-Konten (anfangs nur Jakob).
 - **OAuth 2.1 Authorization Server** in `blossomd`: Protected Resource Metadata (RFC 9728), AS-Metadata (RFC 8414), DCR + CIMD, PKCE S256, Refresh-Token-Rotation, `401` mit `WWW-Authenticate: Bearer resource_metadata=…`. Endpoints antworten in < 1 s (Claude-Limit 10 s).
-- **Scopes:** `notes:read`, `notes:write`, `knowledge:read`, `knowledge:write`, `admin`. Consent-Screen zeigt Client-Name und Redirect-Host.
+- **Scopes:** `notes:read`, `notes:write`, `knowledge:read`, `knowledge:write`, `admin`. Consent-Screen zeigt Client-Name und Redirect-Host. `admin` gibt es nur für die Webapp-Session und per CLI erzeugte API-Tokens, nicht per OAuth. Access-Tokens gelten 1 h, Refresh-Tokens 30 Tage (Rotation, Wiederverwendung widerruft die ganze Familie). Ressource (RFC 8707): `https://<domain>/mcp`.
 - **Web:** Session-Cookie (HttpOnly, Secure, SameSite=Lax), CSRF-Token.
 - **Android:** OAuth Authorization Code + PKCE über Custom Tabs, Login via Google, Tokens im Android Keystore.
 - **Cloudflare:** Tunnel, nur `blossomd` exponiert, kein offener Port am Router. Kein Cloudflare Access vor `/mcp`, `/oauth`, `/.well-known` (würde Claude/Gemini blockieren).

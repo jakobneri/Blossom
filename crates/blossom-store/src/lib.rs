@@ -12,8 +12,8 @@ use rusqlite::Connection;
 
 pub use migrate::SCHEMA_VERSION;
 pub use repo::{
-    AuditRow, ClientRow, EntityKind, KnowledgeFilter, NewToken, NoteFilter, Repo, RevisionRow,
-    SessionRow, TokenRow, UserRow,
+    AuditRow, ClientRow, CodeRow, EntityKind, KnowledgeFilter, NewToken, NoteFilter,
+    OAuthClientRow, Repo, RevisionRow, SessionRow, TokenRow, UserRow,
 };
 
 #[derive(Debug, thiserror::Error)]

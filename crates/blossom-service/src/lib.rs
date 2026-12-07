@@ -10,6 +10,7 @@ mod folders;
 mod health;
 mod knowledge;
 mod notes;
+pub mod oauth;
 mod session;
 mod tokens;
 mod users;

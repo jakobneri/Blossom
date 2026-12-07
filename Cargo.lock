@@ -158,6 +158,7 @@ version = "0.1.0"
 name = "blossom-service"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "blossom-domain",
  "blossom-store",
  "getrandom 0.4.4",
