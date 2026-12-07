@@ -3,6 +3,9 @@
 [server]
 listen = "127.0.0.1:8081"   # 8080 ist oft schon belegt; frei wählbar, Ingress/Proxy anpassen
 public_url = "https://blossom.example.com"
+# Echte Client-IP für Rate-Limits hinter Tunnel/Proxy. Nur setzen, wenn listen nicht
+# direkt erreichbar ist (127.0.0.1). Cloudflare: CF-Connecting-IP, Caddy: X-Forwarded-For.
+client_ip_header = "CF-Connecting-IP"
 
 [storage]
 data_dir = "/var/lib/blossom"
@@ -24,3 +27,7 @@ monthly_budget_usd = 5
 
 [backup]
 snapshot_dir = "/var/lib/blossom/snapshots"
+
+[limits]
+requests_per_minute = 600       # pro Client-Token bzw. IP; 0 = aus
+auth_requests_per_minute = 30   # /oauth/* und Login pro IP

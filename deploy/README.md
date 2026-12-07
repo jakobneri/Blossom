@@ -80,6 +80,6 @@ sudo systemctl restart cloudflared
 curl -s https://blossom.example.com/health
 ```
 
-In `config.toml` `server.public_url` auf die öffentliche URL setzen. Kein Cloudflare Access vor `/mcp`, `/oauth`, `/.well-known`.
+In `config.toml` `server.public_url` auf die öffentliche URL setzen und `server.client_ip_header = "CF-Connecting-IP"`, damit die Rate-Limits pro echter Client-IP greifen (bei Caddy `X-Forwarded-For`). Den Header nur setzen, wenn `listen` auf `127.0.0.1` steht, sonst ist er fälschbar. Kein Cloudflare Access vor `/mcp`, `/oauth`, `/.well-known`.
 
 **Alternativ Caddy:** `Caddyfile.example` übernehmen; Caddy holt das TLS-Zertifikat selbst.

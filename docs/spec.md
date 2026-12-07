@@ -211,7 +211,7 @@ OpenAPI unter `/api/v1/openapi.json`. Optimistic Locking über `version` (409 be
 - **Web:** Session-Cookie (HttpOnly, Secure, SameSite=Lax), CSRF-Token.
 - **Android:** OAuth Authorization Code + PKCE über Custom Tabs, Login via Google, Tokens im Android Keystore.
 - **Cloudflare:** Tunnel, nur `blossomd` exponiert, kein offener Port am Router. Kein Cloudflare Access vor `/mcp`, `/oauth`, `/.well-known` (würde Claude/Gemini blockieren).
-- **Härtung:** Rate-Limits pro Client und IP (`tower-governor`), Body-Größenlimits, strikte CSP, Secrets (Google-Client-Secret, Signing-Key) in separater Datei mit `0600`, nicht in der DB.
+- **Härtung:** Rate-Limits pro Client und IP (eigener Token-Bucket ohne Zusatz-Crate, ADR 0003; hinter Tunnel/Proxy Client-IP aus `server.client_ip_header`), Sicherheits-Header (`nosniff`, `X-Frame-Options`, HSTS bei https), Body-Größenlimits, strikte CSP, Secrets (Google-Client-Secret, Signing-Key) in separater Datei mit `0600`, nicht in der DB.
 - **Agenten-Schreibrechte:** Jede Änderung versioniert (`revision`) und im `audit`, Soft-Delete, Undo in der Webapp. Importierte Inhalte sind als `source=import` markiert; MCP-Antworten kennzeichnen sie als Daten, nicht als Anweisungen (Prompt-Injection).
 - **Multi-User-Vorbereitung:** `owner_id` überall, Autorisierung in der Service-Schicht, Sharing später über eine ACL-Tabelle.
 - **Optional (später):** Tresor-Notizen, im Client verschlüsselt, ohne Suche und Embeddings.

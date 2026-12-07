@@ -17,6 +17,7 @@ pub struct Config {
     pub embed: Embed,
     pub llm: Llm,
     pub backup: Backup,
+    pub limits: Limits,
 }
 
 #[derive(Debug, Deserialize)]
@@ -26,6 +27,9 @@ pub struct Server {
     pub public_url: Option<String>,
     /// tokio-Worker-Threads. Klein halten: Blossom ist I/O-lastig, nicht CPU-lastig.
     pub worker_threads: usize,
+    /// Header mit der echten Client-IP hinter Tunnel/Proxy (z. B. `CF-Connecting-IP`).
+    /// Nur setzen, wenn `listen` nicht direkt erreichbar ist.
+    pub client_ip_header: Option<String>,
 }
 
 impl Default for Server {
@@ -34,6 +38,7 @@ impl Default for Server {
             listen: SocketAddr::from(([127, 0, 0, 1], 8081)),
             public_url: None,
             worker_threads: 2,
+            client_ip_header: None,
         }
     }
 }
@@ -110,6 +115,25 @@ impl Default for Llm {
 #[serde(default, deny_unknown_fields)]
 pub struct Backup {
     pub snapshot_dir: Option<PathBuf>,
+}
+
+/// Rate-Limits in Anfragen pro Minute; 0 schaltet ein Limit ab.
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Limits {
+    /// Pro Client (Token) bzw. IP, alle Routen außer Anmeldung.
+    pub requests_per_minute: u32,
+    /// Pro IP für `/oauth/*` und Session-Routen.
+    pub auth_requests_per_minute: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            requests_per_minute: 600,
+            auth_requests_per_minute: 30,
+        }
+    }
 }
 
 /// Inhalt von `secrets.toml` (Rechte 0600, nie im Repo oder in der DB).

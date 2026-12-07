@@ -98,6 +98,12 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
         tracing::info!("oauth authorization server enabled");
     }
 
+    let harden = blossom_api::harden::Harden::new(harden_config(&config)?);
+    app = app.layer(axum::middleware::from_fn_with_state(
+        harden,
+        blossom_api::harden::layer,
+    ));
+
     let listener = TcpListener::bind(config.server.listen)
         .await
         .with_context(|| format!("binding {}", config.server.listen))?;
@@ -108,10 +114,13 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
         "blossomd ready"
     );
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .context("serving HTTP")?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .context("serving HTTP")?;
     tracing::info!("blossomd stopped");
     Ok(())
 }
@@ -151,6 +160,26 @@ fn with_resource_metadata(
             .insert(axum::http::header::WWW_AUTHENTICATE, v);
     }
     res
+}
+
+fn harden_config(config: &Config) -> anyhow::Result<blossom_api::harden::HardenConfig> {
+    let client_ip_header = config
+        .server
+        .client_ip_header
+        .as_deref()
+        .map(|h| axum::http::HeaderName::try_from(h.to_ascii_lowercase()))
+        .transpose()
+        .context("invalid server.client_ip_header")?;
+    Ok(blossom_api::harden::HardenConfig {
+        requests_per_minute: config.limits.requests_per_minute,
+        auth_requests_per_minute: config.limits.auth_requests_per_minute,
+        client_ip_header,
+        hsts: config
+            .server
+            .public_url
+            .as_deref()
+            .is_some_and(|u| u.starts_with("https://")),
+    })
 }
 
 fn open_service(config: &Config) -> anyhow::Result<Service> {
