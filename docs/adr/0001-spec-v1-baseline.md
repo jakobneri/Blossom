@@ -9,7 +9,7 @@ Vor dem ersten Code wurden Zweck, Architektur, Hosting, Storage, Auth und Client
 
 ## Entscheidung
 
-Es gelten die Entscheidungen D1 bis D15 aus [spec.md §2](../spec.md): ein Rust-Binary auf einem Pi 5 hinter Cloudflare Tunnel, SQLite mit FTS5 und `sqlite-vec`, MCP und REST über eine gemeinsame Service-Schicht, eigener OAuth-2.1-Server mit Google-Login, kein LLM im Server nötig.
+Es gelten die Entscheidungen D1 bis D15 aus [spec.md §2](../spec.md): ein Rust-Binary auf einem Pi 5 hinter Cloudflare Tunnel (durch [0002](0002-self-hosted.md) auf beliebige Hardware erweitert), SQLite mit FTS5 und `sqlite-vec`, MCP und REST über eine gemeinsame Service-Schicht, eigener OAuth-2.1-Server mit Google-Login, kein LLM im Server nötig.
 
 ## Konsequenzen
 

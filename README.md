@@ -4,7 +4,7 @@
 
 <h1 align="center">Blossom</h1>
 
-<p align="center">Persönliches AI-Gedächtnis auf einem Raspberry Pi.<br>
+<p align="center">Persönliches, self-hosted AI-Gedächtnis.<br>
 Für Jakob und seine Agenten (Claude, Gemini) über MCP, mit Webapp (Editor + 3D-Graph) und Android-App.</p>
 
 ---
@@ -19,7 +19,7 @@ Die vollständige Spezifikation steht in [docs/spec.md](docs/spec.md).
 
 - **`blossomd`**: ein Rust-Binary (tokio, axum) mit REST-API, MCP-Server, OAuth-2.1-Server, Workern und eingebetteten Web-Assets.
 - **Speicher**: SQLite (WAL) mit FTS5 und `sqlite-vec`.
-- **Hosting**: Raspberry Pi 5 hinter Cloudflare Tunnel, Backups mit restic auf ein Synology-NAS.
+- **Hosting**: self-hosted auf jedem Linux-Rechner (x86_64 oder aarch64), ein Binary ohne Docker. Referenz-Hardware ist ein Raspberry Pi 5 hinter Cloudflare Tunnel; ein eigener Reverse-Proxy geht genauso. Backups mit restic.
 - **Web**: React, TypeScript, Vite, three.js. Statisch gebaut, Node nur zur Build-Zeit.
 - **Android**: Kotlin, Jetpack Compose, online-first mit Offline-Outbox für neue Notizen.
 
@@ -47,17 +47,18 @@ npm ci
 npm run dev
 ```
 
-Release-Build für den Pi (aarch64), ab M0:
+Release-Builds (ab M0, CI liefert beide als Artefakt):
 
 ```bash
-cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd
+cargo zigbuild --release --target x86_64-unknown-linux-gnu -p blossomd
+cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd   # z. B. Raspberry Pi
 ```
 
 ## Roadmap
 
 | Meilenstein | Ergebnis |
 |---|---|
-| M0 Fundament | `blossomd` läuft auf dem Pi |
+| M0 Fundament | `blossomd` läuft self-hosted |
 | M1 Kern + Auth | Sichere API, Daten gesichert |
 | M2 MCP | Agenten nutzen Blossom von überall |
 | M3 Suche + Graph | Gedächtnis durchsuchbar und vernetzt |
@@ -67,3 +68,7 @@ cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd
 | M7 Optionales LLM | Automatik nach Bedarf |
 
 Details und Aufgaben stehen in den [Milestones](https://github.com/jakobneri/Blossom/milestones).
+
+## Lizenz
+
+Vorerst privat, alle Rechte vorbehalten. Eine Open-Source-Lizenz (voraussichtlich MIT) folgt später.

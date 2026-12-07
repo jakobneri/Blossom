@@ -14,7 +14,7 @@ unsafe_code = "deny"  # Ausnahmen (z. B. sqlite-vec laden) lokal mit #[allow] + 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
-# Pi 5 (aarch64): kleines, schnelles Binary.
+# Kleines, schnelles Binary (x86_64 und aarch64, Maßstab Pi 5).
 [profile.release]
 lto = "fat"
 codegen-units = 1

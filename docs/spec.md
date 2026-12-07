@@ -1,10 +1,10 @@
 # Blossom – Spec v1.0
 
-Stand: 2026-12-07 · Status: final abgestimmt mit Jakob
+Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002)
 
 ## 1. Vision
 
-Blossom ist ein persönliches AI-Gedächtnis auf einem Raspberry Pi. Es hat zwei gleichrangige Nutzer: Jakob und seine LLM-Agenten (Claude, Gemini). Agenten lesen und schreiben von überall über MCP. Jakob sieht und bearbeitet alles in einer Webapp (Ordner, Editor, 3D-Graph) und einer Android-App. Der Server braucht kein LLM: Struktur kommt von den Agenten, Suche und Ähnlichkeit von lokalen Embeddings.
+Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebiger eigener Linux-Hardware; Referenz und Effizienz-Maßstab ist ein Raspberry Pi 5. Es hat zwei gleichrangige Nutzer: Jakob und seine LLM-Agenten (Claude, Gemini). Agenten lesen und schreiben von überall über MCP. Jakob sieht und bearbeitet alles in einer Webapp (Ordner, Editor, 3D-Graph) und einer Android-App. Der Server braucht kein LLM: Struktur kommt von den Agenten, Suche und Ähnlichkeit von lokalen Embeddings.
 
 ## 2. Leitentscheidungen
 
@@ -13,7 +13,7 @@ Blossom ist ein persönliches AI-Gedächtnis auf einem Raspberry Pi. Es hat zwei
 | D1 | Zweck: Second Brain für Jakob **und** Memory-Layer für Agenten |
 | D2 | API-first: REST-API und MCP-Server sind der Kern, alle Clients nutzen dieselbe Service-Schicht |
 | D3 | Backend in Rust, **ein Binary** `blossomd` (API, MCP, Worker, Web-Assets) |
-| D4 | Hosting: Raspberry Pi 5, 8 GB RAM, 256 GB M.2 SSD, öffentlich via Cloudflare Tunnel |
+| D4 | Hosting: self-hosted auf beliebigem Linux-Rechner (x86_64 oder aarch64). Referenz: Raspberry Pi 5, 8 GB RAM, 256 GB M.2 SSD. Öffentlich via Cloudflare Tunnel (Referenz) oder eigenem Reverse-Proxy mit TLS |
 | D5 | Effizienz ist Kernziel: wenig RAM, wenig Strom, flüssig |
 | D6 | Storage: SQLite (WAL) + `sqlite-vec` + FTS5, hinter einem `VectorStore`-Trait |
 | D7 | Kein LLM im Server nötig. Optionales LLM-Modul, standardmäßig aus, kostenoptimiert |
@@ -23,7 +23,7 @@ Blossom ist ein persönliches AI-Gedächtnis auf einem Raspberry Pi. Es hat zwei
 | D11 | Datenquellen: eigene Notizen + externe Quellen (Import) |
 | D12 | Web: TypeScript + React + three.js, statisch gebaut, Node nur zur Build-Zeit |
 | D13 | Android: online-first, nur Offline-Warteschlange für neue Notizen |
-| D14 | Keine Disk-Verschlüsselung auf dem Pi; verschlüsselte Backups; Datenmodell multi-user-fähig |
+| D14 | Keine Disk-Verschlüsselung auf dem Server vorausgesetzt; verschlüsselte Backups; Datenmodell multi-user-fähig |
 | D15 | Backup: restic → Synology-NAS (spiegelt auf externes NAS), optional rclone → Google Drive |
 
 ## 3. Nicht-Ziele (v1)
@@ -50,7 +50,7 @@ Blossom ist ein persönliches AI-Gedächtnis auf einem Raspberry Pi. Es hat zwei
             │ MCP (Streamable HTTP + OAuth)  │              │ HTTPS             │ HTTPS
             └───────────────┬───────────────┘              │                    │
                             ▼                               ▼                    ▼
-                    Cloudflare Edge ──── Cloudflare Tunnel (cloudflared auf dem Pi)
+                    Cloudflare Edge ──── Cloudflare Tunnel (cloudflared auf dem Host)
                                                 │ http://127.0.0.1:8080
                                                 ▼
  ┌──────────────────────────── blossomd (ein Rust-Prozess, tokio) ─────────────────────────────┐
@@ -96,7 +96,7 @@ blossom/
 └─ docs/          Spec, ADRs
 ```
 
-## 6. Effizienz-Budget (Pi 5)
+## 6. Effizienz-Budget (gemessen auf der Referenz-Hardware Pi 5)
 
 | Metrik | Ziel |
 |---|---|
@@ -108,7 +108,7 @@ blossom/
 | `/graph` (5.000 Nodes) | < 200 ms, gzip/zstd komprimiert |
 | Notiz speichern (ohne Embedding) | < 20 ms; Embedding asynchron |
 
-Maßnahmen: ein Prozess, SQLite statt DB-Server, Embeddings nur beim Schreiben, Batch-Embedding, int8-Modell, Modell entladen nach 10 min Leerlauf, 3D-Layout im Browser, statische Assets mit Cache-Headern, `release`-Build mit LTO für `aarch64`.
+Maßnahmen: ein Prozess, SQLite statt DB-Server, Embeddings nur beim Schreiben, Batch-Embedding, int8-Modell, Modell entladen nach 10 min Leerlauf, 3D-Layout im Browser, statische Assets mit Cache-Headern, `release`-Build mit LTO für `x86_64` und `aarch64`.
 
 ## 7. Datenmodell
 
@@ -257,9 +257,9 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 
 ## 16. Betrieb
 
-- **Build:** GitHub Actions, Cross-Compile für `aarch64-unknown-linux-gnu` (`cargo-zigbuild`), Web-Build mit Node in CI, Artefakt = ein Binary.
+- **Build:** GitHub Actions, Release-Binaries für `x86_64-unknown-linux-gnu` und `aarch64-unknown-linux-gnu` (`cargo-zigbuild`), Web-Build mit Node in CI, Artefakt = ein Binary.
 - **Deployment:** systemd-Unit (`blossomd.service`), Config in `/etc/blossom/config.toml`, Daten in `/var/lib/blossom/`. Kein Docker nötig. Update = Binary tauschen + Neustart, Migrationen laufen beim Start.
-- **Cloudflared:** bestehender Tunnel, neuer Hostname → `http://127.0.0.1:8080`.
+- **Erreichbarkeit:** Cloudflare Tunnel (Referenz: bestehender Tunnel, neuer Hostname → `http://127.0.0.1:8080`) oder eigener Reverse-Proxy (z. B. Caddy) mit TLS. `blossomd` selbst lauscht nur lokal.
 - **Backup:** Nachts SQLite-Snapshot (`VACUUM INTO`) → `restic backup` auf Synology (SFTP oder restic REST-Server), Aufbewahrung 7 täglich, 4 wöchentlich, 12 monatlich. Optional zweites restic-Repo via rclone auf Google Drive. Synology spiegelt selbst aufs externe NAS. Restore-Test monatlich per Skript.
 - **Monitoring:** `/health`, strukturierte Logs (`tracing`, journald), optional Uptime-Check.
 
@@ -267,7 +267,7 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 
 | Meilenstein | Inhalt | Ergebnis |
 |---|---|---|
-| M0 Fundament | Monorepo, Cargo-Workspace, CI mit aarch64-Build, SQLite-Schema + Migrationen, systemd, Tunnel-Hostname | `blossomd` läuft auf dem Pi |
+| M0 Fundament | Monorepo, Cargo-Workspace, CI mit x86_64- und aarch64-Build, SQLite-Schema + Migrationen, systemd, Tunnel-Hostname | `blossomd` läuft self-hosted (Referenz: Pi) |
 | M1 Kern + Auth | Notes/Folders/Knowledge-CRUD, Revisionen, Google-Login, OAuth-Server, REST + OpenAPI, nächtlicher Backup-Snapshot | Sichere API, Daten gesichert |
 | M2 MCP | `blossom-mcp` mit allen Tools, Tests mit Claude Connector, Claude Code, Gemini CLI | Agenten nutzen Blossom von überall |
 | M3 Suche + Graph | Embedder, FTS5 + `sqlite-vec` hybrid, Kanten (Links, Mentions, Similar), `/graph` | Gedächtnis durchsuchbar und vernetzt |

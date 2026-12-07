@@ -1,13 +1,14 @@
-# Deployment (Raspberry Pi 5)
+# Deployment (self-hosted)
 
-Spec §16. Kein Docker: ein Binary, systemd, Cloudflare Tunnel.
+Spec §16. Kein Docker: ein Binary, systemd, davor Cloudflare Tunnel oder ein eigener Reverse-Proxy mit TLS. Läuft auf jedem Linux mit systemd (x86_64 oder aarch64); Referenz ist ein Raspberry Pi 5.
 
-| Datei | Ziel auf dem Pi |
+| Datei | Ziel auf dem Server |
 |---|---|
 | `blossomd.service` | `/etc/systemd/system/blossomd.service` |
 | `config.example.toml` | `/etc/blossom/config.toml` |
 | `secrets.example.toml` | `/etc/blossom/secrets.toml` (Rechte `0600`, Besitzer `blossom`) |
-| `cloudflared.example.yml` | Ingress-Eintrag im bestehenden Tunnel |
+| `cloudflared.example.yml` | Ingress-Eintrag im Cloudflare Tunnel |
+| `Caddyfile.example` | Alternative: Reverse-Proxy mit automatischem TLS |
 | `backup/blossom-backup.sh` | nächtlicher Snapshot + restic (M1/M6) |
 
 Ersteinrichtung:
