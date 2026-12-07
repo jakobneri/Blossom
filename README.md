@@ -41,7 +41,7 @@ Die vollständige Spezifikation steht in [docs/spec.md](docs/spec.md).
 cargo build
 cargo run -p blossomd
 
-# Webapp (Dev-Server proxyt /api, /oauth, /.well-known auf 127.0.0.1:8080)
+# Webapp (Dev-Server proxyt /api, /oauth, /.well-known auf 127.0.0.1:8081)
 cd web
 npm ci
 npm run dev

@@ -13,7 +13,14 @@ CONFIG="${BLOSSOM_CONFIG:-/etc/blossom/config.toml}"
 BIN="${BLOSSOM_BIN:-/usr/local/bin/blossomd}"
 DB="${BLOSSOM_DB:-/var/lib/blossom/blossom.db}"
 BACKUPS="${BLOSSOM_BACKUPS:-/var/lib/blossom/deploy-backups}"
-HEALTH_URL="${BLOSSOM_HEALTH_URL:-http://127.0.0.1:8080/health}"
+# Health-URL aus server.listen in der Config (Default wie in blossomd: 127.0.0.1:8081).
+listen_from_config() {
+    sed -n 's/^[[:space:]]*listen[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$CONFIG" 2>/dev/null | head -n1
+}
+LISTEN="$(listen_from_config || true)"
+LISTEN="${LISTEN:-127.0.0.1:8081}"
+LISTEN="${LISTEN/0.0.0.0/127.0.0.1}"
+HEALTH_URL="${BLOSSOM_HEALTH_URL:-http://$LISTEN/health}"
 KEEP="${BLOSSOM_KEEP_SNAPSHOTS:-5}"
 
 # git checkout kann dieses Skript während des Laufs ersetzen; bash liest Skripte stückweise.

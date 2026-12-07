@@ -51,7 +51,7 @@ Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebi
             └───────────────┬───────────────┘              │                    │
                             ▼                               ▼                    ▼
                     Cloudflare Edge ──── Cloudflare Tunnel (cloudflared auf dem Host)
-                                                │ http://127.0.0.1:8080
+                                                │ http://127.0.0.1:8081
                                                 ▼
  ┌──────────────────────────── blossomd (ein Rust-Prozess, tokio) ─────────────────────────────┐
  │  axum Router                                                                                 │
@@ -259,7 +259,7 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 
 - **Build:** GitHub Actions, Release-Binaries für `x86_64-unknown-linux-gnu` und `aarch64-unknown-linux-gnu` (`cargo-zigbuild`), Web-Build mit Node in CI, Artefakt = ein Binary.
 - **Deployment:** systemd-Unit (`blossomd.service`), Config in `/etc/blossom/config.toml`, Daten in `/var/lib/blossom/`. Kein Docker nötig. Update = Binary tauschen + Neustart, Migrationen laufen beim Start.
-- **Erreichbarkeit:** Cloudflare Tunnel (Referenz: bestehender Tunnel, neuer Hostname → `http://127.0.0.1:8080`) oder eigener Reverse-Proxy (z. B. Caddy) mit TLS. `blossomd` selbst lauscht nur lokal.
+- **Erreichbarkeit:** Cloudflare Tunnel (Referenz: bestehender Tunnel, neuer Hostname → `http://127.0.0.1:8081`) oder eigener Reverse-Proxy (z. B. Caddy) mit TLS. `blossomd` selbst lauscht nur lokal.
 - **Backup:** Nachts SQLite-Snapshot (`VACUUM INTO`) → `restic backup` auf Synology (SFTP oder restic REST-Server), Aufbewahrung 7 täglich, 4 wöchentlich, 12 monatlich. Optional zweites restic-Repo via rclone auf Google Drive. Synology spiegelt selbst aufs externe NAS. Restore-Test monatlich per Skript.
 - **Monitoring:** `/health`, strukturierte Logs (`tracing`, journald), optional Uptime-Check.
 

@@ -11,7 +11,7 @@ Webapp für Blossom (Spec §14). React + TypeScript + Vite, statisch gebaut und 
 
 ```bash
 npm ci
-npm run dev     # Proxy auf blossomd unter 127.0.0.1:8080
+npm run dev     # Proxy auf blossomd unter 127.0.0.1:8081
 npm run build
 npm run lint
 ```

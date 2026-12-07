@@ -1,7 +1,7 @@
 # /etc/blossom/config.toml (Entwurf, wird in M0/M1 festgezurrt)
 
 [server]
-listen = "127.0.0.1:8080"
+listen = "127.0.0.1:8081"   # 8080 ist oft schon belegt; frei wählbar, Ingress/Proxy anpassen
 public_url = "https://blossom.example.com"
 
 [storage]

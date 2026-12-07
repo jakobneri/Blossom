@@ -35,7 +35,7 @@ Update: `deploy/update.sh [main|<tag>]` baut aus dem Repo-Klon, sichert die Date
 ```bash
 systemctl status blossomd                      # läuft, Speicher in der Zeile „Memory“
 journalctl -u blossomd -b | grep ready          # startup_ms: Zeit bis bereit
-curl -s http://127.0.0.1:8080/health           # status, rss_bytes, database.schema_version
+curl -s http://127.0.0.1:8081/health           # status, rss_bytes, database.schema_version
 ```
 
 Budget (Spec §6): RAM idle < 50 MB, Start < 1 s, CPU idle ≈ 0 %. Referenzwerte auf x86_64 (M0): RSS 6,6 MB, Start inkl. Migration 3 ms.
@@ -51,7 +51,7 @@ Bis Google-Login und OAuth fertig sind (M1), greifen Clients mit einem API-Token
 ```bash
 sudo -u blossom blossomd --config /etc/blossom/config.toml token create --name "Claude Code" --kind agent
 # optional: --scopes notes:read,notes:write,knowledge:read,knowledge:write,admin
-curl -s -H "Authorization: Bearer <token>" http://127.0.0.1:8080/api/v1/notes
+curl -s -H "Authorization: Bearer <token>" http://127.0.0.1:8081/api/v1/notes
 ```
 
 Das Token wird nur einmal angezeigt. Widerrufen: `DELETE /api/v1/clients/{id}` (Scope `admin`). Die API-Beschreibung liegt unter `/api/v1/openapi.json`.
