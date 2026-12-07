@@ -2,6 +2,7 @@
 
 mod cli;
 mod config;
+mod web;
 
 use std::{
     sync::Arc,
@@ -134,6 +135,8 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
             ));
         tracing::info!("oauth authorization server enabled");
     }
+
+    app = app.fallback(axum::routing::get(web::serve));
 
     let harden = blossom_api::harden::Harden::new(harden_config(&config)?);
     app = app.layer(axum::middleware::from_fn_with_state(
