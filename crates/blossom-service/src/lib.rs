@@ -47,6 +47,13 @@ impl Service {
     }
 }
 
+impl Service {
+    /// Snapshot der Datenbank für Backup und Deploy (Spec §16).
+    pub fn snapshot(&self, dest: &std::path::Path) -> Result<()> {
+        Ok(self.store.snapshot(dest)?)
+    }
+}
+
 pub(crate) fn require(actor: &Actor, scope: Scope) -> Result<()> {
     if actor.has(scope) {
         Ok(())

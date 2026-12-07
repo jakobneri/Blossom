@@ -138,3 +138,14 @@ fn constraints_and_fts_work() {
     conn.execute("DELETE FROM chunk", []).unwrap();
     assert_eq!(hits("herbstlaub"), 0);
 }
+
+#[test]
+fn snapshot_is_a_valid_database() {
+    let path = temp_db("snapshot");
+    let store = Store::open(&path).unwrap();
+    let dest = path.with_file_name("snap.db");
+    store.snapshot(&dest).unwrap();
+    assert!(store.snapshot(&dest).is_err(), "must not overwrite");
+    let copy = Store::open(&dest).unwrap();
+    assert_eq!(copy.schema_version().unwrap(), SCHEMA_VERSION);
+}

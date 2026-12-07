@@ -21,6 +21,14 @@ fn main() -> anyhow::Result<()> {
     init_tracing();
     let config = Config::load(args.config.as_deref())?;
 
+    if let Command::Snapshot { dest } = &args.command {
+        open_service(&config)?
+            .snapshot(dest)
+            .with_context(|| format!("writing snapshot {}", dest.display()))?;
+        tracing::info!(dest = %dest.display(), "snapshot written");
+        return Ok(());
+    }
+
     if let Command::TokenCreate { name, kind, scopes } = args.command {
         let service = open_service(&config)?;
         let owner = service.ensure_owner(&owner_email(&config))?;

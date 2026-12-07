@@ -9,6 +9,8 @@ Spec §16. Kein Docker: ein Binary, systemd, davor Cloudflare Tunnel oder ein ei
 | `secrets.example.toml` | `/etc/blossom/secrets.toml` (Rechte `0600`, Besitzer `blossom`) |
 | `cloudflared.example.yml` | Ingress-Eintrag im Cloudflare Tunnel |
 | `Caddyfile.example` | Alternative: Reverse-Proxy mit automatischem TLS |
+| `update.sh` | Update mit Snapshot und Rollback (aus dem Repo-Klon ausführen) |
+| `ops/CLAUDE.md` | Runbook für Claude Code als Deploy-Worker auf dem Server |
 | `backup/blossom-backup.sh` | nächtlicher Snapshot + restic (M1/M6) |
 
 Voraussetzungen: Linux mit systemd und glibc ≥ 2.30 (z. B. Debian 11+, Ubuntu 20.04+, Raspberry Pi OS Bookworm). Das Binary kommt aus dem Release-Workflow (Artefakt `blossomd-<target>`) oder lokal per `cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd`.
@@ -26,7 +28,7 @@ sudo install -m 0644 deploy/blossomd.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now blossomd
 ```
 
-Update: Binary tauschen, `sudo systemctl restart blossomd`. Migrationen laufen beim Start.
+Update: `deploy/update.sh [main|<tag>]` baut aus dem Repo-Klon, sichert die Datenbank mit `blossomd snapshot` (`VACUUM INTO`), tauscht das Binary, startet neu und rollt bei fehlgeschlagenem Health-Check automatisch zurück (`--rollback` manuell, `--status` zum Prüfen). Migrationen laufen beim Start. Für einen Claude-Code-Deploy-Worker auf dem Server: `deploy/ops/CLAUDE.md`.
 
 ## Prüfen
 
