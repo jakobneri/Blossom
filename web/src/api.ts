@@ -97,6 +97,7 @@ export interface GraphNode {
   detail?: string | null
   updated_at?: Ts | null
   degree: number
+  cluster?: number | null
 }
 
 export interface GraphEdge {
@@ -110,6 +111,7 @@ export interface Graph {
   nodes: GraphNode[]
   edges: GraphEdge[]
   truncated: boolean
+  clusters: { id: number; size: number; label: string }[]
 }
 
 export interface Revision<T> {

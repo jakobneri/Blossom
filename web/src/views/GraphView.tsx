@@ -1,5 +1,5 @@
 // 3D-Graph (Spec §14): 3d-force-graph rendert, das Layout rechnet ein Web Worker.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ForceGraph3D, { type ConfigOptions, type ForceGraph3DInstance } from '3d-force-graph'
 import { api, type Graph, type GraphNode, type NodeKind } from '../api.ts'
 import { navigate, type Route } from '../router.ts'
@@ -20,6 +20,10 @@ const LINK_COLORS: Record<string, string> = {
   similar: '#8fc8ff',
   tagged: '#6f7387',
 }
+// Themen-Cluster: feste Reihenfolge, gegen die dunkle Fläche geprüft (dataviz-Validator).
+// Mehr als acht Themen falten in „Weitere“ (grau).
+const TOPICS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263']
+const MUTED = '#4a4f63'
 const LAYERS: { kind: NodeKind; key: string; label: string }[] = [
   { kind: 'note', key: 'notes', label: 'Notizen' },
   { kind: 'knowledge', key: 'knowledge', label: 'Agent-Wissen' },
@@ -55,6 +59,8 @@ export default function GraphView() {
   const [result, setResult] = useState<{ key: string; graph?: Graph; error?: string } | null>(null)
   const [selected, setSelected] = useState<N | null>(null)
   const [settling, setSettling] = useState(false)
+  const [colorBy, setColorBy] = useState<'kind' | 'topic'>('kind')
+  const [focus, setFocus] = useState<number | null>(null)
 
   const key = JSON.stringify([layers, query, days])
   useEffect(() => {
@@ -75,6 +81,16 @@ export default function GraphView() {
 
   const toggle = (key: string) =>
     setLayers((cur) => (cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]))
+
+  const color = useCallback(
+    (n: N) => {
+      if (colorBy === 'kind') return COLORS[n.kind]
+      const c = n.cluster
+      if (c == null || (focus !== null && c !== focus)) return MUTED
+      return TOPICS[c] ?? MUTED
+    },
+    [colorBy, focus],
+  )
 
   const counts = useMemo(() => {
     const c: Partial<Record<NodeKind, number>> = {}
@@ -101,6 +117,17 @@ export default function GraphView() {
         ))}
         <input placeholder="Ordner" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Ordner" />
         <input placeholder="Tags, kommagetrennt" value={tags} onChange={(e) => setTags(e.target.value)} aria-label="Tags" />
+        <select
+          value={colorBy}
+          onChange={(e) => {
+            setColorBy(e.target.value as 'kind' | 'topic')
+            setFocus(null)
+          }}
+          aria-label="Färbung"
+        >
+          <option value="kind">Farbe: Typ</option>
+          <option value="topic">Farbe: Thema</option>
+        </select>
         <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Zeitraum">
           {SINCE.map((s) => (
             <option key={s.days} value={s.days}>
@@ -117,12 +144,16 @@ export default function GraphView() {
       {error && <p className="error pad">{error}</p>}
       {!data && !error && <p className="muted pad">Lädt …</p>}
       {data && data.nodes.length === 0 && <p className="muted pad">Keine Knoten für diese Auswahl.</p>}
-      {data && data.nodes.length > 0 && <Scene graph={data} onSelect={setSelected} onSettling={setSettling} />}
+      {data && data.nodes.length > 0 && <Scene graph={data} color={color} onSelect={setSelected} onSettling={setSettling} />}
+      {data && colorBy === 'topic' && <TopicLegend graph={data} focus={focus} onFocus={setFocus} />}
       {selected && (
         <div className="graph-card">
           <span className={`kind kind-${selected.kind}`}>{LAYERS.find((l) => l.kind === selected.kind)?.label}</span>
           <strong>{selected.label}</strong>
           {selected.detail && <small className="muted">{selected.detail}</small>}
+          {selected.cluster != null && data?.clusters[selected.cluster] && (
+            <small className="muted">Thema: {data.clusters[selected.cluster].label}</small>
+          )}
           <small className="muted">{selected.degree} Verbindungen</small>
           <div className="actions">
             {routeOf(selected) && (
@@ -140,16 +171,60 @@ export default function GraphView() {
   )
 }
 
+function TopicLegend({ graph, focus, onFocus }: { graph: Graph; focus: number | null; onFocus: (c: number | null) => void }) {
+  if (graph.clusters.length === 0) {
+    return (
+      <div className="graph-legend">
+        <small className="muted">Noch keine Themen. Sie entstehen aus ähnlichen Notizen und brauchen Embeddings.</small>
+      </div>
+    )
+  }
+  const shown = graph.clusters.slice(0, TOPICS.length)
+  const rest = graph.clusters.slice(TOPICS.length).reduce((s, c) => s + c.size, 0)
+  return (
+    <div className="graph-legend" role="list" aria-label="Themen">
+      {shown.map((c) => (
+        <button
+          key={c.id}
+          role="listitem"
+          className={focus === c.id ? 'active' : ''}
+          aria-pressed={focus === c.id}
+          onClick={() => onFocus(focus === c.id ? null : c.id)}
+        >
+          <span className="dot" style={{ background: TOPICS[c.id] }} />
+          <span className="name">{c.label}</span>
+          <small className="muted">{c.size}</small>
+        </button>
+      ))}
+      {rest > 0 && (
+        <span className="rest">
+          <span className="dot" style={{ background: MUTED }} />
+          Weitere Themen <small className="muted">{rest}</small>
+        </span>
+      )}
+    </div>
+  )
+}
+
 function Scene({
   graph,
+  color,
   onSelect,
   onSettling,
 }: {
   graph: Graph
+  color: (n: N) => string
   onSelect: (n: N | null) => void
   onSettling: (b: boolean) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
+  const fgRef = useRef<ForceGraph3DInstance<N, L> | null>(null)
+  // Farbe ohne neues Layout umschalten.
+  const colorRef = useRef(color)
+  useEffect(() => {
+    colorRef.current = color
+    fgRef.current?.nodeColor((n) => colorRef.current(n))
+  }, [color])
 
   useEffect(() => {
     const el = host.current!
@@ -170,7 +245,7 @@ function Scene({
       .showNavInfo(false)
       .nodeId('id')
       .nodeLabel((n) => `${escapeHtml(n.label)}${n.detail ? `<br><small>${escapeHtml(n.detail)}</small>` : ''}`)
-      .nodeColor((n) => COLORS[n.kind])
+      .nodeColor((n) => colorRef.current(n))
       .nodeRelSize(3)
       .nodeVal((n) => 1 + Math.sqrt(n.degree) * 1.5)
       .nodeResolution(big ? 4 : 10)
@@ -195,6 +270,7 @@ function Scene({
       .onBackgroundClick(() => onSelect(null))
       .graphData({ nodes, links })
 
+    fgRef.current = fg
     const worker = new Worker(new URL('../graph/layout.worker.ts', import.meta.url), { type: 'module' })
     let fitted = false
     onSettling(true)
@@ -224,6 +300,7 @@ function Scene({
     return () => {
       worker.terminate()
       resize.disconnect()
+      fgRef.current = null
       fg._destructor()
       el.replaceChildren()
       onSettling(false)

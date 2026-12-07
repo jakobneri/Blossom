@@ -248,7 +248,7 @@ React + TypeScript + Vite, statisch gebaut und in `blossomd` eingebettet.
 
 - **Layout:** links Ordnerbaum und Suche, Mitte wahlweise Editor oder 3D-Graph, rechts Details (Backlinks, Entitäten, Versionen).
 - **Editor:** CodeMirror 6 (Markdown), Autosave, `[[`-Autovervollständigung.
-- **3D-Graph:** three.js über `3d-force-graph`. Ebenen ein-/ausblendbar (Notizen, Agent-Wissen, Entitäten, Tags). Farbe nach Typ, Größe nach Grad, Kantenstärke nach Gewicht. Klick fokussiert und öffnet, Filter nach Ordner, Tag, Zeit, Herkunft. Layout im Web Worker. Ziel 5.000 Nodes flüssig, darüber Level-of-Detail und Cluster.
+- **3D-Graph:** three.js über `3d-force-graph`. Ebenen ein-/ausblendbar (Notizen, Agent-Wissen, Entitäten, Tags). Farbe nach Typ oder Thema (Cluster per Label Propagation über `similar`-Kanten, ADR 0005), Größe nach Grad, Kantenstärke nach Gewicht. Klick fokussiert und öffnet, Filter nach Ordner, Tag, Zeit, Herkunft. Layout im Web Worker. Ziel 5.000 Nodes flüssig, darüber Level-of-Detail und Cluster.
 - **Agent-Wissen:** Liste + Bearbeiten/Löschen, filterbar nach Agent.
 - **Statistik:** Antwortzeiten je Endpoint und MCP-Tool, Suchen (Texte, Länge, Treffer, Anteil ohne Treffer, Beitrag der Vektoren), Embedding-Nutzung, Nutzung je Client, Wachstum; Zeiträume 24 h, 7 und 30 Tage (ADR 0005).
 - **Einstellungen:** verbundene Clients, Tokens widerrufen, Audit-Log, Import, Export, LLM-Modul und Budget.
