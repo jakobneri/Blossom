@@ -101,7 +101,7 @@ blossom/
 | Metrik | Ziel |
 |---|---|
 | RAM idle (Modell entladen) | < 50 MB |
-| RAM mit geladenem Embedding-Modell | < 300 MB |
+| RAM mit geladenem Embedding-Modell | < 300 MB (gemessen Pi 5: ≈ 440 MB; mit genug RAM darf es dauerhaft geladen bleiben, `unload_after_idle_secs = 0`, ADR 0004) |
 | CPU idle | ≈ 0 % (keine Polling-Loops, Worker ereignisgesteuert) |
 | Start bis bereit | < 1 s (Modell lädt erst bei Bedarf) |
 | Suche (hybrid, 100k Chunks) | p95 < 100 ms |
