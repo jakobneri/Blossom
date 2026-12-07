@@ -58,7 +58,10 @@ fn respond(file: &str, body: Vec<u8>) -> Response {
     };
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     if file.ends_with(".html") {
-        h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+        h.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CSP),
+        );
     }
     res
 }
@@ -103,7 +106,10 @@ mod tests {
 
     #[test]
     fn mime_types() {
-        assert_eq!(mime("assets/index-abc.js"), "text/javascript; charset=utf-8");
+        assert_eq!(
+            mime("assets/index-abc.js"),
+            "text/javascript; charset=utf-8"
+        );
         assert_eq!(mime("favicon.svg"), "image/svg+xml");
     }
 }

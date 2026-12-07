@@ -593,7 +593,141 @@ pub(crate) fn index_note(repo: &Repo<'_>, owner: Id, note: &Note) -> Result<()> 
         c
     };
     repo.replace_chunks(owner, NodeKind::Note, note.id, &hashed(chunks))?;
+    set_wikilinks(repo, owner, note)
+}
+
+/// `[[Ziel]]`, `[[Ziel|Text]]` und `[[Ziel#Abschnitt]]` im Text → Kanten `links_to`
+/// (Herkunft `system`). Ziel ist ein Pfad (`Ordner/Notiz`, `.md` optional) oder ein
+/// Dateiname bzw. Titel. Unbekannte Ziele werden ignoriert; explizite `links` bleiben.
+fn set_wikilinks(repo: &Repo<'_>, owner: Id, note: &Note) -> Result<()> {
+    repo.delete_edges_from_origin(
+        owner,
+        NodeKind::Note,
+        note.id,
+        REL_LINKS_TO,
+        EdgeOrigin::System,
+    )?;
+    if note.deleted_at.is_some() {
+        return Ok(());
+    }
+    let ts = now();
+    let folder = note.path.folder();
+    let md_links = markdown_link_targets(&note.body_md).into_iter().map(|t| {
+        // Relativ zum Ordner der Notiz, sonst ab der Wurzel.
+        let rel = format!("{}{t}", folder.prefix());
+        match NotePath::parse(&rel) {
+            Ok(p) if repo.note_by_path(owner, &p).ok().flatten().is_some() => rel,
+            _ => t,
+        }
+    });
+    let targets: Vec<String> = wikilink_targets(&note.body_md)
+        .into_iter()
+        .chain(md_links)
+        .take(MAX_WIKILINKS)
+        .collect();
+    for target in targets {
+        let id = if target.contains('/') || target.ends_with(".md") {
+            let path = if target.ends_with(".md") {
+                target.clone()
+            } else {
+                format!("{target}.md")
+            };
+            match NotePath::parse(&path) {
+                Ok(p) => repo.note_by_path(owner, &p)?.map(|n| n.id),
+                Err(_) => None,
+            }
+        } else {
+            repo.note_id_by_link_name(owner, &target)?
+        };
+        let Some(dst) = id.filter(|d| *d != note.id) else {
+            continue;
+        };
+        repo.insert_edge(
+            owner,
+            &Edge {
+                id: Id::new(),
+                src_kind: NodeKind::Note,
+                src_id: note.id,
+                dst_kind: NodeKind::Note,
+                dst_id: dst,
+                relation: REL_LINKS_TO.into(),
+                weight: 1.0,
+                origin: EdgeOrigin::System,
+                created_at: ts,
+            },
+        )?;
+    }
     Ok(())
+}
+
+const MAX_WIKILINKS: usize = 200;
+
+/// Ziele lokaler Markdown-Links `[Text](Ordner/Notiz.md)`; URLs werden ignoriert.
+pub(crate) fn markdown_link_targets(body: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("](") {
+        rest = &rest[start + 2..];
+        let Some(end) = rest.find(')') else { break };
+        let raw = rest[..end].trim();
+        rest = &rest[end + 1..];
+        let target = raw
+            .split('#')
+            .next()
+            .unwrap_or_default()
+            .replace("%20", " ");
+        let target = target.trim_start_matches("./");
+        if target.ends_with(".md")
+            && !target.contains("://")
+            && !target.contains("..")
+            && !out.iter().any(|t| t == target)
+        {
+            out.push(target.to_owned());
+        }
+    }
+    out
+}
+
+/// Nach Anlegen oder Umbenennen: `[[Links]]` anderer Notizen, die bisher ins Leere zeigten,
+/// neu auflösen. Grob vorgefiltert über `[[` + Dateiname bzw. Titel.
+pub(crate) fn relink_incoming(repo: &Repo<'_>, owner: Id, note: &Note) -> Result<()> {
+    let stem = note.path.file_name().trim_end_matches(".md");
+    let mut needles = vec![
+        format!("[[{stem}"),
+        format!("[[{}", note.path.as_str().trim_end_matches(".md")),
+    ];
+    if note.title != stem {
+        needles.push(format!("[[{}", note.title));
+    }
+    let mut done = std::collections::HashSet::new();
+    for needle in needles {
+        for other in repo.notes_containing(owner, &needle, 500)? {
+            if other.id != note.id && done.insert(other.id) {
+                set_wikilinks(repo, owner, &other)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Eindeutige Ziele aus `[[…]]`, ohne Alias und Abschnitt, in Reihenfolge des Auftretens.
+pub(crate) fn wikilink_targets(body: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("[[") {
+        rest = &rest[start + 2..];
+        let Some(end) = rest.find("]]") else { break };
+        let inner = &rest[..end];
+        rest = &rest[end + 2..];
+        if inner.contains('\n') || inner.contains('[') {
+            continue;
+        }
+        let target = inner.split(['|', '#']).next().unwrap_or_default().trim();
+        if !target.is_empty() && !out.iter().any(|t| t == target) {
+            out.push(target.to_owned());
+        }
+    }
+    out
 }
 
 pub(crate) fn index_knowledge(repo: &Repo<'_>, owner: Id, k: &Knowledge) -> Result<()> {
@@ -732,6 +866,14 @@ pub(crate) fn add_note_links(
         if target.id == note {
             continue;
         }
+        // Ein aus `[[…]]` abgeleiteter Link wird explizit und bleibt bei Textänderungen.
+        repo.delete_edge(
+            actor.owner_id,
+            (NodeKind::Note, note),
+            (NodeKind::Note, target.id),
+            REL_LINKS_TO,
+            Some(EdgeOrigin::System),
+        )?;
         repo.insert_edge(
             actor.owner_id,
             &Edge {

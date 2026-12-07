@@ -10,7 +10,7 @@ use crate::{
     audit::record,
     clamp_limit,
     error::check_version,
-    graph::{add_note_links, index_note, set_mentions},
+    graph::{add_note_links, index_note, relink_incoming, set_mentions},
     require,
 };
 
@@ -87,6 +87,7 @@ impl Service {
                 ts,
             )?;
             index_note(repo, actor.owner_id, &note)?;
+            relink_incoming(repo, actor.owner_id, &note)?;
             set_mentions(repo, actor, NodeKind::Note, note.id, &input.entities, ts)?;
             add_note_links(repo, actor, note.id, &input.links, ts)?;
             Ok(note)
@@ -266,6 +267,12 @@ impl Service {
             note.updated_at = ts;
             repo.update_note(actor.owner_id, &note)?;
             index_note(repo, actor.owner_id, &note)?;
+            if note.path != before.path
+                || note.title != before.title
+                || note.deleted_at != before.deleted_at
+            {
+                relink_incoming(repo, actor.owner_id, &note)?;
+            }
             record(
                 repo,
                 actor,
