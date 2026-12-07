@@ -149,6 +149,7 @@ impl Service {
                 family_id: Id::new(),
                 created_at: ts,
                 expires_at: NEVER,
+                resource: None,
             })?;
             repo.insert_audit(
                 owner,

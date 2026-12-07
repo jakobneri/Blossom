@@ -26,6 +26,31 @@ pub(crate) fn encode(s: &str) -> String {
     out
 }
 
+/// Prozent-Dekodierung (für `client_secret_basic`, RFC 6749 §2.3.1).
+pub(crate) fn percent_decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = s.get(i + 1..i + 3)?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 pub(crate) fn query(params: &[(&str, &str)]) -> String {
     params
         .iter()

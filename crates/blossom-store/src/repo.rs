@@ -89,6 +89,31 @@ pub struct TokenRow {
 }
 
 #[derive(Debug, Clone)]
+pub struct OAuthClientRow {
+    pub client_id: String,
+    pub registration: String,
+    pub name: String,
+    pub redirect_uris: String,
+    pub metadata: String,
+    pub secret_hash: Option<Vec<u8>>,
+    pub created_at: Timestamp,
+    pub updated_at: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CodeRow {
+    pub owner_id: Id,
+    pub client_id: String,
+    pub redirect_uri: String,
+    pub scopes: String,
+    pub code_challenge: String,
+    pub resource: Option<String>,
+    pub family_id: Option<Id>,
+    pub expires_at: Timestamp,
+    pub used_at: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone)]
 pub struct NewToken<'a> {
     pub hash: &'a [u8],
     pub owner_id: Id,
@@ -98,6 +123,7 @@ pub struct NewToken<'a> {
     pub family_id: Id,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
+    pub resource: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -409,8 +435,9 @@ impl Repo<'_> {
 
     pub fn insert_token(&self, t: &NewToken<'_>) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO oauth_token (token_hash, owner_id, client_id, kind, scopes, family_id, created_at, expires_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO oauth_token (token_hash, owner_id, client_id, kind, scopes, family_id,
+                                      created_at, expires_at, resource)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 t.hash,
                 blob(&t.owner_id),
@@ -419,7 +446,8 @@ impl Repo<'_> {
                 t.scopes,
                 blob(&t.family_id),
                 t.created_at,
-                t.expires_at
+                t.expires_at,
+                t.resource
             ],
         )?;
         Ok(())
@@ -462,6 +490,154 @@ impl Repo<'_> {
                 },
             )
             .optional()?)
+    }
+
+    pub fn get_oauth_client(&self, client_id: &str) -> Result<Option<OAuthClientRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT client_id, registration, name, redirect_uris, metadata, secret_hash,
+                        created_at, updated_at
+                 FROM oauth_client WHERE client_id = ?1",
+                [client_id],
+                |r| {
+                    Ok(OAuthClientRow {
+                        client_id: r.get(0)?,
+                        registration: r.get(1)?,
+                        name: r.get(2)?,
+                        redirect_uris: r.get(3)?,
+                        metadata: r.get(4)?,
+                        secret_hash: r.get(5)?,
+                        created_at: r.get(6)?,
+                        updated_at: r.get(7)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Legt einen dynamisch registrierten oder per Metadaten-Dokument bekannten Client an
+    /// bzw. aktualisiert ihn.
+    pub fn upsert_oauth_client(&self, c: &OAuthClientRow) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO oauth_client (client_id, registration, name, redirect_uris, metadata,
+                                       secret_hash, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (client_id) DO UPDATE SET
+                name = excluded.name, redirect_uris = excluded.redirect_uris,
+                metadata = excluded.metadata, updated_at = excluded.updated_at",
+            params![
+                c.client_id,
+                c.registration,
+                c.name,
+                c.redirect_uris,
+                c.metadata,
+                c.secret_hash,
+                c.created_at,
+                c.updated_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn count_oauth_clients(&self, registration: &str) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM oauth_client WHERE registration = ?1",
+            [registration],
+            |r| r.get(0),
+        )?)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_code(
+        &self,
+        hash: &[u8],
+        owner: Id,
+        client_id: &str,
+        redirect_uri: &str,
+        scopes: &str,
+        challenge: &str,
+        resource: Option<&str>,
+        family: Id,
+        expires_at: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO oauth_code (code_hash, owner_id, client_id, redirect_uri, scopes,
+                                     code_challenge, resource, family_id, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                hash,
+                blob(&owner),
+                client_id,
+                redirect_uri,
+                scopes,
+                challenge,
+                resource,
+                blob(&family),
+                expires_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Liest einen Code und markiert ihn als benutzt (auch wenn er schon benutzt war).
+    pub fn take_code(&self, hash: &[u8], now: Timestamp) -> Result<Option<CodeRow>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT owner_id, client_id, redirect_uri, scopes, code_challenge, resource,
+                        family_id, expires_at, used_at
+                 FROM oauth_code WHERE code_hash = ?1",
+                [hash],
+                |r| {
+                    Ok(CodeRow {
+                        owner_id: id_at(r, 0)?,
+                        client_id: r.get(1)?,
+                        redirect_uri: r.get(2)?,
+                        scopes: r.get(3)?,
+                        code_challenge: r.get(4)?,
+                        resource: r.get(5)?,
+                        family_id: opt_id_at(r, 6)?,
+                        expires_at: r.get(7)?,
+                        used_at: r.get(8)?,
+                    })
+                },
+            )
+            .optional()?;
+        if row.as_ref().is_some_and(|r| r.used_at.is_none()) {
+            self.conn.execute(
+                "UPDATE oauth_code SET used_at = ?2 WHERE code_hash = ?1",
+                params![hash, now],
+            )?;
+        }
+        // Abgelaufene Codes bei Gelegenheit entfernen.
+        self.conn.execute(
+            "DELETE FROM oauth_code WHERE expires_at < ?1",
+            [now - 24 * 60 * 60 * 1000],
+        )?;
+        Ok(row)
+    }
+
+    pub fn revoke_token(&self, hash: &[u8], now: Timestamp) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE oauth_token SET revoked_at = ?2 WHERE token_hash = ?1 AND revoked_at IS NULL",
+            params![hash, now],
+        )? == 1)
+    }
+
+    pub fn revoke_family(&self, family: Id, now: Timestamp) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE oauth_token SET revoked_at = ?2 WHERE family_id = ?1 AND revoked_at IS NULL",
+            params![blob(&family), now],
+        )?)
+    }
+
+    pub fn update_client_scopes(&self, id: Id, scopes: &str, name: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE client SET scopes = ?2, name = ?3 WHERE id = ?1",
+            params![blob(&id), scopes, name],
+        )?;
+        Ok(())
     }
 
     /// Widerruft alle noch gültigen Tokens eines OAuth-Clients für diesen Nutzer.

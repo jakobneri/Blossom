@@ -3,7 +3,7 @@
 //! Das ID-Token kommt direkt per TLS vom Token-Endpunkt; laut OIDC Core 3.1.3.7 genügt dann
 //! die TLS-Prüfung statt der Signaturprüfung. Geprüft werden iss, aud, exp und nonce.
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use blossom_service::GoogleIdentity;
@@ -100,20 +100,7 @@ impl GoogleOidc {
         auth_url: String,
         token_url: String,
     ) -> Self {
-        // ring statt aws-lc (baut ohne cmake). Post-Quantum-Kex fehlt dort; für den
-        // kurzen Token-Austausch mit Google vertretbar.
-        #[allow(deprecated)]
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let tls = ureq::tls::TlsConfig::builder()
-            .provider(ureq::tls::TlsProvider::Rustls)
-            .unversioned_rustls_crypto_provider(provider)
-            .build();
-        let agent = ureq::Agent::config_builder()
-            .tls_config(tls)
-            .timeout_global(Some(Duration::from_secs(8)))
-            .http_status_as_error(false)
-            .build()
-            .new_agent();
+        let agent = crate::http_agent(Duration::from_secs(8));
         Self {
             client_id,
             client_secret,

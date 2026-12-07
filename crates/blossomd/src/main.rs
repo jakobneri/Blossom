@@ -54,6 +54,12 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
     service.ensure_owner(&owner_email(&config))?;
     let mut app = blossom_api::router(Arc::clone(&service));
     let secrets = config::Secrets::load(config.auth.secrets_file.as_deref())?;
+    let public_url = config
+        .server
+        .public_url
+        .as_deref()
+        .map(|u| u.trim_end_matches('/').to_owned());
+    let google_enabled = secrets.google().is_some() && public_url.is_some();
     match (secrets.google(), config.server.public_url.as_deref()) {
         (Some((id, secret)), Some(public_url)) => {
             let public_url = public_url.trim_end_matches('/');
@@ -75,6 +81,22 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
         ),
     }
     drop(secrets);
+    if let Some(issuer) = public_url {
+        let oauth = blossom_auth::OAuthServer {
+            issuer,
+            google_login: google_enabled,
+        };
+        let metadata = oauth.resource_metadata_url();
+        app = app
+            .merge(blossom_auth::oauth_router(Arc::clone(&service), oauth))
+            .layer(axum::middleware::map_response(
+                move |res: axum::response::Response| {
+                    let metadata = metadata.clone();
+                    async move { with_resource_metadata(res, &metadata) }
+                },
+            ));
+        tracing::info!("oauth authorization server enabled");
+    }
 
     let listener = TcpListener::bind(config.server.listen)
         .await
@@ -114,6 +136,21 @@ fn open_store(config: &Config) -> anyhow::Result<Store> {
         "database ready"
     );
     Ok(store)
+}
+
+/// 401 nennt das Protected-Resource-Metadata-Dokument (RFC 9728, MCP-Autorisierung).
+fn with_resource_metadata(
+    mut res: axum::response::Response,
+    metadata: &str,
+) -> axum::response::Response {
+    if res.status() == axum::http::StatusCode::UNAUTHORIZED
+        && let Ok(v) =
+            axum::http::HeaderValue::from_str(&format!("Bearer resource_metadata=\"{metadata}\""))
+    {
+        res.headers_mut()
+            .insert(axum::http::header::WWW_AUTHENTICATE, v);
+    }
+    res
 }
 
 fn open_service(config: &Config) -> anyhow::Result<Service> {
