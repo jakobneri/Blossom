@@ -10,6 +10,7 @@ Usage:
   blossomd [--config <PATH>]                      Start the server
   blossomd [--config <PATH>] token create --name <NAME> [--kind agent|web|android] [--scopes <LIST>]
                                                   Create an API token (printed once)
+  blossomd [--config <PATH>] snapshot <FILE>      Write a consistent copy of the database (VACUUM INTO)
 
 Options:
   -c, --config <PATH>  TOML config file (default: built-in defaults)
@@ -26,6 +27,9 @@ pub enum Command {
         name: String,
         kind: ClientKind,
         scopes: Vec<Scope>,
+    },
+    Snapshot {
+        dest: PathBuf,
     },
 }
 
@@ -65,6 +69,9 @@ impl Args {
             Some("token") if rest.get(1).map(String::as_str) == Some("create") => {
                 parse_token_create(&rest[2..])?
             }
+            Some("snapshot") if rest.len() == 2 => Command::Snapshot {
+                dest: rest[1].clone().into(),
+            },
             Some(other) => anyhow::bail!("unknown argument: {other}\n\n{USAGE}"),
         };
         Ok(Some(Self { config, command }))
@@ -157,5 +164,12 @@ mod tests {
         assert!(parse(&["--bogus"]).is_err());
         assert!(parse(&["--config"]).is_err());
         assert!(parse(&["token"]).is_err());
+        assert!(parse(&["snapshot"]).is_err());
+        assert_eq!(
+            parse(&["snapshot", "/tmp/s.db"]).unwrap().unwrap().command,
+            Command::Snapshot {
+                dest: "/tmp/s.db".into()
+            }
+        );
     }
 }

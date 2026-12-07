@@ -87,6 +87,16 @@ impl Store {
         migrate::user_version(&*self.conn()?)
     }
 
+    /// Konsistente Kopie der Datenbank (`VACUUM INTO`), auch während der Server läuft.
+    /// Die Zieldatei darf noch nicht existieren.
+    pub fn snapshot(&self, dest: &Path) -> Result<()> {
+        let dest = dest
+            .to_str()
+            .ok_or_else(|| StoreError::Internal("snapshot path is not valid UTF-8".into()))?;
+        self.conn()?.execute("VACUUM INTO ?1", [dest])?;
+        Ok(())
+    }
+
     /// Leichter Lebenszeichen-Check für `/health`.
     pub fn ping(&self) -> Result<()> {
         self.conn()?.query_row("SELECT 1", [], |_| Ok(()))?;
