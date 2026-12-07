@@ -71,4 +71,4 @@ Details und Aufgaben stehen in den [Milestones](https://github.com/jakobneri/Blo
 
 ## Lizenz
 
-Privates Projekt, alle Rechte vorbehalten. Keine Nutzung, Weitergabe oder Veröffentlichung ohne Zustimmung.
+Vorerst privat, alle Rechte vorbehalten. Eine Open-Source-Lizenz (voraussichtlich MIT) folgt später.
