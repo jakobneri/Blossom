@@ -5,13 +5,13 @@ mod config;
 mod web;
 
 use std::{
-    sync::Arc,
+    sync::{Arc, OnceLock, Weak},
     time::{Duration, Instant},
 };
 
 use anyhow::Context;
-use blossom_embed::{EmbedModel, Embedder, OnnxConfig, OnnxEmbedder};
-use blossom_service::{Service, SimilarSettings, Store};
+use blossom_embed::{EmbedModel, Embedder, ModelEvent, OnnxConfig, OnnxEmbedder};
+use blossom_service::{MetricRow, MetricsConfig, Service, SimilarSettings, Store};
 use cli::{Args, Command};
 use config::Config;
 use tokio::net::TcpListener;
@@ -57,8 +57,21 @@ fn main() -> anyhow::Result<()> {
 
 async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
     let notify = Arc::new(tokio::sync::Notify::new());
-    let mut service = open_service(&config)?;
-    if let Some(model) = embed_model(&config) {
+    // Der Service entsteht nach dem Modell; Modell-Ereignisse finden ihn hierüber.
+    let service_ref: Arc<OnceLock<Weak<Service>>> = Arc::new(OnceLock::new());
+    let flush = Arc::new(MetricsWake::default());
+    let mut service = open_service(&config)?.with_metrics(
+        MetricsConfig {
+            enabled: config.metrics.enabled,
+            retention_days: config.metrics.retention_days,
+            store_queries: config.metrics.store_queries,
+        },
+        {
+            let flush = Arc::clone(&flush);
+            move |full| flush.wake(full)
+        },
+    );
+    if let Some(model) = embed_model(&config, Arc::clone(&service_ref)) {
         service = service
             .with_embedder(
                 model,
@@ -73,6 +86,10 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
             });
     }
     let service = Arc::new(service);
+    let _ = service_ref.set(Arc::downgrade(&service));
+    if service.metrics_enabled() {
+        tokio::spawn(metrics_writer(Arc::clone(&service), Arc::clone(&flush)));
+    }
     if service.embed_model().is_some() {
         notify.notify_one(); // Bestand ohne Vektoren abarbeiten
         tokio::spawn(embed_worker(Arc::clone(&service), Arc::clone(&notify)));
@@ -138,6 +155,12 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
 
     app = app.fallback(axum::routing::get(web::serve));
 
+    // Außen um alle Router, damit MatchedPath und Status feststehen.
+    app = app.layer(axum::middleware::from_fn_with_state(
+        Arc::clone(&service),
+        blossom_api::metrics::layer,
+    ));
+
     let harden = blossom_api::harden::Harden::new(harden_config(&config)?);
     app = app.layer(axum::middleware::from_fn_with_state(
         harden,
@@ -161,6 +184,9 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
     .with_graceful_shutdown(shutdown_signal())
     .await
     .context("serving HTTP")?;
+    if let Err(e) = tokio::task::spawn_blocking(move || service.flush_metrics()).await? {
+        tracing::warn!(error = %e, "metrics not flushed on shutdown");
+    }
     tracing::info!("blossomd stopped");
     Ok(())
 }
@@ -230,7 +256,7 @@ fn harden_config(config: &Config) -> anyhow::Result<blossom_api::harden::HardenC
 }
 
 /// Embedding-Modell aus der Config; geladen wird erst beim ersten Bedarf.
-fn embed_model(config: &Config) -> Option<Arc<EmbedModel>> {
+fn embed_model(config: &Config, service: Arc<OnceLock<Weak<Service>>>) -> Option<Arc<EmbedModel>> {
     let Some(model_dir) = config.embed.model_dir.clone() else {
         tracing::info!("embeddings disabled (embed.model_dir not set): full-text search only");
         return None;
@@ -246,10 +272,75 @@ fn embed_model(config: &Config) -> Option<Arc<EmbedModel>> {
         max_tokens: 512,
     };
     tracing::info!(model = %config.embed.model, dir = %onnx.model_dir.display(), "embeddings enabled (lazy)");
-    Some(Arc::new(EmbedModel::new(
-        Duration::from_secs(config.embed.unload_after_idle_secs),
-        move || Ok(Box::new(OnnxEmbedder::load(&onnx)?) as Box<dyn Embedder>),
-    )))
+    Some(Arc::new(
+        EmbedModel::new(
+            Duration::from_secs(config.embed.unload_after_idle_secs),
+            move || Ok(Box::new(OnnxEmbedder::load(&onnx)?) as Box<dyn Embedder>),
+        )
+        .with_listener(move |e| {
+            if let Some(svc) = service.get().and_then(Weak::upgrade) {
+                svc.record(model_metric(e));
+            }
+        }),
+    ))
+}
+
+fn model_metric(e: ModelEvent) -> MetricRow {
+    let rss = |b: Option<u64>| b.map(|b| b as i64);
+    match e {
+        ModelEvent::Loaded {
+            duration,
+            rss_bytes,
+        } => MetricRow {
+            size: rss(rss_bytes),
+            ..MetricRow::new("embed_load", "model", duration.as_micros() as i64, true)
+        },
+        ModelEvent::LoadFailed { duration } => {
+            MetricRow::new("embed_load", "model", duration.as_micros() as i64, false)
+        }
+        ModelEvent::Unloaded { rss_bytes } => MetricRow {
+            size: rss(rss_bytes),
+            ..MetricRow::new("embed_unload", "model", 0, true)
+        },
+    }
+}
+
+/// Signal an den Statistik-Schreiber: `full` heißt sofort schreiben.
+#[derive(Default)]
+struct MetricsWake {
+    notify: tokio::sync::Notify,
+    full: std::sync::atomic::AtomicBool,
+}
+
+impl MetricsWake {
+    fn wake(&self, full: bool) {
+        if full {
+            self.full.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.notify.notify_one();
+    }
+}
+
+/// Schreibt gepufferte Messwerte gebündelt: nach dem ersten Ereignis höchstens 5 s
+/// warten (oder sofort, wenn der Puffer voll ist). Ohne Ereignisse schläft der Task.
+async fn metrics_writer(service: Arc<Service>, wake: Arc<MetricsWake>) {
+    const DELAY: Duration = Duration::from_secs(5);
+    loop {
+        wake.notify.notified().await;
+        if !wake.full.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            tokio::select! {
+                () = tokio::time::sleep(DELAY) => {}
+                () = wake.notify.notified() => {}
+            }
+        }
+        wake.full.store(false, std::sync::atomic::Ordering::Relaxed);
+        let svc = Arc::clone(&service);
+        match tokio::task::spawn_blocking(move || svc.flush_metrics()).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => tracing::warn!(error = %e, "writing metrics failed"),
+            Err(e) => tracing::warn!(error = %e, "metrics task failed"),
+        }
+    }
 }
 
 /// Ereignisgesteuert (kein Polling): wacht bei Änderungen auf, rechnet fehlende Vektoren

@@ -10,6 +10,7 @@ mod folders;
 mod graph;
 pub mod harden;
 mod knowledge;
+pub mod metrics;
 mod notes;
 mod session;
 
@@ -47,7 +48,7 @@ const BODY_LIMIT: usize = 2 * 1024 * 1024;
         knowledge::revisions, knowledge::restore,
         graph::search, graph::entity,
         graph::graph, graph::neighbors, graph::suggestions, graph::merge,
-        admin::audit, admin::clients, admin::revoke_client, session::info, session::logout,
+        metrics::stats, admin::audit, admin::clients, admin::revoke_client, session::info, session::logout,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -127,6 +128,7 @@ pub fn router(service: AppState) -> Router {
         .route("/session", get(session::info))
         .route("/session/logout", post(session::logout))
         .route("/audit", get(admin::audit))
+        .route("/stats", get(metrics::stats))
         .route("/clients", get(admin::clients))
         .route("/clients/{id}", axum::routing::delete(admin::revoke_client));
 

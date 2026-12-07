@@ -36,3 +36,8 @@ snapshot_dir = "/var/lib/blossom/snapshots"
 [limits]
 requests_per_minute = 600       # pro Client-Token bzw. IP; 0 = aus
 auth_requests_per_minute = 30   # /oauth/* und Login pro IP
+
+[metrics]
+enabled = true          # Statistik-Seite (ADR 0005); alles bleibt lokal
+retention_days = 30     # Rohdaten, danach nur Tageswerte
+store_queries = true    # Suchtexte speichern (false: nur Länge und Trefferzahl)

@@ -8,3 +8,4 @@ Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue ode
 | 0002 | [Self-hosted statt Pi-only](0002-self-hosted.md) | angenommen |
 | 0003 | [Eigener Rate-Limiter statt `tower-governor`](0003-own-rate-limiter.md) | angenommen |
 | 0004 | [ONNX Runtime zur Laufzeit laden](0004-onnx-runtime-dynamic.md) | angenommen |
+| 0005 | [Statistik und Embedding-Funktionen (M4.5)](0005-statistik-und-embedding-funktionen.md) | angenommen |

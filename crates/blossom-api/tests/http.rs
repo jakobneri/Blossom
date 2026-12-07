@@ -11,12 +11,14 @@ use tower::ServiceExt;
 
 struct App {
     router: Router,
+    svc: Arc<Service>,
     admin: String,
     reader: String,
 }
 
 fn app() -> App {
-    let svc = Service::new(Store::open_in_memory().unwrap());
+    let svc = Service::new(Store::open_in_memory().unwrap())
+        .with_metrics(blossom_service::MetricsConfig::default(), |_| {});
     let owner = svc.ensure_owner("jakob@example.com").unwrap();
     let (_, admin) = svc
         .create_api_token(owner, "test admin", ClientKind::Web, &[Scope::Admin])
@@ -29,8 +31,14 @@ fn app() -> App {
             &[Scope::NotesRead, Scope::KnowledgeRead],
         )
         .unwrap();
+    let svc = Arc::new(svc);
     App {
-        router: blossom_api::router(Arc::new(svc)),
+        // Wie in blossomd: Statistik-Layer außen um den Router.
+        router: blossom_api::router(Arc::clone(&svc)).layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&svc),
+            blossom_api::metrics::layer,
+        )),
+        svc,
         admin,
         reader,
     }
@@ -473,4 +481,46 @@ async fn graph_neighbors_and_merge() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(e["aliases"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn requests_show_up_in_stats() {
+    let a = app();
+    let (s, _) = a
+        .call(Method::GET, "/api/v1/notes", Some(&a.reader), None)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = a
+        .call(
+            Method::GET,
+            "/api/v1/notes/01a2520f-5a27-73a9-931f-414feb0bc0f1",
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = a
+        .call(Method::GET, "/api/v1/stats", Some(&a.reader), None)
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    a.svc.flush_metrics().unwrap();
+
+    let (s, stats) = a.admin(Method::GET, "/api/v1/stats?days=1", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let names: Vec<&str> = stats["endpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"GET /api/v1/notes"), "{names:?}");
+    assert!(names.contains(&"GET /api/v1/notes/{id}"), "{names:?}");
+    assert_eq!(stats["overview"]["errors"], 2);
+    let reader = stats["clients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "reader")
+        .unwrap();
+    assert_eq!(reader["requests"], 3);
 }

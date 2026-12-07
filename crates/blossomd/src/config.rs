@@ -18,6 +18,7 @@ pub struct Config {
     pub llm: Llm,
     pub backup: Backup,
     pub limits: Limits,
+    pub metrics: Metrics,
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,6 +146,27 @@ impl Default for Limits {
         Self {
             requests_per_minute: 600,
             auth_requests_per_minute: 30,
+        }
+    }
+}
+
+/// Statistik (ADR 0005): lokal gespeicherte Messwerte.
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Metrics {
+    pub enabled: bool,
+    /// Rohdaten so viele Tage, danach nur Tageswerte.
+    pub retention_days: u32,
+    /// Suchtexte speichern (sonst nur Länge und Trefferzahl).
+    pub store_queries: bool,
+}
+
+impl Default for Metrics {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            retention_days: 30,
+            store_queries: true,
         }
     }
 }
