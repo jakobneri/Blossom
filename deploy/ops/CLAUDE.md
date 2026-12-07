@@ -16,7 +16,8 @@ Dieses Runbook liegt im Repo unter `deploy/ops/CLAUDE.md` und kommt mit jedem De
 | Nächtliche Snapshots | `/var/lib/blossom/snapshots/` (Timer `blossom-backup.timer`, 03:30) |
 | Snapshots vor Deploys | `/var/lib/blossom/deploy-backups/pre-*.db` (die letzten 5) |
 | Dienst | `blossomd.service`, Logs: `journalctl -u blossomd` |
-| Öffentlich | `https://blossom.nerifeige.de` über Cloudflare Tunnel |
+| Lokal | `127.0.0.1:8161` (8080 und 8081 sind auf diesem Pi belegt) |
+| Öffentlich | `https://blossom.n3ri.com` über Cloudflare Tunnel |
 
 ## Befehle von Jakob
 
