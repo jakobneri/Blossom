@@ -143,6 +143,9 @@ pub struct AddKnowledge {
     pub source_ref: Option<String>,
     /// Kontext, z. B. "arbeit", "privat"
     pub scope: Option<String>,
+    /// Auch anlegen, wenn es schon einen fast gleichen Eintrag gibt (Standard: nein,
+    /// dann kommt der vorhandene Eintrag mit `duplicate` zurück)
+    pub allow_duplicate: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

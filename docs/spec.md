@@ -165,7 +165,7 @@ Endpoint `https://<domain>/mcp`, Transport Streamable HTTP, Auth OAuth 2.1. Tool
 | `update_note(id, patch)` | Inhalt, Pfad, Tags, Entitäten ändern (mit Version-Check) |
 | `move_note(id, path)` / `delete_note(id)` | Soft-Delete |
 | `list_folder(path)` | Ordnerinhalt |
-| `add_knowledge(content, kind?, entities?, confidence?, source_ref?)` | Agent-Wissen schreiben |
+| `add_knowledge(content, kind?, entities?, confidence?, source_ref?, allow_duplicate?)` | Agent-Wissen schreiben; bei fast gleichem vorhandenem Eintrag kommt dieser mit `duplicate` zurück (ADR 0005) |
 | `update_knowledge(id, patch)` / `forget_knowledge(id)` | Pflege |
 | `get_entity(name or id)` | Entität mit Fakten, Notizen, Nachbarn |
 | `link(src, dst, relation)` | Kante setzen |
@@ -190,7 +190,7 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET/PATCH/DELETE | `/notes/{id}` | Notiz |
 | GET | `/notes/{id}/revisions` | Versionen, Restore |
 | GET/POST | `/folders` | Baum / leeren Ordner anlegen |
-| GET/POST | `/knowledge` | Agent-Wissen |
+| GET/POST | `/knowledge` | Agent-Wissen; POST mit Dubletten-Schutz: 201 neu, 200 mit `duplicate` (ADR 0005) |
 | GET/PATCH/DELETE | `/knowledge/{id}` | Pflege |
 | GET | `/search` | Hybrid-Suche |
 | GET | `/graph?layers=&path=&tags=&since=&limit=` | Nodes + Edges für 3D |

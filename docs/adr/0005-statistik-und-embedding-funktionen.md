@@ -20,7 +20,7 @@ Jakob will sehen, wie gut Blossom im Alltag funktioniert: Antwortzeiten, Suchen,
 
 **Embedding-Funktionen**, jeweils nur mit geladenem Modell, sonst entfällt die Funktion still:
 
-- Dubletten-Schutz: `add_knowledge` meldet einen fast gleichen vorhandenen Eintrag zurück, statt einen zweiten anzulegen.
+- Dubletten-Schutz: `add_knowledge` meldet einen fast gleichen vorhandenen Eintrag zurück, statt einen zweiten anzulegen. Gleicher Text (ohne Groß-/Kleinschreibung und Satzzeichen) wird auch ohne Modell erkannt; mit Modell zählt Kosinus-Ähnlichkeit ab `embed.duplicate_threshold` (Standard 0,95, auf dem Pi mit e5 prüfen). `allow_duplicate` legt trotzdem an. Die Statistik zählt Prüfungen und verhinderte Dubletten.
 - Vorschläge für Tags, Ordner und Links einer Notiz aus ihren nächsten Nachbarn.
 - Themen-Cluster im Graph aus den `similar`-Kanten (ohne Modell zur Abfragezeit).
 - MCP-Tool `recall(context)`: kompakte, passende Notizen und Fakten zum aktuellen Gesprächsthema.

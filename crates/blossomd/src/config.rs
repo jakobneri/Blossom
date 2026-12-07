@@ -91,6 +91,9 @@ pub struct Embed {
     /// `similar`-Kanten: Anzahl Nachbarn und Mindest-Ähnlichkeit (Kosinus).
     pub similar_k: usize,
     pub similar_threshold: f64,
+    /// Dubletten-Schutz für Agent-Wissen: ab dieser Ähnlichkeit gilt ein Eintrag als
+    /// schon vorhanden (ADR 0005).
+    pub duplicate_threshold: f64,
 }
 
 impl Default for Embed {
@@ -103,6 +106,7 @@ impl Default for Embed {
             threads: 2,
             similar_k: 5,
             similar_threshold: 0.75,
+            duplicate_threshold: 0.95,
         }
     }
 }

@@ -116,6 +116,11 @@ pub struct EmbedStats {
     pub embed_ms_total: f64,
     pub ms_per_chunk: f64,
     pub coverage: Option<(i64, i64)>,
+    /// Dubletten-Schutz bei `add_knowledge`: Prüfungen, verhinderte Dubletten,
+    /// davon nur über Embeddings erkannt.
+    pub duplicate_checks: u64,
+    pub duplicates_prevented: u64,
+    pub duplicates_by_embedding: u64,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -378,6 +383,9 @@ impl Service {
                 0.0
             },
             coverage: health.embedded_chunks,
+            duplicate_checks: of("dedupe").count() as u64,
+            duplicates_prevented: of("dedupe").filter(|r| r.hits == Some(1)).count() as u64,
+            duplicates_by_embedding: of("dedupe").filter(|r| r.name == "embedding").count() as u64,
         };
 
         // Clients

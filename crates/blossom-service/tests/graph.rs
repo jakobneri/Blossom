@@ -59,7 +59,8 @@ fn search_finds_notes_and_knowledge() {
                 ..NewKnowledge::default()
             },
         )
-        .unwrap();
+        .unwrap()
+        .knowledge;
 
     let hits = svc.search(&a, &q("tomaten")).unwrap();
     assert_eq!(hits.len(), 2);
@@ -152,7 +153,8 @@ fn entities_and_links() {
                 ..NewKnowledge::default()
             },
         )
-        .unwrap();
+        .unwrap()
+        .knowledge;
     let d = svc.get_entity(&a, "BLOSSOM").unwrap();
     assert_eq!(d.entity.name, "Blossom");
     assert_eq!(d.entity.entity_type, "project");

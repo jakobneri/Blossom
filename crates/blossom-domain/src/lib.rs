@@ -18,7 +18,9 @@ pub use entity::{
 };
 pub use error::ValidationError;
 pub use id::Id;
-pub use knowledge::{Knowledge, KnowledgeKind, KnowledgePatch, NewKnowledge};
+pub use knowledge::{
+    AddedKnowledge, Duplicate, Knowledge, KnowledgeKind, KnowledgePatch, NewKnowledge,
+};
 pub use note::{
     NewNote, Note, NotePatch, NoteSummary, Source, normalize_tags, validate_body, validate_title,
 };

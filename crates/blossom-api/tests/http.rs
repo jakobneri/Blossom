@@ -261,6 +261,18 @@ async fn knowledge_and_scopes() {
         )
         .await;
     assert_eq!(status, StatusCode::CREATED);
+    assert!(k.get("duplicate").is_none());
+    let (status, dup) = app
+        .admin(
+            Method::POST,
+            "/api/v1/knowledge",
+            Some(json!({"content": "Jakob nutzt einen Pi 5."})),
+        )
+        .await;
+    assert_eq!(
+        (status, &dup["id"], dup["duplicate"]["reason"].as_str()),
+        (StatusCode::OK, &k["id"], Some("text"))
+    );
     let uri = format!("/api/v1/knowledge/{}", k["id"].as_str().unwrap());
     let (status, k) = app
         .admin(

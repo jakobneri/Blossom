@@ -144,6 +144,15 @@ function Report({ s }: { s: Stats }) {
           <Tile label="RAM max." value={mb(s.embed.max_rss_bytes)} />
           <Tile label="RAM nach Entladen" value={mb(s.embed.last_unload_rss_bytes)} />
           <Tile label="Abschnitte eingebettet" value={num(s.embed.chunks)} hint={s.embed.chunks ? `${ms(s.embed.ms_per_chunk)} pro Abschnitt` : undefined} />
+          <Tile
+            label="Dubletten verhindert"
+            value={num(s.embed.duplicates_prevented)}
+            hint={
+              s.embed.duplicate_checks
+                ? `${num(s.embed.duplicates_by_embedding)} davon über Embeddings, ${num(s.embed.duplicate_checks)} Prüfungen`
+                : 'noch kein neues Agent-Wissen'
+            }
+          />
           {s.embed.coverage && (
             <Tile label="Abdeckung" value={s.embed.coverage[1] ? pct(s.embed.coverage[0] / s.embed.coverage[1]) : '–'} hint={`${num(s.embed.coverage[0])} / ${num(s.embed.coverage[1])}`} />
           )}
