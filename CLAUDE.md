@@ -30,6 +30,13 @@ Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Qu
 - Sprache: Code, Bezeichner und Commit-Messages auf Englisch, Doku und Spec auf Deutsch.
 - Commits im Imperativ, ein Thema pro PR, PR-Vorlage ausfüllen.
 
+## CI und Merge
+
+- GitHub-Actions-Minuten sind knapp. **Vor jedem Merge alle betroffenen Checks lokal laufen lassen** (Befehle unten); grün lokal reicht zum Mergen, nicht auf CI warten.
+- Claude darf PRs in diesem Repo selbst mergen (Squash), sobald die lokalen Checks grün sind. Dependabot-PRs ebenso, nach lokalem Check.
+- CI läuft nur auf PRs mit passenden Pfaden (`rust.yml`, `web.yml`), nicht auf `main`. Release-Cross-Builds (`release.yml`) nur bei Tags `v*` oder manuell.
+- Keine neuen CI-Jobs ohne Grund; bevorzugt Path-Filter, `timeout-minutes`, Caching.
+
 ## Befehle
 
 ```bash
