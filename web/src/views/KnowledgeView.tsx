@@ -34,7 +34,8 @@ function toDateInput(ts: Ts | null | undefined): string {
 
 function fromDateInput(value: string): Ts | null {
   if (!value) return null
-  const ms = new Date(`${value}T00:00:00`).getTime()
+  // „Gültig bis“ gilt einschließlich des gewählten Tags: Ende des Tages, nicht Mitternacht davor.
+  const ms = new Date(`${value}T23:59:59.999`).getTime()
   return Number.isNaN(ms) ? null : ms
 }
 
