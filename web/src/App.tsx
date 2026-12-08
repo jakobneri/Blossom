@@ -6,6 +6,7 @@ import Sidebar from './components/Sidebar.tsx'
 import FolderView from './views/FolderView.tsx'
 import NoteView from './views/NoteView.tsx'
 import EntityView from './views/EntityView.tsx'
+import CodesView from './views/CodesView.tsx'
 import KnowledgeView from './views/KnowledgeView.tsx'
 import SettingsView from './views/SettingsView.tsx'
 import StatsView from './views/StatsView.tsx'
@@ -30,7 +31,7 @@ function Embedded() {
         <StatsView />
       ) : route.page === 'code' ? (
         <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
-          <CodeGraphView key={route.id} id={route.id} />
+          <CodeGraphView key={route.id} id={route.id} symbol={route.symbol} />
         </Suspense>
       ) : (
         <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
@@ -92,6 +93,7 @@ function Login() {
 const NAV: { route: Route; label: string; page: Route['page'] }[] = [
   { route: { page: 'folder', path: '' }, label: 'Notizen', page: 'folder' },
   { route: { page: 'graph' }, label: 'Graph', page: 'graph' },
+  { route: { page: 'codes' }, label: 'Code', page: 'codes' },
   { route: { page: 'knowledge' }, label: 'Agent-Wissen', page: 'knowledge' },
   { route: { page: 'stats' }, label: 'Statistik', page: 'stats' },
   { route: { page: 'settings' }, label: 'Einstellungen', page: 'settings' },
@@ -108,7 +110,11 @@ function Shell({ session }: { session: Session }) {
   const setMenuOpen = (f: (open: boolean) => boolean) => setMenuRoute(f(menuOpen) ? route : null)
 
   const active =
-    route.page === 'note' || route.page === 'entity' ? 'folder' : route.page === 'code' ? 'graph' : route.page
+    route.page === 'note' || route.page === 'entity'
+      ? 'folder'
+      : route.page === 'code' || route.page === 'codes'
+        ? 'codes'
+        : route.page
   return (
     <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
       <header className="topbar">
@@ -152,10 +158,12 @@ function Page({ route, onChanged }: { route: Route; onChanged: () => void }) {
           <GraphView />
         </Suspense>
       )
+    case 'codes':
+      return <CodesView />
     case 'code':
       return (
         <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
-          <CodeGraphView key={route.id} id={route.id} />
+          <CodeGraphView key={route.id} id={route.id} symbol={route.symbol} />
         </Suspense>
       )
     case 'knowledge':

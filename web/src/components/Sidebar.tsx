@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, type FolderEntry, type SearchHit } from '../api.ts'
+import { api, SYMBOL_LABELS, type CodeSymbolHit, type FolderEntry, type SearchHit } from '../api.ts'
 import { linkProps, navigate, type Route } from '../router.ts'
 import { useDebounced } from '../hooks.ts'
 import Snippet from './Snippet.tsx'
@@ -104,24 +104,35 @@ function Folder({ node, current, depth }: { node: TreeNode; current: string | nu
 
 function Search() {
   const [q, setQ] = useState('')
-  const [result, setResult] = useState<{ term: string; hits: SearchHit[] } | null>(null)
+  const [result, setResult] = useState<{ term: string; hits: SearchHit[]; codeHits: CodeSymbolHit[] } | null>(null)
   const term = useDebounced(q.trim(), 250)
   useEffect(() => {
     if (!term) return
     let stale = false
-    api
-      .search(term)
-      .then((hits) => !stale && setResult({ term, hits }))
-      .catch(() => !stale && setResult({ term, hits: [] }))
+    const notesReq = api.search(term).catch(() => [] as SearchHit[])
+    const codeReq =
+      term.length >= 2
+        ? api.searchCodeSymbols(term, { limit: 5 }).catch(() => [] as CodeSymbolHit[])
+        : Promise.resolve([] as CodeSymbolHit[])
+    Promise.all([notesReq, codeReq]).then(([hits, codeHits]) => {
+      if (!stale) setResult({ term, hits, codeHits: codeHits.slice(0, 5) })
+    })
     return () => {
       stale = true
     }
   }, [term])
-  const hits = q.trim() && result?.term === term ? result.hits : null
+  const active = q.trim() && result?.term === term ? result : null
+  const hits = active?.hits ?? null
+  const codeHits = active?.codeHits ?? null
 
   const open = (h: SearchHit) => {
     setQ('')
     navigate(h.kind === 'note' ? { page: 'note', id: h.id } : { page: 'knowledge', focus: h.id })
+  }
+
+  const openCode = (c: CodeSymbolHit) => {
+    setQ('')
+    navigate({ page: 'code', id: c.graph_id, symbol: c.key })
   }
 
   return (
@@ -132,14 +143,17 @@ function Search() {
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && hits?.[0]) open(hits[0])
+          if (e.key === 'Enter') {
+            if (hits?.[0]) open(hits[0])
+            else if (codeHits?.[0]) openCode(codeHits[0])
+          }
           if (e.key === 'Escape') setQ('')
         }}
         aria-label="Suchen"
       />
-      {hits && (
+      {hits && codeHits && (
         <ul className="hits">
-          {hits.length === 0 && <li className="muted">Nichts gefunden</li>}
+          {hits.length === 0 && codeHits.length === 0 && <li className="muted">Nichts gefunden</li>}
           {hits.map((h) => (
             <li key={h.id}>
               <button onClick={() => open(h)}>
@@ -150,6 +164,23 @@ function Search() {
               </button>
             </li>
           ))}
+          {codeHits.length > 0 && (
+            <>
+              <li className="hits-group">Code</li>
+              {codeHits.map((c) => {
+                const sub = [c.graph_name, c.source_file].filter(Boolean).join(' · ')
+                return (
+                  <li key={`code:${c.graph_id}:${c.key}`}>
+                    <button onClick={() => openCode(c)}>
+                      <span className={`kind kind-${c.kind}`}>{SYMBOL_LABELS[c.kind] ?? 'Symbol'}</span>
+                      <strong>{c.label}</strong>
+                      {sub && <small className="muted">{sub}</small>}
+                    </button>
+                  </li>
+                )
+              })}
+            </>
+          )}
         </ul>
       )}
     </div>

@@ -290,6 +290,16 @@ button.link {
   padding: 0.6rem;
 }
 
+.hits li.hits-group {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  background: var(--bg);
+}
+
 .hits button {
   all: unset;
   display: grid;
@@ -301,7 +311,8 @@ button.link {
 }
 
 .hits button:hover,
-.hits button:focus-visible {
+.hits button:focus-visible,
+.hits button.active {
   background: var(--bg-3);
 }
 
@@ -836,7 +847,7 @@ td.target {
   top: 0.85rem;
   left: 0.85rem;
   right: 7.5rem;
-  z-index: 5;
+  z-index: 6;
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -846,6 +857,151 @@ td.target {
 
 .graph-topbar > * {
   pointer-events: auto;
+}
+
+.graph-topbar-main {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.code-symbol-search {
+  position: relative;
+}
+
+.code-symbol-search input {
+  width: 100%;
+}
+
+.code-symbol-hits {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  width: 100%;
+  min-width: min(21rem, calc(100vw - 1.7rem));
+  max-width: calc(100vw - 1.7rem);
+  max-height: min(22rem, 48dvh);
+  margin: 0;
+  z-index: 20;
+  box-shadow: 0 10px 28px #00000080;
+}
+
+.code-hit-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.symbol-shape {
+  flex-shrink: 0;
+}
+
+.code-hit-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-hit-loc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, monospace;
+  font-size: 0.76rem;
+}
+
+.graph-symbol-search {
+  width: min(17rem, 34vw);
+  flex-shrink: 0;
+}
+
+.graph-symbol-search input {
+  height: 2.1rem;
+  padding: 0 0.75rem;
+  border-radius: 999px;
+  background: #161925ee;
+  font-size: 0.84rem;
+}
+
+/* Code-Graphen Übersicht (/code) */
+.codes-search-wrap {
+  width: min(24rem, 100%);
+}
+
+.code-graphs-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.7rem;
+}
+
+.code-graph-item {
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.9rem 1.1rem;
+  display: grid;
+  gap: 0.35rem;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.code-graph-item:hover {
+  border-color: var(--pink);
+}
+
+.code-graph-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.code-graph-title {
+  color: var(--text);
+  font-size: 1.05rem;
+}
+
+.code-commit {
+  font-size: 0.78rem;
+  color: var(--pink-soft);
+}
+
+.code-graph-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  font-size: 0.86rem;
+}
+
+.code-graph-repo {
+  font-size: 0.84rem;
+  word-break: break-all;
+  width: fit-content;
+}
+
+@media (max-width: 640px) {
+  .graph-topbar {
+    right: 0.85rem;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .graph-topbar-main {
+    width: 100%;
+    padding-right: 7.4rem;
+  }
+
+  .graph-symbol-search {
+    width: 100%;
+  }
+
+  .graph-msg {
+    margin-top: 5.8rem;
+  }
 }
 
 .graph-back {
