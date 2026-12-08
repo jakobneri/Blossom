@@ -47,6 +47,7 @@ sealed interface Screen {
     data object Settings : Screen { override val key get() = "settings" }
     data object Graph : Screen { override val key get() = "graph" }
     data object Stats : Screen { override val key get() = "stats" }
+    data object Appearance : Screen { override val key get() = "appearance" }
     data object CodeList : Screen { override val key get() = "code" }
     data class Code(val id: String, val symbol: String? = null) : Screen {
         override val key get() = "c:$id" + (symbol?.let { "|$it" } ?: "")
@@ -64,6 +65,7 @@ sealed interface Screen {
             k == "settings" -> Settings
             k == "graph" -> Graph
             k == "stats" -> Stats
+            k == "appearance" -> Appearance
             k == "code" -> CodeList
             k.startsWith("c:") -> k.removePrefix("c:").split("|", limit = 2).let { Code(it[0], it.getOrNull(1)) }
             else -> Folder("")
@@ -82,7 +84,7 @@ private enum class Tab(val label: String, val icon: ImageVector, val root: Scree
 private fun tabOf(s: Screen): Tab = when (s) {
     is Screen.Search -> Tab.Search
     Screen.Knowledge -> Tab.Knowledge
-    Screen.Settings, Screen.Stats, Screen.CodeList, is Screen.Code -> Tab.Settings
+    Screen.Settings, Screen.Stats, Screen.Appearance, Screen.CodeList, is Screen.Code -> Tab.Settings
     Screen.Graph -> Tab.Graph
     else -> Tab.Notes
 }
@@ -163,6 +165,7 @@ private fun MainScreen() {
                 Screen.Settings -> SettingsScreen(nav)
                 Screen.Graph -> WebScreen("Graph", "graph", nav)
                 Screen.Stats -> WebScreen("Statistik", "stats", nav)
+                Screen.Appearance -> WebScreen("Darstellung", "settings", nav)
                 Screen.CodeList -> CodeListScreen(nav)
                 is Screen.Code -> WebScreen("Code", current.page, nav)
             }

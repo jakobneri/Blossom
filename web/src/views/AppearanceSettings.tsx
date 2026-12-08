@@ -358,7 +358,11 @@ function NumberControl({
   const min = field.min ?? 0
   const max = field.max ?? 100
   const step = field.step ?? (field.type === 'integer' ? 1 : 0.01)
+  // Eingabe während des Tippens (leer, „0.“), bis das Feld den Fokus verliert.
+  const [text, setText] = useState<string | null>(null)
   const commit = (raw: string) => {
+    // Leeres oder halb getipptes Feld nicht als 0 übernehmen.
+    if (raw.trim() === '') return
     const parsed = Number(raw)
     if (!Number.isFinite(parsed)) return
     onChange(field.type === 'integer' ? Math.round(parsed) : parsed)
@@ -380,8 +384,13 @@ function NumberControl({
         min={min}
         max={max}
         step={step}
-        value={value}
-        onChange={(e) => commit(e.target.value)}
+        // Getippten Text zeigen, solange er zum Wert passt; nach Ablehnung (422) oder Reset gilt der Wert.
+        value={text !== null && (text.trim() === '' || Number(text) === value) ? text : value}
+        onChange={(e) => {
+          setText(e.target.value)
+          commit(e.target.value)
+        }}
+        onBlur={() => setText(null)}
       />
     </div>
   )

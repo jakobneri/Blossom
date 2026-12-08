@@ -564,3 +564,22 @@ test('editor settings and android embed visibilitychange live-reload', async ({ 
     .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--pink').trim()))
     .toBe('#11ee99')
 })
+
+test('android embed shows only the appearance settings under /settings', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const mock = createSettingsMock()
+  await mock.install(page)
+  await page.addInitScript(() => {
+    ;(window as unknown as { BlossomApp: unknown }).BlossomApp = {
+      token: () => 'android-bearer-token',
+      open: () => {},
+      expired: () => {},
+    }
+  })
+  await page.goto('/settings')
+  await expect(page.locator('.embedded .settings-section').first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.embedded .settings-section')).toHaveCount(MOCK_SCHEMA.sections.length)
+  const gravityNum = page.locator('.setting-row[data-key="graph.physics.gravity"] input[type="number"]')
+  await gravityNum.fill('0.3')
+  await expect.poll(() => mock.patches.length, { timeout: 3000 }).toBe(1)
+})

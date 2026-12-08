@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -15,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,6 +38,8 @@ fun SettingsScreen(nav: Nav) {
     val scope = rememberCoroutineScope()
     val tokens by c.auth.tokens.collectAsState()
     val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    // Zurück aus „Darstellung“: geänderte UI-Farben sofort übernehmen (ADR 0012).
+    LaunchedEffect(Unit) { c.userSettings.refresh() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         BlossomTopBar("Mehr", nav)
         ListItem(
@@ -44,6 +48,13 @@ fun SettingsScreen(nav: Nav) {
             leadingContent = { Icon(BlossomIcons.Chart, null, tint = Rose) },
             colors = colors,
             modifier = Modifier.clickableRow { nav.push(Screen.Stats) },
+        )
+        ListItem(
+            headlineContent = { Text("Darstellung") },
+            supportingContent = { Text("Graph-Physik, Farben, Schriften, Formen", color = Muted) },
+            leadingContent = { Icon(Icons.Default.Settings, null, tint = Rose) },
+            colors = colors,
+            modifier = Modifier.clickableRow { nav.push(Screen.Appearance) },
         )
         ListItem(
             headlineContent = { Text("Code") },

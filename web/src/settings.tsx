@@ -249,6 +249,9 @@ export function SettingsProvider({
       }
       try {
         await attempt(versionRef.current, snapshot, false)
+      } catch (e) {
+        // z. B. Netzfehler beim Neuladen nach 409: melden, Kette aber nicht abreißen lassen.
+        setErrors({ _global: e instanceof Error ? e.message : String(e) })
       } finally {
         setSaving(false)
       }
@@ -307,6 +310,8 @@ export function SettingsProvider({
         }
         try {
           await attempt(versionRef.current, false)
+        } catch (e) {
+          setErrors({ _global: e instanceof Error ? e.message : String(e) })
         } finally {
           setSaving(false)
         }
