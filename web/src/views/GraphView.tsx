@@ -50,17 +50,20 @@ interface Highlight {
 
 /**
  * Findet alle mit `startId` tatsächlich zusammenhängenden Knoten (max. 2 Hops):
- * - Hop 1: alle expliziten Nachbarn (`links_to`, `mentions`, …) sowie die bis zu
- *   2 stärksten `similar`-Nachbarn im selben Thema über dem Median.
+ * - Hop 1: alle direkten Nachbarn und anliegenden Kanten des gewählten Knotens
+ *   (alle expliziten wie `links_to`, `mentions`, … sowie alle `similar`-Kanten,
+ *   auch über Themengrenzen hinweg).
  * - Hop 2 („über eine Node hinweg“): weiter über explizite `links_to`-Notizen
- *   und spezifische Entitäten (<= 6 Kanten), nicht jedoch über Mega-Hub-Entitäten
- *   oder schwache `similar`-Ketten.
+ *   und spezifische Entitäten (<= 6 Kanten), sowie von starken `similar`-Nachbarn
+ *   im selben Thema (Top 2 über Schwellenwert) über `links_to`, nicht jedoch über
+ *   Mega-Hub-Entitäten oder `similar`-Ketten.
  */
 function computeHighlight(graph: Graph, startId: string): Highlight {
   const nodeById = new Map(graph.nodes.map((n) => [n.id, n]))
   const explicitDeg = new Map<string, number>()
   const explicitAdj = new Map<string, { to: string; relation: string }[]>()
-  const simAdj = new Map<string, { to: string; weight: number }[]>()
+  const sameClusterSimAdj = new Map<string, { to: string; weight: number }[]>()
+  const allSimNeighbors: string[] = []
 
   let lo = Infinity
   let hi = -Infinity
@@ -68,15 +71,17 @@ function computeHighlight(graph: Graph, startId: string): Highlight {
     if (e.relation === 'similar') {
       if (e.weight < lo) lo = e.weight
       if (e.weight > hi) hi = e.weight
+      if (e.src === startId) allSimNeighbors.push(e.dst)
+      else if (e.dst === startId) allSimNeighbors.push(e.src)
       const a = nodeById.get(e.src)?.cluster
       const b = nodeById.get(e.dst)?.cluster
       if (a != null && b != null && a !== b) continue
-      const sa = simAdj.get(e.src) ?? []
+      const sa = sameClusterSimAdj.get(e.src) ?? []
       sa.push({ to: e.dst, weight: e.weight })
-      simAdj.set(e.src, sa)
-      const sb = simAdj.get(e.dst) ?? []
+      sameClusterSimAdj.set(e.src, sa)
+      const sb = sameClusterSimAdj.get(e.dst) ?? []
       sb.push({ to: e.src, weight: e.weight })
-      simAdj.set(e.dst, sb)
+      sameClusterSimAdj.set(e.dst, sb)
     } else {
       explicitDeg.set(e.src, (explicitDeg.get(e.src) ?? 0) + 1)
       explicitDeg.set(e.dst, (explicitDeg.get(e.dst) ?? 0) + 1)
@@ -92,7 +97,7 @@ function computeHighlight(graph: Graph, startId: string): Highlight {
   const span = hi - lo
   const thresh = span < 1e-9 ? 0.85 : lo + 0.55 * span
   const topSim = new Set<string>()
-  for (const [u, list] of simAdj) {
+  for (const [u, list] of sameClusterSimAdj) {
     list.sort((a, b) => b.weight - a.weight)
     for (const item of list.slice(0, 2)) {
       if (item.weight >= thresh) topSim.add(edgeKey(u, item.to, 'similar'))
@@ -101,25 +106,25 @@ function computeHighlight(graph: Graph, startId: string): Highlight {
 
   const nodes = new Set<string>([startId])
   const edges = new Set<string>()
-  const hop1: { id: string; relation: string }[] = []
+  const hop1: { id: string; relation: string; expandSim: boolean }[] = []
 
   for (const next of explicitAdj.get(startId) ?? []) {
     nodes.add(next.to)
     edges.add(edgeKey(startId, next.to, next.relation))
-    hop1.push({ id: next.to, relation: next.relation })
+    hop1.push({ id: next.to, relation: next.relation, expandSim: false })
   }
-  for (const next of simAdj.get(startId) ?? []) {
-    const key = edgeKey(startId, next.to, 'similar')
-    if (!topSim.has(key)) continue
-    nodes.add(next.to)
+  for (const to of allSimNeighbors) {
+    const key = edgeKey(startId, to, 'similar')
+    nodes.add(to)
     edges.add(key)
-    hop1.push({ id: next.to, relation: 'similar' })
+    hop1.push({ id: to, relation: 'similar', expandSim: topSim.has(key) })
   }
 
   const MAX_HUB_DEG = 6
-  for (const { id: v, relation: r1 } of hop1) {
+  for (const { id: v, relation: r1, expandSim } of hop1) {
     const vKind = nodeById.get(v)?.kind
     if (r1 === 'similar') {
+      if (!expandSim) continue
       for (const w of explicitAdj.get(v) ?? []) {
         if (w.relation === 'links_to') {
           nodes.add(w.to)
@@ -366,7 +371,16 @@ function Scene({
     centerRef.current = () => fg.zoomToFit(600, 60)
     fg.scene().add(fil.group)
     const names = graph.clusters.map((c) => c.label)
-    const updateOverlay = () => fil.update(nodes, graph.edges, highlightRef.current?.nodes ?? null, names)
+    const updateLabels = () => fil.updateLabels(fg.camera(), el.clientHeight, highlightRef.current !== null)
+    const updateOverlay = () => {
+      fil.update(nodes, graph.edges, highlightRef.current?.nodes ?? null, names)
+      updateLabels()
+    }
+    const controls = fg.controls() as {
+      addEventListener?: (type: 'change', fn: () => void) => void
+      removeEventListener?: (type: 'change', fn: () => void) => void
+    }
+    controls.addEventListener?.('change', updateLabels)
     refresh.current = () => {
       const h = highlightRef.current
       for (const n of nodes) applyNodeStyle(n, styleRef.current(n, puffEvery))
@@ -404,16 +418,20 @@ function Scene({
       links: graph.edges.map((e) => ({ source: e.src, target: e.dst, weight: e.weight })),
     } satisfies LayoutRequest)
 
-    const resize = new ResizeObserver(() => fg.width(el.clientWidth).height(el.clientHeight))
+    const resize = new ResizeObserver(() => {
+      fg.width(el.clientWidth).height(el.clientHeight)
+      updateLabels()
+    })
     resize.observe(el)
     return () => {
+      controls.removeEventListener?.('change', updateLabels)
       worker.terminate()
       resize.disconnect()
       fgRef.current = null
       centerRef.current = () => {}
       refresh.current = () => {}
       fg.scene().remove(fil.group)
-      fil.group.clear()
+      fil.clear()
       fg._destructor()
       el.replaceChildren()
       onSettling(false)

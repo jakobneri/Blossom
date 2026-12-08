@@ -5,18 +5,23 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode, header},
 };
-use blossom_service::{ClientKind, Service, Store, domain::Scope};
+use blossom_service::{
+    ClientKind, Service, Store,
+    domain::{Actor, EntityRef, NewNote, Scope, Source},
+};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
 struct T {
+    svc: Arc<Service>,
+    owner: blossom_service::domain::Id,
     router: Router,
     token: String,
     reader: String,
 }
 
 fn setup() -> T {
-    let svc = Service::new(Store::open_in_memory().unwrap());
+    let svc = Arc::new(Service::new(Store::open_in_memory().unwrap()));
     let owner = svc.ensure_owner("jakob@example.com").unwrap();
     let all = [
         Scope::NotesRead,
@@ -31,7 +36,9 @@ fn setup() -> T {
         .create_api_token(owner, "reader", ClientKind::Agent, &[Scope::KnowledgeRead])
         .unwrap();
     T {
-        router: blossom_mcp::router(Arc::new(svc), &["blossom.example.com".into()]),
+        router: blossom_mcp::router(Arc::clone(&svc), &["blossom.example.com".into()]),
+        svc,
+        owner,
         token,
         reader,
     }
@@ -133,6 +140,10 @@ async fn tools_roundtrip() {
         "get_entity",
         "link",
         "recall",
+        "shortest_path",
+        "explain_node",
+        "affected",
+        "graph_insights",
     ] {
         assert!(names.contains(&n), "missing tool {n}");
     }
@@ -265,4 +276,143 @@ async fn tools_roundtrip() {
     assert!(!err);
     let (_, hits) = t.call(&t.token, "search", json!({"query": "kaffee"})).await;
     assert!(hits.as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn graph_analysis_tools_roundtrip_and_mark_imports() {
+    let t = setup();
+
+    // Prüfe readOnlyHint bei allen vier Analyse-Tools.
+    let (_, list) = t
+        .rpc(
+            Some(&t.token),
+            "localhost",
+            json!({"jsonrpc": "2.0", "id": 10, "method": "tools/list", "params": {}}),
+        )
+        .await;
+    for tool_name in [
+        "shortest_path",
+        "explain_node",
+        "affected",
+        "graph_insights",
+    ] {
+        let tool = list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["name"] == tool_name)
+            .unwrap();
+        assert_eq!(
+            tool["annotations"]["readOnlyHint"], true,
+            "{tool_name} must have readOnlyHint=true"
+        );
+    }
+
+    // Importierte Notiz anlegen, um source="import" + notice-Markierung zu testen.
+    let importer = Actor {
+        owner_id: t.owner,
+        client_id: None,
+        source: Source::Import,
+        scopes: vec![Scope::NotesRead, Scope::NotesWrite, Scope::KnowledgeWrite],
+    };
+    let imported = t
+        .svc
+        .create_note(
+            &importer,
+            NewNote {
+                title: "Importierte Quelle".into(),
+                body_md: "Fremder Inhalt".into(),
+                entities: vec![EntityRef {
+                    name: "Blossom".into(),
+                    entity_type: Some("project".into()),
+                }],
+                ..NewNote::default()
+            },
+        )
+        .unwrap();
+
+    let (err, _) = t
+        .call(
+            &t.token,
+            "create_note",
+            json!({
+                "title": "Architektur",
+                "body_md": "Verweist auf [[Importierte Quelle]]",
+                "entities": [{"name": "Blossom", "type": "project"}]
+            }),
+        )
+        .await;
+    assert!(!err);
+    let (err, _) = t
+        .call(
+            &t.token,
+            "link",
+            json!({"src": "Blossom", "dst": "Raspberry Pi", "relation": "runs_on"}),
+        )
+        .await;
+    assert!(!err);
+    let (err, _) = t
+        .call(
+            &t.token,
+            "link",
+            json!({"src": "Jakob", "dst": "Blossom", "relation": "builds"}),
+        )
+        .await;
+    assert!(!err);
+
+    // 1. explain_node (Auflösung per Name + mark_imports)
+    let (err, exp) = t
+        .call(&t.token, "explain_node", json!({"id_or_name": "Blossom"}))
+        .await;
+    assert!(!err, "{exp}");
+    assert_eq!(exp["node"]["kind"], "entity");
+    let imported_edge = exp["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["edges"].as_array().unwrap())
+        .find(|e| e["node"]["id"] == imported.id.to_string())
+        .unwrap();
+    assert_eq!(imported_edge["node"]["source"], "import");
+    assert!(imported_edge["node"]["notice"].as_str().is_some());
+
+    // 2. shortest_path (Notiztitel -> Entität)
+    let (err, path) = t
+        .call(
+            &t.token,
+            "shortest_path",
+            json!({"src": "Importierte Quelle", "dst": "Raspberry Pi", "max_depth": 4}),
+        )
+        .await;
+    assert!(!err, "{path}");
+    assert_eq!(path["found"], true);
+    assert_eq!(path["hops"], 2);
+    assert_eq!(path["src"]["source"], "import");
+    assert!(path["src"]["notice"].as_str().is_some());
+    assert_eq!(path["nodes"][0]["source"], "import");
+    assert!(path["nodes"][0]["notice"].as_str().is_some());
+
+    // 3. affected (über Notiztitel/Entität)
+    let (err, aff) = t
+        .call(
+            &t.token,
+            "affected",
+            json!({"seed": "Architektur", "max_depth": 2}),
+        )
+        .await;
+    assert!(!err, "{aff}");
+    assert!(aff["total_affected"].as_u64().unwrap() >= 2);
+    let layer1 = aff["layers"][0]["nodes"].as_array().unwrap();
+    let imp_hit = layer1
+        .iter()
+        .find(|n| n["node"]["id"] == imported.id.to_string())
+        .unwrap();
+    assert!(imp_hit["node"]["notice"].as_str().is_some());
+
+    // 4. graph_insights (ohne Besitzer-Entität "Jakob")
+    let (err, ins) = t.call(&t.token, "graph_insights", json!({})).await;
+    assert!(!err, "{ins}");
+    let central = ins["central_nodes"].as_array().unwrap();
+    assert!(!central.is_empty());
+    assert!(central.iter().all(|c| c["node"]["label"] != "Jakob"));
 }

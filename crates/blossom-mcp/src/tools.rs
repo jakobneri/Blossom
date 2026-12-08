@@ -370,6 +370,63 @@ Notizpfad oder Entitätsname (unbekannte Entitäten werden angelegt)."
         })
         .await
     }
+
+    #[tool(
+        description = "Kürzesten Pfad zwischen zwei Knoten im Graph finden (Dijkstra mit \
+Hub-Penalty und schwächster Kanten-Konfidenz). Quelle und Ziel: UUID, Name/Alias, \
+Notiztitel/-pfad oder Wissensanfang.",
+        annotations(read_only_hint = true)
+    )]
+    async fn shortest_path(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::ShortestPath>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            svc.shortest_path(a, &p.src, &p.dst, p.max_depth)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Knoten kompakt erklären: Art, Titel, Themen-Cluster, Grad und Kanten \
+gruppiert nach Relation und Konfidenz (UUID, Name/Alias, Notiztitel/-pfad oder Wissensanfang).",
+        annotations(read_only_hint = true)
+    )]
+    async fn explain_node(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::ExplainNode>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| svc.explain_node(a, &p.id_or_name))
+            .await
+    }
+
+    #[tool(
+        description = "Geschichtete Nachbarschaft eines Knotens über explizite Kanten \
+(links_to, mentions, relation:*, ohne similar) mit Hub-Dämpfung.",
+        annotations(read_only_hint = true)
+    )]
+    async fn affected(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::Affected>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| svc.affected(a, &p.seed, p.max_depth))
+            .await
+    }
+
+    #[tool(
+        description = "Graph-Überblick: zentrale Knoten (ohne Besitzer und Tags) sowie \
+Cross-Topic-Brücken zwischen Themen-Clustern.",
+        annotations(read_only_hint = true)
+    )]
+    async fn graph_insights(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| svc.graph_insights(a)).await
+    }
 }
 
 #[tool_handler(router = self.tool_router)]

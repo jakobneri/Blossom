@@ -212,6 +212,18 @@ function labelTexture(text: string, color: string) {
   return t
 }
 
+const MAX_LABEL_PX = 40
+const _camDir = new THREE.Vector3()
+const _toLabel = new THREE.Vector3()
+
+interface LabelItem {
+  sprite: THREE.Sprite
+  center: THREE.Vector3
+  spread: number
+  baseH: number
+  aspect: number
+}
+
 /**
  * Überlagerung je Thema: Name mitten in der Wolke und Gasfäden zwischen
  * verlinkten Themen (Sprites entlang der Linie zwischen den Schwerpunkten,
@@ -219,10 +231,16 @@ function labelTexture(text: string, color: string) {
  */
 export class TopicOverlay {
   readonly group = new THREE.Group()
+  private labels: LabelItem[] = []
 
-  update(nodes: Node[], edges: { src: string; dst: string }[], highlighted: Set<string> | null, names: string[]) {
+  clear() {
     for (const c of this.group.children) if (c.userData.label) (c as THREE.Sprite).material.dispose()
     this.group.clear()
+    this.labels = []
+  }
+
+  update(nodes: Node[], edges: { src: string; dst: string }[], highlighted: Set<string> | null, names: string[]) {
+    this.clear()
     const sum = new Map<number, { x: number; y: number; z: number; n: number; active: boolean }>()
     const byId = new Map<string, Node>()
     for (const n of nodes) {
@@ -258,18 +276,20 @@ export class TopicOverlay {
         new THREE.SpriteMaterial({
           map,
           transparent: true,
-          opacity: highlighted && !s.active ? 0.35 : 0.96,
+          opacity: highlighted ? 0 : 0.96,
           depthTest: false,
           depthWrite: false,
         }),
       )
-      const h = Math.max(11, spread * 0.72)
-      sprite.scale.set(h * aspect, h, 1)
+      const baseH = Math.max(11, spread * 0.72)
+      sprite.scale.set(baseH * aspect, baseH, 1)
       sprite.position.copy(center)
+      sprite.visible = highlighted === null
       sprite.raycast = noRaycast
       sprite.renderOrder = 10
       sprite.userData.label = true
       this.group.add(sprite)
+      this.labels.push({ sprite, center, spread, baseH, aspect })
     }
     const pairs = new Map<string, number>()
     for (const e of edges) {
@@ -298,6 +318,46 @@ export class TopicOverlay {
         sprite.renderOrder = -1
         this.group.add(sprite)
       }
+    }
+  }
+
+  /** Begrenzt die Bildschirmgröße der Themen-Labels und blendet sie bei Auswahl oder im Inneren einer Wolke aus. */
+  updateLabels(camera: THREE.Camera, viewportHeight: number, hasHighlight: boolean) {
+    if (hasHighlight || viewportHeight <= 0) {
+      for (const item of this.labels) {
+        item.sprite.visible = false
+        item.sprite.material.opacity = 0
+      }
+      return
+    }
+    const fov = camera instanceof THREE.PerspectiveCamera ? camera.fov : 75
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(fov) / 2)
+    _camDir.set(0, 0, -1).applyQuaternion(camera.quaternion)
+
+    for (const item of this.labels) {
+      const depth = _toLabel.subVectors(item.center, camera.position).dot(_camDir)
+      if (depth <= 1) {
+        item.sprite.visible = false
+        continue
+      }
+      const dist = camera.position.distanceTo(item.center)
+      const inner = Math.max(30, item.spread * 1.2)
+      const outer = Math.max(60, item.spread * 2.2)
+      if (dist <= inner) {
+        item.sprite.visible = false
+        continue
+      }
+      const fade = dist >= outer ? 1 : (dist - inner) / (outer - inner)
+      const opacity = 0.96 * fade
+      if (opacity < 0.02) {
+        item.sprite.visible = false
+        continue
+      }
+      item.sprite.visible = true
+      item.sprite.material.opacity = opacity
+      const maxWorldH = (MAX_LABEL_PX / viewportHeight) * 2 * depth * tanHalf
+      const h = Math.min(item.baseH, maxWorldH)
+      item.sprite.scale.set(h * item.aspect, h, 1)
     }
   }
 }

@@ -1,6 +1,6 @@
 # Graphify-inspirierte Code-Verständnis- und Graph-Intelligenz für Blossom
 
-> Stand: 2026-12-08 · Status: Entwurf zur Abstimmung
+> Stand: 2026-12-08 · Status: **Option B in Phase 1 umgesetzt ([ADR 0009](../adr/0009-graph-werkzeuge.md)); Phasen 2 & 3 zurückgestellt**
 
 ## Zielbeschreibung
 
@@ -24,13 +24,21 @@ Analyse von [Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify) 
 
 ---
 
-## Offene Design-Entscheidungen
+## Design-Entscheidung (2026-12-08)
+
+- **Gewählt: Option B (reine Graph-Intelligenz auf dem bestehenden Datenmodell, [ADR 0009](../adr/0009-graph-werkzeuge.md)).**
+  - Phase 1 wurde ohne Code-Parser (`tree-sitter`), ohne Repo-Import, ohne neue DB-Spalten/Migrationen und ohne neue Graph-Abhängigkeiten umgesetzt.
+  - Die Kanten-Konfidenz (`stated` > `extracted` > `semantic`) wird rein aus `relation` und `origin` abgeleitet statt als zusätzliche DB-Spalte gespeichert.
+  - `blossom-service` (`graph_analysis.rs`) und `blossom-mcp` stellen `shortest_path`, `explain_node`, `affected` und `graph_insights` bereit.
+- **Zurückgestellt:** **Option A / Phasen 2 und 3** (`tree-sitter`-AST-Parsing in `blossom-ingest`, Projekt-Scopes, Code-Import-API und UI-Scope-Umschalter) werden vorerst nicht umgesetzt und bleiben für einen späteren Ausbau optional.
+
+### Ursprüngliche Entscheidungsoptionen
 
 1. **Anwendungsfall (Code-Quellen):** Wie soll Code in Blossom landen?
-   - **Option A (Empfohlen):** Fokus auf **Graph-Intelligenz + Repo-Import** – Projekte werden per Upload (ZIP/Tar oder kleiner CLI-Push) in einen eigenen Projekt-Ordner/-Scope importiert, und Blossom baut daraus einen abfragbaren Code- & Doku-Graph.
-   - **Option B:** Nur **Graph-Intelligenz für Notizen/Wissen** (kein Code-AST-Parser, nur smartes Markdown-Symbol-Linking + `affected`/`shortest_path`/`god_nodes`/Hub-Schutz auf den bestehenden Daten).
-2. **Trennung im 3D-Graph:** Wenn ein Codebase-Import 1.000–3.000 Symbol-Knoten erzeugt, sollen Code-Knoten standardmäßig im Haupt-Graph ausgeblendet bleiben (nur über Projekt-/Scope-Umschalter oder für MCP-Queries sichtbar), damit persönliche Notizen sauber bleiben?
-3. **Sprachumfang v1:** Welche Sprachen soll `blossom-ingest` in Phase 1 per `tree-sitter` abdecken? (Vorschlag: **Rust, TypeScript/JavaScript, Python, Bash, SQL, Markdown** – hält Binary-Zuwachs moderat bei ~2–4 MB.)
+   - **Option A:** Fokus auf **Graph-Intelligenz + Repo-Import** – Projekte werden per Upload (ZIP/Tar oder kleiner CLI-Push) in einen eigenen Projekt-Ordner/-Scope importiert, und Blossom baut daraus einen abfragbaren Code- & Doku-Graph. *(zurückgestellt)*
+   - **Option B (Gewählt):** Nur **Graph-Intelligenz für Notizen/Wissen** (kein Code-AST-Parser, `affected`/`shortest_path`/`explain_node`/`graph_insights`/Hub-Schutz auf den bestehenden Daten).
+2. **Trennung im 3D-Graph:** Entfällt vorerst mit dem Zurückstellen von Phase 2/3.
+3. **Sprachumfang v1:** Entfällt vorerst mit dem Zurückstellen von Phase 2.
 
 ---
 
@@ -50,26 +58,22 @@ flowchart LR
 
 ---
 
-### Phase 1: Graph-Intelligenz & Kanten-Qualität (ohne AST, sofort wirksam)
+### Phase 1: Graph-Intelligenz & Kanten-Qualität (umgesetzt per Option B, ohne Schema-Änderung)
 
-Erweitert Blossoms bestehendes Datenmodell und die Service-/MCP-Schicht um Graphifys Graph-Traversal- und Analyse-Konzepte.
+Erweitert Blossoms bestehende Service- und MCP-Schicht um Graphifys Graph-Traversal- und Analyse-Konzepte auf dem vorhandenen Datenmodell (siehe [ADR 0009](../adr/0009-graph-werkzeuge.md)):
 
-- **`blossom-domain` ([`entity.rs`](../../crates/blossom-domain/src/entity.rs)) & Migration in `blossom-store`:**
-  - Kanten-Metadaten auf `Edge`:
-    - `confidence`: `extracted` | `inferred` | `semantic` (analog Graphifys `EXTRACTED` / `INFERRED`, rückwärtskompatibel per DB-Migration: Default `extracted` bzw. `semantic` für `similar`).
-    - `evidence`: optionales Text-/JSON-Feld (`source_location`, z. B. `"L42"`, oder Herleitungshinweis).
-  - Strukturierte Relationen: `references`, `defines`, `imports`, `calls`, `implements`.
+- **Abgeleitete Konfidenz (ohne DB-Migration):** `similar` → `semantic`, `links_to`/`tagged` oder `origin == system` → `extracted`, `mentions`/`relation:*` von `agent`/`user`/`llm` → `stated`.
 - **`blossom-service` (`graph_analysis.rs`):**
-  - `affected(actor, seed, relations?, max_depth)`: Blast-Radius über strukturelle Kanten mit Hub-Dämpfung (unterdrückt Mega-Hubs oberhalb einer Grad-Schwelle/Perzentilgrenze; liefert Pfad + `via_relation` + `via_location`).
-  - `shortest_path(actor, src, dst)`: Kürzester Pfad zwischen zwei Knoten mit **Hub-Penalty** (Kanten über Knoten mit hohem Grad kosten mehr) und **Weakest-Link-Konfidenz** (`extracted > inferred > semantic`).
-  - `explain_node(actor, id_or_name)`: Strukturierte Zusammenfassung eines Knotens (Herkunft, Themen-Cluster, gruppierte ein-/ausgehende Kanten nach Relation und Konfidenz).
-  - `graph_insights(actor, scope?)`: `god_nodes` (zentralste echte Konzepte unter Ausschluss von Datei-Hubs/Builtin-Noise) und `surprising_connections` (Cross-Cluster-Brücken).
+  - `affected(actor, seed, max_depth)`: Geschichtete Nachbarschaft über `links_to`, `mentions`, `relation:*` (ohne `similar`/`tagged`) mit Hub-Dämpfung (Knoten oberhalb von 6 expliziten Kanten werden gelistet, aber nicht weiter expandiert).
+  - `shortest_path(actor, src, dst, max_depth)`: Dijkstra mit **Hub-Penalty** (Zwischenknoten mit Grad > 2 kosten mehr) und **Weakest-Link-Konfidenz** (`stated > extracted > semantic`).
+  - `explain_node(actor, id_or_name)`: Kompakte Knoten-Zusammenfassung (Art, Titel, Themen-Cluster, Grad, nach Relation und Konfidenz gruppierte Kanten).
+  - `graph_insights(actor)`: Zentrale Knoten (ohne Besitzer-Entität und `Tag`-Knoten) und Cross-Topic-Brücken zwischen Louvain-Clustern.
 - **`blossom-mcp` ([`tools.rs`](../../crates/blossom-mcp/src/tools.rs), [`params.rs`](../../crates/blossom-mcp/src/params.rs)):**
-  - Neue MCP-Tools: `affected(target, depth?)`, `shortest_path(source, target)`, `explain_node(target)`, `graph_insights(scope?)`.
+  - Neue Read-Only-MCP-Tools: `affected`, `shortest_path`, `explain_node`, `graph_insights`.
 
 ---
 
-### Phase 2: Deterministische Code- & Doku-Extraktion (`blossom-ingest`)
+### Phase 2: Deterministische Code- & Doku-Extraktion (`blossom-ingest`) *(zurückgestellt)*
 
 Implementiert den Code-AST-Parser direkt in Rust – kein LLM, keine Python-Abhängigkeit.
 
@@ -83,7 +87,7 @@ Implementiert den Code-AST-Parser direkt in Rust – kein LLM, keine Python-Abh�
 
 ---
 
-### Phase 3: Projekt-Scopes, Import-API & UI-Integration
+### Phase 3: Projekt-Scopes, Import-API & UI-Integration *(zurückgestellt)*
 
 - **`blossom-store` / `blossom-service`:**
   - Optionaler `project`/`scope` bzw. virtueller Wurzelordner (`Code/<projekt>/...`).
