@@ -58,6 +58,15 @@ const MOCK_SCHEMA = {
       default: true,
     },
     {
+      key: 'graph.topics.layout',
+      section: 'graph.topics',
+      label: 'Anordnung der Wolken',
+      help: 'Wie Themen-Wolken zueinander liegen.',
+      type: 'choice',
+      default: 'connections',
+      options: ['connections', 'ring'],
+    },
+    {
       key: 'graph.topics.spacing',
       section: 'graph.topics',
       label: 'Abstand der Themen',
@@ -67,6 +76,39 @@ const MOCK_SCHEMA = {
       min: 0.1,
       max: 5.0,
       step: 0.05,
+    },
+    {
+      key: 'graph.topics.attraction',
+      section: 'graph.topics',
+      label: 'Anziehung verbundener Wolken',
+      help: 'Wie stark gemeinsame Kanten zwischen Themen die Wolken zusammenziehen.',
+      type: 'number',
+      default: 1.0,
+      min: 0.0,
+      max: 3.0,
+      step: 0.05,
+    },
+    {
+      key: 'graph.topics.repulsion',
+      section: 'graph.topics',
+      label: 'Abstoßung der Wolken',
+      help: 'Wie stark sich Themen-Wolken gegenseitig abstoßen.',
+      type: 'number',
+      default: 1.0,
+      min: 0.0,
+      max: 5.0,
+      step: 0.05,
+    },
+    {
+      key: 'graph.topics.iterations',
+      section: 'graph.topics',
+      label: 'Simulationsschritte (Wolken)',
+      help: 'Anzahl der Schritte für das Wolken-Layout.',
+      type: 'integer',
+      default: 300,
+      min: 50,
+      max: 1000,
+      step: 1,
     },
     {
       key: 'graph.nodes.color',
@@ -399,6 +441,12 @@ test('settings page renders all schema sections, debounces PATCH, handles 409/42
   // Vorschau-Graph ist gerendert.
   await expect(page.locator('.preview-stage canvas')).toBeVisible({ timeout: 15_000 })
 
+  // Neue Regler für Wolken-Physik erscheinen in graph.topics.
+  await expect(page.locator('.setting-row[data-key="graph.topics.layout"] select')).toHaveValue('connections')
+  await expect(page.locator('.setting-row[data-key="graph.topics.attraction"] input[type="number"]')).toHaveValue('1')
+  await expect(page.locator('.setting-row[data-key="graph.topics.repulsion"] input[type="number"]')).toHaveValue('1')
+  await expect(page.locator('.setting-row[data-key="graph.topics.iterations"] input[type="number"]')).toHaveValue('300')
+
   // 1. Regler ändert Wert -> nach 500 ms geht PATCH mit set und version raus.
   const gravityRow = page.locator('.setting-row[data-key="graph.physics.gravity"]')
   const gravityNum = gravityRow.locator('input[type="number"]')
@@ -593,3 +641,71 @@ test('android embed shows only the appearance settings under /settings', async (
   await gravityNum.fill('0.3')
   await expect.poll(() => mock.patches.length, { timeout: 3000 }).toBe(1)
 })
+
+const MOCK_MULTI_CLUSTER_GRAPH = (() => {
+  const clusters = [
+    { id: 0, size: 5, label: 'Jakob', center: true },
+    { id: 1, size: 6, label: 'Blossom', center: false },
+    { id: 2, size: 5, label: 'Rust', center: false },
+    { id: 3, size: 5, label: 'MCP', center: false },
+    { id: 4, size: 5, label: 'Musik', center: false },
+    { id: 5, size: 5, label: 'Reisen', center: false },
+  ]
+  const nodes: { id: string; kind: string; label: string; degree: number; cluster: number }[] = [
+    { id: 'root-jakob', kind: 'entity', label: 'Jakob', degree: 4, cluster: 0 },
+  ]
+  const edges: { src: string; dst: string; relation: string; weight: number }[] = []
+  for (const c of clusters) {
+    const start = c.id === 0 ? 1 : 0
+    for (let i = start; i < c.size; i++) {
+      const id = `c${c.id}-n${i}`
+      nodes.push({ id, kind: i === 0 ? 'entity' : 'note', label: `${c.label} ${i}`, degree: 2, cluster: c.id })
+      const prev = i === 0 ? null : c.id === 0 && i === 1 ? 'root-jakob' : `c${c.id}-n${i - 1}`
+      if (prev) edges.push({ src: prev, dst: id, relation: 'similar', weight: 0.9 })
+    }
+  }
+  // Stark verbundene Projekt-Themen (Blossom <-> Rust <-> MCP), plus Verbindung zu Jakob.
+  for (let i = 0; i < 4; i++) {
+    edges.push({ src: `c1-n${i}`, dst: `c2-n${i}`, relation: 'links_to', weight: 1.0 })
+    edges.push({ src: `c1-n${i}`, dst: `c3-n${i}`, relation: 'mentions', weight: 1.0 })
+  }
+  edges.push({ src: 'c2-n0', dst: 'c3-n0', relation: 'links_to', weight: 0.9 })
+  edges.push({ src: 'root-jakob', dst: 'c1-n0', relation: 'mentions', weight: 1.0 })
+  return { nodes, edges, truncated: false, clusters, root: 'root-jakob' }
+})()
+
+for (const vp of [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'mobile', width: 390, height: 800 },
+]) {
+  test(`cloud layout connections vs ring (${vp.name} ${vp.width}x${vp.height})`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text())
+    })
+
+    await page.setViewportSize({ width: vp.width, height: vp.height })
+    const mock = createSettingsMock()
+    await mock.install(page)
+    await page.route('**/api/v1/graph**', (route) => route.fulfill({ json: MOCK_MULTI_CLUSTER_GRAPH }))
+
+    await page.goto('/graph')
+    await waitForGraphSettled(page)
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/cloud-connections-${vp.width}x${vp.height}.png` })
+    }
+
+    mock.setValues((v) => {
+      v.graph.topics.layout = 'ring'
+    })
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await page.waitForTimeout(1000)
+    await waitForGraphSettled(page)
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/cloud-ring-${vp.width}x${vp.height}.png` })
+    }
+
+    expect(errors).toEqual([])
+  })
+}

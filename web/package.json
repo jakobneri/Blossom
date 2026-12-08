@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
+    "test": "rolldown src/graph/cloudLayout.ts --platform node --format esm --file node_modules/.tmp/cloudLayout.mjs --external d3-force-3d && node --test tests/cloud-layout.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

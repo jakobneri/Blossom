@@ -235,6 +235,8 @@ export type ShapeOption =
   | 'cylinder'
   | 'torus'
 
+export type TopicLayoutOption = 'connections' | 'ring'
+
 export interface SettingsValues {
   graph: {
     physics: {
@@ -257,7 +259,11 @@ export interface SettingsValues {
       large_graph_nodes: number
     }
     topics: {
+      layout: TopicLayoutOption
       spacing: number
+      attraction: number
+      repulsion: number
+      iterations: number
       cloud_size_base: number
       cloud_size_per_node: number
       stretch_x: number
