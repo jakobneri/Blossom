@@ -35,3 +35,6 @@ models/
 .vscode/
 .DS_Store
 *.swp
+
+# Graphify-Ausgabe (deploy/code/push-graph.sh)
+graphify-out/
