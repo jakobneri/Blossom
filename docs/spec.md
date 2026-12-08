@@ -1,6 +1,6 @@
 # Blossom – Spec v1.0
 
-Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002) · v1.2: M4.5 Statistik + Embedding-Funktionen (ADR 0005) · v1.3: Einstellungs-Datei für Darstellung und Verhalten (ADR 0012)
+Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002) · v1.2: M4.5 Statistik + Embedding-Funktionen (ADR 0005) · v1.3: Einstellungs-Datei für Darstellung und Verhalten (ADR 0012) · v1.4: Gültigkeit, Ablösung und verwandte Fakten (ADR 0013)
 
 ## 1. Vision
 
@@ -139,7 +139,7 @@ Alle Tabellen tragen `owner_id` (Multi-User-Vorbereitung). IDs sind UUIDv7 (Andr
 | `user_settings` | owner_id, body (TOML, nur vom Standard abweichende Werte), version, updated_at (ADR 0012) |
 | `code_edge` | graph_id, owner_id, src_key, dst_key, relation, confidence (`EXTRACTED`/`INFERRED`/`AMBIGUOUS`) |
 
-**Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Beide teilen Suche, Entitäten und Kanten. Code-Graphen (`code_graph`, `code_node`, `code_edge`, ADR 0010) bilden einen eigenen Speicher-Namespace hinter genau einer `code`-Node im Hauptgraph; ihre Symbole erscheinen nicht in Suche, `recall` oder Embeddings.
+**Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Ein Wissenseintrag gilt als gültig genau dann, wenn `deleted_at IS NULL AND (valid_from IS NULL OR valid_from <= now) AND (valid_to IS NULL OR valid_to > now)` (ADR 0013). Beide teilen Suche, Entitäten und Kanten. Code-Graphen (`code_graph`, `code_node`, `code_edge`, ADR 0010) bilden einen eigenen Speicher-Namespace hinter genau einer `code`-Node im Hauptgraph; ihre Symbole erscheinen nicht in Suche, `recall` oder Embeddings.
 
 **Ordner** sind virtuell über `path`.
 
@@ -152,13 +152,14 @@ Nodes: Notizen, Knowledge-Einträge, Entitäten, Tags (optional einblendbar), Co
 | `links_to` | `[[Wikilinks]]` und Markdown-Links, deterministisch geparst |
 | `mentions` | Entitäten, die der Agent beim Schreiben übergibt |
 | `relation:*` | Relationen zwischen Entitäten vom Agent (z. B. `works_on`) |
+| `supersedes` | Nachfolger-Kante (`knowledge` → abgelöstes `knowledge`) mit `origin=agent`/`user` (ADR 0013) |
 | `about` | Code-Graph (`code`) → Projekt-Entität beim Import (mit `origin=user`, ADR 0010) |
 | `similar` | System: Top-k (k=5) nächste Nachbarn über Embeddings, Schwelle 0,75, beim Schreiben aktualisiert |
 | `tagged` | Tags |
 
 **Entity-Resolution ohne LLM:** normalisierter Name + Aliase exakt, sonst Embedding-Ähnlichkeit des Namens > 0,9 → Merge-Vorschlag in der Webapp, kein Auto-Merge.
 
-**Abgeleitete Kanten-Konfidenz und Graph-Analyse (ADR 0009):** Kanten tragen keine eigene Konfidenz-Spalte, sondern werden bei der Abfrage deterministisch eingeordnet: `similar` → `semantic`, `links_to`/`tagged` oder `origin == system` (außer `similar`) → `extracted`, `mentions`/`relation:*` von `agent`, `user` oder `llm` → `stated`. Auf dem im Speicher geladenen Graph (inkl. Louvain-Themenclustern aus ADR 0006) arbeiten zustandslose Analyse-Abfragen mit `owner_id`- und Scope-Prüfung: `shortest_path` (Dijkstra mit Hub-Penalty und Weakest-Link-Konfidenz), `explain_node` (gruppiert nach Relation und Konfidenz), `affected` (geschichtete strukturelle Nachbarschaft ohne `similar`/`tagged` mit Hub-Dämpfung ab > 6 expliziten Kanten) sowie `graph_insights` (zentrale Knoten ohne Besitzer-Entität und Tags, plus Cross-Topic-Brücken zwischen Clustern).
+**Abgeleitete Kanten-Konfidenz und Graph-Analyse (ADR 0009):** Kanten tragen keine eigene Konfidenz-Spalte, sondern werden bei der Abfrage deterministisch eingeordnet: `similar` → `semantic`, `links_to`/`tagged` oder `origin == system` (außer `similar`) → `extracted`, `mentions`/`supersedes`/`relation:*` von `agent`, `user` oder `llm` → `stated`. Auf dem im Speicher geladenen Graph (inkl. Louvain-Themenclustern aus ADR 0006) arbeiten zustandslose Analyse-Abfragen mit `owner_id`- und Scope-Prüfung: `shortest_path` (Dijkstra mit Hub-Penalty und Weakest-Link-Konfidenz), `explain_node` (gruppiert nach Relation und Konfidenz), `affected` (geschichtete strukturelle Nachbarschaft ohne `similar`/`tagged` mit Hub-Dämpfung ab > 6 expliziten Kanten) sowie `graph_insights` (zentrale Knoten ohne Besitzer-Entität und Tags, plus Cross-Topic-Brücken zwischen Clustern). Abgelaufene Wissenseinträge bleiben im Graph mit `expired: true` sichtbar (ADR 0013).
 
 **Code-Graphen im Hauptgraph und als Teilansicht (ADR 0010):** Im Hauptgraph (`GET /api/v1/graph`, Standard-`layers` `notes,knowledge,entities,code`) erscheint je nicht gelöschtem `code_graph` genau eine `code`-Node (`label` = Name, `detail` = „N Symbole“). Sie geht nicht in Louvain ein, sondern übernimmt das Thema ihres direkten `about`-Nachbarn. Ihre Symbole und Kanten bleiben vom Hauptgraph isoliert und werden erst über `GET /api/v1/code-graphs/{id}/graph?limit=5000` geladen (Kürzung auf die Knoten mit höchstem Grad samt Flag `truncated`; Kantengewichte `EXTRACTED` = 1,0, `INFERRED` = 0,7, `AMBIGUOUS` = 0,4; Cluster aus Graphifys Communities, benannt nach häufigstem Ordner bzw. Datei oder `Bereich N`).
 
@@ -168,17 +169,17 @@ Endpoint `https://<domain>/mcp`, Transport Streamable HTTP, Auth OAuth 2.1. Tool
 
 | Tool | Zweck |
 |---|---|
-| `search(query, scope?: notes/knowledge/all, path?, tags?, limit?)` | Hybride Suche mit Snippets und IDs |
+| `search(query, scope?: notes/knowledge/all, path?, tags?, include_expired?, limit?)` | Hybride Suche mit Snippets und IDs; ohne `include_expired` nur gültiges Agent-Wissen (ADR 0013) |
 | `get_note(id or path)` | Notiz lesen |
 | `create_note(path?, title, body, tags?, entities?, links?)` | Ohne `path` → `Inbox/` |
 | `update_note(id, patch)` | Inhalt, Pfad, Tags, Entitäten ändern (mit Version-Check) |
 | `move_note(id, path)` / `delete_note(id)` | Soft-Delete |
 | `list_folder(path)` | Ordnerinhalt |
-| `add_knowledge(content, kind?, entities?, confidence?, source_ref?, allow_duplicate?)` | Agent-Wissen schreiben; bei fast gleichem vorhandenem Eintrag kommt dieser mit `duplicate` zurück (ADR 0005) |
-| `update_knowledge(id, patch)` / `forget_knowledge(id)` | Pflege |
-| `get_entity(name or id)` | Entität mit Fakten, Notizen, Nachbarn |
+| `add_knowledge(content, kind?, entities?, confidence?, source_ref?, allow_duplicate?, valid_from?, valid_to?, supersedes?)` | Agent-Wissen schreiben; bei Dublette Rückgabe mit `duplicate` (ADR 0005), optional atomare Ablösung per `supersedes` und Meldung bis zu 3 verwandter gültiger Fakten in `related` samt `hint` (ADR 0013) |
+| `update_knowledge(id, patch)` / `forget_knowledge(id)` | Pflege (`valid_to` beendet einen Fakt ohne Löschen) |
+| `get_entity(name or id)` | Entität mit Fakten (inkl. `supersedes`/`superseded_by`), Notizen, Nachbarn |
 | `link(src, dst, relation)` | Kante setzen |
-| `recall(context, limit?)` | Passende Notizen und Fakten zum aktuellen Gesprächsthema, kompakt (M4.5, ADR 0005) |
+| `recall(context, limit?)` | Passende Notizen und gültige Fakten zum aktuellen Gesprächsthema, kompakt (M4.5, ADR 0005, 0013) |
 | `shortest_path(src, dst, max_depth?)` | Kürzester Pfad im Graph mit Hub-Penalty und schwächster Konfidenz (read-only, ADR 0009) |
 | `explain_node(id_or_name)` | Knoten kompakt mit Cluster, Grad und nach Relation/Konfidenz gruppierten Kanten (read-only, ADR 0009) |
 | `affected(seed, max_depth?)` | Geschichtete Nachbarschaft über strukturelle Kanten ohne `similar` mit Hub-Dämpfung (read-only, ADR 0009) |
@@ -211,12 +212,12 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET/PATCH/DELETE | `/notes/{id}` | Notiz |
 | GET | `/notes/{id}/revisions` | Versionen, Restore |
 | GET/POST | `/folders` | Baum / leeren Ordner anlegen |
-| GET/POST | `/knowledge` | Agent-Wissen; POST mit Dubletten-Schutz: 201 neu, 200 mit `duplicate` (ADR 0005) |
-| GET/PATCH/DELETE | `/knowledge/{id}` | Pflege |
-| GET | `/search` | Hybrid-Suche |
-| GET | `/graph?layers=&path=&tags=&since=&limit=` | Nodes + Edges für 3D (Standard-`layers`: `notes,knowledge,entities,code`) |
+| GET/POST | `/knowledge` | Agent-Wissen; POST mit Dubletten-Schutz (201 neu, 200 mit `duplicate`, ADR 0005), optional `supersedes` (404/409) sowie `related` + `hint` (ADR 0013) |
+| GET/PATCH/DELETE | `/knowledge/{id}` | Pflege; GET liefert `supersedes` und `superseded_by` (ID + Vorschau) |
+| GET | `/search` | Hybrid-Suche (`?include_expired=true` liefert auch abgelaufene Fakten mit `expired: true`) |
+| GET | `/graph?layers=&path=&tags=&since=&limit=` | Nodes + Edges für 3D (Standard-`layers`: `notes,knowledge,entities,code`; abgelaufene Fakten mit `expired: true`) |
 | GET | `/graph/node/{kind}/{id}/neighbors?depth=` | Nachladen |
-| GET/PATCH/POST | `/entities`, `/entities/{id}`, `/entities/{id}/merge` | Entitäten |
+| GET/PATCH/POST | `/entities`, `/entities/{id}`, `/entities/{id}/merge` | Entitäten (`/entities/{id}` inkl. `supersedes`/`superseded_by` an Fakten) |
 | GET | `/entities/suggestions` | Merge-Vorschläge (Embedding ≥ 0,9, sonst ähnliche Schreibweise) |
 | POST | `/import` | Upload (ZIP, MD, PDF, DOCX, JSON) → `import_job` |
 | GET | `/import/{id}` | Status |
@@ -281,7 +282,7 @@ React + TypeScript + Vite, statisch gebaut und in `blossomd` eingebettet.
 - **Editor:** CodeMirror 6 (Markdown), Autosave, `[[`-Autovervollständigung.
 - **3D-Graph:** three.js über `3d-force-graph`. Eine feste Ansicht ohne Filterleiste und ohne Legende (Notizen, Agent-Wissen, Entitäten, Code-Graphen; ADR 0007, 0010), dazu nur zwei kleine runde Knöpfe: Neu laden (oben rechts) und Ansicht zentrieren (unten rechts). Die Seite scrollt nicht. Darstellung „Nebula“: kleine, halbtransparente Formen je Typ (Notiz Kugel, Wissen Oktaeder, Entität Tetraeder, Tag Würfel, Code-Graph Dodekaeder), Größe nach Grad, Kanten als Haarlinien. Themen (Cluster per Louvain über gespreizte `similar`-Kanten und die `mentions`-Kanten zu Entitäten, Tags übernehmen das häufigste Thema ihrer Nachbarn, Code-Graphen das Thema ihres `about`-Nachbarn; das Thema des Besitzers liegt in der Mitte; ADR 0005, 0006, 0008) erscheinen als weiche Farbwolken mit eigenem Ankerpunkt im Layout, die sich nur an den Rändern überlappen; der Themenname steht als kontrastreiches Pill-Label in der Wolke. Verlinkte Themen verbindet ein Gasfaden. Antippen zoomt sanft auf den Knoten und hebt zusammenhängende Knoten hervor (höchstens zwei Schritte: direkt alle expliziten Nachbarn und die bis zu zwei stärksten `similar`-Nachbarn im selben Thema; weiter nur über `links_to` und spezifische Entitäten mit höchstens 6 Kanten, nicht über Hubs oder schwache `similar`-Ketten), die Verbindungen leuchten weiß, der Rest wird gedimmt; bei `code`-Knoten bietet die Detailkarte „Code-Graph öffnen“ (`/code/{id}`). Layout im Web Worker. Ziel 5.000 Nodes flüssig, darüber Level-of-Detail und Cluster.
 - **Code-Graph (`/code` und `/code/{id}`):** Eigene Navigationsseite `/code` mit Liste aller Code-Graphen samt globaler Symbolsuche. `/code/{id}` (optional `?symbol=<key>`) ist die eigene 3D-Nebula-Ansicht (gemeinsame `Scene`-Komponente, auch im Android-Einbettungsmodus unter `/code/{id}`, ohne Filterleiste). Formen nach Symbolart (`file` Würfel, `class`/`struct` Oktaeder, `function`/`method` Kugel, `docs`/`other` Tetraeder), Themen-Wolken aus Graphifys Communities, Suchleiste für Symbole (lokal + Server-Fallback bei gekürztem Graph mit Fokus-Nachladung), Detailkarte zeigt `source_file:source_location` sowie Kanten-Konfidenz (`EXTRACTED`/`INFERRED`/`AMBIGUOUS`); dazu Zurück-Knopf sowie Neu laden und Ansicht zentrieren (ADR 0010, 0011).
-- **Agent-Wissen:** Liste + Bearbeiten/Löschen, filterbar nach Agent.
+- **Agent-Wissen:** Liste + Bearbeiten/Löschen, filterbar nach Agent; abgelaufene Fakten erscheinen im 3D-Graph gedimmt (`expired: true`) und lassen sich in der Pflegeansicht (`/maintenance`) prüfen und bereinigen (ADR 0013).
 - **Statistik:** Antwortzeiten je Endpoint und MCP-Tool, Suchen (Texte, Länge, Treffer, Anteil ohne Treffer, Beitrag der Vektoren), Embedding-Nutzung, Nutzung je Client, Wachstum; Zeiträume 24 h, 7 und 30 Tage (ADR 0005).
 - **Einstellungen:** verbundene Clients, Tokens widerrufen, Audit-Log, Import, Export, LLM-Modul und Budget.
 - **Anpassbarkeit (ADR 0012):** Alle Darstellungs- und Verhaltenswerte (Graph-Physik wie Schwerkraft, Elastizität, Abstoßung, Dämpfung; Themen-Anordnung; Knoten, Formen, Kanten, Wolken, Labels, Farben, Bedienung; Oberflächenfarben und Schriften; Editor) kommen aus der Einstellungs-Datei des Users (TOML, nur abweichende Werte, `/settings`). Die Einstellungsseite baut sich aus `/settings/schema` (Regler, Farbwähler, Auswahl je Sektion), zeigt Änderungen sofort als Vorschau, speichert entprellt per `PATCH` und zeigt die Datei auch als Rohtext (bearbeiten, herunterladen, zurücksetzen). Agenten ändern dieselbe Datei per MCP. Andere Tabs übernehmen neue Werte bei `focus`, kein Polling.

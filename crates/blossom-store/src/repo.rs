@@ -977,6 +977,69 @@ impl Repo<'_> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Gültige Wissenseinträge, die mindestens eine der angegebenen Entitäten erwähnen,
+    /// samt Namen der gemeinsamen Entitäten.
+    pub fn valid_knowledge_by_entities(
+        &self,
+        owner: Id,
+        entity_ids: &[Id],
+        exclude: &[Id],
+        now: Timestamp,
+    ) -> Result<Vec<(Knowledge, Vec<String>)>> {
+        if entity_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let placeholders: Vec<String> =
+            (3..3 + entity_ids.len()).map(|i| format!("?{i}")).collect();
+        let sql = format!(
+            "SELECT k.id, k.content, k.kind, k.scope, k.confidence, k.source_ref, k.created_by,
+                    k.created_at, k.updated_at, k.valid_from, k.valid_to, k.deleted_at, k.version,
+                    ent.name
+             FROM edge e
+             JOIN entity ent ON ent.id = e.dst_id AND ent.owner_id = ?1 AND ent.deleted_at IS NULL
+             JOIN knowledge k ON k.id = e.src_id AND k.owner_id = ?1
+             WHERE e.owner_id = ?1
+               AND e.src_kind = 'knowledge'
+               AND e.dst_kind = 'entity'
+               AND e.relation = 'mentions'
+               AND e.dst_id IN ({})
+               AND k.deleted_at IS NULL
+               AND (k.valid_from IS NULL OR k.valid_from <= ?2)
+               AND (k.valid_to IS NULL OR k.valid_to > ?2)
+             ORDER BY k.updated_at DESC, k.id DESC",
+            placeholders.join(", ")
+        );
+        let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::with_capacity(2 + entity_ids.len());
+        args.push(Box::new(owner.as_bytes().to_vec()));
+        args.push(Box::new(now));
+        for id in entity_ids {
+            args.push(Box::new(id.as_bytes().to_vec()));
+        }
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| {
+            let k = knowledge_from_row(r)?;
+            let ent_name: String = r.get(13)?;
+            Ok((k, ent_name))
+        })?;
+        let mut index: std::collections::HashMap<Id, usize> = std::collections::HashMap::new();
+        let mut out: Vec<(Knowledge, Vec<String>)> = Vec::new();
+        for row in rows {
+            let (k, ent_name) = row?;
+            if exclude.contains(&k.id) {
+                continue;
+            }
+            if let Some(&pos) = index.get(&k.id) {
+                if !out[pos].1.contains(&ent_name) {
+                    out[pos].1.push(ent_name);
+                }
+            } else {
+                index.insert(k.id, out.len());
+                out.push((k, vec![ent_name]));
+            }
+        }
+        Ok(out)
+    }
+
     // ---- revision / audit ---------------------------------------------------
 
     #[allow(clippy::too_many_arguments)]

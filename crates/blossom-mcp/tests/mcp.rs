@@ -628,3 +628,110 @@ async fn mcp_settings() {
     let (err, _) = t.call(&t.reader, "get_settings", json!({})).await;
     assert!(err);
 }
+
+#[tokio::test]
+async fn mcp_validity_supersedes_and_related() {
+    let t = setup();
+
+    // Tool-Beschreibungen prüfen: supersedes mit Beispiel und valid_to ohne Löschen.
+    let (_, list) = t
+        .rpc(
+            Some(&t.token),
+            "localhost",
+            json!({"jsonrpc": "2.0", "id": 20, "method": "tools/list", "params": {}}),
+        )
+        .await;
+    let tools = list["result"]["tools"].as_array().unwrap();
+    let add_desc = tools.iter().find(|x| x["name"] == "add_knowledge").unwrap()["description"]
+        .as_str()
+        .unwrap();
+    assert!(add_desc.contains("supersedes"), "{add_desc}");
+    let upd_desc = tools
+        .iter()
+        .find(|x| x["name"] == "update_knowledge")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap();
+    assert!(upd_desc.contains("valid_to"), "{upd_desc}");
+
+    let (err, old) = t
+        .call(
+            &t.token,
+            "add_knowledge",
+            json!({
+                "content": "Blossom nutzt Port 8080 im Heimnetz.",
+                "entities": [{"name": "Blossom"}]
+            }),
+        )
+        .await;
+    assert!(!err, "{old}");
+    let old_id = old["id"].as_str().unwrap().to_owned();
+
+    // Verwandter Fakt liefert related + hint.
+    let (err, rel) = t
+        .call(
+            &t.token,
+            "add_knowledge",
+            json!({
+                "content": "Blossom nutzt Port 9090 im Heimnetz.",
+                "entities": [{"name": "Blossom"}]
+            }),
+        )
+        .await;
+    assert!(!err, "{rel}");
+    assert_eq!(rel["related"][0]["id"], old_id);
+    assert!(rel["hint"].as_str().unwrap().contains("supersedes"));
+
+    // Ablösung per supersedes.
+    let (err, sup) = t
+        .call(
+            &t.token,
+            "add_knowledge",
+            json!({
+                "content": "Blossom läuft jetzt auf Port 8161.",
+                "entities": [{"name": "Blossom"}],
+                "supersedes": old_id
+            }),
+        )
+        .await;
+    assert!(!err, "{sup}");
+
+    // search ohne include_expired findet 8080 nicht, mit include_expired: true schon.
+    let (_, hits) = t.call(&t.token, "search", json!({"query": "8080"})).await;
+    assert!(hits.as_array().unwrap().is_empty());
+
+    let (_, hits_all) = t
+        .call(
+            &t.token,
+            "search",
+            json!({"query": "8080", "include_expired": true}),
+        )
+        .await;
+    assert_eq!(hits_all[0]["id"], old_id);
+    assert_eq!(hits_all[0]["expired"], true);
+
+    // update_knowledge kann valid_to setzen, um einen Fakt zeitlich zu beenden.
+    let past = blossom_service::domain::now() - 1000;
+    let (err, ended) = t
+        .call(
+            &t.token,
+            "update_knowledge",
+            json!({"id": rel["id"], "valid_to": past}),
+        )
+        .await;
+    assert!(!err, "{ended}");
+    assert_eq!(ended["valid_to"], past);
+
+    // recall liefert nur noch den gültigen Fakt.
+    let (err, recalled) = t
+        .call(
+            &t.token,
+            "recall",
+            json!({"context": "Welchen Port nutzt Blossom im Heimnetz?"}),
+        )
+        .await;
+    assert!(!err, "{recalled}");
+    let recalled = recalled.as_array().unwrap();
+    assert_eq!(recalled.len(), 1);
+    assert_eq!(recalled[0]["id"], sup["id"]);
+}

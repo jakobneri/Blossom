@@ -158,6 +158,7 @@ Pfade und Fundstellen. Vor dem Anlegen neuer Einträge nutzen.",
             path: p.path,
             tags: p.tags.unwrap_or_default(),
             limit: p.limit,
+            include_expired: p.include_expired.unwrap_or(false),
         };
         self.run(&parts, move |svc, a| svc.search(a, &q)).await
     }
@@ -283,29 +284,38 @@ erwähnte Entitäten und Links zu verwandten Notizen mitgeben."
     #[tool(
         description = "Agent-Wissen speichern: ein eigenständig verständlicher Fakt, eine \
 Vorliebe, Referenz oder Zusammenfassung. Betroffene Entitäten mitgeben. Gibt es schon \
-einen fast gleichen Eintrag, wird nichts angelegt und dieser mit `duplicate` zurückgegeben."
+einen fast gleichen Eintrag, wird nichts angelegt und dieser mit `duplicate` zurückgegeben. \
+Ersetzt der neue Fakt einen veralteten Eintrag, dessen ID in `supersedes` angeben \
+(z. B. `supersedes: \"019...\"`), damit der alte Fakt in derselben Transaktion beendet wird."
     )]
     async fn add_knowledge(
         &self,
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::AddKnowledge>,
     ) -> Result<CallToolResult, ErrorData> {
-        let input = NewKnowledge {
-            content: p.content,
-            kind: p.kind.map(Into::into).unwrap_or_default(),
-            scope: p.scope,
-            confidence: p.confidence,
-            source_ref: p.source_ref,
-            entities: params::entities(p.entities).unwrap_or_default(),
-            allow_duplicate: p.allow_duplicate.unwrap_or(false),
-            ..NewKnowledge::default()
-        };
-        self.run(&parts, move |svc, a| svc.add_knowledge(a, input))
-            .await
+        self.run(&parts, move |svc, a| {
+            let supersedes = p.supersedes.as_deref().map(parse_id).transpose()?;
+            let input = NewKnowledge {
+                content: p.content,
+                kind: p.kind.map(Into::into).unwrap_or_default(),
+                scope: p.scope,
+                confidence: p.confidence,
+                source_ref: p.source_ref,
+                valid_from: p.valid_from,
+                valid_to: p.valid_to,
+                entities: params::entities(p.entities).unwrap_or_default(),
+                allow_duplicate: p.allow_duplicate.unwrap_or(false),
+                supersedes,
+                ..NewKnowledge::default()
+            };
+            svc.add_knowledge(a, input)
+        })
+        .await
     }
 
     #[tool(
-        description = "Agent-Wissen korrigieren oder ergänzen. Nur übergebene Felder ändern sich."
+        description = "Agent-Wissen korrigieren oder ergänzen. Nur übergebene Felder ändern sich; \
+mit `valid_to` (Unix-ms) endet ein Fakt zeitlich, ohne ihn zu löschen."
     )]
     async fn update_knowledge(
         &self,
@@ -321,8 +331,9 @@ einen fast gleichen Eintrag, wird nichts angelegt und dieser mit `duplicate` zur
                 scope: trim_opt(p.scope),
                 confidence: p.confidence.map(Some),
                 source_ref: trim_opt(p.source_ref),
+                valid_from: p.valid_from.map(Some),
+                valid_to: p.valid_to.map(Some),
                 entities: params::entities(p.entities),
-                ..KnowledgePatch::default()
             };
             svc.update_knowledge(a, id, patch)
         })
@@ -594,7 +605,7 @@ impl ServerHandler for Blossom {
                         }
                         Some(text)
                     }
-                    "knowledge" => Some(svc.get_knowledge(&actor, id)?.content),
+                    "knowledge" => Some(svc.get_knowledge(&actor, id)?.knowledge.content),
                     "entity" => Some(
                         serde_json::to_string(&svc.get_entity(&actor, &id.to_string())?)
                             .map_err(blossom_service::Error::internal_task)?,

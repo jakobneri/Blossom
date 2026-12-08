@@ -81,6 +81,7 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
                     k: config.embed.similar_k,
                     threshold: config.embed.similar_threshold,
                     duplicate_threshold: config.embed.duplicate_threshold,
+                    related_threshold: config.embed.related_threshold,
                 },
             )
             .with_change_hook({

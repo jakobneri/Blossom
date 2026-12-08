@@ -25,6 +25,7 @@ fn setup() -> (Service, Actor, Arc<AtomicU32>) {
                 k: 5,
                 threshold: 0.5,
                 duplicate_threshold: 0.8,
+                related_threshold: 0.6,
             },
         )
         .with_change_hook(move || {

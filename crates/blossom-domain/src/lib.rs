@@ -19,13 +19,14 @@ pub use code_graph::{
 };
 pub use entity::{
     DEFAULT_ENTITY_TYPE, Edge, EdgeOrigin, Entity, EntityRef, MAX_ENTITIES, NodeKind, REL_ABOUT,
-    REL_LINKS_TO, REL_MENTIONS, REL_SIMILAR, normalize_entity_name, normalize_entity_type,
-    validate_entity_name, validate_relation,
+    REL_LINKS_TO, REL_MENTIONS, REL_SIMILAR, REL_SUPERSEDES, normalize_entity_name,
+    normalize_entity_type, validate_entity_name, validate_relation,
 };
 pub use error::ValidationError;
 pub use id::Id;
 pub use knowledge::{
-    AddedKnowledge, Duplicate, Knowledge, KnowledgeKind, KnowledgePatch, NewKnowledge,
+    AddedKnowledge, Duplicate, Knowledge, KnowledgeDetail, KnowledgeKind, KnowledgePatch,
+    KnowledgeRef, NewKnowledge, RelatedKnowledge,
 };
 pub use note::{
     NewNote, Note, NotePatch, NoteSummary, Source, normalize_tags, validate_body, validate_title,

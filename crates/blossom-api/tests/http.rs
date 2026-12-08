@@ -839,3 +839,124 @@ async fn settings_file_roundtrip() {
     let (_, audit) = app.admin(Method::GET, "/api/v1/audit", None).await;
     assert_eq!(audit[0]["action"], "settings.update");
 }
+
+#[tokio::test]
+async fn knowledge_validity_supersedes_and_related_http() {
+    let a = app();
+    let now_ms = blossom_service::domain::now();
+
+    let (s, old) = a
+        .admin(
+            Method::POST,
+            "/api/v1/knowledge",
+            Some(json!({
+                "content": "Blossom nutzt Port 8081 im Heimnetz.",
+                "entities": [{"name": "Blossom"}]
+            })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let old_id = old["id"].as_str().unwrap().to_owned();
+
+    // Verwandter Fakt ohne Dublette -> related + hint in 201-Antwort.
+    let (s, rel_res) = a
+        .admin(
+            Method::POST,
+            "/api/v1/knowledge",
+            Some(json!({
+                "content": "Blossom nutzt Port 9090 im Heimnetz.",
+                "entities": [{"name": "Blossom"}]
+            })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(rel_res["related"][0]["id"], old_id);
+    assert!(rel_res["hint"].as_str().unwrap().contains("supersedes"));
+
+    // Ablösen mit supersedes -> alter Eintrag abgelaufen, neuer trägt supersedes.
+    let (s, new_res) = a
+        .admin(
+            Method::POST,
+            "/api/v1/knowledge",
+            Some(json!({
+                "content": "Blossom läuft jetzt auf Port 8161.",
+                "entities": [{"name": "Blossom"}],
+                "supersedes": old_id
+            })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let new_id = new_res["id"].as_str().unwrap().to_owned();
+
+    // GET /knowledge/{id} und GET /entities/{id} enthalten supersedes/superseded_by.
+    let (s, old_got) = a
+        .admin(Method::GET, &format!("/api/v1/knowledge/{old_id}"), None)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(old_got["superseded_by"]["id"], new_id);
+
+    let (s, new_got) = a
+        .admin(Method::GET, &format!("/api/v1/knowledge/{new_id}"), None)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(new_got["supersedes"]["id"], old_id);
+
+    let (s, ent_got) = a.admin(Method::GET, "/api/v1/entities/Blossom", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let ent_old = ent_got["knowledge"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["id"] == old_id)
+        .unwrap();
+    assert_eq!(ent_old["superseded_by"]["id"], new_id);
+
+    // Abgelaufenen Eintrag erneut ablösen -> 409 Conflict.
+    let (s, _) = a
+        .admin(
+            Method::POST,
+            "/api/v1/knowledge",
+            Some(json!({"content": "Nochmal", "supersedes": old_id})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // Unbekannte ID -> 404.
+    let (s, _) = a
+        .admin(
+            Method::POST,
+            "/api/v1/knowledge",
+            Some(json!({"content": "Fehlt", "supersedes": blossom_service::domain::Id::new()})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // /search ohne vs. mit include_expired=true.
+    let (s, hits) = a.admin(Method::GET, "/api/v1/search?q=8081", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(hits.as_array().unwrap().is_empty());
+
+    let (s, hits_all) = a
+        .admin(
+            Method::GET,
+            "/api/v1/search?q=8081&include_expired=true",
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(hits_all[0]["id"], old_id);
+    assert_eq!(hits_all[0]["expired"], true);
+
+    // /graph zeigt abgelaufenen Eintrag mit expired: true.
+    let (s, graph) = a.admin(Method::GET, "/api/v1/graph", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let node_old = graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == old_id)
+        .unwrap();
+    assert_eq!(node_old["expired"], true);
+
+    let _ = now_ms;
+}

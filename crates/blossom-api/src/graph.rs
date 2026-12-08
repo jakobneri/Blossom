@@ -26,6 +26,9 @@ pub struct SearchParams {
     /// Kommagetrennt, alle müssen passen; nur Notizen
     pub tags: Option<String>,
     pub limit: Option<u32>,
+    /// Auch abgelaufenes Agent-Wissen zurückgeben (Standard: false)
+    #[serde(default)]
+    pub include_expired: bool,
 }
 
 /// Volltextsuche über Notizen und Agent-Wissen (hybrid mit Embeddings ab M3).
@@ -45,6 +48,7 @@ pub async fn search(
             .map(|t| t.split(',').map(str::to_owned).collect())
             .unwrap_or_default(),
         limit: p.limit,
+        include_expired: p.include_expired,
     };
     Ok(Json(blocking(&s, move |svc| svc.search(&a, &q)).await?))
 }

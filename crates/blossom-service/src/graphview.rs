@@ -50,6 +50,9 @@ pub struct GraphNode {
     /// übrige Knoten über das häufigste Thema ihrer Nachbarn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cluster: Option<u32>,
+    /// `true`, wenn der Wissenseintrag abgelaufen ist (`valid_to <= now`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expired: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -98,6 +101,7 @@ fn node(r: GraphNodeRow) -> GraphNode {
         updated_at: Some(r.updated_at),
         degree: 0,
         cluster: None,
+        expired: r.expired.then_some(true),
     }
 }
 
@@ -523,7 +527,7 @@ pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Resu
     }
     if knowledge_ok {
         nodes.extend(
-            repo.graph_knowledge(actor.owner_id, q.since, MAX_NODES)?
+            repo.graph_knowledge(actor.owner_id, q.since, now(), MAX_NODES)?
                 .into_iter()
                 .filter(|r| keep(&r.id))
                 .map(node),
@@ -550,6 +554,7 @@ pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Resu
                     updated_at: None,
                     degree: 0,
                     cluster: None,
+                    expired: None,
                 });
             }
         }
@@ -710,6 +715,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
     if !scope_ok {
         return Ok(None);
     }
+    let ts = now();
     Ok(match kind {
         NodeKind::Note => repo
             .get_note(actor.owner_id, id)?
@@ -722,6 +728,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
                 updated_at: Some(n.updated_at),
                 degree: 0,
                 cluster: None,
+                expired: None,
             }),
         NodeKind::Knowledge => repo
             .get_knowledge(actor.owner_id, id)?
@@ -734,6 +741,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
                 updated_at: Some(k.updated_at),
                 degree: 0,
                 cluster: None,
+                expired: k.is_expired_at(ts).then_some(true),
             }),
         NodeKind::Entity => repo.get_entity(actor.owner_id, id)?.map(|e| GraphNode {
             id,
@@ -743,6 +751,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
             updated_at: Some(e.updated_at),
             degree: 0,
             cluster: None,
+            expired: None,
         }),
         NodeKind::Code => repo.get_code_graph(actor.owner_id, id)?.map(|g| GraphNode {
             id,
@@ -752,6 +761,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
             updated_at: Some(g.updated_at),
             degree: 0,
             cluster: None,
+            expired: None,
         }),
         NodeKind::Tag => None,
     })
@@ -781,6 +791,7 @@ mod tests {
             updated_at: None,
             degree: 0,
             cluster: None,
+            expired: None,
         }
     }
 

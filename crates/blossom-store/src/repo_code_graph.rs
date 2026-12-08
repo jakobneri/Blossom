@@ -230,6 +230,7 @@ impl Repo<'_> {
                     label: r.get(1)?,
                     detail: format!("{count} Symbole"),
                     updated_at: r.get(3)?,
+                    expired: false,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;

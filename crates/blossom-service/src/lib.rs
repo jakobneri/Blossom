@@ -26,6 +26,7 @@ mod users;
 
 pub use audit::AuditEntry;
 pub use blossom_domain as domain;
+pub use blossom_domain::{KnowledgeDetail, KnowledgeRef, RelatedKnowledge};
 pub use blossom_embed as embed;
 pub use blossom_store::{Store, StoreError};
 pub use code_graphs::{
@@ -95,6 +96,7 @@ pub struct SimilarSettings {
     pub k: usize,
     pub threshold: f64,
     pub duplicate_threshold: f64,
+    pub related_threshold: f64,
 }
 
 impl Default for SimilarSettings {
@@ -103,6 +105,7 @@ impl Default for SimilarSettings {
             k: 5,
             threshold: 0.75,
             duplicate_threshold: 0.95,
+            related_threshold: 0.8,
         }
     }
 }

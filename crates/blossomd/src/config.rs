@@ -97,6 +97,8 @@ pub struct Embed {
     /// Dubletten-Schutz für Agent-Wissen: ab dieser Ähnlichkeit gilt ein Eintrag als
     /// schon vorhanden (ADR 0005).
     pub duplicate_threshold: f64,
+    /// Verwandte Fakten bei `add_knowledge`: ab dieser Ähnlichkeit melden (ADR 0013).
+    pub related_threshold: f64,
 }
 
 impl Default for Embed {
@@ -111,6 +113,7 @@ impl Default for Embed {
             similar_k: 5,
             similar_threshold: 0.75,
             duplicate_threshold: 0.95,
+            related_threshold: 0.8,
         }
     }
 }
