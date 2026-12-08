@@ -180,3 +180,84 @@ fn snapshot_is_a_valid_database() {
     let copy = Store::open(&dest).unwrap();
     assert_eq!(copy.schema_version().unwrap(), SCHEMA_VERSION);
 }
+
+#[test]
+fn degree_backfill_fills_code_graphs_imported_before_0008() {
+    use blossom_domain::{CodeConfidence, CodeEdge, CodeGraph, CodeNode, Id};
+
+    let path = temp_db("degree-backfill");
+    let owner = Id::new();
+    let graph = Id::new();
+    let node = |key: &str| CodeNode {
+        key: key.into(),
+        label: key.into(),
+        kind: "code".into(),
+        source_file: None,
+        source_location: None,
+        community: None,
+    };
+    let edge = |src: &str, dst: &str| CodeEdge {
+        src_key: src.into(),
+        dst_key: dst.into(),
+        relation: "calls".into(),
+        confidence: CodeConfidence::Extracted,
+    };
+    {
+        let store = Store::open(&path).unwrap();
+        store
+            .write(|repo| {
+                repo.insert_user(owner, "a@example.com", "admin", 0)?;
+                repo.insert_code_graph(
+                    owner,
+                    &CodeGraph {
+                        id: graph,
+                        name: "g".into(),
+                        repo_url: None,
+                        built_at_commit: None,
+                        graphify_version: None,
+                        entity_id: None,
+                        node_count: 3,
+                        edge_count: 4,
+                        version: 1,
+                        created_at: 0,
+                        updated_at: 0,
+                        deleted_at: None,
+                    },
+                )?;
+                repo.replace_code_graph_contents(
+                    owner,
+                    graph,
+                    &[node("a"), node("b"), node("c")],
+                    // Schleife und Kante ins Leere zählen nicht.
+                    &[
+                        edge("a", "b"),
+                        edge("a", "c"),
+                        edge("a", "a"),
+                        edge("b", "x"),
+                    ],
+                )?;
+                Ok::<_, StoreError>(())
+            })
+            .unwrap();
+    }
+    // Zustand direkt nach 0008 nachstellen: Grad 0, Schema-Version 8.
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute("UPDATE code_node SET degree = 0", []).unwrap();
+        conn.pragma_update(None, "user_version", 8).unwrap();
+    }
+    Store::open(&path).unwrap();
+    let conn = Connection::open(&path).unwrap();
+    let mut stmt = conn
+        .prepare("SELECT key, degree FROM code_node ORDER BY key")
+        .unwrap();
+    let degrees: Vec<(String, i64)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(
+        degrees,
+        vec![("a".into(), 2), ("b".into(), 1), ("c".into(), 1)]
+    );
+}
