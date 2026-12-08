@@ -1,0 +1,39 @@
+# Auto-Deploy auf den eigenen Server (deploy/README.md, „Auto-Deploy“).
+# Läuft auf einem self-hosted Runner mit Label `blossom-deploy` und kostet keine
+# Actions-Minuten. Ohne registrierten Runner bleibt der Job einfach in der Warteschlange.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "web/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "deploy/update.sh"
+  workflow_dispatch:
+
+# Nie zwei Deploys gleichzeitig; ein neuer Push wartet, statt einen laufenden abzubrechen.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Ausschalten ohne Server-Zugriff: Repo-Variable AUTODEPLOY=off.
+    if: vars.AUTODEPLOY != 'off'
+    runs-on: [self-hosted, blossom-deploy]
+    timeout-minutes: 45
+    steps:
+      # Kein Checkout: update.sh baut im Deploy-Klon des Servers (BLOSSOM_REPO).
+      - name: Deploy main
+        run: |
+          repo="${BLOSSOM_REPO:-$HOME/src/Blossom}"
+          pause="${BLOSSOM_AUTODEPLOY_PAUSE:-$HOME/.blossom-autodeploy-pause}"
+          if [[ -e "$pause" ]]; then
+            echo "::notice::Auto-Deploy pausiert ($pause), übersprungen."
+            exit 0
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          "$repo/deploy/update.sh" main

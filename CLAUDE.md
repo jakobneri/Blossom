@@ -35,6 +35,7 @@ Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Qu
 - GitHub-Actions-Minuten sind knapp. **Vor jedem Merge alle betroffenen Checks lokal laufen lassen** (Befehle unten); grün lokal reicht zum Mergen, nicht auf CI warten.
 - Claude darf PRs in diesem Repo selbst mergen (Squash), sobald die lokalen Checks grün sind. Dependabot-PRs ebenso, nach lokalem Check.
 - CI läuft nur auf PRs mit passenden Pfaden (`rust.yml`, `web.yml`), nicht auf `main`. Release-Cross-Builds (`release.yml`) nur bei Tags `v*` oder manuell.
+- `deploy.yml` rollt Code-Pushes auf `main` über einen self-hosted Runner auf dem Server aus (keine Actions-Minuten). Ein Merge auf `main` geht also live, sofern der Auto-Deploy nicht pausiert ist (`deploy/README.md`).
 - Keine neuen CI-Jobs ohne Grund; bevorzugt Path-Filter, `timeout-minutes`, Caching.
 
 ## Befehle

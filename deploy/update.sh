@@ -35,6 +35,15 @@ trap 'rm -f "$BLOSSOM_UPDATE_COPY"' EXIT
 log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+# Nie zwei Deploys gleichzeitig (manuell und Auto-Deploy teilen sich den Klon).
+locked=""
+lock() {
+    [[ -n "$locked" ]] && return
+    exec 9>"${BLOSSOM_LOCK:-/tmp/blossom-update.lock}"
+    flock -w 3600 9 || die "another update.sh is still running"
+    locked=1
+}
+
 healthy() {
     local i
     for i in $(seq 1 20); do
@@ -54,6 +63,7 @@ status() {
 
 rollback() {
     local snap
+    lock
     snap="$(sudo ls -1t "$BACKUPS"/pre-*.db 2>/dev/null | head -n1 || true)"
     [[ -f "$BIN.prev" ]] || die "no previous binary at $BIN.prev"
     log "Rolling back to $("$BIN.prev" --version)${snap:+ and $snap}"
@@ -71,6 +81,7 @@ rollback() {
 
 deploy() {
     local ref="$1" new ts snap
+    lock
     log "Fetching $ref"
     git -C "$REPO" fetch --tags origin
     if git -C "$REPO" rev-parse -q --verify "refs/remotes/origin/$ref" >/dev/null; then
