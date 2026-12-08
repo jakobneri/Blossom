@@ -11,3 +11,5 @@ Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue ode
 | 0005 | [Statistik und Embedding-Funktionen (M4.5)](0005-statistik-und-embedding-funktionen.md) | angenommen |
 | 0006 | [Themen-Cluster per Louvain](0006-themen-cluster-louvain.md) | angenommen |
 | 0007 | [Android-App: Anmeldung, Statistik-Scope, schlanker Aufbau](0007-android-app.md) | angenommen |
+| 0007 | [Graph mit fester Ansicht](0007-graph-feste-ansicht.md) | angenommen |
+| 0008 | [Entitäten formen Themen, Besitzer-Thema in der Mitte](0008-themen-aus-entitaeten.md) | angenommen |

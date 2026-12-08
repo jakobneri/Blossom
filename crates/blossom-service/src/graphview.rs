@@ -76,6 +76,8 @@ pub struct GraphCluster {
     pub size: u32,
     /// Häufigste Entität der Mitglieder, sonst das zentralste Mitglied.
     pub label: String,
+    /// Thema des Besitzers (benannt nach ihm): liegt im Layout in der Mitte.
+    pub center: bool,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -142,6 +144,9 @@ const MAX_MOVE_ROUNDS: usize = 20;
 const MAX_LEVELS: usize = 10;
 /// Grundgewicht jeder `similar`-Kante nach dem Spreizen (siehe [`sharpen`]).
 const BASE_WEIGHT: f64 = 0.05;
+/// Gewicht einer `mentions`-Kante im Clustering: so stark wie die engste
+/// Ähnlichkeit, damit von Agenten oder Jakob gesetzte Entitäten ein Thema bilden.
+const MENTION_WEIGHT: f64 = 1.0;
 
 /// Spreizt die Ähnlichkeiten auf 0..1 relativ zum Graphen. Modelle wie e5 liefern
 /// für fast alle Texte 0,75 bis 0,9; ohne Spreizen sieht alles gleich ähnlich aus
@@ -241,10 +246,10 @@ fn louvain(adj: &[Vec<(usize, f64)>]) -> Vec<usize> {
     assignment
 }
 
-/// Themen-Cluster per Louvain über die (gespreizten) `similar`-Kanten. Setzt
-/// `cluster` an den Knoten und liefert die Cluster, größte zuerst. Knoten ohne
-/// `similar`-Kanten (Entitäten, Tags, Notizen ohne Embedding) bekommen danach das
-/// häufigste Thema ihrer direkten Nachbarn.
+/// Themen-Cluster per Louvain über die (gespreizten) `similar`-Kanten und die
+/// `mentions`-Kanten zu Entitäten. Setzt `cluster` an den Knoten und liefert die
+/// Cluster, größte zuerst. Übrige Knoten (Tags, Notizen ohne Embedding und ohne
+/// Entität) bekommen danach das häufigste Thema ihrer direkten Nachbarn.
 fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
     let index: HashMap<Id, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
     let similar: Vec<(usize, usize, f64)> = edges
@@ -261,6 +266,16 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
         let w = spread(w);
         adj[a].push((b, w));
         adj[b].push((a, w));
+    }
+    // Erwähnte Entitäten gehören zum Thema; wer dieselbe Entität erwähnt, rückt
+    // zusammen, auch wenn die Texte sich kaum ähneln (ADR 0008).
+    for e in edges.iter().filter(|e| e.relation == REL_MENTIONS) {
+        if let (Some(&a), Some(&b)) = (index.get(&e.src), index.get(&e.dst))
+            && a != b
+        {
+            adj[a].push((b, MENTION_WEIGHT));
+            adj[b].push((a, MENTION_WEIGHT));
+        }
     }
     let mut order: Vec<usize> = (0..nodes.len()).filter(|&i| !adj[i].is_empty()).collect();
     order.sort_by_key(|&i| nodes[i].id);
@@ -313,10 +328,21 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
                     *count.entry(ent).or_default() += 1;
                 }
             }
+            // Kleine Themen (ein, zwei Einträge) dürfen auch nach einer einzigen
+            // Erwähnung heißen; bei Gleichstand gewinnt die allgemeinere Entität.
+            let members = m
+                .iter()
+                .filter(|&&i| nodes[i].kind != NodeKind::Entity)
+                .count();
+            let need = members.clamp(1, 2);
             let entity = count
                 .into_iter()
-                .filter(|(_, c)| *c >= 2)
-                .max_by(|a, b| a.1.cmp(&b.1).then(nodes[b.0].label.cmp(&nodes[a.0].label)))
+                .filter(|(_, c)| *c >= need)
+                .max_by(|a, b| {
+                    a.1.cmp(&b.1)
+                        .then(nodes[a.0].degree.cmp(&nodes[b.0].degree))
+                        .then(nodes[b.0].label.cmp(&nodes[a.0].label))
+                })
                 .map(|(e, _)| nodes[e].label.clone());
             let label = entity.unwrap_or_else(|| {
                 let central = m
@@ -334,6 +360,7 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
                 id,
                 size: m.len() as u32,
                 label,
+                center: false,
             }
         })
         .collect();
@@ -360,6 +387,25 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
         }
     }
     clusters
+}
+
+/// Markiert das Thema, das nach dem Besitzer heißt (voller Name oder Vorname).
+fn mark_center(clusters: &mut [GraphCluster], owner: &str) {
+    let full = owner.trim().to_lowercase();
+    let first = full
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    if first.is_empty() {
+        return;
+    }
+    if let Some(c) = clusters.iter_mut().find(|c| {
+        let l = c.label.trim().to_lowercase();
+        l == full || l == first
+    }) {
+        c.center = true;
+    }
 }
 
 fn tag_edges(rows: &[(Id, Id, String)]) -> Vec<Edge> {
@@ -481,7 +527,11 @@ impl Service {
             }
             let truncated = nodes.len() > limit as usize;
             nodes.truncate(limit as usize);
-            Ok(finish(nodes, all_edges, truncated))
+            let mut graph = finish(nodes, all_edges, truncated);
+            if let Some(name) = repo.user_by_id(actor.owner_id)?.and_then(|u| u.name) {
+                mark_center(&mut graph.clusters, &name);
+            }
+            Ok(graph)
         })
     }
 
@@ -738,5 +788,52 @@ mod tests {
         assert_eq!(nodes[13].cluster, Some(a));
         assert_eq!(nodes[14].cluster, None);
         assert_eq!(clusters.iter().map(|c| c.size).sum::<u32>(), 14);
+    }
+
+    /// Ein einzelner Eintrag mit eigenen Entitäten (z. B. Star Citizen) bekommt
+    /// eine eigene Wolke, auch wenn er nur schwach einem großen Thema ähnelt.
+    #[test]
+    fn entities_form_their_own_topic() {
+        let mut nodes: Vec<GraphNode> = (0..6)
+            .map(|i| gnode(NodeKind::Note, &format!("N{i}")))
+            .collect();
+        let mut edges = Vec::new();
+        for i in 0..6 {
+            for j in (i + 1)..6 {
+                edges.push(edge(&nodes[i], &nodes[j], REL_SIMILAR, 0.9));
+            }
+        }
+        let k = gnode(NodeKind::Knowledge, "spielt Star Citizen");
+        let mut sc = gnode(NodeKind::Entity, "Star Citizen");
+        sc.degree = 3;
+        let ship = gnode(NodeKind::Entity, "Drake Corsair");
+        edges.push(edge(&k, &nodes[0], REL_SIMILAR, 0.8));
+        edges.push(edge(&k, &sc, REL_MENTIONS, 1.0));
+        edges.push(edge(&k, &ship, REL_MENTIONS, 1.0));
+        nodes.extend([k, sc, ship]);
+
+        let clusters = cluster(&mut nodes, &edges);
+        assert_eq!(clusters.len(), 2, "{clusters:?}");
+        let own = nodes[6].cluster.unwrap();
+        assert_ne!(Some(own), nodes[0].cluster);
+        assert_eq!(nodes[7].cluster, Some(own));
+        assert_eq!(nodes[8].cluster, Some(own));
+        assert_eq!(clusters[own as usize].label, "Star Citizen");
+    }
+
+    #[test]
+    fn owner_topic_is_center() {
+        let c = |id, label: &str| GraphCluster {
+            id,
+            size: 3,
+            label: label.into(),
+            center: false,
+        };
+        let mut clusters = vec![c(0, "Blossom"), c(1, "Jakob"), c(2, "Netzwerk")];
+        mark_center(&mut clusters, "Jakob Neri");
+        assert_eq!(
+            clusters.iter().map(|c| c.center).collect::<Vec<_>>(),
+            [false, true, false]
+        );
     }
 }

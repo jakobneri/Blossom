@@ -111,7 +111,7 @@ export interface Graph {
   nodes: GraphNode[]
   edges: GraphEdge[]
   truncated: boolean
-  clusters: { id: number; size: number; label: string }[]
+  clusters: { id: number; size: number; label: string; center?: boolean }[]
 }
 
 export interface Revision<T> {

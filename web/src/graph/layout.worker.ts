@@ -5,6 +5,8 @@ import { forceCenter, forceLink, forceManyBody, forceSimulation, forceX, forceY,
 export interface LayoutRequest {
   nodes: { id: string; degree: number; cluster?: number | null }[]
   links: { source: string; target: string; weight: number }[]
+  /** Thema des Besitzers: liegt in der Mitte, die übrigen Themen im Ring darum. */
+  center?: number | null
 }
 
 export interface LayoutUpdate {
@@ -18,7 +20,7 @@ type SimLink = { source: string | SimNode; target: string | SimNode; weight: num
 self.onmessage = (e: MessageEvent<LayoutRequest>) => {
   const nodes: SimNode[] = e.data.nodes.map((n) => ({ ...n }))
   const links = e.data.links.map((l) => ({ ...l }))
-  const anchor = anchors(nodes)
+  const anchor = anchors(nodes, e.data.center ?? null)
   const byId = new Map(nodes.map((n) => [n.id, n]))
   // Kanten zwischen Themen ziehen kaum, sonst kleben die Wolken aneinander.
   const cross = (l: SimLink) => {
@@ -99,23 +101,26 @@ const pull = (n: SimNode) => (n.cluster != null ? 0.06 : 0.03)
  * Ankerpunkte der Themen: auf einer Ellipse (hochkant, fürs Handy), bei vielen
  * Themen auf einer Kugel. Abstand so, dass sich die Wolken nur am Rand berühren.
  */
-function anchors(nodes: SimNode[]) {
+function anchors(nodes: SimNode[], center: number | null) {
   const size = new Map<number, number>()
   for (const n of nodes) if (n.cluster != null) size.set(n.cluster, (size.get(n.cluster) ?? 0) + 1)
-  const ids = [...size.keys()].sort((a, b) => a - b)
+  const hasCenter = center != null && size.has(center)
+  const ids = [...size.keys()].filter((id) => !hasCenter || id !== center).sort((a, b) => a - b)
   const k = ids.length
   const radius = Math.max(0, ...[...size.values()].map((s) => 15 + 10 * Math.sqrt(s)))
   const at = new Map<number, [number, number, number]>()
-  if (k === 1) at.set(ids[0], [0, 0, 0])
+  if (hasCenter) at.set(center, [0, 0, 0])
+  if (k === 1 && !hasCenter) at.set(ids[0], [0, 0, 0])
   else if (k <= 6) {
-    const ring = (radius * 0.75) / Math.sin(Math.PI / k)
+    // Mit Mitte: Ring so weit, dass er die Wolke in der Mitte freilässt.
+    const ring = Math.max((radius * 0.75) / Math.sin(Math.PI / Math.max(k, 2)), hasCenter ? radius * 1.5 : 0)
     ids.forEach((id, i) => {
       const a = Math.PI / 2 + (2 * Math.PI * i) / k
       at.set(id, [Math.cos(a) * ring * 0.8, Math.sin(a) * ring * 1.25, 0])
     })
   } else {
     // Fibonacci-Kugel: gleichmäßig verteilt; Fläche je Thema ~ (0,75 r)².
-    const sphere = radius * 0.75 * Math.sqrt(k)
+    const sphere = Math.max(radius * 0.75 * Math.sqrt(k), hasCenter ? radius * 1.5 : 0)
     const golden = Math.PI * (3 - Math.sqrt(5))
     ids.forEach((id, i) => {
       const y = 1 - (2 * (i + 0.5)) / k
