@@ -389,21 +389,32 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
     clusters
 }
 
-/// Markiert das Thema, das nach dem Besitzer heißt (voller Name oder Vorname).
-fn mark_center(clusters: &mut [GraphCluster], owner: &str) {
-    let full = owner.trim().to_lowercase();
-    let first = full
-        .split_whitespace()
-        .next()
-        .unwrap_or_default()
-        .to_owned();
-    if first.is_empty() {
-        return;
+/// Markiert das Thema, das nach dem Besitzer heißt: voller Name, Vorname oder
+/// (falls das Konto keinen Namen hat oder er nicht passt) der erste Teil der
+/// E-Mail-Adresse vor `.`, `_`, `-` oder `+`.
+fn mark_center(clusters: &mut [GraphCluster], name: Option<&str>, email: &str) {
+    let mut keys: Vec<String> = Vec::new();
+    if let Some(full) = name
+        .map(|n| n.trim().to_lowercase())
+        .filter(|n| !n.is_empty())
+    {
+        if let Some(first) = full.split_whitespace().next() {
+            keys.push(first.to_owned());
+        }
+        keys.push(full);
     }
-    if let Some(c) = clusters.iter_mut().find(|c| {
-        let l = c.label.trim().to_lowercase();
-        l == full || l == first
-    }) {
+    let local = email.split('@').next().unwrap_or_default().to_lowercase();
+    if let Some(first) = local
+        .split(['.', '_', '-', '+'])
+        .next()
+        .filter(|s| !s.is_empty())
+    {
+        keys.push(first.to_owned());
+    }
+    if let Some(c) = clusters
+        .iter_mut()
+        .find(|c| keys.contains(&c.label.trim().to_lowercase()))
+    {
         c.center = true;
     }
 }
@@ -528,8 +539,8 @@ impl Service {
             let truncated = nodes.len() > limit as usize;
             nodes.truncate(limit as usize);
             let mut graph = finish(nodes, all_edges, truncated);
-            if let Some(name) = repo.user_by_id(actor.owner_id)?.and_then(|u| u.name) {
-                mark_center(&mut graph.clusters, &name);
+            if let Some(u) = repo.user_by_id(actor.owner_id)? {
+                mark_center(&mut graph.clusters, u.name.as_deref(), &u.email);
             }
             Ok(graph)
         })
@@ -830,10 +841,14 @@ mod tests {
             center: false,
         };
         let mut clusters = vec![c(0, "Blossom"), c(1, "Jakob"), c(2, "Netzwerk")];
-        mark_center(&mut clusters, "Jakob Neri");
+        mark_center(&mut clusters, Some("Jakob Neri"), "x@example.org");
         assert_eq!(
             clusters.iter().map(|c| c.center).collect::<Vec<_>>(),
             [false, true, false]
         );
+        // Ohne Namen im Konto: E-Mail-Adresse.
+        let mut clusters = vec![c(0, "Blossom"), c(1, "Jakob")];
+        mark_center(&mut clusters, None, "jakob.n@example.org");
+        assert!(clusters[1].center && !clusters[0].center);
     }
 }
