@@ -48,6 +48,12 @@ lock() {
     locked=1
 }
 
+# Deploy-Snapshots, neueste zuerst. Das Verzeichnis gehört blossom (0750): Ein Glob
+# würde in der Shell des Deploy-Users nicht aufgelöst, daher das Verzeichnis per sudo listen.
+snapshots() {
+    sudo ls -1t "$BACKUPS" 2>/dev/null | grep -E '^pre-.*\.db$' | sed "s|^|$BACKUPS/|" || true
+}
+
 healthy() {
     local i
     for i in $(seq 1 20); do
@@ -68,7 +74,7 @@ status() {
 rollback() {
     local snap
     lock
-    snap="$(sudo ls -1t "$BACKUPS"/pre-*.db 2>/dev/null | head -n1 || true)"
+    snap="$(snapshots | head -n1 || true)"
     [[ -f "$BIN.prev" ]] || die "no previous binary at $BIN.prev"
     log "Rolling back to $("$BIN.prev" --version)${snap:+ and $snap}"
     sudo systemctl stop blossomd
@@ -137,7 +143,7 @@ deploy() {
     fi
 
     # Alte Snapshots aufräumen.
-    sudo ls -1t "$BACKUPS"/pre-*.db 2>/dev/null | tail -n +"$((KEEP + 1))" | xargs -r sudo rm -f
+    snapshots | tail -n +"$((KEEP + 1))" | xargs -r sudo -n rm -f
     log "Deployed $ref"
     status
 }
