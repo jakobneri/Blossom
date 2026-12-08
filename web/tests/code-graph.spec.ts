@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
+const NOW = Date.now()
+
 const MOCK_SESSION = {
   user_id: '01950000-0000-7000-8000-000000000001',
   email: 'jakob@example.com',
@@ -40,7 +42,7 @@ const MOCK_MAIN_GRAPH = {
       kind: 'code',
       label: 'Blossom',
       detail: '6 Symbole',
-      updated_at: 1_700_000_000_000,
+      updated_at: NOW - 5 * 60_000,
       degree: 1,
       cluster: 0,
     },
@@ -65,8 +67,8 @@ const MOCK_CODE_GRAPH = {
     node_count: 6,
     edge_count: 6,
     version: 1,
-    created_at: 1_700_000_000_000,
-    updated_at: 1_700_000_000_000,
+    created_at: NOW - 3600_000,
+    updated_at: NOW - 5 * 60_000,
     deleted_at: null,
   },
   nodes: [
@@ -176,7 +178,80 @@ const MOCK_CODE_GRAPH = {
   ],
 }
 
-async function mockApi(page: Page) {
+const SECOND_CODE_GRAPH = {
+  id: 'cg-helper',
+  name: 'HelperLib',
+  repo_url: null,
+  built_at_commit: '9988776655',
+  graphify_version: '0.4.0',
+  entity_id: null,
+  node_count: 14,
+  edge_count: 22,
+  version: 1,
+  created_at: NOW - 86_400_000,
+  updated_at: NOW - 2 * 3600_000,
+  deleted_at: null,
+}
+
+const HIDDEN_NODE = {
+  id: 'src/hidden.rs::secret_leaf',
+  kind: 'function',
+  label: 'secret_leaf',
+  source_file: 'src/hidden.rs',
+  source_location: 'L12-L24',
+  degree: 1,
+  cluster: 0,
+}
+
+const MOCK_SYMBOL_HITS = [
+  ...MOCK_CODE_GRAPH.nodes.map((n) => ({
+    graph_id: 'cg-blossom',
+    graph_name: 'Blossom',
+    key: n.id,
+    label: n.label,
+    kind: n.kind,
+    source_file: n.source_file,
+    source_location: n.source_location,
+    degree: n.degree,
+  })),
+  {
+    graph_id: 'cg-blossom',
+    graph_name: 'Blossom',
+    key: HIDDEN_NODE.id,
+    label: HIDDEN_NODE.label,
+    kind: HIDDEN_NODE.kind,
+    source_file: HIDDEN_NODE.source_file,
+    source_location: HIDDEN_NODE.source_location,
+    degree: HIDDEN_NODE.degree,
+  },
+  {
+    graph_id: 'cg-blossom',
+    graph_name: 'Blossom',
+    key: 'xss-node',
+    label: 'get_<img src=x onerror=alert(1)>',
+    kind: 'function',
+    source_file: 'src/<script>.rs',
+    source_location: 'L1',
+    degree: 1,
+  },
+  {
+    graph_id: 'cg-blossom',
+    graph_name: 'Blossom',
+    key: 'src/lib.rs::onlycode_fn',
+    label: 'onlycode_fn',
+    kind: 'function',
+    source_file: 'src/lib.rs',
+    source_location: 'L5',
+    degree: 1,
+  },
+]
+
+interface MockOptions {
+  emptyCodeGraphs?: boolean
+  truncated?: boolean
+}
+
+async function mockApi(page: Page, opts: MockOptions = {}) {
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url())
     const path = url.pathname
@@ -186,11 +261,109 @@ async function mockApi(page: Page) {
     if (path === '/api/v1/folders') {
       return route.fulfill({ json: [{ path: '', notes: 2, notes_total: 2 }] })
     }
+    if (path === '/api/v1/folders/list') {
+      return route.fulfill({
+        json: {
+          path: '',
+          folders: [],
+          notes: [
+            {
+              id: 'note-1',
+              path: 'Projekte/Architektur.md',
+              title: 'Architektur',
+              tags: ['blossom'],
+              source: 'web',
+              updated_at: NOW - 10_000,
+              version: 1,
+            },
+          ],
+        },
+      })
+    }
+    if (path === '/api/v1/notes/note-1') {
+      return route.fulfill({
+        json: {
+          id: 'note-1',
+          path: 'Projekte/Architektur.md',
+          title: 'Architektur',
+          body_md: '# Architektur',
+          tags: [],
+          source: 'web',
+          created_at: NOW - 100_000,
+          updated_at: NOW - 10_000,
+          version: 1,
+        },
+      })
+    }
+    if (path === '/api/v1/notes/note-1/revisions') {
+      return route.fulfill({ json: [] })
+    }
+    if (path === '/api/v1/notes/note-1/suggestions') {
+      return route.fulfill({ json: { based_on: 0, tags: [], folder: null, links: [] } })
+    }
+    if (path === '/api/v1/search') {
+      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
+      if (q === 'onlycode') return route.fulfill({ json: [] })
+      return route.fulfill({
+        json: [
+          {
+            id: 'note-1',
+            kind: 'note',
+            title: 'Architektur & Graph-Endpunkte',
+            path: 'Projekte/Architektur.md',
+            snippet: '… Endpunkt **get_**graph liefert Code-Graphen …',
+            score: 0.9,
+            source: 'web',
+          },
+        ],
+      })
+    }
     if (path === '/api/v1/graph') {
       return route.fulfill({ json: MOCK_MAIN_GRAPH })
     }
+    if (path === '/api/v1/code-graphs') {
+      return route.fulfill({ json: opts.emptyCodeGraphs ? [] : [MOCK_CODE_GRAPH.graph, SECOND_CODE_GRAPH] })
+    }
+    if (path === '/api/v1/code-graphs/symbols') {
+      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
+      const graphFilter = url.searchParams.get('graph')
+      const limit = Number(url.searchParams.get('limit') ?? '20')
+      const hits = MOCK_SYMBOL_HITS.filter((h) => {
+        if (graphFilter && h.graph_id !== graphFilter) return false
+        return h.label.toLowerCase().includes(q) || (h.source_file ?? '').toLowerCase().includes(q)
+      }).slice(0, limit)
+      return route.fulfill({ json: hits })
+    }
     if (path === '/api/v1/code-graphs/cg-blossom/graph') {
-      return route.fulfill({ json: MOCK_CODE_GRAPH })
+      const focus = url.searchParams.get('focus')
+      if (!opts.truncated) {
+        return route.fulfill({ json: MOCK_CODE_GRAPH })
+      }
+      if (focus === HIDDEN_NODE.id) {
+        return route.fulfill({
+          json: {
+            ...MOCK_CODE_GRAPH,
+            nodes: [...MOCK_CODE_GRAPH.nodes, HIDDEN_NODE],
+            edges: [
+              ...MOCK_CODE_GRAPH.edges,
+              {
+                src: HIDDEN_NODE.id,
+                dst: 'src/lib.rs',
+                relation: 'calls',
+                confidence: 'EXTRACTED',
+                weight: 1.0,
+              },
+            ],
+            truncated: true,
+          },
+        })
+      }
+      return route.fulfill({
+        json: {
+          ...MOCK_CODE_GRAPH,
+          truncated: true,
+        },
+      })
     }
     return route.fulfill({ status: 404, json: { error: 'not_found', message: path } })
   })
@@ -255,15 +428,14 @@ for (const vp of [
     await expect(mainCard.locator('strong')).toHaveText('Blossom')
     await expect(mainCard).toContainText('6 Symbole')
 
-    if (SCREENSHOT_DIR) {
-      await page.screenshot({ path: `${SCREENSHOT_DIR}/main-graph-code-node-${vp.width}x${vp.height}.png` })
-    }
-
     await mainCard.getByRole('button', { name: 'Code-Graph öffnen' }).click()
     await expect(page).toHaveURL(/\/code\/cg-blossom$/)
     await expect(page.locator('.graph-back')).toBeVisible()
+    await expect(page.locator('.graph-back')).toContainText('Hauptgraph')
     await expect(page.locator('.graph-title')).toContainText('Blossom')
     await expect(page.locator('.graph-title')).toContainText('a1b2c3d')
+    await expect(page.locator('.topbar nav a', { hasText: 'Code' })).toHaveClass(/active/)
+    await expect(page.locator('.topbar nav a', { hasText: /^Graph$/ })).not.toHaveClass(/active/)
 
     await waitForGraphSettled(page)
     await clickNode(page, 'src/service.rs::import_code_graph')
@@ -276,15 +448,144 @@ for (const vp of [
     await expect(codeCard).toContainText('EXTRACTED')
     await expect(codeCard).toContainText('INFERRED')
 
+    expect(errors).toEqual([])
+  })
+
+  test(`code menu, symbol search, and sidebar deep-link (${vp.name} ${vp.width}x${vp.height})`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text())
+    })
+
+    await page.setViewportSize({ width: vp.width, height: vp.height })
+    await mockApi(page)
+
+    // 1. Menü „Code“ zwischen „Graph“ und „Agent-Wissen“
+    await page.goto('/')
+    await expect(page.locator('.topbar nav a')).toHaveText([
+      'Notizen',
+      'Graph',
+      'Code',
+      'Agent-Wissen',
+      'Statistik',
+      'Einstellungen',
+    ])
+
+    await page.locator('.topbar nav a', { hasText: 'Code' }).click()
+    await expect(page).toHaveURL(/\/code$/)
+    await expect(page.locator('.topbar nav a', { hasText: 'Code' })).toHaveClass(/active/)
+
+    const items = page.locator('.code-graph-item')
+    await expect(items).toHaveCount(2)
+    await expect(items.first()).toContainText('Blossom')
+    await expect(items.first()).toContainText('a1b2c3d')
+    await expect(items.first()).toContainText('6 Symbole · 6 Kanten')
+    await expect(items.first()).toContainText('aktualisiert vor')
+    await expect(items.first().locator('.code-graph-repo')).toHaveAttribute(
+      'href',
+      'https://github.com/jakobneri/Blossom',
+    )
+
     if (SCREENSHOT_DIR) {
-      await page.screenshot({ path: `${SCREENSHOT_DIR}/code-graph-symbol-${vp.width}x${vp.height}.png` })
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/code-list-${vp.width}x${vp.height}.png` })
     }
+
+    // 2. Graph aus Liste öffnen -> Zurück führt zu /code
+    await items.first().locator('.code-graph-title').click()
+    await expect(page).toHaveURL(/\/code\/cg-blossom$/)
+    await expect(page.locator('.graph-back')).toContainText('Code-Graphen')
+    await waitForGraphSettled(page)
+
+    // 3. Suchleiste im Code-Graph: Vorschläge anzeigen, Screenshot, per Tastatur wählen
+    const graphSearch = page.locator('.graph-symbol-search input')
+    await graphSearch.fill('import_')
+    const suggestions = page.locator('.code-symbol-hits li[role="option"]')
+    await expect(suggestions).toHaveCount(1)
+    await expect(suggestions.first()).toContainText('import_code_graph')
+    await expect(suggestions.first()).toContainText('src/service.rs:L42-L88')
+
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/code-graph-search-${vp.width}x${vp.height}.png` })
+    }
+
+    await graphSearch.press('Enter')
+    const card = page.locator('.graph-card')
+    await expect(card).toBeVisible()
+    await expect(card.locator('strong')).toHaveText('import_code_graph')
+    await expect(card.locator('.graph-loc')).toHaveText('src/service.rs:L42-L88')
+
+    // Zurück zur Liste /code
+    await page.locator('.graph-back').click()
+    await expect(page).toHaveURL(/\/code$/)
+
+    // 4. Seitenleisten-Suche: Gruppe „Code“, XSS-Schutz, Enter-Regel und Sprung per Deep-Link
+    if (vp.width < 860) {
+      await page.locator('.menu-toggle').click()
+    }
+    const sidebarSearch = page.locator('.sidebar .search input')
+    await sidebarSearch.fill('get_')
+    const sidebarHits = page.locator('.sidebar .hits')
+    await expect(sidebarHits).toBeVisible()
+    await expect(sidebarHits.locator('.hits-group')).toHaveText('Code')
+    await expect(sidebarHits).toContainText('Architektur & Graph-Endpunkte')
+    await expect(sidebarHits).toContainText('get_graph')
+    await expect(sidebarHits).toContainText('Blossom · src/api.rs')
+    // XSS-Schutz: HTML im Symbolnamen bleibt reiner Text.
+    await expect(sidebarHits.locator('img')).toHaveCount(0)
+    await expect(sidebarHits).toContainText('get_<img src=x onerror=alert(1)>')
+
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/sidebar-code-search-${vp.width}x${vp.height}.png` })
+    }
+
+    // Klick auf Code-Treffer springt per Deep-Link direkt aufs Symbol
+    await sidebarHits.locator('button', { hasText: 'Blossom · src/api.rs' }).click()
+    await expect(page).toHaveURL(/\/code\/cg-blossom\?symbol=src%2Fapi\.rs%3A%3Aget_graph/)
+    await waitForGraphSettled(page)
+    await expect(page.locator('.graph-card strong')).toHaveText('get_graph')
+    await expect(page.locator('.graph-card .graph-loc')).toHaveText('src/api.rs:L40-L65')
 
     expect(errors).toEqual([])
   })
 }
 
-test('android embed mode navigates between /graph and /code/{id} inside webview', async ({ page }) => {
+test('empty code list, sidebar Enter fallback, and truncated focus reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await mockApi(page, { emptyCodeGraphs: true, truncated: true })
+
+  // Leere Liste zeigt Hinweis auf deploy/code/push-graph.sh
+  await page.goto('/code')
+  await expect(page.locator('.empty')).toContainText('deploy/code/push-graph.sh')
+
+  // Enter mit normalen + Code-Treffern wählt den ersten normalen Treffer
+  const sidebarSearch = page.locator('.sidebar .search input')
+  await sidebarSearch.fill('get_')
+  await expect(page.locator('.sidebar .hits')).toContainText('Architektur & Graph-Endpunkte')
+  await sidebarSearch.press('Enter')
+  await expect(page).toHaveURL(/\/n\/note-1$/)
+
+  // Enter ohne normale Treffer wählt den ersten Code-Treffer
+  await sidebarSearch.fill('onlycode')
+  await expect(page.locator('.sidebar .hits .hits-group')).toHaveText('Code')
+  await expect(page.locator('.sidebar .hits')).toContainText('onlycode_fn')
+  await sidebarSearch.press('Enter')
+  await expect(page).toHaveURL(/\/code\/cg-blossom\?symbol=src%2Flib\.rs%3A%3Aonlycode_fn$/)
+
+  // Gekürzter Code-Graph lädt nicht vorhandenes Symbol über ?focus=<key> nach
+  await page.goto('/code/cg-blossom')
+  await waitForGraphSettled(page)
+  const graphSearch = page.locator('.graph-symbol-search input')
+  await graphSearch.fill('secret_')
+  const suggestion = page.locator('.code-symbol-hits li[role="option"]', { hasText: 'secret_leaf' })
+  await expect(suggestion).toBeVisible()
+  await suggestion.click()
+  await waitForGraphSettled(page)
+  await expect(page.locator('.graph-card strong')).toHaveText('secret_leaf')
+  await expect(page.locator('.graph-card .graph-loc')).toHaveText('src/hidden.rs:L12-L24')
+})
+
+test('android embed mode navigates between /graph and /code/{id} and supports symbol search', async ({ page }) => {
   await page.addInitScript(() => {
     const opened: { kind: string; id: string }[] = []
     ;(window as unknown as { __opened: typeof opened }).__opened = opened
@@ -307,7 +608,11 @@ test('android embed mode navigates between /graph and /code/{id} inside webview'
   await expect(page.locator('.embedded')).toBeVisible()
   await waitForGraphSettled(page)
 
-  await clickNode(page, 'src/service.rs::import_code_graph')
+  // Symbolsuche im Embed-Modus
+  const graphSearch = page.locator('.graph-symbol-search input')
+  await graphSearch.fill('import_')
+  await expect(page.locator('.code-symbol-hits li[role="option"]')).toHaveCount(1)
+  await page.locator('.code-symbol-hits li[role="option"]').first().click()
   await expect(page.locator('.graph-card .graph-loc')).toHaveText('src/service.rs:L42-L88')
 
   await page.locator('.graph-back').click()

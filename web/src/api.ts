@@ -159,6 +159,31 @@ export interface CodeGraphView {
   clusters: { id: number; size: number; label: string; center?: boolean }[]
 }
 
+export interface CodeSymbolHit {
+  graph_id: Id
+  graph_name: string
+  key: string
+  label: string
+  kind: CodeSymbolKind
+  source_file?: string | null
+  source_location?: string | null
+  degree: number
+}
+
+export const SYMBOL_LABELS: Record<CodeSymbolKind, string> = {
+  file: 'Datei',
+  class: 'Klasse',
+  struct: 'Struct',
+  function: 'Funktion',
+  method: 'Methode',
+  docs: 'Doku',
+  other: 'Symbol',
+}
+
+export function formatSymbolLocation(s: { source_file?: string | null; source_location?: string | null }): string {
+  return [s.source_file, s.source_location].filter(Boolean).join(':')
+}
+
 export interface Revision<T> {
   version: number
   ts: Ts
@@ -364,8 +389,15 @@ export const api = {
 
   graph: (q: { layers?: string; path?: string; tags?: string; since?: number; limit?: number }) =>
     request<Graph>('GET', '/graph', undefined, q),
-  codeGraph: (id: Id, limit = 5000) =>
-    request<CodeGraphView>('GET', `/code-graphs/${enc(id)}/graph`, undefined, { limit }),
+  codeGraphs: () => request<CodeGraphSummary[]>('GET', '/code-graphs'),
+  codeGraph: (id: Id, limit = 5000, focus?: string) =>
+    request<CodeGraphView>('GET', `/code-graphs/${enc(id)}/graph`, undefined, { limit, focus }),
+  searchCodeSymbols: (q: string, opts?: { graph?: Id; limit?: number }) =>
+    request<CodeSymbolHit[]>('GET', '/code-graphs/symbols', undefined, {
+      q,
+      graph: opts?.graph,
+      limit: opts?.limit,
+    }),
   neighbors: (kind: NodeKind, id: Id, depth = 1) =>
     request<Graph>('GET', `/graph/node/${kind}/${enc(id)}/neighbors`, undefined, { depth }),
 
@@ -379,4 +411,20 @@ export const api = {
 export function formatTime(ts: Ts | null | undefined) {
   if (!ts) return ''
   return new Date(ts).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+export function formatRelativeTime(ts: Ts | null | undefined, nowMs = Date.now()): string {
+  if (!ts) return ''
+  const secs = Math.max(0, Math.floor((nowMs - ts) / 1000))
+  if (secs < 60) return 'vor wenigen Sekunden'
+  const mins = Math.floor(secs / 60)
+  if (mins < 60) return mins === 1 ? 'vor 1 Minute' : `vor ${mins} Minuten`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return hours === 1 ? 'vor 1 Stunde' : `vor ${hours} Stunden`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return days === 1 ? 'vor 1 Tag' : `vor ${days} Tagen`
+  const months = Math.floor(days / 30)
+  if (months < 12) return months === 1 ? 'vor 1 Monat' : `vor ${months} Monaten`
+  const years = Math.floor(days / 365)
+  return years === 1 ? 'vor 1 Jahr' : `vor ${years} Jahren`
 }

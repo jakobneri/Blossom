@@ -88,6 +88,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
   onSelect,
   onSettling,
   centerRef,
+  focusRef,
 }: {
   nodes: N[]
   edges: E[]
@@ -98,6 +99,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
   onSelect: (n: N | null) => void
   onSettling: (b: boolean) => void
   centerRef: React.RefObject<() => void>
+  focusRef?: React.RefObject<(id: string) => void>
 }) {
   const host = useRef<HTMLDivElement>(null)
   const fgRef = useRef<ForceGraph3DInstance<PositionedNode<N>, LinkItem<N, E>> | null>(null)
@@ -143,6 +145,9 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
     const baseColor = (l: LinkItem<N, E>) =>
       linkColorRef.current ? linkColorRef.current(l) : (DEFAULT_LINK_COLORS[l.relation] ?? '#b9bccb')
 
+    let settlingNow = true
+    let pendingFocusId: string | null = null
+
     const fg = createForceGraph<N, E>(el)
       .backgroundColor('rgba(0,0,0,0)')
       .width(el.clientWidth)
@@ -163,25 +168,45 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
       .d3Force('center', null)
       .cooldownTicks(1)
       .warmupTicks(0)
-      .onNodeClick((n) => {
-        onSelect(n)
-        const nx = n.x ?? 0
-        const ny = n.y ?? 0
-        const nz = n.z ?? 0
-        const cam = fg.cameraPosition()
-        const dx = cam.x - nx
-        const dy = cam.y - ny
-        const dz = cam.z - nz
-        const cur = Math.hypot(dx, dy, dz) || 1
-        const dist = cur <= 95 ? cur : Math.max(95, Math.min(165, cur * 0.65))
-        const s = dist / cur
-        fg.cameraPosition({ x: nx + dx * s, y: ny + dy * s, z: nz + dz * s }, { x: nx, y: ny, z: nz }, 650)
+
+    const flyToNode = (n: PositionedNode<N>) => {
+      const nx = n.x ?? 0
+      const ny = n.y ?? 0
+      const nz = n.z ?? 0
+      const cam = fg.cameraPosition()
+      const dx = cam.x - nx
+      const dy = cam.y - ny
+      const dz = cam.z - nz
+      const cur = Math.hypot(dx, dy, dz) || 1
+      const dist = cur <= 95 ? cur : Math.max(95, Math.min(165, cur * 0.65))
+      const s = dist / cur
+      fg.cameraPosition({ x: nx + dx * s, y: ny + dy * s, z: nz + dz * s }, { x: nx, y: ny, z: nz }, 650)
+    }
+
+    fg.onNodeClick((n) => {
+      pendingFocusId = null
+      onSelect(n)
+      flyToNode(n)
+    })
+      .onBackgroundClick(() => {
+        pendingFocusId = null
+        onSelect(null)
       })
-      .onBackgroundClick(() => onSelect(null))
       .graphData({ nodes, links })
 
     fgRef.current = fg
-    centerRef.current = () => fg.zoomToFit(600, 60)
+    centerRef.current = () => {
+      pendingFocusId = null
+      fg.zoomToFit(600, 60)
+    }
+    if (focusRef) {
+      focusRef.current = (id: string) => {
+        const node = byId.get(id)
+        if (!node) return
+        if (node.x != null) flyToNode(node)
+        if (settlingNow) pendingFocusId = id
+      }
+    }
 
     const canvasHost = el as HTMLDivElement & {
       __nodeScreenPos?: (id: string) => { x: number; y: number } | null
@@ -239,13 +264,30 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
       })
       fg.d3ReheatSimulation()
       updateOverlay()
+      const wasFitted = fitted
       if (!fitted || e.data.done) {
         // Erst nach dem nächsten Engine-Tick, sonst misst zoomToFit alte Positionen.
         const ms = fitted ? 600 : 0
-        setTimeout(() => fg.zoomToFit(ms, 60), 50)
+        if (!pendingFocusId) {
+          setTimeout(() => {
+            if (!pendingFocusId) fg.zoomToFit(ms, 60)
+          }, 50)
+        }
         fitted = true
       }
-      if (e.data.done) onSettling(false)
+      if (!wasFitted && pendingFocusId && !e.data.done) {
+        const target = byId.get(pendingFocusId)
+        if (target) setTimeout(() => flyToNode(target), 50)
+      }
+      if (e.data.done) {
+        settlingNow = false
+        onSettling(false)
+        if (pendingFocusId) {
+          const target = byId.get(pendingFocusId)
+          pendingFocusId = null
+          if (target) setTimeout(() => flyToNode(target), 50)
+        }
+      }
     }
     worker.postMessage({
       nodes: nodes.map((n) => ({ id: n.id, degree: n.degree, cluster: n.cluster })),
@@ -265,6 +307,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
       delete canvasHost.__nodeScreenPos
       fgRef.current = null
       centerRef.current = () => {}
+      if (focusRef) focusRef.current = () => {}
       refresh.current = () => {}
       fg.scene().remove(fil.group)
       fil.clear()
@@ -272,7 +315,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
       el.replaceChildren()
       onSettling(false)
     }
-  }, [rawNodes, edges, clusters, onSelect, onSettling, centerRef])
+  }, [rawNodes, edges, clusters, onSelect, onSettling, centerRef, focusRef])
 
   return <div className="graph-canvas" ref={host} />
 }

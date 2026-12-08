@@ -7,10 +7,13 @@ export type Route =
   | { page: 'note'; id: string }
   | { page: 'entity'; id: string }
   | { page: 'graph' }
-  | { page: 'code'; id: string }
+  | { page: 'codes' }
+  | { page: 'code'; id: string; symbol?: string }
   | { page: 'knowledge'; focus?: string }
   | { page: 'stats' }
   | { page: 'settings' }
+
+export type NavState = { from?: 'codes' | 'graph' } | null
 
 export function parse(pathname: string, search = ''): Route {
   const [, head = '', ...rest] = pathname.split('/')
@@ -22,8 +25,11 @@ export function parse(pathname: string, search = ''): Route {
       return { page: 'entity', id: tail }
     case 'graph':
       return { page: 'graph' }
-    case 'code':
-      return { page: 'code', id: tail }
+    case 'code': {
+      if (!tail) return { page: 'codes' }
+      const symbol = new URLSearchParams(search).get('symbol') ?? undefined
+      return { page: 'code', id: tail, symbol }
+    }
     case 'knowledge':
       return { page: 'knowledge', focus: new URLSearchParams(search).get('focus') ?? undefined }
     case 'stats':
@@ -46,8 +52,10 @@ export function href(r: Route): string {
       return `/e/${encodeURIComponent(r.id)}`
     case 'graph':
       return '/graph'
+    case 'codes':
+      return '/code'
     case 'code':
-      return `/code/${encodeURIComponent(r.id)}`
+      return r.symbol ? `/code/${encodeURIComponent(r.id)}?symbol=${encodeURIComponent(r.symbol)}` : `/code/${encodeURIComponent(r.id)}`
     case 'knowledge':
       return r.focus ? `/knowledge?focus=${encodeURIComponent(r.focus)}` : '/knowledge'
     case 'stats':
@@ -59,7 +67,7 @@ export function href(r: Route): string {
   }
 }
 
-export function navigate(r: Route | string) {
+export function navigate(r: Route | string, state: NavState = null) {
   // In der Android-App öffnen Notiz, Wissen und Entität die native Ansicht.
   if (appBridge && typeof r !== 'string') {
     if (r.page === 'note' || r.page === 'entity') return appBridge.open(r.page, r.id)
@@ -67,7 +75,7 @@ export function navigate(r: Route | string) {
   }
   const target = typeof r === 'string' ? r : href(r)
   if (target === location.pathname + location.search) return
-  history.pushState(null, '', target)
+  history.pushState(state, '', target)
   dispatchEvent(new PopStateEvent('popstate'))
 }
 
@@ -82,14 +90,14 @@ export function useRoute(): Route {
 }
 
 /** Link-Handler: normale Klicks im SPA, Strg/Cmd-Klick im neuen Tab. */
-export function linkProps(r: Route) {
+export function linkProps(r: Route, state: NavState = null) {
   const target = href(r)
   return {
     href: target,
     onClick: (e: React.MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
       e.preventDefault()
-      navigate(target)
+      navigate(target, state)
     },
   }
 }
