@@ -43,7 +43,7 @@ fun SettingsScreen(nav: Nav) {
             supportingContent = { Text("Antwortzeiten, Suchen, Wachstum", color = Muted) },
             leadingContent = { Icon(BlossomIcons.Chart, null, tint = Rose) },
             colors = colors,
-            modifier = Modifier.clickableRow { nav.push(Screen.Stats) },
+            modifier = Modifier.clickableRow { openWebPage(ctx, "stats") },
         )
         ListItem(
             headlineContent = { Text("Schnellnotiz") },

@@ -44,8 +44,6 @@ sealed interface Screen {
     data class Search(val query: String = "") : Screen { override val key get() = "s:$query" }
     data object Knowledge : Screen { override val key get() = "k" }
     data object Settings : Screen { override val key get() = "settings" }
-    data object Graph : Screen { override val key get() = "graph" }
-    data object Stats : Screen { override val key get() = "stats" }
 
     companion object {
         fun parse(k: String): Screen = when {
@@ -55,8 +53,6 @@ sealed interface Screen {
             k.startsWith("s:") -> Search(k.removePrefix("s:"))
             k == "k" -> Knowledge
             k == "settings" -> Settings
-            k == "graph" -> Graph
-            k == "stats" -> Stats
             else -> Folder("")
         }
     }
@@ -65,7 +61,7 @@ sealed interface Screen {
 private enum class Tab(val label: String, val icon: ImageVector, val root: Screen) {
     Notes("Notizen", BlossomIcons.Folder, Screen.Folder("")),
     Search("Suche", Icons.Default.Search, Screen.Search()),
-    Graph("Graph", BlossomIcons.Graph, Screen.Graph),
+    Graph("Graph", BlossomIcons.Graph, Screen.Folder("")),
     Knowledge("Wissen", BlossomIcons.Bulb, Screen.Knowledge),
     Settings("Mehr", Icons.Default.Settings, Screen.Settings),
 }
@@ -73,8 +69,7 @@ private enum class Tab(val label: String, val icon: ImageVector, val root: Scree
 private fun tabOf(s: Screen): Tab = when (s) {
     is Screen.Search -> Tab.Search
     Screen.Knowledge -> Tab.Knowledge
-    Screen.Settings, Screen.Stats -> Tab.Settings
-    Screen.Graph -> Tab.Graph
+    Screen.Settings -> Tab.Settings
     else -> Tab.Notes
 }
 
@@ -98,7 +93,8 @@ fun BlossomRoot(loginError: MutableState<String?>, loginBusy: MutableState<Boole
 
 @Composable
 private fun MainScreen() {
-    val c = LocalContext.current.container
+    val ctx = LocalContext.current
+    val c = ctx.container
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val stack = rememberSaveable(
@@ -128,7 +124,14 @@ private fun MainScreen() {
                     Tab.entries.forEach { tab ->
                         NavigationBarItem(
                             selected = tab == active,
-                            onClick = { if (tab == active && stack.size == 1) Unit else nav.reset(tab.root) },
+                            onClick = {
+                                when {
+                                    // Graph läuft in der Webapp (Custom Tab, Browser-Anmeldung).
+                                    tab == Tab.Graph -> openWebPage(ctx, "graph")
+                                    tab == active && stack.size == 1 -> Unit
+                                    else -> nav.reset(tab.root)
+                                }
+                            },
                             icon = { Icon(tab.icon, contentDescription = null) },
                             label = { Text(tab.label) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = Rose, selectedTextColor = Rose),
@@ -146,9 +149,27 @@ private fun MainScreen() {
                 is Screen.Search -> SearchScreen(current.query, nav)
                 Screen.Knowledge -> KnowledgeScreen(toast)
                 Screen.Settings -> SettingsScreen(nav)
-                Screen.Graph -> WebScreen("Graph", "graph", nav)
-                Screen.Stats -> WebScreen("Statistik", "stats", nav)
             }
         }
     }
+}
+
+/**
+ * Öffnet eine Seite der Webapp (Graph, Statistik) im Custom Tab. Dort gilt die Anmeldung
+ * des Browsers; beim ersten Mal fragt die Webapp nach dem Google-Login.
+ */
+fun openWebPage(context: android.content.Context, page: String) {
+    val url = android.net.Uri.parse(context.container.settings.server + "/" + page)
+    val colors = androidx.browser.customtabs.CustomTabColorSchemeParams.Builder()
+        .setToolbarColor(0xFF232634.toInt())
+        .setNavigationBarColor(0xFF0D0F15.toInt())
+        .build()
+    runCatching {
+        androidx.browser.customtabs.CustomTabsIntent.Builder()
+            .setDefaultColorSchemeParams(colors)
+            .setColorScheme(androidx.browser.customtabs.CustomTabsIntent.COLOR_SCHEME_DARK)
+            .setShowTitle(true)
+            .build()
+            .launchUrl(context, url)
+    }.onFailure { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url)) }
 }

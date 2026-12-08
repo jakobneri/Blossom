@@ -7,6 +7,6 @@ Android-App für Blossom (Spec §15, ADR 0007), Meilenstein M5. Bauen und Testen
 - Screens: Ordner, Notiz, Suche, Quick-Capture, Einstellungen. Share-Intent → neue Notiz in `Inbox/`.
 - Login: OAuth Authorization Code + PKCE über Custom Tabs (Google als Identität), Tokens im Android Keystore.
 - Nur die REST-API `/api/v1` nutzen.
-- 3D-Graph und Statistik: WebView auf die Webapp im Einbettungsmodus (Token über JS-Schnittstelle).
+- 3D-Graph und Statistik: Custom Tab auf die Webapp (WebView-Einbettung blieb am Gerät leer, ADR 0007).
 - Versionen: AGP 8.13 + compileSdk 36; neuere Compose-BOMs (ab 2026) verlangen AGP 9 und compileSdk 37.
 - App-Icon: `brand/blossom-logo-rose-dark.svg`.
