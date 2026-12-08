@@ -344,7 +344,7 @@ fn code_graph_view_clusters_kinds_and_truncates_by_degree() {
         )
         .unwrap();
 
-    let full = svc.code_graph_view(&a, created.id, None).unwrap();
+    let full = svc.code_graph_view(&a, created.id, None, None).unwrap();
     assert!(!full.truncated);
     assert_eq!(full.nodes.len(), 5);
     assert_eq!(full.edges.len(), 4);
@@ -370,7 +370,7 @@ fn code_graph_view_clusters_kinds_and_truncates_by_degree() {
     assert!(cluster_labels.contains(&"Bereich 9"));
 
     // Limit = 3 behält die 3 Knoten mit höchstem Grad (`Svc`:3, `api.rs`:2, `run`:2) und setzt truncated=true.
-    let limited = svc.code_graph_view(&a, created.id, Some(3)).unwrap();
+    let limited = svc.code_graph_view(&a, created.id, Some(3), None).unwrap();
     assert!(limited.truncated);
     assert_eq!(limited.nodes.len(), 3);
     assert!(
@@ -445,4 +445,315 @@ fn code_analysis_resolves_symbols_and_hub_penalty() {
         }
         other => panic!("expected validation error, got {other:?}"),
     }
+}
+
+#[test]
+fn search_code_symbols_ranking_escaping_filters_and_isolation() {
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let alice = actor(
+        &svc,
+        "alice@example.com",
+        vec![Scope::NotesRead, Scope::NotesWrite],
+    );
+    let bob = actor(
+        &svc,
+        "bob@example.com",
+        vec![Scope::NotesRead, Scope::NotesWrite],
+    );
+    let knowledge_only = actor(&svc, "alice@example.com", vec![Scope::KnowledgeRead]);
+
+    // Graph 1: verschiedene Match-Stufen für "auth" plus Sonderzeichen (`%`, `_`, `\`).
+    let json1 = serde_json::json!({
+        "schema_version": 1,
+        "nodes": [
+            {"id": "exact_low", "label": "Auth", "file_type": "struct", "source_file": "src/a.rs"},
+            {"id": "prefix_high", "label": "auth_login", "file_type": "function", "source_file": "src/b.rs"},
+            {"id": "prefix_low", "label": "auth_check", "file_type": "function", "source_file": "src/c.rs"},
+            {"id": "substr_z", "label": "my_auth_z", "file_type": "method", "source_file": "src/d.rs"},
+            {"id": "substr_a", "label": "my_auth_a", "file_type": "method", "source_file": "src/e.rs"},
+            {"id": "file_only", "label": "helper", "file_type": "function", "source_file": "src/auth/mod.rs", "source_location": "L1-L10"},
+            {"id": "hub_1", "label": "hub1", "file_type": "file"},
+            {"id": "hub_2", "label": "hub2", "file_type": "file"},
+            {"id": "pct_hit", "label": "100%done", "file_type": "function"},
+            {"id": "pct_noise", "label": "1000done", "file_type": "function"},
+            {"id": "under_hit", "label": "foo_bar", "file_type": "function"},
+            {"id": "under_noise", "label": "fooXbar", "file_type": "function"},
+            {"id": "bs_hit", "label": "a\\b", "file_type": "function"}
+        ],
+        "links": [
+            // prefix_high hat Grad 2, prefix_low hat Grad 0 -> prefix_high vor prefix_low.
+            {"source": "prefix_high", "target": "hub_1", "relation": "calls"},
+            {"source": "prefix_high", "target": "hub_2", "relation": "calls"},
+            // file_only hat Grad 1, kommt aber wegen Rang 3 trotzdem nach allen Label-Treffern.
+            {"source": "file_only", "target": "hub_1", "relation": "calls"}
+        ]
+    });
+
+    let g1 = svc
+        .import_code_graph(
+            &alice,
+            ImportCodeGraph {
+                name: "RepoOne",
+                repo_url: None,
+                project: None,
+                built_at_commit: None,
+                json: json1.to_string().as_bytes(),
+            },
+        )
+        .unwrap();
+
+    // Zweiter Graph von Alice und ein gelöschter Graph.
+    let json2 = serde_json::json!({
+        "schema_version": 1,
+        "nodes": [
+            {"id": "g2_sym", "label": "auth_other_repo", "file_type": "function", "source_file": "src/lib.rs"}
+        ],
+        "links": []
+    });
+    let g2 = svc
+        .import_code_graph(
+            &alice,
+            ImportCodeGraph {
+                name: "RepoTwo",
+                repo_url: None,
+                project: None,
+                built_at_commit: None,
+                json: json2.to_string().as_bytes(),
+            },
+        )
+        .unwrap();
+
+    let g_del = svc
+        .import_code_graph(
+            &alice,
+            ImportCodeGraph {
+                name: "DeletedRepo",
+                repo_url: None,
+                project: None,
+                built_at_commit: None,
+                json: serde_json::json!({
+                    "schema_version": 1,
+                    "nodes": [{"id": "del", "label": "auth_deleted", "file_type": "function"}],
+                    "links": []
+                })
+                .to_string()
+                .as_bytes(),
+            },
+        )
+        .unwrap();
+    svc.delete_code_graph(&alice, g_del.id, Some(1)).unwrap();
+
+    // Bobs Graph mit gleichem Begriff darf für Alice nicht sichtbar sein.
+    svc.import_code_graph(
+        &bob,
+        ImportCodeGraph {
+            name: "BobRepo",
+            repo_url: None,
+            project: None,
+            built_at_commit: None,
+            json: serde_json::json!({
+                "schema_version": 1,
+                "nodes": [{"id": "b1", "label": "auth_bob", "file_type": "function"}],
+                "links": []
+            })
+            .to_string()
+            .as_bytes(),
+        },
+    )
+    .unwrap();
+
+    // Ranking innerhalb von g1: exact ("Auth") -> prefix nach Grad ("auth_login", "auth_check")
+    // -> substr nach Label ("my_auth_a", "my_auth_z") -> source_file ("helper").
+    let hits = svc
+        .search_code_symbols(&alice, "  auth ", Some(g1.id), None)
+        .unwrap();
+    let keys: Vec<&str> = hits.iter().map(|h| h.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        vec![
+            "exact_low",
+            "prefix_high",
+            "prefix_low",
+            "substr_a",
+            "substr_z",
+            "file_only",
+        ]
+    );
+    assert_eq!(hits[0].graph_name, "RepoOne");
+    assert_eq!(hits[0].kind, "struct");
+    assert_eq!(hits[1].degree, 2);
+    assert_eq!(hits[5].source_file.as_deref(), Some("src/auth/mod.rs"));
+    assert_eq!(hits[5].source_location.as_deref(), Some("L1-L10"));
+
+    // Ohne graph-Filter werden beide lebenden Graphen von Alice durchsucht, aber nicht DeletedRepo oder BobRepo.
+    let all_hits = svc.search_code_symbols(&alice, "auth", None, None).unwrap();
+    assert!(
+        all_hits
+            .iter()
+            .any(|h| h.graph_id == g2.id && h.key == "g2_sym")
+    );
+    assert!(!all_hits.iter().any(|h| h.graph_id == g_del.id));
+    assert!(!all_hits.iter().any(|h| h.label == "auth_bob"));
+
+    // Escaping von %, _ und \.
+    let pct = svc.search_code_symbols(&alice, "100%", None, None).unwrap();
+    assert_eq!(pct.len(), 1);
+    assert_eq!(pct[0].key, "pct_hit");
+
+    let under = svc
+        .search_code_symbols(&alice, "foo_bar", None, None)
+        .unwrap();
+    assert_eq!(under.len(), 1);
+    assert_eq!(under[0].key, "under_hit");
+
+    let bs = svc.search_code_symbols(&alice, "a\\b", None, None).unwrap();
+    assert_eq!(bs.len(), 1);
+    assert_eq!(bs[0].key, "bs_hit");
+
+    // Grenzen von q (nach Trimmen) und Scope.
+    assert!(matches!(
+        svc.search_code_symbols(&knowledge_only, "auth", None, None),
+        Err(Error::Forbidden(Scope::NotesRead))
+    ));
+    assert!(matches!(
+        svc.search_code_symbols(&alice, " a ", None, None),
+        Err(Error::Validation(_))
+    ));
+    let exact_min = svc.search_code_symbols(&alice, "au", None, None).unwrap();
+    assert!(!exact_min.is_empty());
+    let max_q = "a".repeat(100);
+    assert!(svc.search_code_symbols(&alice, &max_q, None, None).is_ok());
+    let too_long_q = "a".repeat(101);
+    assert!(matches!(
+        svc.search_code_symbols(&alice, &too_long_q, None, None),
+        Err(Error::Validation(_))
+    ));
+
+    // Grenzen von limit (Standard 20, Max 50).
+    let bulk_nodes: Vec<serde_json::Value> = (0..60)
+        .map(|i| serde_json::json!({"id": format!("sym_{i}"), "label": format!("bulk_sym_{i}"), "file_type": "function"}))
+        .collect();
+    let bulk_g = svc
+        .import_code_graph(
+            &alice,
+            ImportCodeGraph {
+                name: "BulkRepo",
+                repo_url: None,
+                project: None,
+                built_at_commit: None,
+                json: serde_json::json!({"schema_version": 1, "nodes": bulk_nodes, "links": []})
+                    .to_string()
+                    .as_bytes(),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        svc.search_code_symbols(&alice, "bulk_sym", Some(bulk_g.id), None)
+            .unwrap()
+            .len(),
+        20
+    );
+    assert_eq!(
+        svc.search_code_symbols(&alice, "bulk_sym", Some(bulk_g.id), Some(100))
+            .unwrap()
+            .len(),
+        50
+    );
+    assert_eq!(
+        svc.search_code_symbols(&alice, "bulk_sym", Some(bulk_g.id), Some(0))
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn code_graph_view_focus_keeps_node_and_neighbors_under_limit() {
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let a = actor(
+        &svc,
+        "jakob@example.com",
+        vec![Scope::NotesRead, Scope::NotesWrite],
+    );
+
+    // `hub` hat den höchsten Grad (5), `leaf` und `neighbor` nur niedrigen Grad.
+    // Ohne `focus` fallen `leaf` und `neighbor` bei limit=4 weg.
+    let mut nodes = vec![
+        serde_json::json!({"id": "hub", "label": "hub", "file_type": "file"}),
+        serde_json::json!({"id": "leaf", "label": "leaf", "file_type": "function"}),
+        serde_json::json!({"id": "neighbor", "label": "neighbor", "file_type": "function"}),
+    ];
+    let mut links = vec![serde_json::json!({
+        "source": "leaf",
+        "target": "neighbor",
+        "relation": "calls",
+        "confidence": "EXTRACTED"
+    })];
+    for i in 0..5 {
+        let id = format!("spoke_{i}");
+        nodes.push(serde_json::json!({"id": id, "label": id, "file_type": "function"}));
+        links.push(serde_json::json!({"source": "hub", "target": id, "relation": "defines"}));
+        if i < 4 {
+            // Zusätzliche Kanten, damit spoke_0..3 Grad 2 haben > leaf/neighbor (Grad 1).
+            links.push(serde_json::json!({"source": id, "target": format!("spoke_{}", i + 1), "relation": "calls"}));
+        }
+    }
+    let g = svc
+        .import_code_graph(
+            &a,
+            ImportCodeGraph {
+                name: "FocusRepo",
+                repo_url: None,
+                project: None,
+                built_at_commit: None,
+                json: serde_json::json!({"schema_version": 1, "nodes": nodes, "links": links})
+                    .to_string()
+                    .as_bytes(),
+            },
+        )
+        .unwrap();
+
+    let without_focus = svc.code_graph_view(&a, g.id, Some(4), None).unwrap();
+    assert!(without_focus.truncated);
+    assert_eq!(without_focus.nodes.len(), 4);
+    assert!(
+        without_focus
+            .nodes
+            .iter()
+            .all(|n| n.id != "leaf" && n.id != "neighbor")
+    );
+
+    // Mit `focus=leaf` und limit=4 bleiben `leaf` und `neighbor` enthalten, plus die Top-2 nach Grad.
+    let with_focus = svc
+        .code_graph_view(&a, g.id, Some(4), Some("leaf"))
+        .unwrap();
+    assert!(with_focus.truncated);
+    assert_eq!(with_focus.nodes.len(), 4);
+    assert!(with_focus.nodes.iter().any(|n| n.id == "leaf"));
+    assert!(with_focus.nodes.iter().any(|n| n.id == "neighbor"));
+    assert!(with_focus.nodes.iter().any(|n| n.id == "hub"));
+    assert_eq!(
+        with_focus
+            .edges
+            .iter()
+            .filter(|e| e.src == "leaf" || e.dst == "leaf")
+            .count(),
+        1
+    );
+
+    // Auch wenn focus mehr Nachbarn als `limit` hat, gilt das Limit weiter und focus selbst ist drin.
+    let tight = svc.code_graph_view(&a, g.id, Some(3), Some("hub")).unwrap();
+    assert!(tight.truncated);
+    assert_eq!(tight.nodes.len(), 3);
+    assert!(tight.nodes.iter().any(|n| n.id == "hub"));
+
+    // Unbekannter `focus` liefert 404 (NotFound), sowohl bei gekürztem als auch vollem Graph.
+    assert!(matches!(
+        svc.code_graph_view(&a, g.id, Some(4), Some("does_not_exist")),
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        svc.code_graph_view(&a, g.id, None, Some("does_not_exist")),
+        Err(Error::NotFound)
+    ));
 }

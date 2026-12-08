@@ -19,6 +19,7 @@ pub use metrics::{MetricDailyRow, MetricRow};
 
 #[path = "repo_code_graph.rs"]
 mod code_graph;
+pub use code_graph::CodeSymbolSearchRow;
 
 pub struct Repo<'c> {
     pub(crate) conn: &'c Connection,

@@ -15,3 +15,4 @@ Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue ode
 | 0008 | [Entitäten formen Themen, Besitzer-Thema in der Mitte](0008-themen-aus-entitaeten.md) | angenommen |
 | 0009 | [Graph-Analyse-Werkzeuge für MCP ohne Code-Parser (Option B)](0009-graph-werkzeuge.md) | angenommen |
 | 0010 | [Code-Graphen als eigene Graphen hinter einer Node](0010-code-graphen.md) | angenommen |
+| 0011 | [Symbolsuche und Fokus für Code-Graphen](0011-code-suche.md) | angenommen |

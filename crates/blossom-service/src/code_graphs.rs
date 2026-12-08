@@ -24,12 +24,33 @@ use crate::{
 };
 
 pub const MAX_CODE_VIEW_NODES: u32 = 5000;
+pub const DEFAULT_CODE_SYMBOL_LIMIT: u32 = 20;
+pub const MAX_CODE_SYMBOL_LIMIT: u32 = 50;
+pub const MIN_CODE_SYMBOL_QUERY_LEN: usize = 2;
+pub const MAX_CODE_SYMBOL_QUERY_LEN: usize = 100;
 
 #[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct CodeGraphViewQuery {
     /// Höchstzahl Symbol-Knoten (Standard und Maximum 5000, nach Grad gefiltert).
     pub limit: Option<u32>,
+    /// Optionaler Symbol-Key: bleibt samt direkten Nachbarn auch bei Kürzung enthalten.
+    pub focus: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CodeSymbolHit {
+    pub graph_id: Id,
+    pub graph_name: String,
+    pub key: String,
+    pub label: String,
+    /// Kanonische Symbolart: `file`, `class`, `struct`, `function`, `method`, `docs`, `other`.
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_location: Option<String>,
+    pub degree: u32,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -348,19 +369,65 @@ impl Service {
         })
     }
 
+    /// Durchsucht Symbol-Labels und Dateipfade in eigenen Code-Graphen (ADR 0011).
+    pub fn search_code_symbols(
+        &self,
+        actor: &Actor,
+        q: &str,
+        graph: Option<Id>,
+        limit: Option<u32>,
+    ) -> Result<Vec<CodeSymbolHit>> {
+        require(actor, Scope::NotesRead)?;
+        let q = q.trim();
+        let len = q.chars().count();
+        if !(MIN_CODE_SYMBOL_QUERY_LEN..=MAX_CODE_SYMBOL_QUERY_LEN).contains(&len) {
+            return Err(ValidationError::new(
+                "q",
+                format!(
+                    "must be between {MIN_CODE_SYMBOL_QUERY_LEN} and {MAX_CODE_SYMBOL_QUERY_LEN} characters"
+                ),
+            )
+            .into());
+        }
+        let limit = limit
+            .unwrap_or(DEFAULT_CODE_SYMBOL_LIMIT)
+            .clamp(1, MAX_CODE_SYMBOL_LIMIT);
+
+        let rows = self
+            .store
+            .read(|repo| repo.search_code_symbols(actor.owner_id, q, graph, limit))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| CodeSymbolHit {
+                graph_id: r.graph_id,
+                graph_name: r.graph_name,
+                kind: canonical_symbol_kind(&r.node),
+                key: r.node.key,
+                label: r.node.label,
+                source_file: r.node.source_file,
+                source_location: r.node.source_location,
+                degree: r.degree,
+            })
+            .collect())
+    }
+
     /// Liefert Knoten, Kanten und Community-Cluster eines Code-Graphen für `/code/{id}`.
     /// Bei mehr als `limit` Knoten (max. 5000) bleiben die Knoten mit dem höchsten Grad
-    /// stehen (`truncated = true`).
+    /// stehen (`truncated = true`); ein angegebener `focus`-Key bleibt samt direkten Nachbarn
+    /// immer enthalten.
     pub fn code_graph_view(
         &self,
         actor: &Actor,
         id: Id,
         limit: Option<u32>,
+        focus: Option<&str>,
     ) -> Result<CodeGraphView> {
         require(actor, Scope::NotesRead)?;
         let limit = limit
             .unwrap_or(MAX_CODE_VIEW_NODES)
             .clamp(1, MAX_CODE_VIEW_NODES) as usize;
+        let focus_key = focus.map(str::trim).filter(|s| !s.is_empty());
 
         let (graph, raw_nodes, raw_edges) = self.store.read(|repo| {
             let graph = repo
@@ -370,6 +437,20 @@ impl Service {
             let edges = repo.load_code_edges(actor.owner_id, id)?;
             Ok::<_, Error>((graph, nodes, edges))
         })?;
+
+        let mut focus_neighbors: HashSet<&str> = HashSet::new();
+        if let Some(fk) = focus_key {
+            if !raw_nodes.iter().any(|n| n.key == fk) {
+                return Err(Error::NotFound);
+            }
+            for e in &raw_edges {
+                if e.src_key == fk && e.dst_key != fk {
+                    focus_neighbors.insert(e.dst_key.as_str());
+                } else if e.dst_key == fk && e.src_key != fk {
+                    focus_neighbors.insert(e.src_key.as_str());
+                }
+            }
+        }
 
         let mut total_deg: HashMap<&str, u32> = HashMap::with_capacity(raw_nodes.len());
         for e in &raw_edges {
@@ -381,16 +462,24 @@ impl Service {
         let kept_nodes: Vec<&CodeNode> = if truncated {
             let mut order: Vec<usize> = (0..raw_nodes.len()).collect();
             order.sort_by(|&a, &b| {
-                let da = total_deg
-                    .get(raw_nodes[a].key.as_str())
-                    .copied()
-                    .unwrap_or(0);
-                let db = total_deg
-                    .get(raw_nodes[b].key.as_str())
-                    .copied()
-                    .unwrap_or(0);
-                db.cmp(&da)
-                    .then_with(|| raw_nodes[a].key.cmp(&raw_nodes[b].key))
+                let key_a = raw_nodes[a].key.as_str();
+                let key_b = raw_nodes[b].key.as_str();
+                let pin_a = match focus_key {
+                    Some(fk) if key_a == fk => 2u8,
+                    Some(_) if focus_neighbors.contains(key_a) => 1u8,
+                    _ => 0u8,
+                };
+                let pin_b = match focus_key {
+                    Some(fk) if key_b == fk => 2u8,
+                    Some(_) if focus_neighbors.contains(key_b) => 1u8,
+                    _ => 0u8,
+                };
+                let da = total_deg.get(key_a).copied().unwrap_or(0);
+                let db = total_deg.get(key_b).copied().unwrap_or(0);
+                pin_b
+                    .cmp(&pin_a)
+                    .then_with(|| db.cmp(&da))
+                    .then_with(|| key_a.cmp(key_b))
             });
             order.truncate(limit);
             order.into_iter().map(|i| &raw_nodes[i]).collect()
