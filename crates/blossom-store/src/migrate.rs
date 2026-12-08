@@ -37,6 +37,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "code_node_degree_backfill",
         include_str!("../migrations/0009_code_node_degree_backfill.sql"),
     ),
+    (
+        "user_settings",
+        include_str!("../migrations/0010_user_settings.sql"),
+    ),
 ];
 
 /// Schema-Version, die dieses Binary erwartet.

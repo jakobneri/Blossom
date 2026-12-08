@@ -32,6 +32,7 @@ pub enum EntityKind {
     Knowledge,
     Folder,
     CodeGraph,
+    Settings,
 }
 
 impl EntityKind {
@@ -41,6 +42,7 @@ impl EntityKind {
             Self::Knowledge => "knowledge",
             Self::Folder => "folder",
             Self::CodeGraph => "code_graph",
+            Self::Settings => "settings",
         }
     }
 }
@@ -1084,5 +1086,28 @@ impl Repo<'_> {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    // ---- user_settings (ADR 0012) --------------------------------------------
+
+    /// Einstellungs-Datei des Besitzers: (TOML, Version, geändert am).
+    pub fn get_settings(&self, owner: Id) -> Result<Option<(String, i64, Timestamp)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT body, version, updated_at FROM user_settings WHERE owner_id = ?1",
+                params![blob(&owner)],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn put_settings(&self, owner: Id, body: &str, version: i64, ts: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO user_settings (owner_id, body, version, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (owner_id) DO UPDATE SET body = ?2, version = ?3, updated_at = ?4",
+            params![blob(&owner), body, version, ts],
+        )?;
+        Ok(())
     }
 }

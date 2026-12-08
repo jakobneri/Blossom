@@ -762,3 +762,80 @@ async fn code_graphs_lifecycle_and_body_limits() {
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn settings_file_roundtrip() {
+    let app = app();
+    let (status, schema) = app
+        .admin(Method::GET, "/api/v1/settings/schema", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(schema["fields"].as_array().unwrap().len() > 50);
+    let (status, s) = app.admin(Method::GET, "/api/v1/settings", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(s["version"], 0);
+
+    // Ganze Datei ersetzen (Rohansicht), dann gezielt ändern: Kommentar bleibt.
+    let (status, s) = app
+        .admin(
+            Method::PATCH,
+            "/api/v1/settings",
+            Some(json!({"version": 0, "toml": "# Spielwiese\n[graph.physics]\nrepulsion = 60\n"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    let (status, s) = app
+        .admin(
+            Method::PATCH,
+            "/api/v1/settings",
+            Some(json!({"version": 1, "set": {"graph.shapes.note": "icosahedron"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["version"], 2);
+    assert!(s["toml"].as_str().unwrap().starts_with("# Spielwiese"));
+    assert_eq!(s["values"]["graph"]["physics"]["repulsion"], 60.0);
+    assert_eq!(s["values"]["graph"]["shapes"]["note"], "icosahedron");
+
+    let (status, err) = app
+        .admin(
+            Method::PATCH,
+            "/api/v1/settings",
+            Some(json!({"toml": "[graph.physics]\nwarp = 9\n"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        err["message"]
+            .as_str()
+            .unwrap()
+            .contains("graph.physics.warp")
+    );
+    let (status, _) = app
+        .admin(
+            Method::PATCH,
+            "/api/v1/settings",
+            Some(json!({"version": 1, "reset": ["*"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Nur lesen darf der Reader, schreiben nicht.
+    let reader = app.reader.clone();
+    let (status, _) = app
+        .call(Method::GET, "/api/v1/settings", Some(&reader), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = app
+        .call(
+            Method::PATCH,
+            "/api/v1/settings",
+            Some(&reader),
+            Some(json!({"reset": ["*"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (_, audit) = app.admin(Method::GET, "/api/v1/audit", None).await;
+    assert_eq!(audit[0]["action"], "settings.update");
+}

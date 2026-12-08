@@ -144,6 +144,8 @@ async fn tools_roundtrip() {
         "explain_node",
         "affected",
         "graph_insights",
+        "get_settings",
+        "update_settings",
     ] {
         assert!(names.contains(&n), "missing tool {n}");
     }
@@ -570,4 +572,59 @@ async fn mcp_code_affected() {
         .expect("Hub in layer 1");
     assert_eq!(hub["damped"], true);
     assert_eq!(aff["total_affected"], 3); // Service, Hub in Tiefe 1 + Store in Tiefe 2
+}
+
+#[tokio::test]
+async fn mcp_settings() {
+    let t = setup();
+    let (err, s) = t
+        .call(&t.token, "get_settings", json!({"schema": true}))
+        .await;
+    assert!(!err, "{s}");
+    assert_eq!(s["settings"]["version"], 0);
+    assert_eq!(s["settings"]["values"]["graph"]["physics"]["gravity"], 0.06);
+    assert!(
+        s["schema"]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["key"] == "graph.physics.elasticity")
+    );
+
+    let (err, s) = t
+        .call(
+            &t.token,
+            "update_settings",
+            json!({"version": 0, "set": {"graph.physics.gravity": 0.2, "graph.colors.muted": "#123456"}}),
+        )
+        .await;
+    assert!(!err, "{s}");
+    assert_eq!(s["version"], 1);
+    assert_eq!(s["values"]["graph"]["physics"]["gravity"], 0.2);
+    assert!(s["toml"].as_str().unwrap().contains("gravity = 0.2"));
+
+    // Außerhalb der Grenzen → Tool-Fehler, nichts geändert.
+    let (err, msg) = t
+        .call(
+            &t.token,
+            "update_settings",
+            json!({"set": {"graph.physics.gravity": 9}}),
+        )
+        .await;
+    assert!(err, "{msg}");
+    assert!(msg.as_str().unwrap().contains("graph.physics.gravity"));
+
+    // Veraltete Version → Konflikt.
+    let (err, _) = t
+        .call(
+            &t.token,
+            "update_settings",
+            json!({"version": 0, "reset": ["*"]}),
+        )
+        .await;
+    assert!(err);
+
+    // Lesen ohne notes:read → Fehler.
+    let (err, _) = t.call(&t.reader, "get_settings", json!({})).await;
+    assert!(err);
 }

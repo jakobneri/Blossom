@@ -14,6 +14,7 @@ mod knowledge;
 pub mod metrics;
 mod notes;
 mod session;
+mod settings;
 
 use std::sync::Arc;
 
@@ -55,6 +56,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         code_graphs::import, code_graphs::list, code_graphs::symbols, code_graphs::get,
         code_graphs::delete, code_graphs::graph,
         metrics::stats, admin::audit, admin::clients, admin::revoke_client, session::info, session::logout,
+        settings::get, settings::schema, settings::update,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -64,6 +66,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         (name = "search", description = "Suche und Entitäten"),
         (name = "graph", description = "Graph-Ansicht, Nachbarn, Entitäten zusammenführen"),
         (name = "code-graphs", description = "Importierte Code-Graphen (Graphify)"),
+        (name = "settings", description = "Nutzer-Einstellungen (TOML-Datei, ADR 0012)"),
         (name = "system", description = "Status, Audit, Clients"),
     )
 )]
@@ -144,6 +147,8 @@ pub fn router(service: AppState) -> Router {
             get(code_graphs::get).delete(code_graphs::delete),
         )
         .route("/code-graphs/{id}/graph", get(code_graphs::graph))
+        .route("/settings", get(settings::get).patch(settings::update))
+        .route("/settings/schema", get(settings::schema))
         .route("/session", get(session::info))
         .route("/session/logout", post(session::logout))
         .route("/audit", get(admin::audit))
