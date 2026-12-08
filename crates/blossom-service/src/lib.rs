@@ -8,6 +8,7 @@ mod audit;
 mod error;
 mod folders;
 mod graph;
+pub mod graph_analysis;
 mod graphview;
 mod health;
 mod knowledge;
@@ -28,6 +29,11 @@ pub use blossom_store::{Store, StoreError};
 pub use error::{Error, Result};
 pub use folders::{FolderEntry, FolderListing};
 pub use graph::{EntityDetail, NodeRef, Relation, SearchHit, SearchQuery, SearchScope};
+pub use graph_analysis::{
+    AffectedLayer, AffectedNode, AffectedResult, AnalysisNode, CentralNode, ClusterRef,
+    EdgeConfidence, EdgeGroup, ExplainedEdge, GraphInsights, NodeExplanation, PathStep,
+    ShortestPathResult, TopicBridge,
+};
 pub use graphview::{Graph, GraphCluster, GraphEdge, GraphNode, GraphQuery, MergeSuggestion};
 pub use health::{DatabaseHealth, EmbedModelState, HealthReport, HealthStatus};
 pub use knowledge::KnowledgeQuery;

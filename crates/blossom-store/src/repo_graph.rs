@@ -381,6 +381,21 @@ impl Repo<'_> {
         Ok(rows)
     }
 
+    /// Herkunft aller lebenden Notizen: (ID, Source).
+    pub fn graph_note_sources(&self, owner: Id) -> Result<Vec<(Id, Source)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, source FROM note WHERE owner_id = ?1 AND deleted_at IS NULL")?;
+        let rows = stmt
+            .query_map(params![blob(&owner)], |r| {
+                let s: String = r.get(1)?;
+                let source = Source::parse(&s).ok_or_else(|| conv_err(1, s))?;
+                Ok((id_at(r, 0)?, source))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
     // ---- entity merge -------------------------------------------------------
 
     /// Hängt alle Kanten von `from` auf `into` um (Duplikate fallen weg), übernimmt Name
