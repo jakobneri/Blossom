@@ -22,7 +22,11 @@ export const DEFAULT_VALUES: SettingsValues = {
       large_graph_nodes: 2000,
     },
     topics: {
+      layout: 'connections',
       spacing: 1.0,
+      attraction: 1.0,
+      repulsion: 1.0,
+      iterations: 300,
       cloud_size_base: 15.0,
       cloud_size_per_node: 10.0,
       stretch_x: 0.8,

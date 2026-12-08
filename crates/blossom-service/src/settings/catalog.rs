@@ -273,10 +273,37 @@ pub const FIELDS: &[Field] = &[
     ),
     // ---- graph.topics -------------------------------------------------------
     f(
+        "graph.topics.layout",
+        "Anordnung der Wolken",
+        "Wie Themen-Wolken zueinander liegen: `connections` zieht verbundene Themen zusammen und stößt unverbundene ab, `ring` legt sie fest auf Ring oder Kugel.",
+        Kind::Choice {
+            default: "connections",
+            options: &["connections", "ring"],
+        },
+    ),
+    f(
         "graph.topics.spacing",
         "Abstand der Themen",
         "Faktor auf den Abstand der Themen-Ankerpunkte. Mehr = Wolken weiter auseinander.",
         num(1.0, 0.1, 5.0, 0.05),
+    ),
+    f(
+        "graph.topics.attraction",
+        "Anziehung verbundener Wolken",
+        "Wie stark gemeinsame Kanten zwischen Themen die Wolken zusammenziehen (nur bei `connections`).",
+        num(1.0, 0.0, 3.0, 0.05),
+    ),
+    f(
+        "graph.topics.repulsion",
+        "Abstoßung der Wolken",
+        "Wie stark sich Themen-Wolken gegenseitig abstoßen (nur bei `connections`).",
+        num(1.0, 0.0, 5.0, 0.05),
+    ),
+    f(
+        "graph.topics.iterations",
+        "Simulationsschritte (Wolken)",
+        "Anzahl der Schritte für das Wolken-Layout (nur bei `connections`).",
+        int(300, 50, 1000),
     ),
     f(
         "graph.topics.cloud_size_base",
@@ -823,6 +850,14 @@ mod tests {
                 Kind::Text { default, max_len } => assert!(default.len() <= max_len),
                 Kind::Bool(_) => {}
             }
+        }
+        for key in [
+            "graph.topics.layout",
+            "graph.topics.attraction",
+            "graph.topics.repulsion",
+            "graph.topics.iterations",
+        ] {
+            assert!(field(key).is_some(), "missing {key}");
         }
         // Kein Schlüssel darf Präfix eines anderen sein (Tabelle vs. Wert).
         for a in FIELDS {
