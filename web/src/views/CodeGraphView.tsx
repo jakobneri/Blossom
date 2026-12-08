@@ -14,18 +14,14 @@ import CodeSymbolSearch from '../components/CodeSymbolSearch.tsx'
 import { GraphCenterButton, GraphControls, Scene, type Highlight, type SceneNode } from '../graph/Scene.tsx'
 import { edgeKey, nodeStyleForHighlight, type NodeStyle } from '../graph/nebula.ts'
 import { navigate, type NavState } from '../router.ts'
-
-const CONFIDENCE_COLORS: Record<CodeConfidence, string> = {
-  EXTRACTED: '#f28db2',
-  INFERRED: '#ffd9a8',
-  AMBIGUOUS: '#8fc8ff',
-}
+import { useSettings } from '../settings.tsx'
 
 type CodeSceneNode = CodeGraphNode & SceneNode
 
-function computeCodeHighlight(data: CodeGraphData, startId: string): Highlight {
+function computeCodeHighlight(data: CodeGraphData, startId: string, depth: number): Highlight {
   const nodes = new Set<string>([startId])
   const edges = new Set<string>()
+  if (depth <= 0) return { selectedId: startId, nodes, edges }
   for (const e of data.edges) {
     if (e.src === startId) {
       nodes.add(e.dst)
@@ -39,6 +35,7 @@ function computeCodeHighlight(data: CodeGraphData, startId: string): Highlight {
 }
 
 export default function CodeGraphView({ id, symbol }: { id: string; symbol?: string }) {
+  const { values } = useSettings()
   const [reloadSeq, setReloadSeq] = useState(0)
   const [fetchFocus, setFetchFocus] = useState<string | undefined>(symbol)
   const [prevSymbol, setPrevSymbol] = useState<string | undefined>(symbol)
@@ -149,16 +146,32 @@ export default function CodeGraphView({ id, symbol }: { id: string; symbol?: str
   )
 
   const highlight = useMemo(
-    () => (data && selected ? computeCodeHighlight(data, selected.id) : null),
-    [data, selected],
+    () => (data && selected ? computeCodeHighlight(data, selected.id, values.graph.interaction.highlight_depth) : null),
+    [data, selected, values.graph.interaction.highlight_depth],
   )
 
   const style = useCallback(
-    (n: CodeSceneNode, puffEvery: number): NodeStyle => nodeStyleForHighlight(n.id, highlight, puffEvery),
-    [highlight],
+    (n: CodeSceneNode, puffEvery: number): NodeStyle =>
+      nodeStyleForHighlight(n.id, highlight, puffEvery, values.graph.nodes),
+    [highlight, values.graph.nodes],
   )
 
-  const linkColor = useCallback((e: CodeGraphEdge) => CONFIDENCE_COLORS[e.confidence] ?? '#b9bccb', [])
+  const linkColor = useCallback(
+    (e: CodeGraphEdge) => {
+      const links = values.graph.links
+      switch (e.confidence) {
+        case 'EXTRACTED':
+          return links.color_links_to
+        case 'INFERRED':
+          return links.color_mentions
+        case 'AMBIGUOUS':
+          return links.color_similar
+        default:
+          return links.color_other
+      }
+    },
+    [values.graph.links],
+  )
 
   const incidentEdges = useMemo(() => {
     if (!data || !selected) return []

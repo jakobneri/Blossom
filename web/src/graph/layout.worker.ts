@@ -1,12 +1,21 @@
-// Force-Layout im Web Worker (Spec §14), damit die Seite bei 5.000 Knoten flüssig bleibt.
+// Force-Layout im Web Worker (Spec §14, ADR 0012), damit die Seite bei 5.000 Knoten flüssig bleibt.
 // Schickt Zwischenstände, damit der Graph sofort sichtbar ist und sich dann setzt.
 import { forceCenter, forceLink, forceManyBody, forceSimulation, forceX, forceY, forceZ } from 'd3-force-3d'
+import type { SettingsValues } from '../api.ts'
+
+// Technisches Sende-Intervall (~10 fps) für Zwischenstände an den Hauptthread.
+const WORKER_PROGRESS_MS = 100
+// Geometrische Faktoren für Themen-Ring/Kugel (Überlappung bzw. Abstand zur Mitte).
+const RING_OVERLAP_FACTOR = 0.75
+const CENTER_CLEARANCE_FACTOR = 1.5
 
 export interface LayoutRequest {
-  nodes: { id: string; degree: number; cluster?: number | null }[]
+  nodes: { id: string; degree: number; cluster?: number | null; x?: number; y?: number; z?: number }[]
   links: { source: string; target: string; weight: number }[]
   /** Thema des Besitzers: liegt in der Mitte, die übrigen Themen im Ring darum. */
   center?: number | null
+  physics: SettingsValues['graph']['physics']
+  topics: SettingsValues['graph']['topics']
 }
 
 export interface LayoutUpdate {
@@ -14,13 +23,24 @@ export interface LayoutUpdate {
   done: boolean
 }
 
-type SimNode = { id: string; degree: number; cluster?: number | null; x?: number; y?: number; z?: number; vx?: number; vy?: number; vz?: number }
+type SimNode = {
+  id: string
+  degree: number
+  cluster?: number | null
+  x?: number
+  y?: number
+  z?: number
+  vx?: number
+  vy?: number
+  vz?: number
+}
 type SimLink = { source: string | SimNode; target: string | SimNode; weight: number }
 
 self.onmessage = (e: MessageEvent<LayoutRequest>) => {
+  const { physics, topics } = e.data
   const nodes: SimNode[] = e.data.nodes.map((n) => ({ ...n }))
   const links = e.data.links.map((l) => ({ ...l }))
-  const anchor = anchors(nodes, e.data.center ?? null)
+  const anchor = anchors(nodes, e.data.center ?? null, topics)
   const byId = new Map(nodes.map((n) => [n.id, n]))
   // Kanten zwischen Themen ziehen kaum, sonst kleben die Wolken aneinander.
   const cross = (l: SimLink) => {
@@ -28,26 +48,44 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
     const b = typeof l.target === 'string' ? byId.get(l.target) : l.target
     return a?.cluster != null && b?.cluster != null && a.cluster !== b.cluster
   }
+  const pull = (n: SimNode) => (n.cluster != null ? physics.gravity : physics.gravity_unclustered)
+
   const sim = forceSimulation<SimNode>(nodes, 3)
+    .velocityDecay(physics.damping)
     .force(
       'link',
       forceLink<SimNode, SimLink>(links)
         .id((d) => d.id)
-        .distance((l) => (cross(l) ? 120 : 20 + 30 * (1 - Math.min(1, l.weight))))
-        .strength((l) => (cross(l) ? 0.01 : 0.3 + 0.5 * Math.min(1, l.weight))),
+        .distance((l) =>
+          cross(l)
+            ? physics.cross_link_distance
+            : physics.link_distance + physics.link_distance_weak * (1 - Math.min(1, l.weight)),
+        )
+        .strength((l) =>
+          cross(l)
+            ? physics.cross_link_elasticity
+            : physics.elasticity + physics.elasticity_weight * Math.min(1, l.weight),
+        ),
     )
-    .force('charge', forceManyBody().strength(-25).theta(1.2).distanceMax(400))
-    .force('center', forceCenter())
-    // Jedes Thema hat einen eigenen Ankerpunkt, Knoten ohne Thema die Mitte
-    // (leichte Schwerkraft, damit sie nicht davontreiben).
+    .force(
+      'charge',
+      forceManyBody()
+        .strength(-physics.repulsion)
+        .theta(physics.repulsion_theta)
+        .distanceMax(physics.repulsion_max_distance),
+    )
+    // Jedes Thema hat einen eigenen Ankerpunkt, Knoten ohne Thema die Mitte.
     .force('x', forceX<SimNode>((n) => anchor(n)[0]).strength(pull))
     .force('y', forceY<SimNode>((n) => anchor(n)[1]).strength(pull))
     .force('z', forceZ<SimNode>((n) => anchor(n)[2]).strength(pull))
     // Themen zusammenhalten, damit die Wolken als eigene Bereiche sichtbar werden.
-    .force('cluster', clusterForce(nodes, 0.1))
+    .force('cluster', clusterForce(nodes, physics.cluster_cohesion))
     .stop()
-  // Große Graphen: weniger Schritte (gut 100 statt 300), das Layout bleibt brauchbar.
-  if (nodes.length > 2000) sim.alphaDecay(0.05)
+
+  if (physics.center) {
+    sim.force('center', forceCenter())
+  }
+  sim.alphaDecay(nodes.length > physics.large_graph_nodes ? physics.cooling_large : physics.cooling)
 
   const ticks = Math.ceil(Math.log(sim.alphaMin()) / Math.log(1 - sim.alphaDecay()))
   const post = (done: boolean) => {
@@ -62,8 +100,7 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
   let last = performance.now()
   for (let i = 0; i < ticks; i++) {
     sim.tick()
-    // Etwa 10 Bilder pro Sekunde an die Seite schicken.
-    if (performance.now() - last > 100) {
+    if (performance.now() - last > WORKER_PROGRESS_MS) {
       post(false)
       last = performance.now()
     }
@@ -95,37 +132,39 @@ function clusterForce(nodes: SimNode[], strength: number) {
   }
 }
 
-const pull = (n: SimNode) => (n.cluster != null ? 0.06 : 0.03)
-
 /**
  * Ankerpunkte der Themen: auf einer Ellipse (hochkant, fürs Handy), bei vielen
  * Themen auf einer Kugel. Abstand so, dass sich die Wolken nur am Rand berühren.
  */
-function anchors(nodes: SimNode[], center: number | null) {
+function anchors(nodes: SimNode[], center: number | null, topics: SettingsValues['graph']['topics']) {
   const size = new Map<number, number>()
   for (const n of nodes) if (n.cluster != null) size.set(n.cluster, (size.get(n.cluster) ?? 0) + 1)
   const hasCenter = center != null && size.has(center)
   const ids = [...size.keys()].filter((id) => !hasCenter || id !== center).sort((a, b) => a - b)
   const k = ids.length
-  const radius = Math.max(0, ...[...size.values()].map((s) => 15 + 10 * Math.sqrt(s)))
+  const radius = Math.max(0, ...[...size.values()].map((s) => topics.cloud_size_base + topics.cloud_size_per_node * Math.sqrt(s)))
   const at = new Map<number, [number, number, number]>()
   if (hasCenter) at.set(center, [0, 0, 0])
   if (k === 1 && !hasCenter) at.set(ids[0], [0, 0, 0])
-  else if (k <= 6) {
+  else if (k <= topics.ring_max) {
     // Mit Mitte: Ring so weit, dass er die Wolke in der Mitte freilässt.
-    const ring = Math.max((radius * 0.75) / Math.sin(Math.PI / Math.max(k, 2)), hasCenter ? radius * 1.5 : 0)
+    const ring =
+      Math.max(
+        (radius * RING_OVERLAP_FACTOR) / Math.sin(Math.PI / Math.max(k, 2)),
+        hasCenter ? radius * CENTER_CLEARANCE_FACTOR : 0,
+      ) * topics.spacing
     ids.forEach((id, i) => {
       const a = Math.PI / 2 + (2 * Math.PI * i) / k
-      at.set(id, [Math.cos(a) * ring * 0.8, Math.sin(a) * ring * 1.25, 0])
+      at.set(id, [Math.cos(a) * ring * topics.stretch_x, Math.sin(a) * ring * topics.stretch_y, 0])
     })
   } else {
     // Fibonacci-Kugel: gleichmäßig verteilt; Fläche je Thema ~ (0,75 r)².
-    const sphere = Math.max(radius * 0.75 * Math.sqrt(k), hasCenter ? radius * 1.5 : 0)
+    const sphere = Math.max(radius * RING_OVERLAP_FACTOR * Math.sqrt(k), hasCenter ? radius * CENTER_CLEARANCE_FACTOR : 0) * topics.spacing
     const golden = Math.PI * (3 - Math.sqrt(5))
     ids.forEach((id, i) => {
       const y = 1 - (2 * (i + 0.5)) / k
       const r = Math.sqrt(1 - y * y)
-      at.set(id, [Math.cos(golden * i) * r * sphere, y * sphere * 1.25, Math.sin(golden * i) * r * sphere])
+      at.set(id, [Math.cos(golden * i) * r * sphere, y * sphere * topics.stretch_y, Math.sin(golden * i) * r * sphere])
     })
   }
   const origin: [number, number, number] = [0, 0, 0]

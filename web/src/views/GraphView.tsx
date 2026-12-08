@@ -1,9 +1,10 @@
 // 3D-Hauptgraph (Spec §14): Notizen, Wissen, Entitäten und Code-Graphen in fester Ansicht.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, type Graph, type GraphNode, type NodeKind } from '../api.ts'
+import { api, type Graph, type GraphNode, type NodeKind, type SettingsValues } from '../api.ts'
 import { GraphCenterButton, GraphControls, Scene, type Highlight } from '../graph/Scene.tsx'
 import { edgeKey, nodeStyleForHighlight, type NodeStyle } from '../graph/nebula.ts'
 import { navigate, type Route } from '../router.ts'
+import { useSettings } from '../settings.tsx'
 
 const KIND_LABELS: Record<NodeKind, string> = {
   note: 'Notiz',
@@ -32,7 +33,16 @@ function routeOf(n: GraphNode): Route | null {
  *   im selben Thema (Top 2 über Schwellenwert) über `links_to`, nicht jedoch über
  *   Mega-Hub-Entitäten oder `similar`-Ketten.
  */
-function computeHighlight(graph: Graph, startId: string): Highlight {
+function computeHighlight(
+  graph: Graph,
+  startId: string,
+  interaction: SettingsValues['graph']['interaction'],
+): Highlight {
+  const depth = Math.max(0, Math.min(3, interaction.highlight_depth))
+  const nodes = new Set<string>([startId])
+  const edges = new Set<string>()
+  if (depth === 0) return { selectedId: startId, nodes, edges }
+
   const nodeById = new Map(graph.nodes.map((n) => [n.id, n]))
   const explicitDeg = new Map<string, number>()
   const explicitAdj = new Map<string, { to: string; relation: string }[]>()
@@ -71,15 +81,14 @@ function computeHighlight(graph: Graph, startId: string): Highlight {
   const span = hi - lo
   const thresh = span < 1e-9 ? 0.85 : lo + 0.55 * span
   const topSim = new Set<string>()
+  const simCount = Math.max(0, interaction.highlight_similar)
   for (const [u, list] of sameClusterSimAdj) {
     list.sort((a, b) => b.weight - a.weight)
-    for (const item of list.slice(0, 2)) {
+    for (const item of list.slice(0, simCount)) {
       if (item.weight >= thresh) topSim.add(edgeKey(u, item.to, 'similar'))
     }
   }
 
-  const nodes = new Set<string>([startId])
-  const edges = new Set<string>()
   const hop1: { id: string; relation: string; expandSim: boolean }[] = []
 
   for (const next of explicitAdj.get(startId) ?? []) {
@@ -94,7 +103,10 @@ function computeHighlight(graph: Graph, startId: string): Highlight {
     hop1.push({ id: to, relation: 'similar', expandSim: topSim.has(key) })
   }
 
-  const MAX_HUB_DEG = 6
+  if (depth === 1) return { selectedId: startId, nodes, edges }
+
+  const maxHubDeg = interaction.hub_limit
+  const hop2Seeds: string[] = []
   for (const { id: v, relation: r1, expandSim } of hop1) {
     const vKind = nodeById.get(v)?.kind
     if (r1 === 'similar') {
@@ -103,19 +115,36 @@ function computeHighlight(graph: Graph, startId: string): Highlight {
         if (w.relation === 'links_to') {
           nodes.add(w.to)
           edges.add(edgeKey(v, w.to, w.relation))
+          hop2Seeds.push(w.to)
         }
       }
     } else if (vKind === 'entity') {
-      if ((explicitDeg.get(v) ?? 0) <= MAX_HUB_DEG) {
+      if ((explicitDeg.get(v) ?? 0) <= maxHubDeg) {
         for (const w of explicitAdj.get(v) ?? []) {
           nodes.add(w.to)
           edges.add(edgeKey(v, w.to, w.relation))
+          hop2Seeds.push(w.to)
         }
       }
     } else if (r1 === 'links_to') {
       for (const w of explicitAdj.get(v) ?? []) {
         const wKind = nodeById.get(w.to)?.kind
-        if (w.relation === 'links_to' || (wKind === 'entity' && (explicitDeg.get(w.to) ?? 0) <= MAX_HUB_DEG)) {
+        if (w.relation === 'links_to' || (wKind === 'entity' && (explicitDeg.get(w.to) ?? 0) <= maxHubDeg)) {
+          nodes.add(w.to)
+          edges.add(edgeKey(v, w.to, w.relation))
+          hop2Seeds.push(w.to)
+        }
+      }
+    }
+  }
+
+  if (depth >= 3) {
+    for (const v of hop2Seeds) {
+      const vKind = nodeById.get(v)?.kind
+      if (vKind === 'entity' && (explicitDeg.get(v) ?? 0) > maxHubDeg) continue
+      for (const w of explicitAdj.get(v) ?? []) {
+        const wKind = nodeById.get(w.to)?.kind
+        if (w.relation === 'links_to' || (wKind === 'entity' && (explicitDeg.get(w.to) ?? 0) <= maxHubDeg)) {
           nodes.add(w.to)
           edges.add(edgeKey(v, w.to, w.relation))
         }
@@ -127,6 +156,7 @@ function computeHighlight(graph: Graph, startId: string): Highlight {
 }
 
 export default function GraphView() {
+  const { values } = useSettings()
   const [reloadSeq, setReloadSeq] = useState(0)
   const [result, setResult] = useState<{ seq: number; graph?: Graph; error?: string } | null>(null)
   const [selected, setSelected] = useState<GraphNode | null>(null)
@@ -164,13 +194,14 @@ export default function GraphView() {
   }, [])
 
   const highlight = useMemo(
-    () => (data && selected ? computeHighlight(data, selected.id) : null),
-    [data, selected],
+    () => (data && selected ? computeHighlight(data, selected.id, values.graph.interaction) : null),
+    [data, selected, values.graph.interaction],
   )
 
   const style = useCallback(
-    (n: GraphNode, puffEvery: number): NodeStyle => nodeStyleForHighlight(n.id, highlight, puffEvery),
-    [highlight],
+    (n: GraphNode, puffEvery: number): NodeStyle =>
+      nodeStyleForHighlight(n.id, highlight, puffEvery, values.graph.nodes),
+    [highlight, values.graph.nodes],
   )
 
   const clusterLabel =

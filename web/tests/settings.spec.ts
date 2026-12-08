@@ -173,21 +173,33 @@ const MOCK_SCHEMA = {
   ],
 }
 
+const SCREENSHOT_DIR = process.env.BLOSSOM_SCREENSHOT_DIR
+
 const MOCK_PREVIEW_GRAPH = {
   nodes: [
-    { id: 'n1', kind: 'note', label: 'Notiz A', detail: 'Inbox/A.md', degree: 2, cluster: 0 },
-    { id: 'n2', kind: 'entity', label: 'Blossom', detail: 'Projekt', degree: 2, cluster: 0 },
-    { id: 'n3', kind: 'knowledge', label: 'Fakt', detail: 'fact', degree: 1, cluster: 1 },
+    { id: 'n1', kind: 'note', label: 'Architektur', detail: 'Projekte/Blossom.md', degree: 2, cluster: 0 },
+    { id: 'n2', kind: 'entity', label: 'Blossom', detail: 'Projekt', degree: 3, cluster: 0 },
+    { id: 'n3', kind: 'note', label: 'Roadmap', detail: 'Projekte/Roadmap.md', degree: 1, cluster: 0 },
+    { id: 'n4', kind: 'code', label: 'Blossom', detail: '6 Symbole', degree: 1, cluster: 0 },
+    { id: 'n5', kind: 'knowledge', label: 'SQLite WAL', detail: 'fact', degree: 1, cluster: 1 },
   ],
   edges: [
     { src: 'n1', dst: 'n2', relation: 'mentions', weight: 1.0 },
-    { src: 'n2', dst: 'n3', relation: 'links_to', weight: 0.8 },
+    { src: 'n3', dst: 'n2', relation: 'mentions', weight: 1.0 },
+    { src: 'n4', dst: 'n2', relation: 'about', weight: 1.0 },
+    { src: 'n5', dst: 'n2', relation: 'links_to', weight: 0.8 },
   ],
   truncated: false,
   clusters: [
-    { id: 0, size: 2, label: 'Blossom', center: true },
-    { id: 1, size: 1, label: 'Wissen', center: false },
+    { id: 0, size: 4, label: 'Blossom', center: true },
+    { id: 1, size: 1, label: 'Technik', center: false },
   ],
+}
+
+async function waitForGraphSettled(page: Page, selector = '.graph-canvas canvas') {
+  await expect(page.locator(selector)).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.graph-pill', { hasText: 'Layout' })).toBeHidden({ timeout: 15_000 })
+  await page.waitForTimeout(900)
 }
 
 function setNested(root: Record<string, unknown>, key: string, value: unknown) {
@@ -220,6 +232,10 @@ function createSettingsMock() {
 
   return {
     patches,
+    setValues: (mutator: (v: typeof values) => void) => {
+      mutator(values)
+      version += 1
+    },
     triggerConflictOnce: () => {
       nextConflict = true
     },
@@ -246,6 +262,42 @@ function createSettingsMock() {
         if (path === '/api/v1/clients') return route.fulfill({ json: [] })
         if (path === '/api/v1/entities/suggestions') return route.fulfill({ json: [] })
         if (path === '/api/v1/audit') return route.fulfill({ json: [] })
+        if (path === '/api/v1/notes/note-1' && req.method() === 'GET') {
+          return route.fulfill({
+            json: {
+              id: 'note-1',
+              path: 'Inbox/Test.md',
+              title: 'Testnotiz',
+              body_md: 'Erste Zeile im Editor',
+              tags: [],
+              source: 'web',
+              created_at: 1_700_000_000_000,
+              updated_at: 1_700_000_000_000,
+              version: 1,
+            },
+          })
+        }
+        if (path === '/api/v1/notes/note-1' && req.method() === 'PATCH') {
+          const patch = JSON.parse(req.postData() ?? '{}')
+          patches.push({ __notePatch: patch })
+          return route.fulfill({
+            json: {
+              id: 'note-1',
+              path: 'Inbox/Test.md',
+              title: 'Testnotiz',
+              body_md: patch.body_md ?? 'Erste Zeile im Editor',
+              tags: [],
+              source: 'web',
+              created_at: 1_700_000_000_000,
+              updated_at: 1_700_000_000_000,
+              version: 2,
+            },
+          })
+        }
+        if (path === '/api/v1/notes/note-1/revisions') return route.fulfill({ json: [] })
+        if (path === '/api/v1/notes/note-1/suggestions') {
+          return route.fulfill({ json: { based_on: 0, tags: [], folder: null, links: [] } })
+        }
         if (path === '/api/v1/graph') return route.fulfill({ json: MOCK_PREVIEW_GRAPH })
         if (path === '/api/v1/settings/schema') return route.fulfill({ json: MOCK_SCHEMA })
         if (path === '/api/v1/settings' && req.method() === 'GET') {
@@ -407,4 +459,108 @@ test('settings page renders all schema sections, debounces PATCH, handles 409/42
   expect(mock.patches[6]).toMatchObject({ version: 7 })
   expect(typeof mock.patches[6].toml).toBe('string')
   await expect(page.locator('.toml-tab .ok')).toHaveText('Gespeichert.')
+})
+
+for (const vp of [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'mobile', width: 390, height: 800 },
+]) {
+  test(`screenshots and graph appearance presets (${vp.name} ${vp.width}x${vp.height})`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text())
+    })
+
+    await page.setViewportSize({ width: vp.width, height: vp.height })
+    const mock = createSettingsMock()
+    await mock.install(page)
+
+    // 1. Einstellungsseite (Regler + Vorschau-Graph) und Datei-Reiter
+    await page.goto('/settings')
+    await expect(page.locator('.preview-stage canvas')).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('.appearance-preview button', { hasText: 'Layout neu berechnen' })).toBeVisible({
+      timeout: 15_000,
+    })
+    await page.waitForTimeout(900)
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/settings-controls-${vp.width}x${vp.height}.png` })
+    }
+
+    await page.getByRole('tab', { name: 'Datei (blossom.toml)' }).click()
+    await expect(page.locator('.toml-editor .cm-content')).toBeVisible()
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/settings-toml-${vp.width}x${vp.height}.png` })
+    }
+
+    // 2. Hauptgraph mit Standardwerten
+    await page.goto('/graph')
+    await waitForGraphSettled(page)
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/graph-default-${vp.width}x${vp.height}.png` })
+    }
+
+    // 3. Hauptgraph mit veränderten Werten (repulsion = 120, neue Palette, Formen = torus)
+    mock.setValues((v) => {
+      v.graph.physics.repulsion = 120
+      v.graph.colors.topics = ['#00ffaa', '#ff3366', '#ffee00']
+      v.graph.shapes.note = 'torus'
+      v.graph.shapes.knowledge = 'torus'
+      v.graph.shapes.entity = 'torus'
+      v.graph.shapes.code = 'torus'
+      v.graph.nodes.size_base = 2.4
+    })
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await page.waitForTimeout(1200)
+    await waitForGraphSettled(page)
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/graph-custom-${vp.width}x${vp.height}.png` })
+    }
+
+    expect(errors).toEqual([])
+  })
+}
+
+test('editor settings and android embed visibilitychange live-reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const mock = createSettingsMock()
+  mock.setValues((v) => {
+    v.editor.font_size = 21
+    v.editor.line_wrap = false
+    v.editor.autosave_ms = 220
+  })
+  await mock.install(page)
+
+  // Editor-Einstellungen: Schriftgröße 21px, kein lineWrapping, autosave_ms = 220
+  await page.goto('/n/note-1')
+  const cm = page.locator('.editor .cm-editor')
+  await expect(cm).toBeVisible()
+  await expect(cm).toHaveCSS('font-size', '21px')
+  await expect(page.locator('.editor .cm-lineWrapping')).toHaveCount(0)
+
+  await page.locator('.editor .cm-content').click()
+  await page.keyboard.type(' hallo')
+  await expect
+    .poll(() => mock.patches.some((p) => '__notePatch' in p), { timeout: 2000 })
+    .toBe(true)
+
+  // Android-Embed-Modus: Live-Reload bei visibilitychange
+  await page.addInitScript(() => {
+    ;(window as unknown as { BlossomApp: unknown }).BlossomApp = {
+      token: () => 'android-bearer-token',
+      open: () => {},
+      expired: () => {},
+    }
+  })
+  await page.goto('/graph')
+  await expect(page.locator('.embedded')).toBeVisible()
+  await waitForGraphSettled(page)
+
+  mock.setValues((v) => {
+    v.ui.colors.accent = '#11ee99'
+  })
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect
+    .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--pink').trim()))
+    .toBe('#11ee99')
 })

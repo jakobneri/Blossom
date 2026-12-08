@@ -1,6 +1,6 @@
 // CodeMirror 6 mit Markdown und `[[`-Autovervollständigung (Spec §14). Per import() nachgeladen.
 import { useEffect, useRef } from 'react'
-import { EditorState } from '@codemirror/state'
+import { Compartment, EditorState } from '@codemirror/state'
 import {
   EditorView,
   drawSelection,
@@ -21,6 +21,7 @@ import {
 } from '@codemirror/autocomplete'
 import { tags as t } from '@lezer/highlight'
 import { api } from '../api.ts'
+import { useSettings } from '../settings.tsx'
 
 const highlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: '1.5em', fontWeight: '700', color: 'var(--pink)' },
@@ -38,7 +39,7 @@ const highlight = HighlightStyle.define([
 
 const theme = EditorView.theme(
   {
-    '&': { height: '100%', fontSize: '15px', backgroundColor: 'transparent' },
+    '&': { height: '100%', backgroundColor: 'transparent' },
     '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.6' },
     '.cm-content': { padding: '1rem 0', caretColor: 'var(--pink)', maxWidth: '52rem' },
     '&.cm-focused': { outline: 'none' },
@@ -99,7 +100,11 @@ export default function Editor({
   readOnly?: boolean
   handleRef?: React.RefObject<EditorHandle | null>
 }) {
+  const { values } = useSettings()
   const host = useRef<HTMLDivElement>(null)
+  const viewRef = useRef<EditorView | null>(null)
+  const wrapComp = useRef(new Compartment())
+  const sizeComp = useRef(new Compartment())
   const changeRef = useRef(onChange)
   useEffect(() => {
     changeRef.current = onChange
@@ -114,7 +119,8 @@ export default function Editor({
           history(),
           drawSelection(),
           highlightActiveLine(),
-          EditorView.lineWrapping,
+          wrapComp.current.of(values.editor.line_wrap ? EditorView.lineWrapping : []),
+          sizeComp.current.of(EditorView.theme({ '&': { fontSize: `${values.editor.font_size}px` } })),
           markdown(),
           syntaxHighlighting(highlight),
           closeBrackets(),
@@ -129,6 +135,7 @@ export default function Editor({
         ],
       }),
     })
+    viewRef.current = view
     if (handleRef) {
       handleRef.current = {
         appendLine: (text) => {
@@ -140,11 +147,21 @@ export default function Editor({
     }
     return () => {
       if (handleRef) handleRef.current = null
+      viewRef.current = null
       view.destroy()
     }
-    // Nur beim Mount: spätere Updates kommen aus dem Editor selbst.
+    // Nur beim Mount: spätere Updates kommen über Compartments bzw. aus dem Editor selbst.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: [
+        wrapComp.current.reconfigure(values.editor.line_wrap ? EditorView.lineWrapping : []),
+        sizeComp.current.reconfigure(EditorView.theme({ '&': { fontSize: `${values.editor.font_size}px` } })),
+      ],
+    })
+  }, [values.editor.line_wrap, values.editor.font_size])
 
   return <div className="editor" ref={host} />
 }
