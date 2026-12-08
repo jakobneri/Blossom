@@ -1,0 +1,37 @@
+package com.n3ri.blossom
+
+import android.app.Application
+import android.content.Context
+import com.n3ri.blossom.auth.AuthManager
+import com.n3ri.blossom.auth.TokenStore
+import com.n3ri.blossom.data.BlossomApi
+import com.n3ri.blossom.data.Settings
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.android.Android
+import io.ktor.client.plugins.HttpTimeout
+
+class BlossomApp : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+    }
+}
+
+/** Handverdrahtete Abhängigkeiten; kein DI-Framework nötig. */
+class AppContainer(context: Context) {
+    val settings = Settings(context)
+    val http = HttpClient(Android) {
+        expectSuccess = false
+        install(HttpTimeout) {
+            connectTimeoutMillis = 10_000
+            requestTimeoutMillis = 30_000
+        }
+    }
+    val auth = AuthManager(settings, TokenStore(context), http)
+    val api = BlossomApi(http, settings, auth)
+}
+
+val Context.container: AppContainer get() = (applicationContext as BlossomApp).container

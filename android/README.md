@@ -1,14 +1,26 @@
 # Blossom für Android
 
-Gerüst folgt in Meilenstein M5. Anforderungen: [docs/spec.md §15](../docs/spec.md), Konventionen: [CLAUDE.md](CLAUDE.md).
-
-Geplante Struktur:
+Kotlin + Jetpack Compose, ein Modul `app`. Anforderungen: [Spec §15](../docs/spec.md), Entscheidungen: [ADR 0007](../docs/adr/0007-android-app.md), Konventionen: [CLAUDE.md](CLAUDE.md).
 
 ```
-android/
-├─ app/                 Compose-UI, Navigation, Share-Intent
-├─ core/data/           Ktor-Client, Repositories, Outbox (Room + WorkManager)
-├─ core/auth/           OAuth + PKCE, Keystore
-├─ settings.gradle.kts
-└─ gradle/libs.versions.toml
+app/src/main/kotlin/com/n3ri/blossom/
+├─ auth/   OAuth (DCR, PKCE, Custom Tab, Refresh), Tokens im Keystore
+├─ data/   Ktor-Client für /api/v1, Modelle, Einstellungen
+└─ ui/     Compose-Screens, Navigation (eigener Stapel), Markdown
 ```
+
+## Bauen
+
+Braucht JDK 17+ und das Android SDK (Platform 36, Build-Tools 36). `local.properties` mit `sdk.dir=…` oder `ANDROID_HOME`.
+
+```bash
+cd android
+./gradlew testDebugUnitTest      # Unit-Tests
+./gradlew assembleDebug          # app/build/outputs/apk/debug/
+# Release (R8), signiert mit eigenem Schlüssel außerhalb des Repos:
+BLOSSOM_KEYSTORE=/pfad/blossom.keystore BLOSSOM_KEYSTORE_PASSWORD=… ./gradlew assembleRelease
+```
+
+Ohne Schlüssel signiert Release mit dem Debug-Schlüssel des Rechners. Updates lassen sich nur mit demselben Schlüssel über eine installierte App spielen.
+
+Der Server ist beim ersten Start mit `https://blossom.n3ri.com` vorbelegt (`-Pblossom.defaultServer=…` ändert das) und auf dem Login-Screen änderbar.

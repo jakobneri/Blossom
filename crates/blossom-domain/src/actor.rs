@@ -14,16 +14,20 @@ pub enum Scope {
     KnowledgeRead,
     #[serde(rename = "knowledge:write")]
     KnowledgeWrite,
+    /// Statistik lesen (`/stats`), ohne die übrigen Verwaltungsrechte (ADR 0007).
+    #[serde(rename = "stats:read")]
+    StatsRead,
     #[serde(rename = "admin")]
     Admin,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 5] = [
+    pub const ALL: [Scope; 6] = [
         Scope::NotesRead,
         Scope::NotesWrite,
         Scope::KnowledgeRead,
         Scope::KnowledgeWrite,
+        Scope::StatsRead,
         Scope::Admin,
     ];
 
@@ -33,6 +37,7 @@ impl Scope {
             Scope::NotesWrite => "notes:write",
             Scope::KnowledgeRead => "knowledge:read",
             Scope::KnowledgeWrite => "knowledge:write",
+            Scope::StatsRead => "stats:read",
             Scope::Admin => "admin",
         }
     }
