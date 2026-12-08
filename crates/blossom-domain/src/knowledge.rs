@@ -68,6 +68,44 @@ pub struct NewKnowledge {
     /// Auch anlegen, wenn es schon einen fast gleichen Eintrag gibt (ADR 0005).
     #[serde(default)]
     pub allow_duplicate: bool,
+    /// ID eines alten Wissenseintrags, der durch diesen neuen Fakt abgelöst wird (ADR 0013).
+    pub supersedes: Option<Id>,
+}
+
+/// Kurzer Verweis auf einen vorangehenden oder ablösenden Wissenseintrag (ADR 0013).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct KnowledgeRef {
+    pub id: Id,
+    pub preview: String,
+}
+
+/// Wissenseintrag mit optionalen Ablöse-Verweisen (`supersedes` / `superseded_by`).
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct KnowledgeDetail {
+    #[serde(flatten)]
+    pub knowledge: Knowledge,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supersedes: Option<KnowledgeRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub superseded_by: Option<KnowledgeRef>,
+}
+
+impl std::ops::Deref for KnowledgeDetail {
+    type Target = Knowledge;
+
+    fn deref(&self) -> &Self::Target {
+        &self.knowledge
+    }
+}
+
+/// Verwandter gültiger Wissenseintrag, der beim Anlegen gefunden wurde (ADR 0013).
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct RelatedKnowledge {
+    pub id: Id,
+    pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub similarity: Option<f64>,
+    pub shared_entities: Vec<String>,
 }
 
 /// Ergebnis von `add_knowledge`: der neue Eintrag oder, beim Dubletten-Schutz,
@@ -78,6 +116,9 @@ pub struct AddedKnowledge {
     pub knowledge: Knowledge,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duplicate: Option<Duplicate>,
+    pub related: Vec<RelatedKnowledge>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 /// Hinweis, dass statt eines neuen Eintrags ein vorhandener zurückkommt.
@@ -116,6 +157,18 @@ pub struct KnowledgePatch {
 }
 
 impl Knowledge {
+    /// Gültig zum Zeitpunkt `ts`: nicht gelöscht und innerhalb `[valid_from, valid_to)`.
+    pub fn is_valid_at(&self, ts: Timestamp) -> bool {
+        self.deleted_at.is_none()
+            && self.valid_from.is_none_or(|f| f <= ts)
+            && self.valid_to.is_none_or(|t| t > ts)
+    }
+
+    /// Abgelaufen zum Zeitpunkt `ts` (`valid_to <= ts`).
+    pub fn is_expired_at(&self, ts: Timestamp) -> bool {
+        self.valid_to.is_some_and(|t| t <= ts)
+    }
+
     pub fn validate(&self) -> Result<(), ValidationError> {
         let content = self.content.trim();
         if content.is_empty() {

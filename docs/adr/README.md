@@ -17,3 +17,4 @@ Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue ode
 | 0010 | [Code-Graphen als eigene Graphen hinter einer Node](0010-code-graphen.md) | angenommen |
 | 0011 | [Symbolsuche und Fokus für Code-Graphen](0011-code-suche.md) | angenommen |
 | 0012 | [Einstellungs-Datei für Darstellung und Verhalten](0012-einstellungs-datei.md) | angenommen |
+| 0013 | [Gültigkeit, Ablösung und verwandte Fakten](0013-gueltigkeit-und-pflege.md) | angenommen |

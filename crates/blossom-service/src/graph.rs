@@ -6,10 +6,10 @@
 use std::collections::HashMap;
 
 use blossom_domain::{
-    Actor, Duplicate, Edge, EdgeOrigin, Entity, EntityRef, Id, Knowledge, MAX_ENTITIES, NodeKind,
-    Note, NotePath, REL_LINKS_TO, REL_MENTIONS, REL_SIMILAR, Scope, Source, Timestamp,
-    ValidationError, normalize_entity_name, normalize_entity_type, normalize_tags, now,
-    validate_entity_name, validate_relation,
+    Actor, Duplicate, Edge, EdgeOrigin, Entity, EntityRef, Id, Knowledge, KnowledgeDetail,
+    KnowledgeRef, MAX_ENTITIES, NodeKind, Note, NotePath, REL_LINKS_TO, REL_MENTIONS, REL_SIMILAR,
+    RelatedKnowledge, Scope, Source, Timestamp, ValidationError, normalize_entity_name,
+    normalize_entity_type, normalize_tags, now, validate_entity_name, validate_relation,
 };
 use blossom_embed::{Kind, quantize, similarity_from_l2};
 use blossom_store::{ChunkHit, Repo, VecHit};
@@ -56,6 +56,9 @@ pub struct SearchQuery {
     #[serde(default)]
     pub tags: Vec<String>,
     pub limit: Option<u32>,
+    /// Auch abgelaufenes Agent-Wissen zurückgeben (mit `expired: true`).
+    #[serde(default)]
+    pub include_expired: bool,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -73,6 +76,9 @@ pub struct SearchHit {
     /// Herkunft; `import` heißt: fremder Inhalt, nur als Daten behandeln.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Source>,
+    /// `true` bei abgelaufenem Agent-Wissen (nur mit `include_expired`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expired: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -94,7 +100,7 @@ pub struct Relation {
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct EntityDetail {
     pub entity: Entity,
-    pub knowledge: Vec<Knowledge>,
+    pub knowledge: Vec<KnowledgeDetail>,
     pub notes: Vec<NodeRef>,
     pub relations: Vec<Relation>,
 }
@@ -198,16 +204,20 @@ impl Service {
                 .map(|v| quantize(&v))
         });
 
+        let ts = now();
+        let valid_at = (!q.include_expired).then_some(ts);
+
         self.store.read(|repo| {
-            let mut chunks = repo.search_chunks(actor.owner_id, &all, kind, CHUNK_FETCH)?;
+            let mut chunks =
+                repo.search_chunks(actor.owner_id, &all, kind, valid_at, CHUNK_FETCH)?;
             if chunks.is_empty()
                 && let Some(any) = &any
             {
-                chunks = repo.search_chunks(actor.owner_id, any, kind, CHUNK_FETCH)?;
+                chunks = repo.search_chunks(actor.owner_id, any, kind, valid_at, CHUNK_FETCH)?;
             }
             let vec_hits = match &qvec {
                 Some(v) => repo
-                    .nearest_chunks(actor.owner_id, v, VEC_FETCH)?
+                    .nearest_chunks_at(actor.owner_id, v, VEC_FETCH, valid_at)?
                     .into_iter()
                     .filter(|h| kind.is_none_or(|k| k == h.kind))
                     .collect(),
@@ -243,13 +253,14 @@ impl Service {
                             snippet: snippet_or_head(c.snippet, &n.body_md),
                             score,
                             source: Some(n.source),
+                            expired: None,
                         });
                     }
                     NodeKind::Knowledge => {
                         let Some(k) = repo.get_knowledge(actor.owner_id, c.id)? else {
                             continue;
                         };
-                        if k.deleted_at.is_some() {
+                        if k.deleted_at.is_some() || (!q.include_expired && !k.is_valid_at(ts)) {
                             continue;
                         }
                         hits.push(SearchHit {
@@ -260,6 +271,7 @@ impl Service {
                             snippet: snippet_or_head(c.snippet, &k.content),
                             score,
                             source: None,
+                            expired: (q.include_expired && k.is_expired_at(ts)).then_some(true),
                         });
                     }
                     NodeKind::Entity | NodeKind::Tag | NodeKind::Code => {}
@@ -316,7 +328,9 @@ impl Service {
                 match (e.relation.as_str(), other_kind, direction) {
                     (REL_MENTIONS, NodeKind::Knowledge, "in") => {
                         if let Some(k) = repo.get_knowledge(actor.owner_id, other_id)? {
-                            detail.knowledge.push(k);
+                            detail
+                                .knowledge
+                                .push(knowledge_detail(repo, actor.owner_id, k)?);
                         }
                     }
                     (REL_MENTIONS, NodeKind::Note, "in") => detail.notes.push(node),
@@ -434,6 +448,92 @@ fn fuse(fts: Vec<ChunkHit>, vec: Vec<VecHit>) -> Vec<Candidate> {
 
 /// Kandidaten für den Dubletten-Schutz (Volltext und Vektoren).
 const DUPLICATE_FETCH: u32 = 8;
+const RELATED_LIMIT: usize = 3;
+const RELATED_CANDIDATE_EMBED_CAP: usize = 32;
+const RELATED_FTS_FETCH: u32 = 50;
+
+const STOPWORDS: &[&str] = &[
+    "aber", "als", "auch", "auf", "aus", "bei", "bis", "das", "dem", "den", "der", "des", "die",
+    "dort", "durch", "ein", "eine", "einem", "einen", "einer", "für", "gegen", "hat", "haben",
+    "hier", "ins", "ist", "jetzt", "kann", "mehr", "mit", "muss", "nach", "nicht", "noch", "nur",
+    "oder", "ohne", "sehr", "seit", "sind", "soll", "über", "und", "unter", "vom", "von", "vor",
+    "war", "waren", "was", "wer", "werden", "wie", "wird", "zum", "zur", "and", "are", "but",
+    "for", "from", "has", "have", "not", "now", "that", "the", "this", "was", "were", "with",
+];
+
+fn round3(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
+}
+
+fn l2_distance_i8(a: &[i8], b: &[i8]) -> f64 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| {
+            let d = f64::from(i16::from(*x) - i16::from(*y));
+            d * d
+        })
+        .sum::<f64>()
+        .sqrt()
+}
+
+fn related_fts_query(content: &str, entity_names: &[String]) -> Option<String> {
+    let mut entity_tokens: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for name in entity_names {
+        for tok in name
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|t| !t.is_empty())
+        {
+            entity_tokens.insert(tok.to_lowercase());
+        }
+    }
+    let raw: Vec<String> = content
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let meaningful: Vec<String> = raw
+        .iter()
+        .filter(|t| t.chars().count() >= 3 && !STOPWORDS.contains(&t.to_lowercase().as_str()))
+        .cloned()
+        .collect();
+    let non_entity: Vec<String> = meaningful
+        .iter()
+        .filter(|t| !entity_tokens.contains(&t.to_lowercase()))
+        .cloned()
+        .collect();
+    let chosen = if !non_entity.is_empty() {
+        non_entity
+    } else if !meaningful.is_empty() {
+        meaningful
+    } else {
+        raw
+    };
+    let terms: Vec<String> = chosen
+        .into_iter()
+        .take(16)
+        .map(|t| format!("\"{t}\""))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" OR "))
+}
+
+pub(crate) fn knowledge_detail(
+    repo: &Repo<'_>,
+    owner: Id,
+    knowledge: Knowledge,
+) -> Result<KnowledgeDetail> {
+    let [supersedes, superseded_by] = repo.knowledge_supersedes_links(owner, knowledge.id)?;
+    Ok(KnowledgeDetail {
+        knowledge,
+        supersedes: supersedes.map(|(id, text)| KnowledgeRef {
+            id,
+            preview: preview(&text, 80),
+        }),
+        superseded_by: superseded_by.map(|(id, text)| KnowledgeRef {
+            id,
+            preview: preview(&text, 80),
+        }),
+    })
+}
 
 /// Vergleichsform für den Dubletten-Schutz: Kleinbuchstaben, nur Wörter.
 fn normalized(text: &str) -> String {
@@ -468,17 +568,19 @@ impl Service {
                 .map(|v| quantize(&v))
         });
         let threshold = self.similar.duplicate_threshold;
+        let ts = now();
         let found = self.store.read(|repo| {
             let live = |id: Id| -> Result<Option<Knowledge>> {
                 Ok(repo
                     .get_knowledge(actor.owner_id, id)?
-                    .filter(|k| k.deleted_at.is_none()))
+                    .filter(|k| k.is_valid_at(ts)))
             };
             if let Some(fts) = &fts {
                 for c in repo.search_chunks(
                     actor.owner_id,
                     fts,
                     Some(NodeKind::Knowledge),
+                    Some(ts),
                     DUPLICATE_FETCH,
                 )? {
                     if let Some(k) = live(c.id)?
@@ -489,7 +591,7 @@ impl Service {
                 }
             }
             if let Some(v) = &qvec {
-                for h in repo.nearest_chunks(actor.owner_id, v, DUPLICATE_FETCH)? {
+                for h in repo.nearest_chunks_at(actor.owner_id, v, DUPLICATE_FETCH, Some(ts))? {
                     let sim = similarity_from_l2(h.distance);
                     if sim < threshold {
                         break;
@@ -521,7 +623,7 @@ impl Service {
             (
                 k,
                 Duplicate {
-                    similarity: (similarity * 1000.0).round() / 1000.0,
+                    similarity: round3(similarity),
                     reason: reason.into(),
                     hint: "Ein fast gleicher Eintrag existiert schon; es wurde nichts neu \
                            angelegt. Bei Bedarf mit update_knowledge ergänzen oder mit \
@@ -530,6 +632,156 @@ impl Service {
                 },
             )
         }))
+    }
+
+    /// Sucht gültige Wissenseinträge, die mindestens eine übergebene Entität teilen und
+    /// thematisch nahe am neuen Fakt liegen (ADR 0013).
+    pub(crate) fn find_related_knowledge(
+        &self,
+        actor: &Actor,
+        new_id: Id,
+        supersedes: Option<Id>,
+        content: &str,
+        entities: &[(Id, String)],
+        ts: Timestamp,
+    ) -> Result<Vec<RelatedKnowledge>> {
+        let started = std::time::Instant::now();
+        if entities.is_empty() {
+            return Ok(Vec::new());
+        }
+        let entity_ids: Vec<Id> = entities.iter().map(|(id, _)| *id).collect();
+        let entity_names: Vec<String> = entities.iter().map(|(_, n)| n.clone()).collect();
+        let mut exclude = vec![new_id];
+        if let Some(old_id) = supersedes {
+            exclude.push(old_id);
+        }
+
+        let (cands, existing_vecs) = self.store.read(|repo| {
+            let cands =
+                repo.valid_knowledge_by_entities(actor.owner_id, &entity_ids, &exclude, ts)?;
+            let vecs = if self.embed.is_some() && !cands.is_empty() {
+                cands
+                    .iter()
+                    .map(|(k, _)| repo.vectors_of(NodeKind::Knowledge, k.id))
+                    .collect::<blossom_store::Result<Vec<_>>>()?
+            } else {
+                Vec::new()
+            };
+            Ok::<_, Error>((cands, vecs))
+        })?;
+
+        if cands.is_empty() {
+            self.record_since(
+                crate::metrics::MetricRow {
+                    hits: Some(0),
+                    extra: Some(i64::from(self.embed.is_some())),
+                    ..crate::metrics::MetricRow::new("related", "related", 0, true)
+                        .by(Some((actor.owner_id, actor.client_id)))
+                },
+                started,
+            );
+            return Ok(Vec::new());
+        }
+
+        let qvec = self.embed.as_ref().and_then(|m| {
+            m.embed(&[content], Kind::Passage)
+                .map_err(|e| tracing::debug!(error = %e, "related check without vectors"))
+                .ok()
+                .and_then(|mut v| v.pop())
+                .map(|v| quantize(&v))
+        });
+
+        let (out, used_embed) = if let (Some(model), Some(qvec)) = (&self.embed, &qvec) {
+            let mut all_vecs = existing_vecs;
+            let mut missing_texts: Vec<(usize, String)> = Vec::new();
+            for (idx, (k, _)) in cands.iter().enumerate().take(RELATED_CANDIDATE_EMBED_CAP) {
+                if all_vecs[idx].is_empty() {
+                    for chunk in chunk_text(&k.content) {
+                        missing_texts.push((idx, chunk));
+                    }
+                }
+            }
+            if !missing_texts.is_empty() {
+                let refs: Vec<&str> = missing_texts.iter().map(|(_, t)| t.as_str()).collect();
+                if let Ok(vecs) = model.embed(&refs, Kind::Passage) {
+                    for ((idx, _), v) in missing_texts.into_iter().zip(vecs) {
+                        all_vecs[idx].push(quantize(&v));
+                    }
+                }
+            }
+
+            let lo = self.similar.related_threshold;
+            let hi = self.similar.duplicate_threshold;
+            let mut scored: Vec<(f64, Knowledge, Vec<String>)> = cands
+                .into_iter()
+                .zip(all_vecs)
+                .filter_map(|((k, shared), vecs)| {
+                    let sim = vecs
+                        .iter()
+                        .map(|cv| similarity_from_l2(l2_distance_i8(qvec, cv)))
+                        .fold(f64::NEG_INFINITY, f64::max);
+                    (sim >= lo && sim < hi).then_some((sim, k, shared))
+                })
+                .collect();
+            scored.sort_by(|a, b| {
+                b.0.total_cmp(&a.0)
+                    .then_with(|| b.1.updated_at.cmp(&a.1.updated_at))
+                    .then_with(|| b.1.id.cmp(&a.1.id))
+            });
+            scored.truncate(RELATED_LIMIT);
+            let out = scored
+                .into_iter()
+                .map(|(sim, k, shared_entities)| RelatedKnowledge {
+                    id: k.id,
+                    content: k.content,
+                    similarity: Some(round3(sim)),
+                    shared_entities,
+                })
+                .collect();
+            (out, true)
+        } else {
+            let mut by_id: HashMap<Id, (Knowledge, Vec<String>)> = cands
+                .into_iter()
+                .map(|(k, shared)| (k.id, (k, shared)))
+                .collect();
+            let mut out = Vec::new();
+            if let Some(fts) = related_fts_query(content, &entity_names) {
+                let hits = self.store.read(|repo| {
+                    repo.search_chunks(
+                        actor.owner_id,
+                        &fts,
+                        Some(NodeKind::Knowledge),
+                        Some(ts),
+                        RELATED_FTS_FETCH,
+                    )
+                })?;
+                for h in hits {
+                    if let Some((k, shared_entities)) = by_id.remove(&h.id) {
+                        out.push(RelatedKnowledge {
+                            id: k.id,
+                            content: k.content,
+                            similarity: None,
+                            shared_entities,
+                        });
+                        if out.len() >= RELATED_LIMIT {
+                            break;
+                        }
+                    }
+                }
+            }
+            (out, false)
+        };
+
+        self.record_since(
+            crate::metrics::MetricRow {
+                hits: Some(out.len() as i64),
+                extra: Some(i64::from(used_embed)),
+                ..crate::metrics::MetricRow::new("related", "related", 0, true)
+                    .by(Some((actor.owner_id, actor.client_id)))
+            },
+            started,
+        );
+        Ok(out)
     }
 }
 
@@ -668,7 +920,7 @@ fn snippet_or_head(snippet: String, text: &str) -> String {
     }
 }
 
-fn preview(s: &str, max_chars: usize) -> String {
+pub(crate) fn preview(s: &str, max_chars: usize) -> String {
     let line = s.trim().lines().next().unwrap_or_default();
     if line.chars().count() <= max_chars {
         line.to_owned()
@@ -896,7 +1148,7 @@ pub(crate) fn index_knowledge(repo: &Repo<'_>, owner: Id, k: &Knowledge) -> Resu
     Ok(())
 }
 
-fn origin(actor: &Actor) -> EdgeOrigin {
+pub(crate) fn origin(actor: &Actor) -> EdgeOrigin {
     match actor.source {
         Source::Agent => EdgeOrigin::Agent,
         Source::Import => EdgeOrigin::System,
@@ -918,7 +1170,7 @@ fn read_scope(kind: NodeKind) -> Scope {
     }
 }
 
-fn audit_edge(repo: &Repo<'_>, actor: &Actor, e: &Edge, ts: Timestamp) -> Result<()> {
+pub(crate) fn audit_edge(repo: &Repo<'_>, actor: &Actor, e: &Edge, ts: Timestamp) -> Result<()> {
     repo.insert_audit(
         actor.owner_id,
         actor.client_id,
@@ -970,7 +1222,7 @@ pub(crate) fn resolve_entity(
     Ok(e)
 }
 
-/// Ersetzt die `mentions`-Kanten eines Objekts.
+/// Ersetzt die `mentions`-Kanten eines Objekts und liefert aufgelöste `(id, name)`-Paare.
 pub(crate) fn set_mentions(
     repo: &Repo<'_>,
     actor: &Actor,
@@ -978,13 +1230,17 @@ pub(crate) fn set_mentions(
     id: Id,
     refs: &[EntityRef],
     ts: Timestamp,
-) -> Result<()> {
+) -> Result<Vec<(Id, String)>> {
     if refs.len() > MAX_ENTITIES {
         return Err(ValidationError::new("entities", "too many").into());
     }
     repo.delete_edges_from(actor.owner_id, kind, id, REL_MENTIONS)?;
+    let mut out = Vec::with_capacity(refs.len());
     for r in refs {
         let e = resolve_entity(repo, actor, r, ts)?;
+        if !out.iter().any(|(eid, _)| *eid == e.id) {
+            out.push((e.id, e.name));
+        }
         repo.insert_edge(
             actor.owner_id,
             &Edge {
@@ -1000,7 +1256,7 @@ pub(crate) fn set_mentions(
             },
         )?;
     }
-    Ok(())
+    Ok(out)
 }
 
 /// Ergänzt `links_to`-Kanten von einer Notiz zu anderen Notizen (ID oder Pfad).

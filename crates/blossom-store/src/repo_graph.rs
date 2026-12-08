@@ -43,6 +43,8 @@ pub struct GraphNodeRow {
     /// Notiz: Pfad; Wissen: Art; Entität: Typ.
     pub detail: String,
     pub updated_at: Timestamp,
+    /// Bei abgelaufenem Agent-Wissen `true`.
+    pub expired: bool,
 }
 
 fn i8_bytes(v: &[i8]) -> Vec<u8> {
@@ -154,24 +156,41 @@ impl Repo<'_> {
     }
 
     /// FTS5-Suche. `fts_query` muss bereits gültige FTS5-Syntax sein.
+    /// Ist `valid_at` gesetzt, werden nicht-gültige Wissenseinträge in SQL ausgeschlossen.
     pub fn search_chunks(
         &self,
         owner: Id,
         fts_query: &str,
         kind: Option<NodeKind>,
+        valid_at: Option<Timestamp>,
         limit: u32,
     ) -> Result<Vec<ChunkHit>> {
         let mut stmt = self.conn.prepare(
             "SELECT c.owner_kind, c.owner_ref,
                     snippet(chunk_fts, 0, '**', '**', '…', 24), bm25(chunk_fts)
-             FROM chunk_fts JOIN chunk c ON c.id = chunk_fts.rowid
+             FROM chunk_fts
+             JOIN chunk c ON c.id = chunk_fts.rowid
+             LEFT JOIN knowledge k
+               ON c.owner_kind = 'knowledge' AND k.id = c.owner_ref AND k.owner_id = c.owner_id
              WHERE chunk_fts MATCH ?1 AND c.owner_id = ?2
                AND (?3 IS NULL OR c.owner_kind = ?3)
-             ORDER BY bm25(chunk_fts) LIMIT ?4",
+               AND (?4 IS NULL OR c.owner_kind <> 'knowledge' OR (
+                   k.id IS NOT NULL
+                   AND k.deleted_at IS NULL
+                   AND (k.valid_from IS NULL OR k.valid_from <= ?4)
+                   AND (k.valid_to IS NULL OR k.valid_to > ?4)
+               ))
+             ORDER BY bm25(chunk_fts) LIMIT ?5",
         )?;
         let rows = stmt
             .query_map(
-                params![fts_query, blob(&owner), kind.map(NodeKind::as_str), limit],
+                params![
+                    fts_query,
+                    blob(&owner),
+                    kind.map(NodeKind::as_str),
+                    valid_at,
+                    limit
+                ],
                 |r| {
                     let k: String = r.get(0)?;
                     Ok(ChunkHit {
@@ -235,24 +254,54 @@ impl Repo<'_> {
     /// Die `k` nächsten Chunks zu einem Vektor. `k` gilt vor dem Besitzer-Filter
     /// (bei einem Nutzer egal; bei mehreren später Partitionierung nach Besitzer).
     pub fn nearest_chunks(&self, owner: Id, v: &[i8], k: u32) -> Result<Vec<VecHit>> {
+        self.nearest_chunks_at(owner, v, k, None)
+    }
+
+    /// Wie `nearest_chunks`; mit `valid_at` werden nicht-gültige Wissenseinträge in SQL
+    /// ausgeschlossen (mit leicht vergrößertem inneren KNN-Abruf, damit gültige Treffer nicht
+    /// verdrängt werden).
+    pub fn nearest_chunks_at(
+        &self,
+        owner: Id,
+        v: &[i8],
+        k: u32,
+        valid_at: Option<Timestamp>,
+    ) -> Result<Vec<VecHit>> {
+        let inner_k = if valid_at.is_some() {
+            k.saturating_mul(4).max(k)
+        } else {
+            k
+        };
         let mut stmt = self.conn.prepare(
             "SELECT n.rowid, c.owner_kind, c.owner_ref, n.distance
              FROM (SELECT rowid, distance FROM chunk_vec
                    WHERE embedding MATCH vec_int8(?1) AND k = ?2) n
              JOIN chunk c ON c.id = n.rowid
+             LEFT JOIN knowledge k
+               ON c.owner_kind = 'knowledge' AND k.id = c.owner_ref AND k.owner_id = c.owner_id
              WHERE c.owner_id = ?3
-             ORDER BY n.distance",
+               AND (?4 IS NULL OR c.owner_kind <> 'knowledge' OR (
+                   k.id IS NOT NULL
+                   AND k.deleted_at IS NULL
+                   AND (k.valid_from IS NULL OR k.valid_from <= ?4)
+                   AND (k.valid_to IS NULL OR k.valid_to > ?4)
+               ))
+             ORDER BY n.distance
+             LIMIT ?5",
         )?;
         let rows = stmt
-            .query_map(params![i8_bytes(v), k, blob(&owner)], |r| {
-                let kind: String = r.get(1)?;
-                Ok(VecHit {
-                    chunk_id: r.get(0)?,
-                    kind: NodeKind::parse(&kind).ok_or_else(|| conv_err(1, kind))?,
-                    id: id_at(r, 2)?,
-                    distance: r.get(3)?,
-                })
-            })?
+            .query_map(
+                params![i8_bytes(v), inner_k, blob(&owner), valid_at, k],
+                |r| {
+                    let kind: String = r.get(1)?;
+                    Ok(VecHit {
+                        chunk_id: r.get(0)?,
+                        kind: NodeKind::parse(&kind).ok_or_else(|| conv_err(1, kind))?,
+                        id: id_at(r, 2)?,
+                        distance: r.get(3)?,
+                    })
+                },
+            )?
             .collect::<rusqlite::Result<_>>()?;
         Ok(rows)
     }
@@ -307,6 +356,7 @@ impl Repo<'_> {
                     label: r.get(1)?,
                     detail: r.get(2)?,
                     updated_at: r.get(3)?,
+                    expired: false,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -317,21 +367,25 @@ impl Repo<'_> {
         &self,
         owner: Id,
         since: Option<Timestamp>,
+        now: Timestamp,
         limit: u32,
     ) -> Result<Vec<GraphNodeRow>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, substr(content, 1, 120), kind, updated_at FROM knowledge
+            "SELECT id, substr(content, 1, 120), kind, updated_at,
+                    (valid_to IS NOT NULL AND valid_to <= ?3)
+             FROM knowledge
              WHERE owner_id = ?1 AND deleted_at IS NULL AND (?2 IS NULL OR updated_at >= ?2)
-             ORDER BY updated_at DESC LIMIT ?3",
+             ORDER BY updated_at DESC LIMIT ?4",
         )?;
         let rows = stmt
-            .query_map(params![blob(&owner), since, limit], |r| {
+            .query_map(params![blob(&owner), since, now, limit], |r| {
                 Ok(GraphNodeRow {
                     kind: NodeKind::Knowledge,
                     id: id_at(r, 0)?,
                     label: r.get(1)?,
                     detail: r.get(2)?,
                     updated_at: r.get(3)?,
+                    expired: r.get(4)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -351,6 +405,7 @@ impl Repo<'_> {
                     label: r.get(1)?,
                     detail: r.get(2)?,
                     updated_at: r.get(3)?,
+                    expired: false,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -669,5 +724,46 @@ impl Repo<'_> {
             )?
             .collect::<rusqlite::Result<_>>()?;
         Ok(rows)
+    }
+
+    /// Liefert `supersedes` und `superseded_by` als `(id, content)` zu einem Wissenseintrag.
+    pub fn knowledge_supersedes_links(
+        &self,
+        owner: Id,
+        id: Id,
+    ) -> Result<[Option<(Id, String)>; 2]> {
+        let supersedes = self
+            .conn
+            .query_row(
+                "SELECT k.id, k.content
+                 FROM edge e
+                 JOIN knowledge k ON k.id = e.dst_id AND k.owner_id = ?1
+                 WHERE e.owner_id = ?1
+                   AND e.src_kind = 'knowledge' AND e.src_id = ?2
+                   AND e.dst_kind = 'knowledge' AND e.relation = 'supersedes'
+                   AND k.deleted_at IS NULL
+                 ORDER BY e.created_at DESC
+                 LIMIT 1",
+                params![blob(&owner), blob(&id)],
+                |r| Ok((id_at(r, 0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let superseded_by = self
+            .conn
+            .query_row(
+                "SELECT k.id, k.content
+                 FROM edge e
+                 JOIN knowledge k ON k.id = e.src_id AND k.owner_id = ?1
+                 WHERE e.owner_id = ?1
+                   AND e.dst_kind = 'knowledge' AND e.dst_id = ?2
+                   AND e.src_kind = 'knowledge' AND e.relation = 'supersedes'
+                   AND k.deleted_at IS NULL
+                 ORDER BY e.created_at DESC
+                 LIMIT 1",
+                params![blob(&owner), blob(&id)],
+                |r| Ok((id_at(r, 0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok([supersedes, superseded_by])
     }
 }

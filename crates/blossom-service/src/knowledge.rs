@@ -1,6 +1,6 @@
 use blossom_domain::{
-    Actor, AddedKnowledge, Id, Knowledge, KnowledgeKind, KnowledgePatch, NewKnowledge, NodeKind,
-    Scope, now,
+    Actor, AddedKnowledge, Edge, Id, Knowledge, KnowledgeDetail, KnowledgeKind, KnowledgePatch,
+    NewKnowledge, NodeKind, REL_SUPERSEDES, Scope, ValidationError, now,
 };
 use blossom_store::{EntityKind, KnowledgeFilter, Repo};
 use serde::Deserialize;
@@ -10,9 +10,18 @@ use crate::{
     audit::record,
     clamp_limit,
     error::check_version,
-    graph::{index_knowledge, set_mentions},
+    graph::{audit_edge, index_knowledge, knowledge_detail, origin, set_mentions},
     require,
 };
+
+const RELATED_HINT: &str = "Falls einer davon durch den neuen Fakt nicht mehr stimmt, ruf \
+    `update_knowledge(id, {valid_to})` auf oder lege den Fakt künftig gleich mit `supersedes` an.";
+
+struct InsertedKnowledge {
+    knowledge: Knowledge,
+    entities: Vec<(Id, String)>,
+    inserted: bool,
+}
 
 #[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -32,43 +41,17 @@ fn clean(s: Option<String>) -> Option<String> {
 impl Service {
     /// Legt Agent-Wissen an. Gibt es schon einen fast gleichen Eintrag (gleicher Text
     /// oder, mit Modell, Embedding-Ähnlichkeit ab der Schwelle), kommt dieser mit
-    /// `duplicate` zurück und nichts wird angelegt, außer bei `allow_duplicate`.
+    /// `duplicate` zurück und nichts wird angelegt, außer bei `allow_duplicate` oder `supersedes`.
     pub fn add_knowledge(&self, actor: &Actor, input: NewKnowledge) -> Result<AddedKnowledge> {
         require(actor, Scope::KnowledgeWrite)?;
-        if !input.allow_duplicate {
-            let known_id = match input.id {
-                Some(id) => self
-                    .store
-                    .read(|repo| repo.get_knowledge(actor.owner_id, id))?
-                    .is_some(),
-                None => false,
-            };
-            if !known_id
-                && let Some((knowledge, duplicate)) =
-                    self.find_duplicate_knowledge(actor, input.content.trim())?
-            {
-                return Ok(AddedKnowledge {
-                    knowledge,
-                    duplicate: Some(duplicate),
-                });
-            }
-        }
-        self.insert_knowledge(actor, input)
-            .map(|knowledge| AddedKnowledge {
-                knowledge,
-                duplicate: None,
-            })
-    }
-
-    fn insert_knowledge(&self, actor: &Actor, input: NewKnowledge) -> Result<Knowledge> {
         let ts = now();
-        let k = Knowledge {
+        let candidate = Knowledge {
             id: input.id.unwrap_or_default(),
             content: input.content.trim().to_owned(),
             kind: input.kind,
-            scope: clean(input.scope),
+            scope: clean(input.scope.clone()),
             confidence: input.confidence,
-            source_ref: clean(input.source_ref),
+            source_ref: clean(input.source_ref.clone()),
             created_by: actor.client_id,
             created_at: ts,
             updated_at: ts,
@@ -77,11 +60,93 @@ impl Service {
             deleted_at: None,
             version: 1,
         };
-        k.validate()?;
+        candidate.validate()?;
+
+        if let Some(id) = input.id
+            && let Some(existing) = self
+                .store
+                .read(|repo| repo.get_knowledge(actor.owner_id, id))?
+        {
+            return Ok(AddedKnowledge {
+                knowledge: existing,
+                duplicate: None,
+                related: Vec::new(),
+                hint: None,
+            });
+        }
+
+        if let Some(old_id) = input.supersedes {
+            if input.id == Some(old_id) {
+                return Err(ValidationError::new("supersedes", "cannot supersede itself").into());
+            }
+            self.store
+                .read(|repo| validate_supersedes_target(repo, actor.owner_id, old_id, ts))?;
+        }
+
+        if !input.allow_duplicate
+            && input.supersedes.is_none()
+            && let Some((knowledge, duplicate)) =
+                self.find_duplicate_knowledge(actor, &candidate.content)?
+        {
+            return Ok(AddedKnowledge {
+                knowledge,
+                duplicate: Some(duplicate),
+                related: Vec::new(),
+                hint: None,
+            });
+        }
+
+        let InsertedKnowledge {
+            knowledge,
+            entities: resolved_entities,
+            inserted,
+        } = self.insert_knowledge(actor, candidate, &input, ts)?;
+        let related = if inserted && !resolved_entities.is_empty() {
+            self.find_related_knowledge(
+                actor,
+                knowledge.id,
+                input.supersedes,
+                &knowledge.content,
+                &resolved_entities,
+                ts,
+            )?
+        } else {
+            Vec::new()
+        };
+        let hint = (!related.is_empty()).then(|| RELATED_HINT.to_owned());
+        Ok(AddedKnowledge {
+            knowledge,
+            duplicate: None,
+            related,
+            hint,
+        })
+    }
+
+    fn insert_knowledge(
+        &self,
+        actor: &Actor,
+        k: Knowledge,
+        input: &NewKnowledge,
+        ts: i64,
+    ) -> Result<InsertedKnowledge> {
         self.notify(self.store.write(|repo| {
             if let Some(existing) = repo.get_knowledge(actor.owner_id, k.id)? {
-                return Ok(existing);
+                return Ok(InsertedKnowledge {
+                    knowledge: existing,
+                    entities: Vec::new(),
+                    inserted: false,
+                });
             }
+            let old = if let Some(old_id) = input.supersedes {
+                Some(validate_supersedes_target(
+                    repo,
+                    actor.owner_id,
+                    old_id,
+                    ts,
+                )?)
+            } else {
+                None
+            };
             repo.insert_knowledge(actor.owner_id, &k).map_err(|e| {
                 if e.is_constraint() {
                     Error::conflict("an entry with this id already exists", None)
@@ -100,16 +165,54 @@ impl Service {
                 ts,
             )?;
             index_knowledge(repo, actor.owner_id, &k)?;
-            set_mentions(repo, actor, NodeKind::Knowledge, k.id, &input.entities, ts)?;
-            Ok(k)
+            let entities =
+                set_mentions(repo, actor, NodeKind::Knowledge, k.id, &input.entities, ts)?;
+            if let Some(mut old) = old {
+                old.valid_to = Some(ts);
+                old.version += 1;
+                old.updated_at = ts;
+                repo.update_knowledge(actor.owner_id, &old)?;
+                record(
+                    repo,
+                    actor,
+                    EntityKind::Knowledge,
+                    old.id,
+                    old.version,
+                    &old,
+                    "supersede",
+                    ts,
+                )?;
+                let edge = Edge {
+                    id: Id::new(),
+                    src_kind: NodeKind::Knowledge,
+                    src_id: k.id,
+                    dst_kind: NodeKind::Knowledge,
+                    dst_id: old.id,
+                    relation: REL_SUPERSEDES.into(),
+                    weight: 1.0,
+                    origin: origin(actor),
+                    created_at: ts,
+                };
+                if repo.insert_edge(actor.owner_id, &edge)? {
+                    audit_edge(repo, actor, &edge, ts)?;
+                }
+            }
+            Ok(InsertedKnowledge {
+                knowledge: k,
+                entities,
+                inserted: true,
+            })
         }))
     }
 
-    pub fn get_knowledge(&self, actor: &Actor, id: Id) -> Result<Knowledge> {
+    pub fn get_knowledge(&self, actor: &Actor, id: Id) -> Result<KnowledgeDetail> {
         require(actor, Scope::KnowledgeRead)?;
-        self.store
-            .read(|repo| repo.get_knowledge(actor.owner_id, id))?
-            .ok_or(Error::NotFound)
+        self.store.read(|repo| {
+            let k = repo
+                .get_knowledge(actor.owner_id, id)?
+                .ok_or(Error::NotFound)?;
+            knowledge_detail(repo, actor.owner_id, k)
+        })
     }
 
     pub fn list_knowledge(&self, actor: &Actor, q: &KnowledgeQuery) -> Result<Vec<Knowledge>> {
@@ -171,7 +274,7 @@ impl Service {
         version: Option<i64>,
     ) -> Result<Knowledge> {
         require(actor, Scope::KnowledgeWrite)?;
-        let current = self.get_knowledge(actor, id)?;
+        let current = self.get_knowledge(actor, id)?.knowledge;
         if current.deleted_at.is_some() {
             return Ok(current);
         }
@@ -264,5 +367,84 @@ impl Service {
             )?;
             Ok(k)
         }))
+    }
+}
+
+fn validate_supersedes_target(
+    repo: &Repo<'_>,
+    owner: Id,
+    old_id: Id,
+    ts: i64,
+) -> Result<Knowledge> {
+    let old = repo
+        .get_knowledge(owner, old_id)?
+        .filter(|k| k.deleted_at.is_none())
+        .ok_or(Error::NotFound)?;
+    if old.is_expired_at(ts) {
+        return Err(Error::conflict(
+            "superseded entry is already expired",
+            Some(old.version),
+        ));
+    }
+    if old.valid_from.is_some_and(|f| f > ts) {
+        return Err(Error::conflict(
+            "superseded entry is not yet valid",
+            Some(old.version),
+        ));
+    }
+    Ok(old)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{MetricsConfig, Store};
+    use blossom_domain::{EntityRef, Source};
+
+    #[test]
+    fn related_records_metric_with_name_related() {
+        let svc = Service::new(Store::open_in_memory().unwrap())
+            .with_metrics(MetricsConfig::default(), |_| {});
+        let owner = svc.ensure_owner("jakob@example.com").unwrap();
+        let actor = Actor {
+            owner_id: owner,
+            client_id: None,
+            source: Source::Agent,
+            scopes: vec![Scope::KnowledgeRead, Scope::KnowledgeWrite],
+        };
+        let ent = vec![EntityRef {
+            name: "Blossom".into(),
+            entity_type: None,
+        }];
+        svc.add_knowledge(
+            &actor,
+            NewKnowledge {
+                content: "Blossom nutzt Port 8080.".into(),
+                entities: ent.clone(),
+                ..NewKnowledge::default()
+            },
+        )
+        .unwrap();
+        let added = svc
+            .add_knowledge(
+                &actor,
+                NewKnowledge {
+                    content: "Blossom nutzt Port 9090.".into(),
+                    entities: ent,
+                    ..NewKnowledge::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(added.related.len(), 1);
+        svc.flush_metrics().unwrap();
+
+        let rows = svc.store.read(|repo| repo.metrics_since(owner, 0)).unwrap();
+        let rel = rows
+            .iter()
+            .rfind(|r| r.name == "related")
+            .expect("related metric");
+        assert_eq!(rel.kind, "related");
+        assert_eq!(rel.hits, Some(1));
+        assert_eq!(rel.extra, Some(0));
     }
 }

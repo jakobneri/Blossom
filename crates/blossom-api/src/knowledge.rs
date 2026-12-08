@@ -5,7 +5,7 @@ use axum::{
 };
 use blossom_service::{
     KnowledgeQuery, Revision,
-    domain::{AddedKnowledge, Id, Knowledge, KnowledgePatch, NewKnowledge},
+    domain::{AddedKnowledge, Id, Knowledge, KnowledgeDetail, KnowledgePatch, NewKnowledge},
 };
 
 use crate::{
@@ -32,7 +32,7 @@ pub async fn list(
 /// `duplicate` und Status 200 zurück (Dubletten-Schutz, ADR 0005).
 #[utoipa::path(post, path = "/knowledge", tag = "knowledge", request_body = NewKnowledge,
     responses((status = 201, body = AddedKnowledge), (status = 200, body = AddedKnowledge, description = "Fast gleicher Eintrag vorhanden, nichts angelegt"),
-        (status = 422, body = ErrorBody)), security(("bearer" = [])))]
+        (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn create(
     State(s): State<AppState>,
     Auth(a): Auth,
@@ -48,12 +48,12 @@ pub async fn create(
 }
 
 #[utoipa::path(get, path = "/knowledge/{id}", tag = "knowledge", params(("id" = String, Path)),
-    responses((status = 200, body = Knowledge), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
+    responses((status = 200, body = KnowledgeDetail), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn get(
     State(s): State<AppState>,
     Auth(a): Auth,
     Path(id): Path<Id>,
-) -> ApiResult<Json<Knowledge>> {
+) -> ApiResult<Json<KnowledgeDetail>> {
     Ok(Json(
         blocking(&s, move |svc| svc.get_knowledge(&a, id)).await?,
     ))

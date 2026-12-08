@@ -66,6 +66,8 @@ pub struct Search {
     pub tags: Option<Vec<String>>,
     /// Max. Treffer (Standard 10, höchstens 50)
     pub limit: Option<u32>,
+    /// Auch abgelaufenes Agent-Wissen zurückgeben (Standard: false)
+    pub include_expired: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -155,6 +157,12 @@ pub struct AddKnowledge {
     /// Auch anlegen, wenn es schon einen fast gleichen Eintrag gibt (Standard: nein,
     /// dann kommt der vorhandene Eintrag mit `duplicate` zurück)
     pub allow_duplicate: Option<bool>,
+    /// Gültig ab (Unix-Millisekunden, optional)
+    pub valid_from: Option<i64>,
+    /// Gültig bis (Unix-Millisekunden, optional)
+    pub valid_to: Option<i64>,
+    /// ID eines alten Eintrags, der durch diesen neuen Fakt abgelöst wird (z. B. "019...")
+    pub supersedes: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -166,6 +174,10 @@ pub struct UpdateKnowledge {
     pub confidence: Option<f64>,
     pub source_ref: Option<String>,
     pub scope: Option<String>,
+    /// Gültig ab (Unix-Millisekunden)
+    pub valid_from: Option<i64>,
+    /// Ende der Gültigkeit (Unix-Millisekunden); beendet einen Fakt ohne Löschen
+    pub valid_to: Option<i64>,
     /// Ersetzt die betroffenen Entitäten
     pub entities: Option<Vec<Entity>>,
 }
