@@ -203,6 +203,11 @@ dependencies = [
 [[package]]
 name = "blossom-ingest"
 version = "0.1.0"
+dependencies = [
+ "blossom-domain",
+ "serde_json",
+ "thiserror",
+]
 
 [[package]]
 name = "blossom-llm"
@@ -229,6 +234,7 @@ dependencies = [
  "base64 0.23.1",
  "blossom-domain",
  "blossom-embed",
+ "blossom-ingest",
  "blossom-store",
  "getrandom 0.4.4",
  "serde",

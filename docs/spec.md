@@ -134,20 +134,24 @@ Alle Tabellen tragen `owner_id` (Multi-User-Vorbereitung). IDs sind UUIDv7 (Andr
 | `llm_job` | id, kind, target, status, cost_estimate, created_at (nur mit Feature `llm`) |
 | `metric` | id, owner_id, ts, kind (http/mcp/search/embed_*), name, client_id, duration_us, ok, hits, size, extra, text (Rohdaten, 30 Tage, ADR 0005) |
 | `metric_daily` | day, owner_id, kind, name, client_id, count, errors, duration_sum_us, duration_max_us (verdichtet) |
+| `code_graph` | id, owner_id, name, repo_url, built_at_commit, graphify_version, entity_id, node_count, edge_count, version, created_at, updated_at, deleted_at (ADR 0010) |
+| `code_node` | graph_id, owner_id, key, label, kind, source_file, source_location, community |
+| `code_edge` | graph_id, owner_id, src_key, dst_key, relation, confidence (`EXTRACTED`/`INFERRED`/`AMBIGUOUS`) |
 
-**Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Beide teilen Suche, Entitäten und Kanten.
+**Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Beide teilen Suche, Entitäten und Kanten. Code-Graphen (`code_graph`, `code_node`, `code_edge`, ADR 0010) bilden einen eigenen Speicher-Namespace hinter genau einer `code`-Node im Hauptgraph; ihre Symbole erscheinen nicht in Suche, `recall` oder Embeddings.
 
 **Ordner** sind virtuell über `path`.
 
 ## 8. Graph
 
-Nodes: Notizen, Knowledge-Einträge, Entitäten, Tags (optional einblendbar).
+Nodes: Notizen, Knowledge-Einträge, Entitäten, Tags (optional einblendbar), Code-Graphen (Art `code`, genau eine Node je Repo, ADR 0010).
 
 | Kantentyp | Quelle |
 |---|---|
 | `links_to` | `[[Wikilinks]]` und Markdown-Links, deterministisch geparst |
 | `mentions` | Entitäten, die der Agent beim Schreiben übergibt |
 | `relation:*` | Relationen zwischen Entitäten vom Agent (z. B. `works_on`) |
+| `about` | Code-Graph (`code`) → Projekt-Entität beim Import (mit `origin=user`, ADR 0010) |
 | `similar` | System: Top-k (k=5) nächste Nachbarn über Embeddings, Schwelle 0,75, beim Schreiben aktualisiert |
 | `tagged` | Tags |
 
@@ -212,6 +216,10 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET | `/health` | Status, RAM, Modellstatus |
 | GET | `/stats?days=` | Statistik: Antwortzeiten, Suchen, Embeddings, Clients, Wachstum (Scope `stats:read` oder `admin`, ADR 0005, 0007) |
 | GET | `/notes/{id}/suggestions` | Vorschläge für Tags, Ordner und Links aus ähnlichen Notizen (ADR 0005) |
+| POST | `/code-graphs` | Graphify-`graph.json` hochladen (max. 16 MB, `schema_version` 1; Query: `name` Pflicht, `repo_url`, `project`, `built_at_commit`; Scope `notes:write`; 201 neu, 200 Re-Import; ADR 0010) |
+| GET | `/code-graphs` | Eigene Code-Graphen auflisten (Scope `notes:read`, ADR 0010) |
+| GET | `/code-graphs/{id}` | Metadaten eines Code-Graphen (Scope `notes:read`) |
+| DELETE | `/code-graphs/{id}?version=` | Soft-Delete + Hauptgraph-Kanten entfernen (Scope `notes:write`, 409 bei Versionskonflikt) |
 
 OpenAPI unter `/api/v1/openapi.json`. Optimistic Locking über `version` (409 bei Konflikt).
 
@@ -245,6 +253,7 @@ Cargo-Feature `llm`, zur Laufzeit standardmäßig `enabled = false`.
 | Markdown/Text | Notizen | – |
 | PDF, DOCX | Notizen oder Agent-Wissen (wählbar) | Text-Extraktion in Rust |
 | Chat-Exports (Claude, Gemini, ChatGPT JSON) | Agent-Wissen (Referenz) | Pro Konversation ein Eintrag, gechunkt |
+| Graphify `graph.json` (`POST /api/v1/code-graphs`) | Code-Graph (`code_graph` / `code_node` / `code_edge`) | `schema_version` 1, max. 16 MB / 30.000 Knoten / 100.000 Kanten; Re-Import ersetzt Snapshot in einer Transaktion (ADR 0010) |
 
 Dedupe über `content_hash`. Ohne Metadaten landen Notizen unter `Inbox/Import/<Datum>/`.
 

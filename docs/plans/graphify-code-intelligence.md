@@ -1,6 +1,6 @@
 # Graphify-inspirierte Code-Verständnis- und Graph-Intelligenz für Blossom
 
-> Stand: 2026-12-08 · Status: **Option B in Phase 1 umgesetzt ([ADR 0009](../adr/0009-graph-werkzeuge.md)); Phasen 2 & 3 zurückgestellt**
+> Stand: 2026-12-08 · Status: **Option B in Phase 1 umgesetzt ([ADR 0009](../adr/0009-graph-werkzeuge.md)); Phasen 2 & 3 ersetzt durch [ADR 0010](../adr/0010-code-graphen.md)**
 
 ## Zielbeschreibung
 
@@ -30,7 +30,7 @@ Analyse von [Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify) 
   - Phase 1 wurde ohne Code-Parser (`tree-sitter`), ohne Repo-Import, ohne neue DB-Spalten/Migrationen und ohne neue Graph-Abhängigkeiten umgesetzt.
   - Die Kanten-Konfidenz (`stated` > `extracted` > `semantic`) wird rein aus `relation` und `origin` abgeleitet statt als zusätzliche DB-Spalte gespeichert.
   - `blossom-service` (`graph_analysis.rs`) und `blossom-mcp` stellen `shortest_path`, `explain_node`, `affected` und `graph_insights` bereit.
-- **Zurückgestellt:** **Option A / Phasen 2 und 3** (`tree-sitter`-AST-Parsing in `blossom-ingest`, Projekt-Scopes, Code-Import-API und UI-Scope-Umschalter) werden vorerst nicht umgesetzt und bleiben für einen späteren Ausbau optional.
+- **Ersetzt durch [ADR 0010](../adr/0010-code-graphen.md):** Die ursprünglichen **Phasen 2 und 3** (`tree-sitter`-AST-Parsing in `blossom-ingest`, Projekt-Scopes im Hauptgraph, ZIP-Code-Import) werden nicht in `blossomd` nachgebaut. Stattdessen läuft Graphify lokal auf dem Rechner mit dem Repo (`GRAPHIFY_BACKEND=none graphify .`) und lädt `graphify-out/graph.json` über `POST /api/v1/code-graphs` in einen eigenen Speicher-Namespace (`code_graph`, `code_node`, `code_edge`) hinter einer `code`-Node hoch.
 
 ### Ursprüngliche Entscheidungsoptionen
 
@@ -73,7 +73,7 @@ Erweitert Blossoms bestehende Service- und MCP-Schicht um Graphifys Graph-Traver
 
 ---
 
-### Phase 2: Deterministische Code- & Doku-Extraktion (`blossom-ingest`) *(zurückgestellt)*
+### Phase 2: Deterministische Code- & Doku-Extraktion (`blossom-ingest`) *(ersetzt durch [ADR 0010](../adr/0010-code-graphen.md))*
 
 Implementiert den Code-AST-Parser direkt in Rust – kein LLM, keine Python-Abhängigkeit.
 
@@ -87,7 +87,7 @@ Implementiert den Code-AST-Parser direkt in Rust – kein LLM, keine Python-Abh�
 
 ---
 
-### Phase 3: Projekt-Scopes, Import-API & UI-Integration *(zurückgestellt)*
+### Phase 3: Projekt-Scopes, Import-API & UI-Integration *(ersetzt durch [ADR 0010](../adr/0010-code-graphen.md))*
 
 - **`blossom-store` / `blossom-service`:**
   - Optionaler `project`/`scope` bzw. virtueller Wurzelordner (`Code/<projekt>/...`).

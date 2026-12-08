@@ -692,7 +692,7 @@ impl Service {
 
 fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<Option<GraphNode>> {
     let scope_ok = match kind {
-        NodeKind::Note | NodeKind::Tag => actor.has(Scope::NotesRead),
+        NodeKind::Note | NodeKind::Tag | NodeKind::Code => actor.has(Scope::NotesRead),
         NodeKind::Knowledge => actor.has(Scope::KnowledgeRead),
         NodeKind::Entity => actor.has(Scope::NotesRead) || actor.has(Scope::KnowledgeRead),
     };
@@ -730,6 +730,15 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
             label: e.name,
             detail: Some(e.entity_type),
             updated_at: Some(e.updated_at),
+            degree: 0,
+            cluster: None,
+        }),
+        NodeKind::Code => repo.get_code_graph(actor.owner_id, id)?.map(|g| GraphNode {
+            id,
+            kind,
+            label: g.name,
+            detail: g.built_at_commit,
+            updated_at: Some(g.updated_at),
             degree: 0,
             cluster: None,
         }),

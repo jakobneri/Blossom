@@ -326,6 +326,7 @@ impl GraphContext {
                 NodeKind::Note => 1,
                 NodeKind::Knowledge => 2,
                 NodeKind::Tag => 3,
+                NodeKind::Code => 4,
             }
         };
         let mut best: Option<(u8, u8, usize, usize)> = None;

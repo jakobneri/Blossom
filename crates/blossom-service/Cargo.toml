@@ -11,6 +11,7 @@ publish = false
 base64.workspace = true
 blossom-domain.workspace = true
 blossom-embed.workspace = true
+blossom-ingest.workspace = true
 blossom-store.workspace = true
 getrandom.workspace = true
 serde.workspace = true

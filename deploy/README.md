@@ -14,6 +14,7 @@ Spec §16. Kein Docker: ein Binary, systemd, davor Cloudflare Tunnel oder ein ei
 | `backup/blossom-backup.sh` | nächtlicher Snapshot + optional restic → `/usr/local/lib/blossom/` |
 | `backup/blossom-backup.{service,timer}` | systemd-Timer dafür (03:30) |
 | `backup/backup.env.example` | `/etc/blossom/backup.env` (0600): restic-Repository |
+| `code/push-graph.sh` | Auf dem Entwicklerrechner: Graphify-Graph erzeugen und hochladen |
 
 Voraussetzungen: Linux mit systemd und glibc ≥ 2.30 (z. B. Debian 11+, Ubuntu 20.04+, Raspberry Pi OS Bookworm). Das Binary kommt aus dem Release-Workflow (Artefakt `blossomd-<target>`) oder lokal per `cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd`. Die Webapp wird dabei eingebettet, wenn vorher `cd web && npm ci && npm run build` lief (Node.js 22+ nur zum Bauen); ohne sie laufen API, MCP und Login trotzdem.
 
@@ -112,3 +113,15 @@ Endpoint `https://<domain>/mcp` (Streamable HTTP, zustandslos). Anmeldung über 
 - **Ohne OAuth** (Skripte, Tests): API-Token wie oben erzeugen und als Header mitgeben, z. B. `claude mcp add --transport http blossom https://<domain>/mcp --header "Authorization: Bearer bls_…"`.
 
 Tools: `search`, `get_note`, `create_note`, `update_note`, `move_note`, `delete_note`, `list_folder`, `add_knowledge`, `update_knowledge`, `forget_knowledge`, `get_entity`, `link`. Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/{id}`.
+
+## Code-Graphen (Graphify)
+
+Code-Repositories werden lokal mit Graphify (nur AST, ohne LLM) geparst und als `graph.json` hochgeladen (ADR 0010); auf dem Server ist kein Python oder `tree-sitter` nötig:
+
+```bash
+export BLOSSOM_TOKEN="bls_..."
+export BLOSSOM_URL="https://<domain>"
+deploy/code/push-graph.sh /pfad/zum/repo --name blossom --project Blossom
+```
+
+Ist `graphify` installiert, führt das Skript `GRAPHIFY_BACKEND=none graphify .` im Repo aus; ansonsten lädt es eine vorhandene `graphify-out/graph.json` nach `POST /api/v1/code-graphs` hoch (Scope `notes:write`, Limit 16 MB).

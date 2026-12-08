@@ -511,6 +511,8 @@ impl Repo<'_> {
                  UNION ALL SELECT 'knowledge' FROM knowledge WHERE id = ?1 AND owner_id = ?2
                  UNION ALL SELECT 'entity' FROM entity
                            WHERE id = ?1 AND owner_id = ?2 AND deleted_at IS NULL
+                 UNION ALL SELECT 'code' FROM code_graph
+                           WHERE id = ?1 AND owner_id = ?2 AND deleted_at IS NULL
                  LIMIT 1",
                 params![blob(&id), blob(&owner)],
                 |r| r.get(0),
@@ -639,6 +641,16 @@ impl Repo<'_> {
                 |r| id_at(r, 0),
             )
             .optional()?)
+    }
+
+    /// Entfernt alle Kanten im Hauptgraph, die diesen Knoten berühren.
+    pub fn delete_edges_for_node(&self, owner: Id, kind: NodeKind, id: Id) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM edge
+             WHERE owner_id = ?1
+               AND ((src_kind = ?2 AND src_id = ?3) OR (dst_kind = ?2 AND dst_id = ?3))",
+            params![blob(&owner), kind.as_str(), blob(&id)],
+        )?)
     }
 
     /// Alle Kanten, die diesen Knoten berühren (ein- und ausgehend).

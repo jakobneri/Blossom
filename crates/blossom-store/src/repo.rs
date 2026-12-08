@@ -17,6 +17,9 @@ pub use graph::{ChunkHit, GraphNodeRow, PendingChunk, VecHit};
 mod metrics;
 pub use metrics::{MetricDailyRow, MetricRow};
 
+#[path = "repo_code_graph.rs"]
+mod code_graph;
+
 pub struct Repo<'c> {
     pub(crate) conn: &'c Connection,
 }
@@ -27,6 +30,7 @@ pub enum EntityKind {
     Note,
     Knowledge,
     Folder,
+    CodeGraph,
 }
 
 impl EntityKind {
@@ -35,6 +39,7 @@ impl EntityKind {
             Self::Note => "note",
             Self::Knowledge => "knowledge",
             Self::Folder => "folder",
+            Self::CodeGraph => "code_graph",
         }
     }
 }

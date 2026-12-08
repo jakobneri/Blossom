@@ -76,7 +76,7 @@ impl Service {
                             Some(k) => clip(&k.content, KNOWLEDGE_CHARS),
                             None => continue,
                         },
-                        NodeKind::Entity | NodeKind::Tag => continue,
+                        NodeKind::Entity | NodeKind::Tag | NodeKind::Code => continue,
                     };
                     used += text.chars().count();
                     if used > BUDGET_CHARS && !items.is_empty() {
