@@ -215,7 +215,11 @@ impl Service {
         })
     }
 
-    pub fn list_knowledge(&self, actor: &Actor, q: &KnowledgeQuery) -> Result<Vec<Knowledge>> {
+    pub fn list_knowledge(
+        &self,
+        actor: &Actor,
+        q: &KnowledgeQuery,
+    ) -> Result<Vec<KnowledgeDetail>> {
         require(actor, Scope::KnowledgeRead)?;
         let filter = KnowledgeFilter {
             kind: q.kind,
@@ -224,9 +228,12 @@ impl Service {
             limit: clamp_limit(q.limit),
             offset: q.offset.unwrap_or(0),
         };
-        Ok(self
-            .store
-            .read(|repo| repo.list_knowledge(actor.owner_id, &filter))?)
+        self.store.read(|repo| {
+            repo.list_knowledge(actor.owner_id, &filter)?
+                .into_iter()
+                .map(|k| knowledge_detail(repo, actor.owner_id, k))
+                .collect()
+        })
     }
 
     pub fn update_knowledge(&self, actor: &Actor, id: Id, p: KnowledgePatch) -> Result<Knowledge> {

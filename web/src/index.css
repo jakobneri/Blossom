@@ -215,10 +215,28 @@ button.link {
 }
 
 .topbar nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   white-space: nowrap;
   padding: 0.35rem 0.7rem;
   border-radius: 8px;
   color: var(--muted);
+}
+
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--bg);
+  background: var(--pink);
 }
 
 .topbar nav a.active,
@@ -884,6 +902,49 @@ mark {
 .knowledge > li.deleted > .k-meta,
 .knowledge > li.deleted > .k-content {
   opacity: 0.65;
+}
+
+.knowledge > li.expired {
+  border-style: dashed;
+}
+
+.knowledge > li.expired > .k-meta,
+.knowledge > li.expired > .k-content {
+  opacity: 0.55;
+}
+
+.knowledge > li.expired > .k-content {
+  text-decoration: line-through;
+}
+
+.k-valid-to {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.k-supersede {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.entity-k-item {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.entity-k-link {
+  overflow-wrap: anywhere;
+}
+
+.entity-k-item.expired .entity-k-link {
+  opacity: 0.55;
+  text-decoration: line-through;
 }
 
 .knowledge > li .banner {
@@ -2248,5 +2309,134 @@ td.mono {
     right: 1rem;
     bottom: 1rem;
     max-width: none;
+  }
+}
+
+/* Pflege (/maintenance) */
+.maintenance {
+  display: grid;
+  gap: 1rem;
+}
+
+.maintenance .page-head {
+  margin-bottom: 0;
+}
+
+.maintenance .page-head p {
+  margin: 0;
+}
+
+.maint-sections {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.maint-section {
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.maint-section-head {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.maint-section-head::-webkit-details-marker {
+  display: none;
+}
+
+.maint-section[open] > .maint-section-head {
+  border-bottom: 1px solid var(--line);
+}
+
+.maint-count {
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  color: var(--pink-soft);
+}
+
+.maint-section-body {
+  padding: 0.9rem 1rem;
+  min-width: 0;
+}
+
+.maint-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.maint-card {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.85rem 0.95rem;
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.maint-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.maint-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.maint-pair-side {
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.7rem 0.8rem;
+  display: grid;
+  gap: 0.4rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.maint-expired-text {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+
+.maint-entity-list {
+  gap: 0.45rem;
+}
+
+.maint-entity-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .maint-pair-grid {
+    grid-template-columns: 1fr;
   }
 }

@@ -273,8 +273,20 @@ export function nodeStyleForHighlight(
   highlight: { selectedId: string; nodes: Set<string> } | null,
   puffEvery: number,
   nodesCfg: SettingsValues['graph']['nodes'],
+  expired = false,
 ): NodeStyle {
   if (!highlight) {
+    if (expired) {
+      return {
+        color: nodesCfg.color,
+        dim: true,
+        bright: false,
+        opacity: nodesCfg.opacity_dim,
+        emissiveIntensity: nodesCfg.glow_dim,
+        scale: nodesCfg.scale_dim,
+        puffEvery,
+      }
+    }
     return {
       color: nodesCfg.color,
       dim: false,

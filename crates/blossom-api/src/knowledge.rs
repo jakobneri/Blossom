@@ -17,12 +17,12 @@ use crate::{
 };
 
 #[utoipa::path(get, path = "/knowledge", tag = "knowledge", params(KnowledgeQuery),
-    responses((status = 200, body = Vec<Knowledge>)), security(("bearer" = [])))]
+    responses((status = 200, body = Vec<KnowledgeDetail>)), security(("bearer" = [])))]
 pub async fn list(
     State(s): State<AppState>,
     Auth(a): Auth,
     Query(q): Query<KnowledgeQuery>,
-) -> ApiResult<Json<Vec<Knowledge>>> {
+) -> ApiResult<Json<Vec<KnowledgeDetail>>> {
     Ok(Json(
         blocking(&s, move |svc| svc.list_knowledge(&a, &q)).await?,
     ))

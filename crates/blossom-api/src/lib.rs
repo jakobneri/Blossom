@@ -11,6 +11,7 @@ mod folders;
 mod graph;
 pub mod harden;
 mod knowledge;
+mod maintenance;
 pub mod metrics;
 mod notes;
 mod session;
@@ -51,6 +52,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         folders::tree, folders::list, folders::create, folders::delete,
         knowledge::list, knowledge::create, knowledge::get, knowledge::update, knowledge::delete,
         knowledge::revisions, knowledge::restore,
+        maintenance::report,
         graph::search, graph::entity,
         graph::graph, graph::neighbors, graph::suggestions, graph::merge,
         code_graphs::import, code_graphs::list, code_graphs::symbols, code_graphs::get,
@@ -130,6 +132,7 @@ pub fn router(service: AppState) -> Router {
             "/knowledge/{id}/revisions/{rev}/restore",
             post(knowledge::restore),
         )
+        .route("/maintenance", get(maintenance::report))
         .route("/search", get(graph::search))
         .route("/entities/suggestions", get(graph::suggestions))
         .route("/entities/{id}", get(graph::entity))

@@ -23,6 +23,7 @@ export interface SceneNode {
   detail?: string | null
   degree: number
   cluster?: number | null
+  expired?: boolean
 }
 
 export interface SceneEdge {

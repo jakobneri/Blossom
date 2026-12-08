@@ -13,6 +13,7 @@ pub mod graph_analysis;
 mod graphview;
 mod health;
 mod knowledge;
+mod maintenance;
 pub mod metrics;
 mod notes;
 pub mod oauth;
@@ -45,6 +46,9 @@ pub use graph_analysis::{
 pub use graphview::{Graph, GraphCluster, GraphEdge, GraphNode, GraphQuery, MergeSuggestion};
 pub use health::{DatabaseHealth, EmbedModelState, HealthReport, HealthStatus};
 pub use knowledge::KnowledgeQuery;
+pub use maintenance::{
+    ConflictPair, DuplicatePair, MAINTENANCE_CAP, MaintenanceList, MaintenanceReport,
+};
 pub use metrics::{ActorSlot, MetricRow, MetricsConfig};
 pub use notes::{NoteQuery, Revision};
 pub use recall::RecallItem;
