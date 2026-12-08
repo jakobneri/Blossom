@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ApiError, api, formatTime, type Client, type Id, type Knowledge, type KnowledgeKind } from '../api.ts'
+import {
+  ApiError,
+  api,
+  formatTime,
+  isKnowledgeExpired,
+  type Client,
+  type Id,
+  type Knowledge,
+  type KnowledgeKind,
+  type Ts,
+} from '../api.ts'
 import Versions from '../components/Versions.tsx'
+import { linkProps } from '../router.ts'
 import { restoreDeletedKnowledge } from '../trash.ts'
 
 const KINDS: { value: KnowledgeKind; label: string }[] = [
@@ -12,13 +23,35 @@ const KINDS: { value: KnowledgeKind; label: string }[] = [
 const kindLabel = (k: KnowledgeKind) => KINDS.find((x) => x.value === k)?.label ?? k
 const PAGE = 200
 
-export default function KnowledgeView({ focus }: { focus?: string }) {
+function toDateInput(ts: Ts | null | undefined): string {
+  if (ts == null) return ''
+  const d = new Date(ts)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function fromDateInput(value: string): Ts | null {
+  if (!value) return null
+  const ms = new Date(`${value}T00:00:00`).getTime()
+  return Number.isNaN(ms) ? null : ms
+}
+
+export default function KnowledgeView({
+  focus,
+  onMaintenanceChanged,
+}: {
+  focus?: string
+  onMaintenanceChanged?: () => void
+}) {
   const [loaded, setLoaded] = useState<{ key: string; items: Knowledge[] } | null>(null)
   const [clients, setClients] = useState<Client[]>([])
   const [kind, setKind] = useState('')
   const [agent, setAgent] = useState('')
   const [text, setText] = useState('')
   const [showDeleted, setShowDeleted] = useState(false)
+  const [showExpired, setShowExpired] = useState(false)
   const [more, setMore] = useState(false)
   const [reload, setReload] = useState(0)
 
@@ -62,11 +95,15 @@ export default function KnowledgeView({ focus }: { focus?: string }) {
 
   const visible = (items ?? []).filter(
     (k) =>
+      (showExpired || !isKnowledgeExpired(k) || k.id === focus) &&
       (!agent || (k.created_by ?? '') === (agent === '-' ? '' : agent)) &&
       (!text || k.content.toLowerCase().includes(text.toLowerCase())),
   )
 
-  const replace = (k: Knowledge) => setItems((cur) => cur?.map((x) => (x.id === k.id ? k : x)) ?? null)
+  const replace = (k: Knowledge) => {
+    setItems((cur) => cur?.map((x) => (x.id === k.id ? k : x)) ?? null)
+    onMaintenanceChanged?.()
+  }
 
   return (
     <section className="page">
@@ -90,6 +127,9 @@ export default function KnowledgeView({ focus }: { focus?: string }) {
               </option>
             ))}
           </select>
+          <label className="check">
+            <input type="checkbox" checked={showExpired} onChange={(e) => setShowExpired(e.target.checked)} /> Abgelaufene zeigen
+          </label>
           <label className="check">
             <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} /> Gelöschte zeigen
           </label>
@@ -134,10 +174,12 @@ function Item({
   const [editing, setEditing] = useState(false)
   const [content, setContent] = useState(k.content)
   const [kind, setKind] = useState(k.kind)
+  const [validToDate, setValidToDate] = useState(() => toDateInput(k.valid_to))
   const [error, setError] = useState('')
   const [showVersions, setShowVersions] = useState(false)
   const [restoring, setRestoring] = useState(false)
   const agent = k.created_by ? clientNames.get(k.created_by) : undefined
+  const expired = isKnowledgeExpired(k)
 
   useEffect(() => {
     if (focused) document.getElementById(`k-${k.id}`)?.scrollIntoView({ block: 'center' })
@@ -146,6 +188,7 @@ function Item({
   const startEdit = () => {
     setContent(k.content)
     setKind(k.kind)
+    setValidToDate(toDateInput(k.valid_to))
     setError('')
     setEditing(true)
   }
@@ -162,7 +205,12 @@ function Item({
 
   const save = async () => {
     try {
-      onSaved(await api.updateKnowledge(k.id, { content, kind, version: k.version }))
+      const initialValidTo = toDateInput(k.valid_to)
+      const patch: Parameters<typeof api.updateKnowledge>[1] = { content, kind, version: k.version }
+      if (validToDate !== initialValidTo) {
+        patch.valid_to = validToDate ? fromDateInput(validToDate) : null
+      }
+      onSaved(await api.updateKnowledge(k.id, patch))
       setEditing(false)
       setError('')
     } catch (e) {
@@ -193,12 +241,17 @@ function Item({
   }
 
   return (
-    <li id={`k-${k.id}`} className={`${focused ? 'focused' : ''}${k.deleted_at ? ' deleted' : ''}`}>
+    <li
+      id={`k-${k.id}`}
+      className={`${focused ? 'focused' : ''}${k.deleted_at ? ' deleted' : ''}${expired ? ' expired' : ''}`}
+    >
       <div className="k-meta">
         <span className={`kind kind-${k.kind}`}>{kindLabel(k.kind)}</span>
         {k.scope && <span className="tag">{k.scope}</span>}
         <small className="muted">
           {agent ?? (k.created_by ? 'Unbekannter Client' : 'Web')} · {formatTime(k.updated_at)} · v{k.version}
+          {k.valid_to != null &&
+            (expired ? ` · abgelaufen (${formatTime(k.valid_to)})` : ` · gültig bis ${formatTime(k.valid_to)}`)}
           {k.deleted_at ? ' · gelöscht' : ''}
         </small>
       </div>
@@ -213,6 +266,20 @@ function Item({
                 </option>
               ))}
             </select>
+            <label className="k-valid-to">
+              <span>Gültig bis</span>
+              <input
+                type="date"
+                aria-label="Gültig bis"
+                value={validToDate}
+                onChange={(e) => setValidToDate(e.target.value)}
+              />
+              {validToDate && (
+                <button type="button" className="button small ghost" onClick={() => setValidToDate('')}>
+                  Ablauf entfernen
+                </button>
+              )}
+            </label>
             <button className="button primary" onClick={save}>
               Speichern
             </button>
@@ -223,6 +290,18 @@ function Item({
         </div>
       ) : (
         <p className="k-content">{k.content}</p>
+      )}
+      {k.supersedes && (
+        <small className="k-supersede">
+          ersetzt{' '}
+          <a {...linkProps({ page: 'knowledge', focus: k.supersedes.id })}>{k.supersedes.preview}</a>
+        </small>
+      )}
+      {k.superseded_by && (
+        <small className="k-supersede">
+          ersetzt durch{' '}
+          <a {...linkProps({ page: 'knowledge', focus: k.superseded_by.id })}>{k.superseded_by.preview}</a>
+        </small>
       )}
       {k.source_ref && <small className="muted">Quelle: {k.source_ref}</small>}
       {error && (

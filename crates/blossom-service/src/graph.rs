@@ -461,7 +461,7 @@ const STOPWORDS: &[&str] = &[
     "for", "from", "has", "have", "not", "now", "that", "the", "this", "was", "were", "with",
 ];
 
-fn round3(v: f64) -> f64 {
+pub(crate) fn round3(v: f64) -> f64 {
     (v * 1000.0).round() / 1000.0
 }
 

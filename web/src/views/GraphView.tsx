@@ -202,7 +202,7 @@ export default function GraphView() {
 
   const style = useCallback(
     (n: GraphNode, puffEvery: number): NodeStyle =>
-      nodeStyleForHighlight(n.id, highlight, puffEvery, values.graph.nodes),
+      nodeStyleForHighlight(n.id, highlight, puffEvery, values.graph.nodes, Boolean(n.expired)),
     [highlight, values.graph.nodes],
   )
 
@@ -235,6 +235,7 @@ export default function GraphView() {
           <span className={`kind kind-${selected.kind}`}>{KIND_LABELS[selected.kind]}</span>
           <strong>{selected.label}</strong>
           {selected.detail && <small className="muted">{selected.detail}</small>}
+          {selected.expired && <small className="muted">Abgelaufen</small>}
           {clusterLabel && <small className="muted">Thema: {clusterLabel}</small>}
           <small className="muted">
             {selected.degree === 1 ? '1 Verbindung' : `${selected.degree} Verbindungen`}

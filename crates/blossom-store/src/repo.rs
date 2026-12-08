@@ -1040,6 +1040,44 @@ impl Repo<'_> {
         Ok(out)
     }
 
+    /// Abgelaufenes Agent-Wissen im Zeitfenster `[since, now]`, neueste zuerst, samt Gesamtanzahl.
+    pub fn expired_knowledge(
+        &self,
+        owner: Id,
+        now: Timestamp,
+        since: Timestamp,
+        limit: usize,
+    ) -> Result<(Vec<Knowledge>, usize)> {
+        let total: i64 = self.conn.query_row(
+            "SELECT count(*) FROM knowledge
+             WHERE owner_id = ?1
+               AND deleted_at IS NULL
+               AND valid_to IS NOT NULL
+               AND valid_to <= ?2
+               AND valid_to >= ?3",
+            params![blob(&owner), now, since],
+            |r| r.get(0),
+        )?;
+        let sql = format!(
+            "SELECT {KNOWLEDGE_COLS} FROM knowledge
+             WHERE owner_id = ?1
+               AND deleted_at IS NULL
+               AND valid_to IS NOT NULL
+               AND valid_to <= ?2
+               AND valid_to >= ?3
+             ORDER BY valid_to DESC, id DESC
+             LIMIT ?4"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(
+                params![blob(&owner), now, since, limit as i64],
+                knowledge_from_row,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok((rows, total.max(0) as usize))
+    }
+
     // ---- revision / audit ---------------------------------------------------
 
     #[allow(clippy::too_many_arguments)]

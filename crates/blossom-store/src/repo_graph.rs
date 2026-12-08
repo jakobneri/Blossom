@@ -766,4 +766,115 @@ impl Repo<'_> {
             .optional()?;
         Ok([supersedes, superseded_by])
     }
+
+    // ---- maintenance --------------------------------------------------------
+
+    /// `similar`-Kanten zwischen gültigen Wissenseinträgen ab `min_weight`.
+    pub fn valid_knowledge_similar_edges(
+        &self,
+        owner: Id,
+        min_weight: f64,
+        now: Timestamp,
+    ) -> Result<Vec<(Id, Id, f64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT e.src_id, e.dst_id, e.weight
+             FROM edge e
+             JOIN knowledge ka ON ka.id = e.src_id AND ka.owner_id = ?1
+             JOIN knowledge kb ON kb.id = e.dst_id AND kb.owner_id = ?1
+             WHERE e.owner_id = ?1
+               AND e.relation = 'similar'
+               AND e.src_kind = 'knowledge'
+               AND e.dst_kind = 'knowledge'
+               AND e.src_id <> e.dst_id
+               AND e.weight >= ?2
+               AND ka.deleted_at IS NULL
+               AND (ka.valid_from IS NULL OR ka.valid_from <= ?3)
+               AND (ka.valid_to IS NULL OR ka.valid_to > ?3)
+               AND kb.deleted_at IS NULL
+               AND (kb.valid_from IS NULL OR kb.valid_from <= ?3)
+               AND (kb.valid_to IS NULL OR kb.valid_to > ?3)",
+        )?;
+        let rows = stmt
+            .query_map(params![blob(&owner), min_weight, now], |r| {
+                Ok((id_at(r, 0)?, id_at(r, 1)?, r.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Alle `supersedes`-Kanten zwischen Wissenseinträgen als `(src_id, dst_id)`.
+    pub fn knowledge_supersedes_pairs(&self, owner: Id) -> Result<Vec<(Id, Id)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT src_id, dst_id FROM edge
+             WHERE owner_id = ?1
+               AND src_kind = 'knowledge'
+               AND dst_kind = 'knowledge'
+               AND relation = 'supersedes'",
+        )?;
+        let rows = stmt
+            .query_map(params![blob(&owner)], |r| Ok((id_at(r, 0)?, id_at(r, 1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Alle `mentions`-Kanten von Wissen auf lebende Entitäten: `(knowledge_id, entity_id, entity_name)`.
+    pub fn knowledge_entity_mentions(&self, owner: Id) -> Result<Vec<(Id, Id, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT e.src_id, ent.id, ent.name
+             FROM edge e
+             JOIN entity ent ON ent.id = e.dst_id AND ent.owner_id = ?1 AND ent.deleted_at IS NULL
+             WHERE e.owner_id = ?1
+               AND e.src_kind = 'knowledge'
+               AND e.dst_kind = 'entity'
+               AND e.relation = 'mentions'",
+        )?;
+        let rows = stmt
+            .query_map(params![blob(&owner)], |r| {
+                Ok((id_at(r, 0)?, id_at(r, 1)?, r.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Entitäten ohne jede Kante (ein- oder ausgehend), neueste zuerst, samt Gesamtanzahl.
+    pub fn orphan_entities(&self, owner: Id, limit: usize) -> Result<(Vec<Entity>, usize)> {
+        let total: i64 = self.conn.query_row(
+            "SELECT count(*) FROM entity e
+             WHERE e.owner_id = ?1 AND e.deleted_at IS NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM edge ed
+                 WHERE ed.owner_id = ?1 AND ed.src_kind = 'entity' AND ed.src_id = e.id
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM edge ed
+                 WHERE ed.owner_id = ?1 AND ed.dst_kind = 'entity' AND ed.dst_id = e.id
+               )",
+            params![blob(&owner)],
+            |r| r.get(0),
+        )?;
+        let cols = ENTITY_COLS
+            .split(", ")
+            .map(|c| format!("e.{c}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT {cols} FROM entity e
+             WHERE e.owner_id = ?1 AND e.deleted_at IS NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM edge ed
+                 WHERE ed.owner_id = ?1 AND ed.src_kind = 'entity' AND ed.src_id = e.id
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM edge ed
+                 WHERE ed.owner_id = ?1 AND ed.dst_kind = 'entity' AND ed.dst_id = e.id
+               )
+             ORDER BY e.updated_at DESC, e.id DESC
+             LIMIT ?2"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params![blob(&owner), limit as i64], entity_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok((rows, total.max(0) as usize))
+    }
 }

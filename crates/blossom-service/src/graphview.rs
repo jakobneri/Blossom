@@ -724,6 +724,14 @@ impl Service {
     /// Mögliche Dubletten unter den Entitäten: Namens-Embedding ≥ 0,9 (mit Modell) oder
     /// ähnliche Schreibweise (Trigramme). Kein automatisches Zusammenführen (Spec §8).
     pub fn entity_suggestions(&self, actor: &Actor) -> Result<Vec<MergeSuggestion>> {
+        self.compute_entity_suggestions(actor, Some(100))
+    }
+
+    pub(crate) fn compute_entity_suggestions(
+        &self,
+        actor: &Actor,
+        limit: Option<usize>,
+    ) -> Result<Vec<MergeSuggestion>> {
         require(actor, Scope::KnowledgeRead)?;
         let entities: Vec<Entity> = self.store.read(|repo| {
             repo.graph_entities(actor.owner_id, MAX_SUGGEST_ENTITIES as u32)?
@@ -769,7 +777,9 @@ impl Service {
             }
         }
         out.sort_by(|a, b| b.score.total_cmp(&a.score));
-        out.truncate(100);
+        if let Some(limit) = limit {
+            out.truncate(limit);
+        }
         Ok(out)
     }
 

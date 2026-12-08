@@ -1,5 +1,14 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, api, onUnauthorized, setCsrf, type Note, type Session } from './api.ts'
+import {
+  ApiError,
+  api,
+  onUnauthorized,
+  setCsrf,
+  type MaintenanceReport,
+  type Note,
+  type Session,
+} from './api.ts'
+import { computeMaintenanceBadgeCount } from './maintenanceStorage.ts'
 import { SettingsProvider } from './settings.tsx'
 import { linkProps, useRoute, type Route } from './router.ts'
 import { embedded } from './embed.ts'
@@ -11,6 +20,7 @@ import NoteView from './views/NoteView.tsx'
 import EntityView from './views/EntityView.tsx'
 import CodesView from './views/CodesView.tsx'
 import KnowledgeView from './views/KnowledgeView.tsx'
+import MaintenanceView from './views/MaintenanceView.tsx'
 import SettingsView from './views/SettingsView.tsx'
 import StatsView from './views/StatsView.tsx'
 import TrashView from './views/TrashView.tsx'
@@ -115,6 +125,7 @@ const NAV: { route: Route; label: string; page: Route['page'] }[] = [
   { route: { page: 'graph' }, label: 'Graph', page: 'graph' },
   { route: { page: 'codes' }, label: 'Code', page: 'codes' },
   { route: { page: 'knowledge' }, label: 'Agent-Wissen', page: 'knowledge' },
+  { route: { page: 'maintenance' }, label: 'Pflege', page: 'maintenance' },
   { route: { page: 'stats' }, label: 'Statistik', page: 'stats' },
   { route: { page: 'settings' }, label: 'Einstellungen', page: 'settings' },
 ]
@@ -124,6 +135,20 @@ function Shell({ session }: { session: Session }) {
   // Ordnerbaum nach Änderungen (neue Notiz, verschoben, gelöscht) neu laden.
   const [treeVersion, setTreeVersion] = useState(0)
   const refreshTree = useCallback(() => setTreeVersion((v) => v + 1), [])
+  const [maintenanceReport, setMaintenanceReport] = useState<MaintenanceReport | null>(null)
+  const [dismissSeq, setDismissSeq] = useState(0)
+  const refreshMaintenance = useCallback(() => {
+    api
+      .maintenance()
+      .then(setMaintenanceReport)
+      .catch(() => undefined)
+  }, [])
+  useEffect(() => {
+    refreshMaintenance()
+  }, [refreshMaintenance])
+  const handleDismissChanged = useCallback(() => setDismissSeq((s) => s + 1), [])
+  void dismissSeq
+  const maintenanceBadge = computeMaintenanceBadgeCount(maintenanceReport)
   const toastSeq = useRef(0)
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const dismissToast = useCallback((id: number) => {
@@ -193,6 +218,11 @@ function Shell({ session }: { session: Session }) {
           {NAV.map((n) => (
             <a key={n.label} className={active === n.page ? 'active' : ''} {...linkProps(n.route)}>
               {n.label}
+              {n.page === 'maintenance' && maintenanceBadge > 0 && (
+                <span className="nav-badge" aria-label={`${maintenanceBadge} offene Pflege-Hinweise`}>
+                  {maintenanceBadge}
+                </span>
+              )}
             </a>
           ))}
         </nav>
@@ -202,7 +232,15 @@ function Shell({ session }: { session: Session }) {
       </header>
       <Sidebar route={route} version={treeVersion} onChanged={refreshTree} />
       <main className="content">
-        <Page route={route} treeVersion={treeVersion} onChanged={refreshTree} onDeleted={handleNoteDeleted} />
+        <Page
+          route={route}
+          treeVersion={treeVersion}
+          onChanged={refreshTree}
+          onDeleted={handleNoteDeleted}
+          onMaintenanceReport={setMaintenanceReport}
+          onMaintenanceDismissChanged={handleDismissChanged}
+          onMaintenanceChanged={refreshMaintenance}
+        />
       </main>
       <Toast items={toasts} onDismiss={dismissToast} />
     </div>
@@ -214,11 +252,17 @@ function Page({
   treeVersion,
   onChanged,
   onDeleted,
+  onMaintenanceReport,
+  onMaintenanceDismissChanged,
+  onMaintenanceChanged,
 }: {
   route: Route
   treeVersion: number
   onChanged: () => void
   onDeleted: (note: Note) => void
+  onMaintenanceReport: (report: MaintenanceReport) => void
+  onMaintenanceDismissChanged: () => void
+  onMaintenanceChanged: () => void
 }) {
   switch (route.page) {
     case 'folder':
@@ -244,7 +288,14 @@ function Page({
         </Suspense>
       )
     case 'knowledge':
-      return <KnowledgeView focus={route.focus} />
+      return <KnowledgeView focus={route.focus} onMaintenanceChanged={onMaintenanceChanged} />
+    case 'maintenance':
+      return (
+        <MaintenanceView
+          onReport={onMaintenanceReport}
+          onDismissChanged={onMaintenanceDismissChanged}
+        />
+      )
     case 'stats':
       return <StatsView />
     case 'settings':

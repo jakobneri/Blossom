@@ -261,6 +261,16 @@ function createSettingsMock() {
         }
         if (path === '/api/v1/clients') return route.fulfill({ json: [] })
         if (path === '/api/v1/entities/suggestions') return route.fulfill({ json: [] })
+        if (path === '/api/v1/maintenance') {
+          return route.fulfill({
+            json: {
+              possible_duplicates: { items: [], total: 0 },
+              possible_conflicts: { items: [], total: 0 },
+              expired: { items: [], total: 0 },
+              orphan_entities: { items: [], total: 0 },
+            },
+          })
+        }
         if (path === '/api/v1/audit') return route.fulfill({ json: [] })
         if (path === '/api/v1/notes/note-1' && req.method() === 'GET') {
           return route.fulfill({

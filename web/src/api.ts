@@ -48,6 +48,11 @@ export interface FolderListing {
   notes: NoteSummary[]
 }
 
+export interface KnowledgeRef {
+  id: Id
+  preview: string
+}
+
 export interface Knowledge {
   id: Id
   kind: KnowledgeKind
@@ -58,8 +63,16 @@ export interface Knowledge {
   created_by?: Id | null
   created_at: Ts
   updated_at: Ts
+  valid_from?: Ts | null
+  valid_to?: Ts | null
   deleted_at?: Ts | null
   version: number
+  supersedes?: KnowledgeRef | null
+  superseded_by?: KnowledgeRef | null
+}
+
+export function isKnowledgeExpired(k: Pick<Knowledge, 'valid_to'>, nowMs = Date.now()): boolean {
+  return k.valid_to != null && k.valid_to <= nowMs
 }
 
 export interface SearchHit {
@@ -102,6 +115,7 @@ export interface GraphNode {
   updated_at?: Ts | null
   degree: number
   cluster?: number | null
+  expired?: boolean
 }
 
 export interface GraphEdge {
@@ -416,6 +430,32 @@ export interface MergeSuggestion {
   reason: string
 }
 
+export interface MaintenanceList<T> {
+  items: T[]
+  total: number
+}
+
+export interface DuplicatePair {
+  a: Knowledge
+  b: Knowledge
+  similarity: number
+}
+
+export interface ConflictPair {
+  a: Knowledge
+  b: Knowledge
+  similarity: number
+  shared_entities: string[]
+}
+
+export interface MaintenanceReport {
+  possible_duplicates: MaintenanceList<DuplicatePair>
+  possible_conflicts: MaintenanceList<ConflictPair>
+  expired: MaintenanceList<Knowledge>
+  orphan_entities: MaintenanceList<Entity>
+  merge_suggestions?: MaintenanceList<MergeSuggestion>
+}
+
 export interface NoteSuggestions {
   based_on: number
   tags: { tag: string; score: number; notes: number }[]
@@ -566,13 +606,16 @@ export const api = {
   knowledge: (q: { kind?: string; include_deleted?: boolean; limit?: number; offset?: number }) =>
     request<Knowledge[]>('GET', '/knowledge', undefined, q),
   knowledgeItem: (id: Id) => request<Knowledge>('GET', `/knowledge/${enc(id)}`),
-  updateKnowledge: (id: Id, p: { content?: string; kind?: KnowledgeKind; version?: number }) =>
-    request<Knowledge>('PATCH', `/knowledge/${enc(id)}`, p),
+  updateKnowledge: (
+    id: Id,
+    p: { content?: string; kind?: KnowledgeKind; valid_from?: Ts | null; valid_to?: Ts | null; version?: number },
+  ) => request<Knowledge>('PATCH', `/knowledge/${enc(id)}`, p),
   deleteKnowledge: (id: Id, version?: number) =>
     request<Knowledge>('DELETE', `/knowledge/${enc(id)}`, undefined, { version }),
   knowledgeRevisions: (id: Id) => request<Revision<Knowledge>[]>('GET', `/knowledge/${enc(id)}/revisions`),
   restoreKnowledge: (id: Id, rev: number, version?: number) =>
     request<Knowledge>('POST', `/knowledge/${enc(id)}/revisions/${rev}/restore`, undefined, { version }),
+  maintenance: () => request<MaintenanceReport>('GET', '/maintenance'),
 
   search: (q: string, scope?: 'notes' | 'knowledge' | 'all', limit = 20) =>
     request<SearchHit[]>('GET', '/search', undefined, { q, scope, limit }),

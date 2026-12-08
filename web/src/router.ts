@@ -10,6 +10,7 @@ export type Route =
   | { page: 'codes' }
   | { page: 'code'; id: string; symbol?: string }
   | { page: 'knowledge'; focus?: string }
+  | { page: 'maintenance' }
   | { page: 'stats' }
   | { page: 'settings' }
   | { page: 'trash' }
@@ -23,6 +24,7 @@ export function parse(pathname: string, search = ''): Route {
     case 'n':
       return { page: 'note', id: tail }
     case 'e':
+    case 'entities':
       return { page: 'entity', id: tail }
     case 'graph':
       return { page: 'graph' }
@@ -33,6 +35,8 @@ export function parse(pathname: string, search = ''): Route {
     }
     case 'knowledge':
       return { page: 'knowledge', focus: new URLSearchParams(search).get('focus') ?? undefined }
+    case 'maintenance':
+      return { page: 'maintenance' }
     case 'stats':
       return { page: 'stats' }
     case 'settings':
@@ -61,6 +65,8 @@ export function href(r: Route): string {
       return r.symbol ? `/code/${encodeURIComponent(r.id)}?symbol=${encodeURIComponent(r.symbol)}` : `/code/${encodeURIComponent(r.id)}`
     case 'knowledge':
       return r.focus ? `/knowledge?focus=${encodeURIComponent(r.focus)}` : '/knowledge'
+    case 'maintenance':
+      return '/maintenance'
     case 'stats':
       return '/stats'
     case 'settings':

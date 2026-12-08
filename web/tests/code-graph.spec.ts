@@ -340,6 +340,16 @@ async function mockApi(page: Page, opts: MockOptions = {}) {
     if (path === '/api/v1/graph') {
       return route.fulfill({ json: MOCK_MAIN_GRAPH })
     }
+    if (path === '/api/v1/maintenance') {
+      return route.fulfill({
+        json: {
+          possible_duplicates: { items: [], total: 0 },
+          possible_conflicts: { items: [], total: 0 },
+          expired: { items: [], total: 0 },
+          orphan_entities: { items: [], total: 0 },
+        },
+      })
+    }
     if (path === '/api/v1/code-graphs' && method === 'GET') {
       return route.fulfill({ json: codeGraphs })
     }
@@ -512,6 +522,7 @@ for (const vp of [
       'Graph',
       'Code',
       'Agent-Wissen',
+      'Pflege',
       'Statistik',
       'Einstellungen',
     ])

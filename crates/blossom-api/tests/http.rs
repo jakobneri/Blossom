@@ -958,5 +958,113 @@ async fn knowledge_validity_supersedes_and_related_http() {
         .unwrap();
     assert_eq!(node_old["expired"], true);
 
+    // GET /knowledge enthält ebenfalls supersedes/superseded_by.
+    let (s, k_list) = a.admin(Method::GET, "/api/v1/knowledge", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let list_old = k_list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["id"] == old_id)
+        .unwrap();
+    assert_eq!(list_old["superseded_by"]["id"], new_id);
+    let list_new = k_list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["id"] == new_id)
+        .unwrap();
+    assert_eq!(list_new["supersedes"]["id"], old_id);
+
     let _ = now_ms;
+}
+
+#[tokio::test]
+async fn maintenance_endpoint_auth_and_report() {
+    let a = app();
+    let (s, _) = a.call(Method::GET, "/api/v1/maintenance", None, None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    let owner = a.svc.ensure_owner("jakob@example.com").unwrap();
+    let (_, notes_only) = a
+        .svc
+        .create_api_token(owner, "notes", ClientKind::Agent, &[Scope::NotesRead])
+        .unwrap();
+    let (s, _) = a
+        .call(Method::GET, "/api/v1/maintenance", Some(&notes_only), None)
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let (s, old) = a
+        .admin(
+            Method::POST,
+            "/api/v1/knowledge",
+            Some(json!({
+                "content": "Blossom läuft lokal auf Port 8081.",
+                "entities": [{"name": "Blossom"}]
+            })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let old_id = old["id"].as_str().unwrap().to_owned();
+
+    let (s, new_k) = a
+        .admin(
+            Method::POST,
+            "/api/v1/knowledge",
+            Some(json!({
+                "content": "Blossom läuft lokal jetzt auf Port 8161.",
+                "entities": [{"name": "Blossom"}],
+                "supersedes": old_id
+            })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let new_id = new_k["id"].as_str().unwrap().to_owned();
+
+    // Verwaiste Entität anlegen: temporär verknüpfen und Kante wieder entfernen.
+    let (s, holder) = a
+        .admin(
+            Method::POST,
+            "/api/v1/knowledge",
+            Some(json!({
+                "content": "Temporärer Fakt",
+                "entities": [{"name": "VerwaistHttp"}]
+            })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let holder_id = holder["id"].as_str().unwrap();
+    let (s, _) = a
+        .admin(
+            Method::PATCH,
+            &format!("/api/v1/knowledge/{holder_id}"),
+            Some(json!({"version": 1, "entities": []})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+
+    // Mit knowledge:read-Token abrufbar.
+    let (s, report) = a
+        .call(Method::GET, "/api/v1/maintenance", Some(&a.reader), None)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(report["expired"]["total"], 1);
+    assert_eq!(report["expired"]["items"][0]["id"], old_id);
+    assert_eq!(report["expired"]["items"][0]["superseded_by"]["id"], new_id);
+    assert_eq!(report["orphan_entities"]["total"], 1);
+    assert_eq!(
+        report["orphan_entities"]["items"][0]["name"],
+        "VerwaistHttp"
+    );
+    assert!(report["possible_duplicates"]["items"].is_array());
+    assert!(report["possible_conflicts"]["items"].is_array());
+    assert!(report["merge_suggestions"]["items"].is_array());
+
+    // OpenAPI enthält /maintenance.
+    let (s, doc) = a
+        .call(Method::GET, "/api/v1/openapi.json", None, None)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(doc["paths"]["/maintenance"]["get"].is_object());
 }
