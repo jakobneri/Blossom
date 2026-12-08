@@ -113,9 +113,10 @@ fn comma_list(s: Option<&str>) -> Vec<String> {
 }
 
 /// Kanten auf die Knotenmenge beschränken und Grade zählen.
-fn finish(mut nodes: Vec<GraphNode>, edges: Vec<Edge>, truncated: bool) -> Graph {
+fn finish(mut nodes: Vec<GraphNode>, edges: Vec<Edge>, truncated: bool) -> (Graph, Vec<Edge>) {
     let index: HashMap<Id, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
     let mut out = Vec::new();
+    let mut raw = Vec::new();
     for e in edges {
         let (Some(&a), Some(&b)) = (index.get(&e.src_id), index.get(&e.dst_id)) else {
             continue;
@@ -125,17 +126,21 @@ fn finish(mut nodes: Vec<GraphNode>, edges: Vec<Edge>, truncated: bool) -> Graph
         out.push(GraphEdge {
             src: e.src_id,
             dst: e.dst_id,
-            relation: e.relation,
+            relation: e.relation.clone(),
             weight: e.weight,
         });
+        raw.push(e);
     }
     let clusters = cluster(&mut nodes, &out);
-    Graph {
-        nodes,
-        edges: out,
-        truncated,
-        clusters,
-    }
+    (
+        Graph {
+            nodes,
+            edges: out,
+            truncated,
+            clusters,
+        },
+        raw,
+    )
 }
 
 /// Mindestgröße eines Themen-Clusters.
@@ -435,115 +440,124 @@ fn tag_edges(rows: &[(Id, Id, String)]) -> Vec<Edge> {
         .collect()
 }
 
+pub(crate) struct LoadedGraph {
+    pub graph: Graph,
+    pub edges: Vec<Edge>,
+}
+
+pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Result<LoadedGraph> {
+    let mut layers: HashSet<String> = comma_list(q.layers.as_deref()).into_iter().collect();
+    if layers.is_empty() {
+        layers = ["notes", "knowledge", "entities"].map(String::from).into();
+    }
+    if let Some(bad) = layers
+        .iter()
+        .find(|l| !["notes", "knowledge", "entities", "tags"].contains(&l.as_str()))
+    {
+        return Err(ValidationError::new("layers", format!("unknown layer {bad:?}")).into());
+    }
+    let notes_ok = layers.contains("notes") && actor.has(Scope::NotesRead);
+    let knowledge_ok = layers.contains("knowledge") && actor.has(Scope::KnowledgeRead);
+    let entities_ok = layers.contains("entities")
+        && (actor.has(Scope::NotesRead) || actor.has(Scope::KnowledgeRead));
+    let tags_ok = layers.contains("tags") && actor.has(Scope::NotesRead);
+    if !(notes_ok || knowledge_ok || entities_ok || tags_ok) {
+        return Err(Error::Forbidden(Scope::NotesRead));
+    }
+    let limit = q.limit.unwrap_or(DEFAULT_NODES).clamp(1, MAX_NODES);
+    let prefix = q
+        .path
+        .as_deref()
+        .map(blossom_domain::FolderPath::parse)
+        .transpose()?
+        .map(|f| f.prefix())
+        .filter(|p| !p.is_empty());
+    let want_tags = normalize_tags(&comma_list(q.tags.as_deref()))?;
+    let focused = prefix.is_some() || !want_tags.is_empty();
+
+    let edges = repo.all_edges(actor.owner_id)?;
+    let note_tags = if notes_ok || tags_ok || !want_tags.is_empty() {
+        repo.graph_note_tags(actor.owner_id)?
+    } else {
+        Vec::new()
+    };
+    let mut nodes: Vec<GraphNode> = Vec::new();
+    let mut shown_notes: HashSet<Id> = HashSet::new();
+    if notes_ok || (tags_ok && focused) {
+        let mut tags_of: HashMap<Id, HashSet<&str>> = HashMap::new();
+        for (n, _, t) in &note_tags {
+            tags_of.entry(*n).or_default().insert(t.as_str());
+        }
+        for r in repo.graph_notes(actor.owner_id, prefix.as_deref(), q.since, MAX_NODES)? {
+            let has_all = want_tags
+                .iter()
+                .all(|t| tags_of.get(&r.id).is_some_and(|s| s.contains(t.as_str())));
+            if has_all {
+                shown_notes.insert(r.id);
+                if notes_ok {
+                    nodes.push(node(r));
+                }
+            }
+        }
+    }
+    // Bei Ordner-/Tag-Filter nur, was mit den gezeigten Notizen verbunden ist.
+    let linked: HashSet<Id> = edges
+        .iter()
+        .flat_map(|e| {
+            let a = shown_notes.contains(&e.src_id).then_some(e.dst_id);
+            let b = shown_notes.contains(&e.dst_id).then_some(e.src_id);
+            a.into_iter().chain(b)
+        })
+        .collect();
+    let keep = |id: &Id| !focused || linked.contains(id);
+    if entities_ok {
+        nodes.extend(
+            repo.graph_entities(actor.owner_id, MAX_NODES)?
+                .into_iter()
+                .filter(|r| keep(&r.id))
+                .map(node),
+        );
+    }
+    if knowledge_ok {
+        nodes.extend(
+            repo.graph_knowledge(actor.owner_id, q.since, MAX_NODES)?
+                .into_iter()
+                .filter(|r| keep(&r.id))
+                .map(node),
+        );
+    }
+    let mut all_edges = edges;
+    if tags_ok {
+        let mut seen = HashSet::new();
+        for (n, tag, name) in &note_tags {
+            if shown_notes.contains(n) && seen.insert(*tag) {
+                nodes.push(GraphNode {
+                    id: *tag,
+                    kind: NodeKind::Tag,
+                    label: format!("#{name}"),
+                    detail: None,
+                    updated_at: None,
+                    degree: 0,
+                    cluster: None,
+                });
+            }
+        }
+        all_edges.extend(tag_edges(&note_tags));
+    }
+    let truncated = nodes.len() > limit as usize;
+    nodes.truncate(limit as usize);
+    let (mut graph, edges) = finish(nodes, all_edges, truncated);
+    if let Some(u) = repo.user_by_id(actor.owner_id)? {
+        mark_center(&mut graph.clusters, u.name.as_deref(), &u.email);
+    }
+    Ok(LoadedGraph { graph, edges })
+}
+
 impl Service {
     pub fn graph(&self, actor: &Actor, q: &GraphQuery) -> Result<Graph> {
-        let mut layers: HashSet<String> = comma_list(q.layers.as_deref()).into_iter().collect();
-        if layers.is_empty() {
-            layers = ["notes", "knowledge", "entities"].map(String::from).into();
-        }
-        if let Some(bad) = layers
-            .iter()
-            .find(|l| !["notes", "knowledge", "entities", "tags"].contains(&l.as_str()))
-        {
-            return Err(ValidationError::new("layers", format!("unknown layer {bad:?}")).into());
-        }
-        let notes_ok = layers.contains("notes") && actor.has(Scope::NotesRead);
-        let knowledge_ok = layers.contains("knowledge") && actor.has(Scope::KnowledgeRead);
-        let entities_ok = layers.contains("entities")
-            && (actor.has(Scope::NotesRead) || actor.has(Scope::KnowledgeRead));
-        let tags_ok = layers.contains("tags") && actor.has(Scope::NotesRead);
-        if !(notes_ok || knowledge_ok || entities_ok || tags_ok) {
-            return Err(Error::Forbidden(Scope::NotesRead));
-        }
-        let limit = q.limit.unwrap_or(DEFAULT_NODES).clamp(1, MAX_NODES);
-        let prefix = q
-            .path
-            .as_deref()
-            .map(blossom_domain::FolderPath::parse)
-            .transpose()?
-            .map(|f| f.prefix())
-            .filter(|p| !p.is_empty());
-        let want_tags = normalize_tags(&comma_list(q.tags.as_deref()))?;
-        let focused = prefix.is_some() || !want_tags.is_empty();
-
-        self.store.read(|repo| {
-            let edges = repo.all_edges(actor.owner_id)?;
-            let note_tags = if notes_ok || tags_ok || !want_tags.is_empty() {
-                repo.graph_note_tags(actor.owner_id)?
-            } else {
-                Vec::new()
-            };
-            let mut nodes: Vec<GraphNode> = Vec::new();
-            let mut shown_notes: HashSet<Id> = HashSet::new();
-            if notes_ok || (tags_ok && focused) {
-                let mut tags_of: HashMap<Id, HashSet<&str>> = HashMap::new();
-                for (n, _, t) in &note_tags {
-                    tags_of.entry(*n).or_default().insert(t.as_str());
-                }
-                for r in repo.graph_notes(actor.owner_id, prefix.as_deref(), q.since, MAX_NODES)? {
-                    let has_all = want_tags
-                        .iter()
-                        .all(|t| tags_of.get(&r.id).is_some_and(|s| s.contains(t.as_str())));
-                    if has_all {
-                        shown_notes.insert(r.id);
-                        if notes_ok {
-                            nodes.push(node(r));
-                        }
-                    }
-                }
-            }
-            // Bei Ordner-/Tag-Filter nur, was mit den gezeigten Notizen verbunden ist.
-            let linked: HashSet<Id> = edges
-                .iter()
-                .flat_map(|e| {
-                    let a = shown_notes.contains(&e.src_id).then_some(e.dst_id);
-                    let b = shown_notes.contains(&e.dst_id).then_some(e.src_id);
-                    a.into_iter().chain(b)
-                })
-                .collect();
-            let keep = |id: &Id| !focused || linked.contains(id);
-            if entities_ok {
-                nodes.extend(
-                    repo.graph_entities(actor.owner_id, MAX_NODES)?
-                        .into_iter()
-                        .filter(|r| keep(&r.id))
-                        .map(node),
-                );
-            }
-            if knowledge_ok {
-                nodes.extend(
-                    repo.graph_knowledge(actor.owner_id, q.since, MAX_NODES)?
-                        .into_iter()
-                        .filter(|r| keep(&r.id))
-                        .map(node),
-                );
-            }
-            let mut all_edges = edges;
-            if tags_ok {
-                let mut seen = HashSet::new();
-                for (n, tag, name) in &note_tags {
-                    if shown_notes.contains(n) && seen.insert(*tag) {
-                        nodes.push(GraphNode {
-                            id: *tag,
-                            kind: NodeKind::Tag,
-                            label: format!("#{name}"),
-                            detail: None,
-                            updated_at: None,
-                            degree: 0,
-                            cluster: None,
-                        });
-                    }
-                }
-                all_edges.extend(tag_edges(&note_tags));
-            }
-            let truncated = nodes.len() > limit as usize;
-            nodes.truncate(limit as usize);
-            let mut graph = finish(nodes, all_edges, truncated);
-            if let Some(u) = repo.user_by_id(actor.owner_id)? {
-                mark_center(&mut graph.clusters, u.name.as_deref(), &u.email);
-            }
-            Ok(graph)
-        })
+        self.store
+            .read(|repo| load_graph(repo, actor, q))
+            .map(|l| l.graph)
     }
 
     /// Nachbarschaft eines Knotens bis `depth` Schritte (1 bis 3), ohne Tags.
@@ -591,7 +605,8 @@ impl Service {
                     nodes.push(n);
                 }
             }
-            Ok(finish(nodes, edges, truncated))
+            let (graph, _) = finish(nodes, edges, truncated);
+            Ok(graph)
         })
     }
 

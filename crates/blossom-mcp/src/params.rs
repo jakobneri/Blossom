@@ -185,3 +185,27 @@ pub struct Link {
     /// Beziehung in snake_case, z. B. works_on, lives_in, part_of, about
     pub relation: String,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ShortestPath {
+    /// Startknoten: UUID, Entitätsname/-alias, Notiztitel/-pfad oder Wissensanfang
+    pub src: String,
+    /// Zielknoten, wie src
+    pub dst: String,
+    /// Max. Schritte (Standard 6, höchstens 10)
+    pub max_depth: Option<u8>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ExplainNode {
+    /// Knoten: UUID, Entitätsname/-alias, Notiztitel/-pfad oder Wissensanfang
+    pub id_or_name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct Affected {
+    /// Ausgangsknoten: UUID, Entitätsname/-alias, Notiztitel/-pfad oder Wissensanfang
+    pub seed: String,
+    /// Max. Schichttiefe (Standard 2, höchstens 5)
+    pub max_depth: Option<u8>,
+}

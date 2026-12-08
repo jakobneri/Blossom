@@ -153,6 +153,8 @@ Nodes: Notizen, Knowledge-Einträge, Entitäten, Tags (optional einblendbar).
 
 **Entity-Resolution ohne LLM:** normalisierter Name + Aliase exakt, sonst Embedding-Ähnlichkeit des Namens > 0,9 → Merge-Vorschlag in der Webapp, kein Auto-Merge.
 
+**Abgeleitete Kanten-Konfidenz und Graph-Analyse (ADR 0009):** Kanten tragen keine eigene Konfidenz-Spalte, sondern werden bei der Abfrage deterministisch eingeordnet: `similar` → `semantic`, `links_to`/`tagged` oder `origin == system` (außer `similar`) → `extracted`, `mentions`/`relation:*` von `agent`, `user` oder `llm` → `stated`. Auf dem im Speicher geladenen Graph (inkl. Louvain-Themenclustern aus ADR 0006) arbeiten zustandslose Analyse-Abfragen mit `owner_id`- und Scope-Prüfung: `shortest_path` (Dijkstra mit Hub-Penalty und Weakest-Link-Konfidenz), `explain_node` (gruppiert nach Relation und Konfidenz), `affected` (geschichtete strukturelle Nachbarschaft ohne `similar`/`tagged` mit Hub-Dämpfung ab > 6 expliziten Kanten) sowie `graph_insights` (zentrale Knoten ohne Besitzer-Entität und Tags, plus Cross-Topic-Brücken zwischen Clustern).
+
 ## 9. MCP-Server
 
 Endpoint `https://<domain>/mcp`, Transport Streamable HTTP, Auth OAuth 2.1. Tool-Beschreibungen weisen Agenten an, Pfad, Tags, Entitäten und Links mitzuliefern.
@@ -170,6 +172,10 @@ Endpoint `https://<domain>/mcp`, Transport Streamable HTTP, Auth OAuth 2.1. Tool
 | `get_entity(name or id)` | Entität mit Fakten, Notizen, Nachbarn |
 | `link(src, dst, relation)` | Kante setzen |
 | `recall(context, limit?)` | Passende Notizen und Fakten zum aktuellen Gesprächsthema, kompakt (M4.5, ADR 0005) |
+| `shortest_path(src, dst, max_depth?)` | Kürzester Pfad im Graph mit Hub-Penalty und schwächster Konfidenz (read-only, ADR 0009) |
+| `explain_node(id_or_name)` | Knoten kompakt mit Cluster, Grad und nach Relation/Konfidenz gruppierten Kanten (read-only, ADR 0009) |
+| `affected(seed, max_depth?)` | Geschichtete Nachbarschaft über strukturelle Kanten ohne `similar` mit Hub-Dämpfung (read-only, ADR 0009) |
+| `graph_insights()` | Zentrale Knoten (ohne Besitzer und Tags) sowie Brücken zwischen Themen-Clustern (read-only, ADR 0009) |
 
 Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/{id}`.
 
