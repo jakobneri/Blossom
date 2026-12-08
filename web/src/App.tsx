@@ -1,9 +1,11 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
-import { ApiError, api, onUnauthorized, setCsrf, type Session } from './api.ts'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError, api, onUnauthorized, setCsrf, type Note, type Session } from './api.ts'
 import { SettingsProvider } from './settings.tsx'
 import { linkProps, useRoute, type Route } from './router.ts'
 import { embedded } from './embed.ts'
+import { restoreDeletedNote } from './trash.ts'
 import Sidebar from './components/Sidebar.tsx'
+import Toast, { type ToastItem } from './components/Toast.tsx'
 import FolderView from './views/FolderView.tsx'
 import NoteView from './views/NoteView.tsx'
 import EntityView from './views/EntityView.tsx'
@@ -11,6 +13,7 @@ import CodesView from './views/CodesView.tsx'
 import KnowledgeView from './views/KnowledgeView.tsx'
 import SettingsView from './views/SettingsView.tsx'
 import StatsView from './views/StatsView.tsx'
+import TrashView from './views/TrashView.tsx'
 
 // three.js ist groß: nur laden, wenn der Graph geöffnet wird.
 const GraphView = lazy(() => import('./views/GraphView.tsx'))
@@ -121,6 +124,50 @@ function Shell({ session }: { session: Session }) {
   // Ordnerbaum nach Änderungen (neue Notiz, verschoben, gelöscht) neu laden.
   const [treeVersion, setTreeVersion] = useState(0)
   const refreshTree = useCallback(() => setTreeVersion((v) => v + 1), [])
+  const toastSeq = useRef(0)
+  const [toasts, setToasts] = useState<ToastItem[]>([])
+  const dismissToast = useCallback((id: number) => {
+    setToasts((cur) => cur.filter((t) => t.id !== id))
+  }, [])
+  const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
+    const id = ++toastSeq.current
+    setToasts((cur) => [...cur, { ...toast, id }])
+  }, [])
+  const handleNoteDeleted = useCallback(
+    (deleted: Note) => {
+      pushToast({
+        text: 'Notiz gelöscht',
+        actionLabel: 'Rückgängig',
+        durationMs: 8000,
+        onAction: async () => {
+          try {
+            const restored = await restoreDeletedNote(deleted.id, deleted.version)
+            refreshTree()
+            pushToast({
+              text: `Wiederhergestellt: ${restored.path}`,
+              tone: 'ok',
+              durationMs: 4000,
+            })
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 409) {
+              pushToast({
+                text: 'Konflikt: Die Notiz wurde inzwischen geändert.',
+                tone: 'warn',
+                durationMs: 6000,
+              })
+            } else {
+              pushToast({
+                text: `Wiederherstellen fehlgeschlagen: ${(e as Error).message}`,
+                tone: 'error',
+                durationMs: 6000,
+              })
+            }
+          }
+        },
+      })
+    },
+    [pushToast, refreshTree],
+  )
   // Menü (schmale Ansicht) gilt nur für die Route, auf der es geöffnet wurde.
   const [menuRoute, setMenuRoute] = useState<Route | null>(null)
   const menuOpen = menuRoute === route
@@ -155,18 +202,31 @@ function Shell({ session }: { session: Session }) {
       </header>
       <Sidebar route={route} version={treeVersion} onChanged={refreshTree} />
       <main className="content">
-        <Page route={route} onChanged={refreshTree} />
+        <Page route={route} treeVersion={treeVersion} onChanged={refreshTree} onDeleted={handleNoteDeleted} />
       </main>
+      <Toast items={toasts} onDismiss={dismissToast} />
     </div>
   )
 }
 
-function Page({ route, onChanged }: { route: Route; onChanged: () => void }) {
+function Page({
+  route,
+  treeVersion,
+  onChanged,
+  onDeleted,
+}: {
+  route: Route
+  treeVersion: number
+  onChanged: () => void
+  onDeleted: (note: Note) => void
+}) {
   switch (route.page) {
     case 'folder':
-      return <FolderView key={route.path} path={route.path} onChanged={onChanged} />
+      return <FolderView key={route.path} path={route.path} version={treeVersion} onChanged={onChanged} />
     case 'note':
-      return <NoteView key={route.id} id={route.id} onChanged={onChanged} />
+      return <NoteView key={route.id} id={route.id} onChanged={onChanged} onDeleted={onDeleted} />
+    case 'trash':
+      return <TrashView onChanged={onChanged} />
     case 'entity':
       return <EntityView key={route.id} id={route.id} />
     case 'graph':

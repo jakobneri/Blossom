@@ -74,6 +74,11 @@ export default function Sidebar({
           <Folder key={c.path} node={c} current={current} depth={0} />
         ))}
       </div>
+      <div className="sidebar-footer">
+        <a className={`tree-row trash-link${route.page === 'trash' ? ' active' : ''}`} {...linkProps({ page: 'trash' })}>
+          <span>Papierkorb</span>
+        </a>
+      </div>
     </aside>
   )
 }

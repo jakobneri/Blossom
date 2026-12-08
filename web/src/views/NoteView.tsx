@@ -16,7 +16,15 @@ const parseTags = (raw: string) =>
 
 type Status = 'saved' | 'dirty' | 'saving' | 'conflict' | 'error'
 
-export default function NoteView({ id, onChanged }: { id: string; onChanged: () => void }) {
+export default function NoteView({
+  id,
+  onChanged,
+  onDeleted,
+}: {
+  id: string
+  onChanged: () => void
+  onDeleted?: (note: Note) => void
+}) {
   const [note, setNote] = useState<Note | null>(null)
   const [loadError, setLoadError] = useState('')
   // Bei Neuladen nach Konflikt oder Wiederherstellen den Editor neu aufbauen.
@@ -35,10 +43,20 @@ export default function NoteView({ id, onChanged }: { id: string; onChanged: () 
 
   if (loadError) return <p className="error pad">{loadError}</p>
   if (!note) return <p className="muted pad">Lädt …</p>
-  return <NoteEditor key={generation} note={note} onReload={load} onChanged={onChanged} />
+  return <NoteEditor key={generation} note={note} onReload={load} onChanged={onChanged} onDeleted={onDeleted} />
 }
 
-function NoteEditor({ note: initial, onReload, onChanged }: { note: Note; onReload: () => void; onChanged: () => void }) {
+function NoteEditor({
+  note: initial,
+  onReload,
+  onChanged,
+  onDeleted,
+}: {
+  note: Note
+  onReload: () => void
+  onChanged: () => void
+  onDeleted?: (note: Note) => void
+}) {
   const { values } = useSettings()
   const [note, setNote] = useState(initial)
   const [title, setTitle] = useState(initial.title)
@@ -148,11 +166,21 @@ function NoteEditor({ note: initial, onReload, onChanged }: { note: Note; onRelo
   }
 
   const remove = async () => {
-    if (!confirm(`„${note.title}“ löschen? Versionen bleiben erhalten.`)) return
     await flush()
-    await api.deleteNote(note.id, version.current)
-    onChanged()
-    navigate({ page: 'folder', path: folderOf(note.path) })
+    if (Object.keys(pending.current).length > 0) return
+    try {
+      const deletedNote = await api.deleteNote(note.id, version.current)
+      onChanged()
+      onDeleted?.(deletedNote)
+      navigate({ page: 'folder', path: folderOf(note.path) })
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setStatus('conflict')
+      } else {
+        setStatus('error')
+        setMessage((e as Error).message)
+      }
+    }
   }
 
   const overwrite = () => {

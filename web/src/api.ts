@@ -544,7 +544,7 @@ export const api = {
   createFolder: (path: string) => request<string>('POST', '/folders', { path }),
   deleteFolder: (path: string) => request<void>('DELETE', '/folders', undefined, { path }),
 
-  notes: (q: { folder?: string; tag?: string; limit?: number }) =>
+  notes: (q: { folder?: string; tag?: string; include_deleted?: boolean; limit?: number; offset?: number }) =>
     request<NoteSummary[]>('GET', '/notes', undefined, q),
   note: (id: Id) => request<Note>('GET', `/notes/${enc(id)}`),
   createNote: (n: { title: string; path?: string; body_md?: string; tags?: string[] }) =>
