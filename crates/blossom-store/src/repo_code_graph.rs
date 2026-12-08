@@ -1,8 +1,29 @@
-//! Speicherung und Abfrage von Code-Graphen (ADR 0010).
+//! Speicherung und Abfrage von Code-Graphen (ADR 0010, ADR 0011).
+
+use std::collections::{HashMap, HashSet};
 
 use blossom_domain::{CodeConfidence, CodeEdge, CodeGraph, CodeNode, NodeKind};
 
 use super::*;
+
+#[derive(Debug, Clone)]
+pub struct CodeSymbolSearchRow {
+    pub graph_id: Id,
+    pub graph_name: String,
+    pub node: CodeNode,
+    pub degree: u32,
+}
+
+fn escape_like(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
 
 const CODE_GRAPH_COLS: &str = "id, name, repo_url, built_at_commit, graphify_version, entity_id, \
     node_count, edge_count, version, created_at, updated_at, deleted_at";
@@ -128,12 +149,25 @@ impl Repo<'_> {
             params![blob(&graph_id), blob(&owner)],
         )?;
 
+        let node_keys: HashSet<&str> = nodes.iter().map(|n| n.key.as_str()).collect();
+        let mut degrees: HashMap<&str, u32> = HashMap::with_capacity(nodes.len());
+        for e in edges {
+            if e.src_key != e.dst_key
+                && node_keys.contains(e.src_key.as_str())
+                && node_keys.contains(e.dst_key.as_str())
+            {
+                *degrees.entry(e.src_key.as_str()).or_default() += 1;
+                *degrees.entry(e.dst_key.as_str()).or_default() += 1;
+            }
+        }
+
         let mut node_stmt = self.conn.prepare(
             "INSERT INTO code_node (graph_id, owner_id, key, label, kind, source_file,
-                                    source_location, community)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                    source_location, community, degree)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )?;
         for n in nodes {
+            let deg = degrees.get(n.key.as_str()).copied().unwrap_or(0);
             node_stmt.execute(params![
                 blob(&graph_id),
                 blob(&owner),
@@ -143,6 +177,7 @@ impl Repo<'_> {
                 n.source_file,
                 n.source_location,
                 n.community,
+                i64::from(deg),
             ])?;
         }
 
@@ -243,6 +278,69 @@ impl Repo<'_> {
                     confidence,
                 })
             })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Durchsucht Symbole in lebenden Code-Graphen per `LIKE` auf `label` und `source_file`.
+    pub fn search_code_symbols(
+        &self,
+        owner: Id,
+        q: &str,
+        graph_id: Option<Id>,
+        limit: u32,
+    ) -> Result<Vec<CodeSymbolSearchRow>> {
+        let escaped = escape_like(q);
+        let exact = escaped.clone();
+        let prefix = format!("{escaped}%");
+        let contains = format!("%{escaped}%");
+        let graph_blob = opt_blob(&graph_id);
+
+        let mut stmt = self.conn.prepare(
+            "SELECT g.id, g.name, n.key, n.label, n.kind, n.source_file, n.source_location,
+                    n.community, n.degree,
+                    CASE
+                        WHEN n.label LIKE ?3 ESCAPE '\\' THEN 0
+                        WHEN n.label LIKE ?4 ESCAPE '\\' THEN 1
+                        WHEN n.label LIKE ?5 ESCAPE '\\' THEN 2
+                        ELSE 3
+                    END AS match_rank
+             FROM code_node n
+             JOIN code_graph g ON g.id = n.graph_id AND g.owner_id = n.owner_id
+             WHERE n.owner_id = ?1
+               AND g.owner_id = ?1
+               AND g.deleted_at IS NULL
+               AND (?2 IS NULL OR g.id = ?2)
+               AND (n.label LIKE ?5 ESCAPE '\\' OR n.source_file LIKE ?5 ESCAPE '\\')
+             ORDER BY match_rank ASC, n.degree DESC, n.label ASC, n.key ASC
+             LIMIT ?6",
+        )?;
+        let rows = stmt
+            .query_map(
+                params![
+                    blob(&owner),
+                    graph_blob,
+                    exact,
+                    prefix,
+                    contains,
+                    i64::from(limit)
+                ],
+                |r| {
+                    Ok(CodeSymbolSearchRow {
+                        graph_id: id_at(r, 0)?,
+                        graph_name: r.get(1)?,
+                        node: CodeNode {
+                            key: r.get(2)?,
+                            label: r.get(3)?,
+                            kind: r.get(4)?,
+                            source_file: r.get(5)?,
+                            source_location: r.get(6)?,
+                            community: r.get(7)?,
+                        },
+                        degree: r.get::<_, i64>(8)?.max(0) as u32,
+                    })
+                },
+            )?
             .collect::<rusqlite::Result<_>>()?;
         Ok(rows)
     }

@@ -546,11 +546,13 @@ async fn code_graphs_lifecycle_and_body_limits() {
         .await;
     assert!(doc["paths"]["/code-graphs"]["post"].is_object());
     assert!(doc["paths"]["/code-graphs"]["get"].is_object());
+    assert!(doc["paths"]["/code-graphs/symbols"]["get"].is_object());
     assert!(doc["paths"]["/code-graphs/{id}"]["get"].is_object());
     assert!(doc["paths"]["/code-graphs/{id}"]["delete"].is_object());
     assert!(doc["paths"]["/code-graphs/{id}/graph"]["get"].is_object());
     assert!(doc["components"]["schemas"]["CodeGraph"].is_object());
     assert!(doc["components"]["schemas"]["CodeGraphView"].is_object());
+    assert!(doc["components"]["schemas"]["CodeSymbolHit"].is_object());
 
     let graph_json = json!({
         "schema_version": 1,
@@ -645,6 +647,52 @@ async fn code_graphs_lifecycle_and_body_limits() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(cg_view["truncated"], true);
     assert_eq!(cg_view["nodes"].as_array().unwrap().len(), 1);
+
+    // Fokus auf schwach verknüpften Knoten hält ihn im gekürzten Graph; unbekannter Fokus gibt 404.
+    let (s, focused) = a
+        .call(
+            Method::GET,
+            &format!("/api/v1/code-graphs/{id}/graph?limit=1&focus=README.md"),
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(focused["nodes"][0]["id"], "README.md");
+
+    let (s, _) = a
+        .call(
+            Method::GET,
+            &format!("/api/v1/code-graphs/{id}/graph?focus=missing"),
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Symbolsuche: kollidiert nicht mit `/code-graphs/{id}`, Validierung für `q`.
+    let (s, hits) = a
+        .call(
+            Method::GET,
+            &format!("/api/v1/code-graphs/symbols?q=lib&graph={id}"),
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(hits.as_array().unwrap().len(), 1);
+    assert_eq!(hits[0]["key"], "src/lib.rs");
+    assert_eq!(hits[0]["graph_name"], "Blossom");
+
+    let (s, _) = a
+        .call(
+            Method::GET,
+            "/api/v1/code-graphs/symbols?q=a",
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 
     // Body-Limit: > 2 MiB funktioniert NUR auf POST /api/v1/code-graphs (bis 16 MiB).
     let pad = "a".repeat(3 * 1024 * 1024);

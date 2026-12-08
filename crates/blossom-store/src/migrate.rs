@@ -29,6 +29,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "code_graph",
         include_str!("../migrations/0007_code_graph.sql"),
     ),
+    (
+        "code_node_degree",
+        include_str!("../migrations/0008_code_node_degree.sql"),
+    ),
 ];
 
 /// Schema-Version, die dieses Binary erwartet.

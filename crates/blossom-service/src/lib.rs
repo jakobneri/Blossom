@@ -30,7 +30,7 @@ pub use blossom_store::{Store, StoreError};
 pub use code_graphs::{
     CodeAffectedLayer, CodeAffectedResult, CodeAffectedSymbol, CodeEdgeGroup, CodeExplainResult,
     CodeExplainedEdge, CodeGraphRef, CodeGraphView, CodeGraphViewEdge, CodeGraphViewNode,
-    CodeGraphViewQuery, CodePathResult, CodePathStep, CodeSymbol, ImportCodeGraph,
+    CodeGraphViewQuery, CodePathResult, CodePathStep, CodeSymbol, CodeSymbolHit, ImportCodeGraph,
 };
 pub use error::{Error, Result};
 pub use folders::{FolderEntry, FolderListing};

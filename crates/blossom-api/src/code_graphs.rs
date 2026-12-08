@@ -5,7 +5,7 @@ use axum::{
     http::StatusCode,
 };
 use blossom_service::{
-    CodeGraphView, CodeGraphViewQuery, ImportCodeGraph,
+    CodeGraphView, CodeGraphViewQuery, CodeSymbolHit, ImportCodeGraph,
     domain::{CodeGraph, Id},
 };
 use serde::Deserialize;
@@ -123,6 +123,39 @@ pub async fn delete(
     ))
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct SearchCodeSymbolsParams {
+    /// Suchbegriff (2 bis 100 Zeichen).
+    pub q: String,
+    /// Optionaler Filter auf einen Code-Graphen.
+    pub graph: Option<Id>,
+    /// Höchstzahl Treffer (Standard 20, max. 50).
+    pub limit: Option<u32>,
+}
+
+/// Durchsucht Symbol-Labels und Dateipfade über eigene Code-Graphen (ADR 0011).
+#[utoipa::path(
+    get,
+    path = "/code-graphs/symbols",
+    tag = "code-graphs",
+    params(SearchCodeSymbolsParams),
+    responses((status = 200, body = Vec<CodeSymbolHit>), (status = 422, body = ErrorBody)),
+    security(("bearer" = []))
+)]
+pub async fn symbols(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Query(q): Query<SearchCodeSymbolsParams>,
+) -> ApiResult<Json<Vec<CodeSymbolHit>>> {
+    Ok(Json(
+        blocking(&s, move |svc| {
+            svc.search_code_symbols(&a, &q.q, q.graph, q.limit)
+        })
+        .await?,
+    ))
+}
+
 /// Knoten, Kanten und Community-Cluster eines Code-Graphen für `/code/{id}` (max. 5000 Knoten).
 #[utoipa::path(
     get,
@@ -139,6 +172,9 @@ pub async fn graph(
     Query(q): Query<CodeGraphViewQuery>,
 ) -> ApiResult<Json<CodeGraphView>> {
     Ok(Json(
-        blocking(&s, move |svc| svc.code_graph_view(&a, id, q.limit)).await?,
+        blocking(&s, move |svc| {
+            svc.code_graph_view(&a, id, q.limit, q.focus.as_deref())
+        })
+        .await?,
     ))
 }
