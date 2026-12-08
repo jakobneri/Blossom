@@ -208,6 +208,194 @@ export interface AuditEntry {
   target: string
 }
 
+export type ShapeOption =
+  | 'sphere'
+  | 'box'
+  | 'tetrahedron'
+  | 'octahedron'
+  | 'dodecahedron'
+  | 'icosahedron'
+  | 'cone'
+  | 'cylinder'
+  | 'torus'
+
+export interface SettingsValues {
+  graph: {
+    physics: {
+      gravity: number
+      gravity_unclustered: number
+      center: boolean
+      repulsion: number
+      repulsion_max_distance: number
+      repulsion_theta: number
+      link_distance: number
+      link_distance_weak: number
+      elasticity: number
+      elasticity_weight: number
+      cross_link_distance: number
+      cross_link_elasticity: number
+      cluster_cohesion: number
+      damping: number
+      cooling: number
+      cooling_large: number
+      large_graph_nodes: number
+    }
+    topics: {
+      spacing: number
+      cloud_size_base: number
+      cloud_size_per_node: number
+      stretch_x: number
+      stretch_y: number
+      ring_max: number
+    }
+    nodes: {
+      size_base: number
+      size_per_degree: number
+      color: string
+      color_selected: string
+      opacity: number
+      opacity_highlight: number
+      opacity_dim: number
+      glow: number
+      glow_highlight: number
+      glow_dim: number
+      scale_selected: number
+      scale_highlight: number
+      scale_dim: number
+    }
+    shapes: {
+      note: ShapeOption
+      knowledge: ShapeOption
+      entity: ShapeOption
+      tag: ShapeOption
+      code: ShapeOption
+    }
+    links: {
+      color_links_to: string
+      color_mentions: string
+      color_similar: string
+      color_tagged: string
+      color_about: string
+      color_other: string
+      opacity: number
+      opacity_large: number
+      width: number
+      highlight_color: string
+      highlight_opacity: number
+      highlight_width: number
+    }
+    clouds: {
+      enabled: boolean
+      max_puffs: number
+      puff_size: number
+      puff_opacity: number
+      puff_opacity_dim: number
+      threads: boolean
+      thread_opacity: number
+    }
+    labels: {
+      enabled: boolean
+      font: string
+      font_weight: number
+      max_px: number
+      text_color: string
+      background: string
+    }
+    colors: {
+      topics: string[]
+      muted: string
+      background: string
+    }
+    interaction: {
+      focus_ms: number
+      fit_ms: number
+      focus_distance_min: number
+      focus_distance_max: number
+      highlight_depth: number
+      highlight_similar: number
+      hub_limit: number
+    }
+  }
+  code: {
+    shapes: {
+      file: ShapeOption
+      class: ShapeOption
+      function: ShapeOption
+      other: ShapeOption
+    }
+  }
+  ui: {
+    colors: {
+      accent: string
+      accent_soft: string
+      background: string
+      surface: string
+      surface_2: string
+      line: string
+      text: string
+      muted: string
+      danger: string
+      warn: string
+      ok: string
+    }
+    font: {
+      family: string
+      size: number
+      mono: string
+    }
+  }
+  editor: {
+    font_size: number
+    line_wrap: boolean
+    autosave_ms: number
+  }
+}
+
+export type SettingsFieldType = 'number' | 'integer' | 'bool' | 'color' | 'palette' | 'choice' | 'text'
+
+export interface SettingsSchemaSection {
+  key: string
+  label: string
+  help: string
+}
+
+export interface SettingsSchemaField {
+  key: string
+  section: string
+  label: string
+  help: string
+  type: SettingsFieldType
+  default: unknown
+  min?: number
+  max?: number
+  step?: number
+  options?: string[]
+  min_items?: number
+  max_items?: number
+  max_len?: number
+}
+
+export interface SettingsSchema {
+  sections: SettingsSchemaSection[]
+  fields: SettingsSchemaField[]
+}
+
+export interface SettingsResponse {
+  toml: string
+  version: number
+  updated_at?: Ts | null
+  values: SettingsValues
+  changed: string[]
+  warnings: string[]
+}
+
+export interface SettingsPatch {
+  version?: number
+  set?: Record<string, unknown>
+  reset?: string[]
+  toml?: string
+}
+
 export interface Health {
   status: 'ok' | 'degraded'
   version: string
@@ -406,6 +594,9 @@ export const api = {
   revokeClient: (id: Id) => request<void>('DELETE', `/clients/${enc(id)}`),
   audit: (before?: number, limit = 50) =>
     request<AuditEntry[]>('GET', '/audit', undefined, { before, limit }),
+  settings: () => request<SettingsResponse>('GET', '/settings'),
+  settingsSchema: () => request<SettingsSchema>('GET', '/settings/schema'),
+  patchSettings: (patch: SettingsPatch) => request<SettingsResponse>('PATCH', '/settings', patch),
 }
 
 export function formatTime(ts: Ts | null | undefined) {

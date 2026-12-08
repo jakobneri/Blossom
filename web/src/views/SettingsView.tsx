@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, formatTime, type AuditEntry, type Client, type Health, type MergeSuggestion } from '../api.ts'
 import { linkProps } from '../router.ts'
+import AppearanceSettings from './AppearanceSettings.tsx'
 
 export default function SettingsView() {
   return (
@@ -17,6 +18,7 @@ export default function SettingsView() {
           Abmelden
         </button>
       </header>
+      <AppearanceSettings />
       <Status />
       <Clients />
       <Suggestions />
