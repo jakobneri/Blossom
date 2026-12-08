@@ -7,7 +7,8 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Entity {
-    /// Name, z. B. "Jakob", "Raspberry Pi", "Blossom"
+    /// Name des Themas, z. B. "Raspberry Pi", "Blossom", "Audi A3". Nicht den Besitzer
+    /// des Gedächtnisses: dass alles ihn betrifft, ist implizit.
     pub name: String,
     /// Typ, z. B. person, place, project, device, concept (Standard: concept)
     #[serde(rename = "type")]
