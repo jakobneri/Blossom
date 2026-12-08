@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -83,10 +85,15 @@ fun WebScreen(title: String, page: String, nav: Nav) {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            // Die Webapp ist schon dunkel; kein automatisches Abdunkeln durch die WebView.
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
+            }
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                     Log.d("BlossomWeb", "${m.messageLevel()} ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
-                    if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    // Cloudflare Web Analytics fügt ein fremdes Skript ein, das die CSP blockt: harmlos.
+                    if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR && !m.message().contains("cloudflareinsights")) {
                         problems += "JS: ${m.message()}".take(300)
                     }
                     return true
@@ -95,6 +102,14 @@ fun WebScreen(title: String, page: String, nav: Nav) {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     loaded = true
+                    // Diagnose: nach kurzer Zeit prüfen, ob die Webapp wirklich etwas gezeichnet hat.
+                    view.postDelayed({
+                        view.evaluateJavascript(PROBE) { r ->
+                            val v = r.trim('"').replace("\\\"", "\"")
+                            Log.i("BlossomWeb", "probe $v")
+                            if (!v.contains("\"ok\":true")) problems += "Zustand: $v"
+                        }
+                    }, 4000)
                 }
 
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -197,3 +212,10 @@ fun WebScreen(title: String, page: String, nav: Nav) {
         )
     }
 }
+
+/** Liest den Zustand der Seite aus (nur für die Fehlermeldung). */
+private const val PROBE = """(function(){var r=document.getElementById('root');var c=document.querySelectorAll('canvas');
+var o={bridge:typeof window.BlossomApp,root:r?r.innerHTML.length:-1,css:document.styleSheets.length,
+vh:innerHeight,vw:innerWidth,canvas:c.length,cw:c.length?c[0].width+'x'+c[0].height:'',
+first:r&&r.firstElementChild?r.firstElementChild.className:'',text:document.body.innerText.slice(0,60)};
+o.ok=o.root>200&&o.vh>0&&(o.canvas>0||o.text.length>20);return JSON.stringify(o)})()"""
