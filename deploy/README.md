@@ -10,6 +10,7 @@ Spec §16. Kein Docker: ein Binary, systemd, davor Cloudflare Tunnel oder ein ei
 | `cloudflared.example.yml` | Ingress-Eintrag im Cloudflare Tunnel |
 | `Caddyfile.example` | Alternative: Reverse-Proxy mit automatischem TLS |
 | `update.sh` | Update mit Snapshot und Rollback (aus dem Repo-Klon ausführen) |
+| `../.github/workflows/deploy.yml` | Auto-Deploy über einen self-hosted Runner (siehe unten) |
 | `ops/CLAUDE.md` | Runbook für Claude Code als Deploy-Worker auf dem Server |
 | `backup/blossom-backup.sh` | nächtlicher Snapshot + optional restic → `/usr/local/lib/blossom/` |
 | `backup/blossom-backup.{service,timer}` | systemd-Timer dafür (03:30) |
@@ -32,6 +33,23 @@ sudo systemctl daemon-reload && sudo systemctl enable --now blossomd
 ```
 
 Update: `deploy/update.sh [main|<tag>]` baut aus dem Repo-Klon, sichert die Datenbank mit `blossomd snapshot` (`VACUUM INTO`), tauscht das Binary, startet neu und rollt bei fehlgeschlagenem Health-Check automatisch zurück (`--rollback` manuell, `--status` zum Prüfen). Migrationen laufen beim Start. Für einen Claude-Code-Deploy-Worker auf dem Server: `deploy/ops/CLAUDE.md`.
+
+## Auto-Deploy (optional)
+
+`.github/workflows/deploy.yml` rollt jeden Push auf `main`, der Code ändert (`crates/`, `web/`, `Cargo.*`, `update.sh`), mit `update.sh main` aus. Der Job läuft auf einem self-hosted Runner mit Label `blossom-deploy` auf dem Server selbst; das kostet keine Actions-Minuten und braucht keine eingehende Verbindung. Ohne Runner bleibt der Job wartend und es passiert nichts. Manuell anstoßen: Actions → Deploy → „Run workflow“.
+
+Einrichten (einmal, als der Benutzer, dem der Repo-Klon gehört und der `sudo` ohne Passwort für `update.sh` hat):
+
+1. GitHub → Repo → Settings → Actions → Runners → „New self-hosted runner“, Linux, passende Architektur (Pi: ARM64). Die dort gezeigten Befehle für Download und `./config.sh` ausführen, z. B. in `~/actions-runner`. Bei `config.sh` als zusätzliches Label `blossom-deploy` angeben (oder `--labels blossom-deploy`).
+2. Als Dienst installieren: `cd ~/actions-runner && sudo ./svc.sh install "$USER" && sudo ./svc.sh start`.
+3. Abweichende Pfade in `~/actions-runner/.env` setzen (`BLOSSOM_REPO=…`, `PATH=…` mit Node.js), dann `sudo ./svc.sh stop && sudo ./svc.sh start`. `~/.cargo/bin` ergänzt der Workflow selbst.
+
+Pausieren, z. B. während ein anderer Agent über Nacht viel auf `main` mergt:
+
+- auf dem Server: `touch ~/.blossom-autodeploy-pause` (fortsetzen: `rm ~/.blossom-autodeploy-pause`); Läufe werden dann als übersprungen beendet,
+- oder ohne Server-Zugriff: Repo-Variable `AUTODEPLOY=off` (Settings → Secrets and variables → Actions → Variables).
+
+`update.sh` hält während Deploy und Rollback eine Sperre (`/tmp/blossom-update.lock`), damit ein manueller Lauf und der Auto-Deploy nicht gleichzeitig bauen. Schlägt der Health-Check fehl, rollt `update.sh` wie gewohnt zurück und der Job wird rot. Der Runner führt nur Workflows dieses privaten Repos aus; PR-Workflows laufen weiter auf `ubuntu-latest`.
 
 ## Prüfen
 
