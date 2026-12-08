@@ -90,6 +90,15 @@ export default function NoteDetails({
           onRestored={onRestored}
           onConflict={onConflict}
           initialError={initialRestoreError}
+          getDiffSource={(r) => ({
+            text: r.snapshot.body_md,
+            meta: [
+              { label: 'Titel', value: r.snapshot.title },
+              { label: 'Pfad', value: r.snapshot.path },
+              { label: 'Tags', value: (r.snapshot.tags ?? []).map((t) => `#${t}`).join(', ') },
+              { label: 'Status', value: r.snapshot.deleted_at ? 'gelöscht' : '' },
+            ],
+          })}
           renderPreview={(r) => (
             <>
               <strong>{r.snapshot.title}</strong>

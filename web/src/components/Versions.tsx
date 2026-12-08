@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiError, formatTime, type Id, type Revision } from '../api.ts'
+import { diffLines, diffMeta, groupDiffBlocks, type DiffLine, type DiffSource } from '../diff.ts'
 
 export interface VersionsProps<T> {
   id: Id
@@ -9,11 +10,24 @@ export interface VersionsProps<T> {
   onRestored: (restored: T) => void
   onConflict?: () => void
   renderPreview: (rev: Revision<T>) => ReactNode
+  getDiffSource?: (rev: Revision<T>) => DiffSource
   clientNames?: ReadonlyMap<Id, string>
   initialError?: string
 }
 
-/** Gemeinsame Versionsliste für Notizen und Agent-Wissen (Ausklappen, Vorschau, Wiederherstellen). */
+function DiffLineRow({ line }: { line: DiffLine }) {
+  const sigil = line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' '
+  return (
+    <div className={`diff-line diff-line-${line.kind}`}>
+      <span className="diff-sigil" aria-hidden={line.kind === 'equal' ? true : undefined}>
+        {sigil}
+      </span>
+      <span className="diff-text">{line.text.length > 0 ? line.text : '\u00a0'}</span>
+    </div>
+  )
+}
+
+/** Gemeinsame Versionsliste für Notizen und Agent-Wissen (Ausklappen, Diff/Volltext, Wiederherstellen). */
 export default function Versions<T>({
   id,
   currentVersion,
@@ -22,11 +36,14 @@ export default function Versions<T>({
   onRestored,
   onConflict,
   renderPreview,
+  getDiffSource,
   clientNames,
   initialError,
 }: VersionsProps<T>) {
   const [revs, setRevs] = useState<Revision<T>[] | null>(null)
   const [open, setOpen] = useState<number | null>(null)
+  const [viewMode, setViewMode] = useState<'diff' | 'full'>('diff')
+  const [expandedBlocks, setExpandedBlocks] = useState<ReadonlySet<number>>(() => new Set())
   const [error, setError] = useState(initialError ?? '')
   const [restoringRev, setRestoringRev] = useState<number | null>(null)
   const [reload, setReload] = useState(0)
@@ -44,6 +61,37 @@ export default function Versions<T>({
       stale = true
     }
   }, [id, currentVersion, reload, loadRevisions])
+
+  const openDiff = useMemo(() => {
+    if (!revs || open === null || !getDiffSource) return null
+    const idx = revs.findIndex((r) => r.version === open)
+    if (idx === -1) return null
+    const cur = revs[idx]
+    const prev = idx + 1 < revs.length ? revs[idx + 1] : undefined
+    const nextSrc = getDiffSource(cur)
+    const prevSrc = prev ? getDiffSource(prev) : { text: '', meta: [] }
+    const metaLines = diffMeta(prevSrc.meta, nextSrc.meta)
+    const blocks = groupDiffBlocks(diffLines(prevSrc.text, nextSrc.text))
+    return { hasPrev: prev !== undefined, metaLines, blocks }
+  }, [revs, open, getDiffSource])
+
+  const toggleOpen = (version: number) => {
+    if (open === version) {
+      setOpen(null)
+    } else {
+      setOpen(version)
+      setViewMode('diff')
+      setExpandedBlocks(new Set())
+    }
+  }
+
+  const expandBlock = (startIndex: number) => {
+    setExpandedBlocks((prev) => {
+      const next = new Set(prev)
+      next.add(startIndex)
+      return next
+    })
+  }
 
   const restore = async (rev: number) => {
     if (restoringRev !== null) return
@@ -80,13 +128,14 @@ export default function Versions<T>({
         <ul className="versions">
           {revs.map((r) => {
             const clientLabel = clientNames ? ((r.client_id && clientNames.get(r.client_id)) || 'unbekannt') : null
+            const isOpen = open === r.version
             return (
               <li key={r.version}>
                 <button
                   type="button"
                   className="link version-toggle"
-                  aria-expanded={open === r.version}
-                  onClick={() => setOpen(open === r.version ? null : r.version)}
+                  aria-expanded={isOpen}
+                  onClick={() => toggleOpen(r.version)}
                 >
                   <span>
                     v{r.version} · {formatTime(r.ts)}
@@ -103,7 +152,75 @@ export default function Versions<T>({
                     {restoringRev === r.version ? 'Wird wiederhergestellt …' : 'Wiederherstellen'}
                   </button>
                 )}
-                {open === r.version && <div className="preview">{renderPreview(r)}</div>}
+                {isOpen && (
+                  <div className="preview">
+                    {getDiffSource && openDiff ? (
+                      <>
+                        <div className="version-preview-head">
+                          <div className="tabs version-preview-tabs" role="tablist" aria-label="Versionsansicht">
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={viewMode === 'diff'}
+                              className={viewMode === 'diff' ? 'active' : ''}
+                              onClick={() => setViewMode('diff')}
+                            >
+                              Änderungen
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={viewMode === 'full'}
+                              className={viewMode === 'full' ? 'active' : ''}
+                              onClick={() => setViewMode('full')}
+                            >
+                              Volltext
+                            </button>
+                          </div>
+                          {!openDiff.hasPrev && viewMode === 'diff' && (
+                            <span className="muted version-diff-hint">Erste Version</span>
+                          )}
+                        </div>
+                        {viewMode === 'full' ? (
+                          <div className="version-fulltext">{renderPreview(r)}</div>
+                        ) : (
+                          <div className="diff-view">
+                            {openDiff.metaLines.length > 0 && (
+                              <div className="diff-meta-group">
+                                {openDiff.metaLines.map((line, i) => (
+                                  <DiffLineRow key={`meta-${i}`} line={line} />
+                                ))}
+                              </div>
+                            )}
+                            {openDiff.blocks.map((block) =>
+                              block.type === 'line' ? (
+                                <DiffLineRow key={`line-${block.index}`} line={block.line} />
+                              ) : expandedBlocks.has(block.startIndex) ? (
+                                block.lines.map((line, i) => (
+                                  <DiffLineRow key={`line-${block.startIndex + i}`} line={line} />
+                                ))
+                              ) : (
+                                <button
+                                  key={`collapsed-${block.startIndex}`}
+                                  type="button"
+                                  className="diff-collapse"
+                                  onClick={() => expandBlock(block.startIndex)}
+                                >
+                                  … {block.lines.length} unveränderte Zeilen
+                                </button>
+                              ),
+                            )}
+                            {openDiff.metaLines.length === 0 && openDiff.blocks.length === 0 && (
+                              <p className="muted diff-empty">Keine inhaltlichen Änderungen.</p>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="version-fulltext">{renderPreview(r)}</div>
+                    )}
+                  </div>
+                )}
               </li>
             )
           })}

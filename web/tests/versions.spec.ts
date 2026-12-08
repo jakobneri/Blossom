@@ -56,6 +56,7 @@ interface MockNote {
     deleted_at: number | null
     path: string
     title: string
+    tags?: string[]
     body_md: string
   }[]
 }
@@ -189,9 +190,181 @@ function createVersionsMock(now = Date.now()) {
         ],
       },
     ],
+    [
+      'k-diff',
+      {
+        id: 'k-diff',
+        kind: 'fact',
+        content: [
+          'Überschrift: Blossom Sync',
+          'Zeile 1 unverändert',
+          'Zeile 2 unverändert',
+          'Zeile 3 unverändert',
+          'Zeile 4 unverändert',
+          'Zeile 5 unverändert',
+          'Alt: Sync läuft alle 60 Sekunden',
+          'Schlusszeile <script>alert("k")</script>',
+        ].join('\n'),
+        scope: 'sync-v2',
+        source_ref: 'docs/sync.md',
+        confidence: 0.9,
+        created_by: 'client-claude',
+        created_at: now - 5_000_000,
+        updated_at: now - 400_000,
+        deleted_at: null,
+        version: 2,
+        revisions: [
+          {
+            version: 1,
+            ts: now - 5_000_000,
+            client_id: 'client-claude',
+            snapshot: {
+              kind: 'reference',
+              content: [
+                'Überschrift: Blossom Sync',
+                'Zeile 1 unverändert',
+                'Zeile 2 unverändert',
+                'Zeile 3 unverändert',
+                'Zeile 4 unverändert',
+                'Zeile 5 unverändert',
+                'Alt: Sync läuft manuell',
+                'Schlusszeile',
+              ].join('\n'),
+              scope: 'sync-v1',
+              source_ref: 'docs/sync.md',
+              deleted_at: null,
+            },
+          },
+          {
+            version: 2,
+            ts: now - 400_000,
+            client_id: 'client-claude',
+            snapshot: {
+              kind: 'fact',
+              content: [
+                'Überschrift: Blossom Sync',
+                'Zeile 1 unverändert',
+                'Zeile 2 unverändert',
+                'Zeile 3 unverändert',
+                'Zeile 4 unverändert',
+                'Zeile 5 unverändert',
+                'Alt: Sync läuft alle 60 Sekunden',
+                'Schlusszeile <script>alert("k")</script>',
+              ].join('\n'),
+              scope: 'sync-v2',
+              source_ref: 'docs/sync.md',
+              deleted_at: null,
+            },
+          },
+        ],
+      },
+    ],
   ])
 
+  const noteDiffV1Body = [
+    'Einleitung Zeile 1',
+    'Einleitung Zeile 2',
+    'Alter Absatz zum Entfernen',
+    'Kontextblock Zeile 1',
+    'Kontextblock Zeile 2',
+    'Kontextblock Zeile 3',
+    'Kontextblock Zeile 4',
+    'Kontextblock Zeile 5',
+    'Kontextblock Zeile 6',
+    'Kontextblock Zeile 7',
+    'Kontextblock Zeile 8',
+    'Abschluss A',
+    'Abschluss B',
+    'Abschluss C',
+    'Abschluss D',
+  ].join('\n')
+
+  const noteDiffV2Body = [
+    'Einleitung Zeile 1',
+    'Einleitung Zeile 2',
+    'Neuer Absatz mit <script>alert("xss")</script> und langem Link https://example.com/' + 'a'.repeat(90),
+    'Kontextblock Zeile 1',
+    'Kontextblock Zeile 2',
+    'Kontextblock Zeile 3',
+    'Kontextblock Zeile 4',
+    'Kontextblock Zeile 5',
+    'Kontextblock Zeile 6',
+    'Kontextblock Zeile 7',
+    'Kontextblock Zeile 8',
+    'Eingefügte Zwischenzeile',
+    'Abschluss A',
+    'Abschluss B',
+    'Abschluss C',
+    'Abschluss D',
+  ].join('\n')
+
+  const noteDiffV3Body = [
+    'Einleitung Zeile 1 (überarbeitet)',
+    'Einleitung Zeile 2',
+    'Neuer Absatz mit <script>alert("xss")</script> und langem Link https://example.com/' + 'a'.repeat(90),
+    'Kontextblock Zeile 1',
+    'Kontextblock Zeile 2',
+    'Kontextblock Zeile 3',
+    'Kontextblock Zeile 4',
+    'Kontextblock Zeile 5',
+    'Kontextblock Zeile 6',
+    'Kontextblock Zeile 7',
+    'Kontextblock Zeile 8',
+    'Eingefügte Zwischenzeile',
+    'Abschluss A',
+    'Abschluss B',
+    'Abschluss C',
+    'Abschluss D <img src=x onerror=alert(2)>',
+  ].join('\n')
+
   const notes = new Map<string, MockNote>([
+    [
+      'note-diff',
+      {
+        id: 'note-diff',
+        path: 'Projekte/Projektplan.md',
+        title: 'Projektplan Final',
+        body_md: noteDiffV3Body,
+        tags: ['aktiv'],
+        source: 'web',
+        created_at: now - 7_200_000,
+        updated_at: now - 200_000,
+        version: 3,
+        deleted_at: null,
+        revisions: [
+          {
+            version: 1,
+            ts: now - 7_200_000,
+            client_id: 'client-claude',
+            deleted_at: null,
+            path: 'Inbox/Projektplan.md',
+            title: 'Projektplan Entwurf',
+            tags: ['entwurf'],
+            body_md: noteDiffV1Body,
+          },
+          {
+            version: 2,
+            ts: now - 3_600_000,
+            client_id: 'client-pixel',
+            deleted_at: null,
+            path: 'Projekte/Projektplan.md',
+            title: 'Projektplan v2',
+            tags: ['entwurf', 'aktiv'],
+            body_md: noteDiffV2Body,
+          },
+          {
+            version: 3,
+            ts: now - 200_000,
+            client_id: null,
+            deleted_at: null,
+            path: 'Projekte/Projektplan.md',
+            title: 'Projektplan Final',
+            tags: ['aktiv'],
+            body_md: noteDiffV3Body,
+          },
+        ],
+      },
+    ],
     [
       'note-1',
       {
@@ -387,6 +560,7 @@ function createVersionsMock(now = Date.now()) {
                 deleted_at: r.deleted_at,
                 path: r.path,
                 title: r.title,
+                tags: r.tags ?? base.tags,
                 body_md: r.body_md,
               },
             })),
@@ -643,6 +817,162 @@ test('knowledge versions and note versions fit 390px mobile without horizontal o
 
   const noteNoOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
   expect(noteNoOverflow).toBe(true)
+
+  expect(errors).toEqual([])
+})
+
+test('note versions show line + metadata diff, collapse >3 unchanged lines, toggle fulltext, and render safely', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+
+  const mock = createVersionsMock()
+  await mock.install(page)
+
+  await page.goto('/n/note-diff')
+  await expect(page.locator('.title-input')).toHaveValue('Projektplan Final', { timeout: 15_000 })
+
+  await page.locator('.details .tabs button', { hasText: 'Versionen' }).click()
+  const rows = page.locator('.details .versions > li')
+  await expect(rows).toHaveCount(3)
+
+  // v2 gegen v1 aufklappen: Standardansicht ist „Änderungen“
+  await rows.nth(1).locator('.version-toggle').click()
+  const preview = rows.nth(1).locator('.preview')
+  await expect(preview).toBeVisible()
+
+  const diffTab = preview.getByRole('tab', { name: 'Änderungen' })
+  const fullTab = preview.getByRole('tab', { name: 'Volltext' })
+  await expect(diffTab).toHaveAttribute('aria-selected', 'true')
+  await expect(fullTab).toHaveAttribute('aria-selected', 'false')
+
+  // Metadaten-Diff am Kopf des Diffs
+  const metaGroup = preview.locator('.diff-meta-group')
+  await expect(metaGroup).toContainText('−Titel: Projektplan Entwurf')
+  await expect(metaGroup).toContainText('+Titel: Projektplan v2')
+  await expect(metaGroup).toContainText('−Pfad: Inbox/Projektplan.md')
+  await expect(metaGroup).toContainText('+Pfad: Projekte/Projektplan.md')
+  await expect(metaGroup).toContainText('−Tags: #entwurf')
+  await expect(metaGroup).toContainText('+Tags: #entwurf, #aktiv')
+
+  // Entfernte und hinzugefügte Zeilen mit Präfix und Klassen
+  const removed = preview.locator('.diff-view > .diff-line-remove')
+  const added = preview.locator('.diff-view > .diff-line-add')
+  await expect(removed.first()).toContainText('−Alter Absatz zum Entfernen')
+  await expect(added.first()).toContainText('+Neuer Absatz mit <script>alert("xss")</script>')
+  await expect(added.nth(1)).toContainText('+Eingefügte Zwischenzeile')
+
+  // <= 3 unveränderte Zeilen bleiben sichtbar (Einleitung Zeile 1 & 2)
+  await expect(preview.locator('.diff-view > .diff-line-equal', { hasText: 'Einleitung Zeile 1' })).toBeVisible()
+  await expect(preview.locator('.diff-view > .diff-line-equal', { hasText: 'Einleitung Zeile 2' })).toBeVisible()
+
+  // > 3 unveränderte Zeilen sind eingeklappt (8er-Block und 4er-Block)
+  const collapse8 = preview.getByRole('button', { name: '… 8 unveränderte Zeilen' })
+  const collapse4 = preview.getByRole('button', { name: '… 4 unveränderte Zeilen' })
+  await expect(collapse8).toBeVisible()
+  await expect(collapse4).toBeVisible()
+  await expect(preview.locator('.diff-view')).not.toContainText('Kontextblock Zeile 4')
+
+  if (SCREENSHOT_DIR) {
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/note-diff-1280x800.png` })
+  }
+
+  // Eingeklappten 8er-Block aufklappen -> Zeilen erscheinen an Ort und Stelle
+  await collapse8.click()
+  await expect(collapse8).toHaveCount(0)
+  await expect(preview.locator('.diff-view > .diff-line-equal', { hasText: 'Kontextblock Zeile 4' })).toBeVisible()
+  await expect(collapse4).toBeVisible()
+
+  // XSS-Sicherheit: keine echten Script/Img-Elemente
+  await expect(preview.locator('script')).toHaveCount(0)
+  await expect(preview.locator('img')).toHaveCount(0)
+
+  // Umschalten auf „Volltext“ und zurück auf „Änderungen“
+  await fullTab.click()
+  await expect(fullTab).toHaveAttribute('aria-selected', 'true')
+  await expect(preview.locator('.version-fulltext')).toContainText('Projektplan v2')
+  await expect(preview.locator('.version-fulltext')).toContainText('Kontextblock Zeile 8')
+  await expect(preview.locator('.diff-view')).toHaveCount(0)
+
+  await diffTab.click()
+  await expect(preview.locator('.diff-view')).toBeVisible()
+
+  // v3 gegen v2: unveränderter Pfad erscheint nicht im Metadaten-Diff
+  await rows.nth(0).locator('.version-toggle').click()
+  const v3Preview = rows.nth(0).locator('.preview')
+  await expect(v3Preview.locator('.diff-meta-group')).toContainText('−Titel: Projektplan v2')
+  await expect(v3Preview.locator('.diff-meta-group')).toContainText('+Titel: Projektplan Final')
+  await expect(v3Preview.locator('.diff-meta-group')).not.toContainText('Pfad:')
+  await expect(v3Preview.locator('img')).toHaveCount(0)
+
+  // Älteste Version (v1, kein Vorgänger): zeigt alle Zeilen als hinzugefügt + Volltext-Toggle
+  await rows.nth(2).locator('.version-toggle').click()
+  const v1Preview = rows.nth(2).locator('.preview')
+  await expect(v1Preview).toContainText('Erste Version')
+  await expect(v1Preview.locator('.diff-view > .diff-line-add').first()).toContainText('+Einleitung Zeile 1')
+
+  expect(errors).toEqual([])
+})
+
+test('knowledge versions show content + metadata diff and fit 390px mobile cleanly', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+
+  const mock = createVersionsMock()
+  await mock.install(page)
+
+  // Agent-Wissen: Diff für content + kind/scope + Einklappen >3 unveränderter Zeilen
+  await page.goto('/knowledge')
+  const card = page.locator('#k-k-diff')
+  await expect(card).toBeVisible({ timeout: 15_000 })
+  await card.getByRole('button', { name: 'Versionen' }).click()
+
+  const kRows = card.locator('.versions > li')
+  await expect(kRows).toHaveCount(2)
+  await kRows.nth(0).locator('.version-toggle').click()
+
+  const kPreview = kRows.nth(0).locator('.preview')
+  await expect(kPreview.locator('.diff-meta-group')).toContainText('−Art: Referenz')
+  await expect(kPreview.locator('.diff-meta-group')).toContainText('+Art: Fakt')
+  await expect(kPreview.locator('.diff-meta-group')).toContainText('−Bereich: sync-v1')
+  await expect(kPreview.locator('.diff-meta-group')).toContainText('+Bereich: sync-v2')
+
+  const kCollapse = kPreview.getByRole('button', { name: '… 6 unveränderte Zeilen' })
+  await expect(kCollapse).toBeVisible()
+  await kCollapse.click()
+  await expect(kPreview.locator('.diff-view > .diff-line-equal', { hasText: 'Zeile 3 unverändert' })).toBeVisible()
+
+  await expect(kPreview.locator('.diff-view > .diff-line-remove').first()).toContainText('−Alt: Sync läuft manuell')
+  await expect(kPreview.locator('.diff-view > .diff-line-remove').nth(1)).toContainText('−Schlusszeile')
+  await expect(kPreview.locator('.diff-view > .diff-line-add').first()).toContainText('+Alt: Sync läuft alle 60 Sekunden')
+  await expect(kPreview.locator('.diff-view > .diff-line-add').nth(1)).toContainText('+Schlusszeile <script>alert("k")</script>')
+  await expect(kPreview.locator('script')).toHaveCount(0)
+
+  const kNoOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+  expect(kNoOverflow).toBe(true)
+
+  // Mobile 390px: Notiz-Diff mit langem Umbruch ohne Overflow oder verdeckte Buttons
+  await page.goto('/n/note-diff')
+  await expect(page.locator('.title-input')).toHaveValue('Projektplan Final', { timeout: 15_000 })
+  await page.locator('.details .tabs button', { hasText: 'Versionen' }).click()
+  await page.locator('.details .versions > li').nth(1).locator('.version-toggle').click()
+  const notePreview = page.locator('.details .preview')
+  await expect(notePreview).toBeVisible()
+
+  const noteNoOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+  expect(noteNoOverflow).toBe(true)
+
+  const fitsViewport = await notePreview.evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    return rect.right <= window.innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1
+  })
+  expect(fitsViewport).toBe(true)
+
+  if (SCREENSHOT_DIR) {
+    await notePreview.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/note-diff-390x800.png` })
+  }
 
   expect(errors).toEqual([])
 })
