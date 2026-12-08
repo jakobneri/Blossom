@@ -1,0 +1,76 @@
+package com.n3ri.blossom
+
+import com.n3ri.blossom.auth.AuthManager
+import com.n3ri.blossom.auth.Pkce
+import com.n3ri.blossom.data.BlossomJson
+import com.n3ri.blossom.data.Note
+import com.n3ri.blossom.data.NotePatch
+import com.n3ri.blossom.data.Settings
+import com.n3ri.blossom.ui.MdBlock
+import com.n3ri.blossom.ui.inlineMarkdown
+import com.n3ri.blossom.ui.parseMarkdown
+import com.n3ri.blossom.ui.parseTags
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UnitTests {
+    @Test
+    fun pkceIsBase64UrlSha256() {
+        assertEquals(
+            "RDwjlsfKa0dBwwmOi-9aJnMd02TLdXunqC6oYsLeB40",
+            Pkce.challenge("dBjftJeZ4CVP-mJ92K1ggSj9uMRpsQvb9pjUxnasTJk"),
+        )
+        assertTrue(Pkce.random().length >= 43)
+    }
+
+    @Test
+    fun scopesFollowServer() {
+        assertEquals(AuthManager.SCOPES, AuthManager.scopesFor(null))
+        assertEquals(
+            "notes:read notes:write knowledge:read knowledge:write",
+            AuthManager.scopesFor(listOf("notes:read", "notes:write", "knowledge:read", "knowledge:write")),
+        )
+    }
+
+    @Test
+    fun normalizesServer() {
+        assertEquals("https://blossom.n3ri.com", Settings.normalizeServer(" blossom.n3ri.com/ "))
+        assertEquals("http://localhost:8161", Settings.normalizeServer("http://localhost:8161"))
+    }
+
+    @Test
+    fun jsonUsesSnakeCaseAndSkipsNulls() {
+        val n = BlossomJson.decodeFromString<Note>(
+            """{"id":"1","path":"a.md","title":"A","body_md":"x","tags":[],"source":"web","created_at":1,"updated_at":2,"deleted_at":null,"version":3,"extra":true}""",
+        )
+        assertEquals("x", n.bodyMd)
+        assertEquals(2L, n.updatedAt)
+        assertEquals("""{"body_md":"y","version":3}""", BlossomJson.encodeToString(NotePatch(bodyMd = "y", version = 3)))
+    }
+
+    @Test
+    fun parsesMarkdownBlocks() {
+        val b = parseMarkdown("---\ntags: [a]\n---\n# Titel\n\nText\nweiter\n\n- [x] fertig\n  1. eins\n> Zitat\n```\ncode\n```\n---")
+        assertEquals(MdBlock.Heading(1, "Titel"), b[0])
+        assertEquals(MdBlock.Paragraph("Text\nweiter"), b[1])
+        assertEquals(MdBlock.Item(0, "☑", "fertig"), b[2])
+        assertEquals(MdBlock.Item(1, "1.", "eins"), b[3])
+        assertEquals(MdBlock.Quote("Zitat"), b[4])
+        assertEquals(MdBlock.Code("code"), b[5])
+        assertEquals(MdBlock.Rule, b[6])
+    }
+
+    @Test
+    fun inlineMarkdownStripsMarkers() {
+        val s = inlineMarkdown("**fett** und *kursiv*, `code`, [[Ziel|Alias]] und [Link](https://x.y) snake_case_name")
+        assertEquals("fett und kursiv, code, Alias und Link snake_case_name", s.text)
+        assertFalse(s.text.contains("*"))
+    }
+
+    @Test
+    fun parsesTags() {
+        assertEquals(listOf("a", "b-c", "d"), parseTags("#a, b-c  d,a"))
+    }
+}

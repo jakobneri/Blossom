@@ -77,7 +77,7 @@ pub fn oauth_router(service: Arc<Service>, cfg: OAuthServer) -> Router {
 }
 
 fn scope_names() -> Vec<&'static str> {
-    oauth::AGENT_SCOPES.iter().map(|s| s.as_str()).collect()
+    oauth::OAUTH_SCOPES.iter().map(|s| s.as_str()).collect()
 }
 
 async fn resource_metadata(State(st): State<St>) -> Response {
@@ -309,6 +309,7 @@ fn scope_label(s: Scope) -> &'static str {
         Scope::NotesWrite => "Notizen anlegen und ändern",
         Scope::KnowledgeRead => "Agent-Wissen lesen",
         Scope::KnowledgeWrite => "Agent-Wissen schreiben",
+        Scope::StatsRead => "Statistik ansehen",
         Scope::Admin => "Verwaltung",
     }
 }

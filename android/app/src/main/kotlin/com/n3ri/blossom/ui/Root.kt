@@ -1,0 +1,146 @@
+package com.n3ri.blossom.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import com.n3ri.blossom.container
+import com.n3ri.blossom.ui.theme.BackgroundBrush
+import com.n3ri.blossom.ui.theme.Rose
+import kotlinx.coroutines.launch
+
+/** Bildschirme; als String speicherbar, damit der Verlauf Drehen und Prozess-Tod übersteht. */
+sealed interface Screen {
+    val key: String
+
+    data class Folder(val path: String) : Screen { override val key get() = "f:$path" }
+    data class Note(val id: String) : Screen { override val key get() = "n:$id" }
+    data class NewNote(val folder: String, val body: String = "") : Screen { override val key get() = "new:$folder" }
+    data class Search(val query: String = "") : Screen { override val key get() = "s:$query" }
+    data object Knowledge : Screen { override val key get() = "k" }
+    data object Settings : Screen { override val key get() = "settings" }
+
+    companion object {
+        fun parse(k: String): Screen = when {
+            k.startsWith("f:") -> Folder(k.removePrefix("f:"))
+            k.startsWith("n:") -> Note(k.removePrefix("n:"))
+            k.startsWith("new:") -> NewNote(k.removePrefix("new:"))
+            k.startsWith("s:") -> Search(k.removePrefix("s:"))
+            k == "k" -> Knowledge
+            k == "settings" -> Settings
+            else -> Folder("")
+        }
+    }
+}
+
+private enum class Tab(val label: String, val icon: ImageVector, val root: Screen) {
+    Notes("Notizen", BlossomIcons.Folder, Screen.Folder("")),
+    Search("Suche", Icons.Default.Search, Screen.Search()),
+    Knowledge("Wissen", BlossomIcons.Bulb, Screen.Knowledge),
+    Settings("Mehr", Icons.Default.Settings, Screen.Settings),
+}
+
+private fun tabOf(s: Screen): Tab = when (s) {
+    is Screen.Search -> Tab.Search
+    Screen.Knowledge -> Tab.Knowledge
+    Screen.Settings -> Tab.Settings
+    else -> Tab.Notes
+}
+
+/** Navigation ohne Bibliothek: ein Stapel von Bildschirmen. */
+class Nav(val stack: MutableList<Screen>) {
+    val current get() = stack.last()
+    fun push(s: Screen) { stack.add(s) }
+    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun replace(s: Screen) { stack[stack.lastIndex] = s }
+    fun reset(s: Screen) { stack.clear(); stack.add(s) }
+}
+
+@Composable
+fun BlossomRoot(loginError: MutableState<String?>, loginBusy: MutableState<Boolean>) {
+    val c = LocalContext.current.container
+    val tokens by c.auth.tokens.collectAsState()
+    Box(Modifier.fillMaxSize().background(BackgroundBrush)) {
+        if (tokens == null) LoginScreen(loginError, loginBusy) else MainScreen()
+    }
+}
+
+@Composable
+private fun MainScreen() {
+    val c = LocalContext.current.container
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val stack = rememberSaveable(
+        saver = listSaver(save = { s -> s.map { it.key } }, restore = { keys -> keys.map(Screen::parse).toMutableStateList() }),
+    ) { mutableListOf<Screen>(Screen.Folder("")).toMutableStateList() }
+    val nav = remember(stack) { Nav(stack) }
+    val current = nav.current
+
+    BackHandler(enabled = stack.size > 1) { nav.pop() }
+
+    val openWiki: (String) -> Unit = { target ->
+        scope.launch {
+            val hit = runCatching { c.api.search(target, "notes") }.getOrNull()
+                ?.firstOrNull { it.kind == "note" && it.title.equals(target, ignoreCase = true) }
+            nav.push(if (hit != null) Screen.Note(hit.id) else Screen.Search(target))
+        }
+    }
+    val toast: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+
+    Scaffold(
+        containerColor = Color.Transparent,
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (current !is Screen.NewNote) {
+                NavigationBar(containerColor = Color(0xF0181B25)) {
+                    val active = tabOf(current)
+                    Tab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = tab == active,
+                            onClick = { if (tab == active && stack.size == 1) Unit else nav.reset(tab.root) },
+                            icon = { Icon(tab.icon, contentDescription = null) },
+                            label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = Rose, selectedTextColor = Rose),
+                        )
+                    }
+                }
+            }
+        },
+    ) { pad ->
+        Box(Modifier.padding(bottom = pad.calculateBottomPadding())) {
+            when (current) {
+                is Screen.Folder -> FolderScreen(current.path, nav)
+                is Screen.Note -> NoteScreen(current.id, nav, openWiki, toast)
+                is Screen.NewNote -> NoteEditorNew(current.folder, current.body, nav, toast)
+                is Screen.Search -> SearchScreen(current.query, nav)
+                Screen.Knowledge -> KnowledgeScreen(toast)
+                Screen.Settings -> SettingsScreen(nav)
+            }
+        }
+    }
+}

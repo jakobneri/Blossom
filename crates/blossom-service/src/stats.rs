@@ -208,9 +208,9 @@ fn counted(texts: impl Iterator<Item = String>) -> Vec<QueryCount> {
 }
 
 impl Service {
-    /// Statistik der letzten `days` Tage (1, 7 oder 30). Braucht `admin`.
+    /// Statistik der letzten `days` Tage (1, 7 oder 30). Braucht `stats:read` (oder `admin`).
     pub fn stats(&self, actor: &Actor, days: u32) -> Result<StatsReport> {
-        require(actor, Scope::Admin)?;
+        require(actor, Scope::StatsRead)?;
         let days = days.clamp(1, 30);
         let ts = now();
         let since = ts - i64::from(days) * DAY_MS;

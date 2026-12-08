@@ -327,3 +327,102 @@ async fn bad_requests_do_not_redirect_to_unknown_targets() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert!(body.contains("unsupported_grant_type"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn android_app_flow() {
+    let t = setup();
+
+    // Die App registriert sich mit privatem Schema und ihrer software_id (ADR 0007).
+    let redirect = "com.n3ri.blossom:/oauth/callback";
+    let reg = json!({
+        "client_name": "Blossom Android",
+        "redirect_uris": [redirect],
+        "token_endpoint_auth_method": "none",
+        "software_id": "blossom-android"
+    });
+    let (s, _, body) = send(
+        &t.app,
+        Request::post("/oauth/register")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(reg.to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    let client_id = serde_json::from_str::<Value>(&body).unwrap()["client_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let scope = "notes:read notes:write knowledge:read stats:read";
+    let q = format!(
+        "response_type=code&client_id={}&redirect_uri={}&scope={}&state=s1&code_challenge={}&code_challenge_method=S256",
+        enc(&client_id),
+        enc(redirect),
+        enc(scope),
+        pkce_s256(VERIFIER),
+    );
+    let (s, _, html) = send(
+        &t.app,
+        Request::get(format!("/oauth/authorize?{q}"))
+            .header(header::COOKIE, &t.session)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(html.contains("Statistik ansehen"));
+    let (s, h, _) = send(&t.app, {
+        let mut r = form(
+            "/oauth/authorize",
+            &format!("{q}&csrf={}&decision=allow", t.csrf),
+        );
+        r.headers_mut()
+            .insert(header::COOKIE, t.session.parse().unwrap());
+        r
+    })
+    .await;
+    assert!(s.is_redirection());
+    let loc = h[header::LOCATION].to_str().unwrap().to_owned();
+    assert!(loc.starts_with(redirect), "{loc}");
+    let code = param(&loc, "code").unwrap();
+    let (s, _, body) = send(
+        &t.app,
+        form(
+            "/oauth/token",
+            &format!(
+                "grant_type=authorization_code&code={code}&redirect_uri={}&code_verifier={VERIFIER}&client_id={}",
+                enc(redirect),
+                enc(&client_id)
+            ),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let tok: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(tok["scope"], scope);
+    let access = tok["access_token"].as_str().unwrap().to_owned();
+
+    // Notizen der App tragen source=android, Statistik ist lesbar, Verwaltung nicht.
+    let (s, _, body) = send(
+        &t.app,
+        Request::post("/api/v1/notes")
+            .header(header::AUTHORIZATION, format!("Bearer {access}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"title":"Vom Handy"}"#))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    assert!(body.contains(r#""source":"android""#));
+    let get = |path: &str| {
+        Request::get(path)
+            .header(header::AUTHORIZATION, format!("Bearer {access}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (s, _, body) = send(&t.app, get("/api/v1/stats?days=7")).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let (s, _, _) = send(&t.app, get("/api/v1/audit")).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+}

@@ -31,6 +31,20 @@ pub const AGENT_SCOPES: [Scope; 4] = [
     Scope::KnowledgeWrite,
 ];
 
+/// Scopes, die ein Client per OAuth anfordern darf: die Agent-Scopes plus `stats:read`,
+/// das nur auf ausdrückliche Anfrage vergeben wird (Android-App, ADR 0007).
+pub const OAUTH_SCOPES: [Scope; 5] = [
+    Scope::NotesRead,
+    Scope::NotesWrite,
+    Scope::KnowledgeRead,
+    Scope::KnowledgeWrite,
+    Scope::StatsRead,
+];
+
+/// `software_id` (RFC 7591), mit der sich die Blossom-Android-App registriert. Ihre
+/// Inhalte bekommen `source = android` statt `agent` (ADR 0007).
+pub const ANDROID_SOFTWARE_ID: &str = "blossom-android";
+
 /// Fehler im Sinne von RFC 6749 §5.2 / RFC 7591 §3.2.2.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OAuthError {
@@ -105,6 +119,8 @@ pub struct OAuthClient {
     pub redirect_uris: Vec<String>,
     pub registration: Registration,
     pub confidential: bool,
+    /// Registriert als Blossom-Android-App (`software_id`, ADR 0007).
+    pub android: bool,
     pub updated_at: Timestamp,
 }
 
@@ -118,6 +134,10 @@ impl OAuthClient {
                 _ => Registration::Static,
             },
             confidential: r.secret_hash.is_some(),
+            android: r.registration == "dcr"
+                && serde_json::from_str::<serde_json::Value>(&r.metadata).is_ok_and(|m| {
+                    m.get("software_id").and_then(|v| v.as_str()) == Some(ANDROID_SOFTWARE_ID)
+                }),
             updated_at: r.updated_at.unwrap_or(r.created_at),
             client_id: r.client_id,
             name: r.name,
@@ -145,6 +165,7 @@ pub struct DcrRequest {
     pub grant_types: Option<Vec<String>>,
     pub response_types: Option<Vec<String>>,
     pub scope: Option<String>,
+    pub software_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -276,7 +297,7 @@ pub fn parse_requested_scopes(scope: Option<&str>) -> OResult<Vec<Scope>> {
             continue;
         }
         let scope = Scope::parse(s)
-            .filter(|sc| AGENT_SCOPES.contains(sc))
+            .filter(|sc| OAUTH_SCOPES.contains(sc))
             .ok_or_else(|| OAuthError::InvalidScope(format!("unknown scope {s}")))?;
         if !out.contains(&scope) {
             out.push(scope);
@@ -381,7 +402,11 @@ impl Service {
                 name: name.clone(),
                 redirect_uris: serde_json::to_string(&req.redirect_uris)
                     .map_err(|_| OAuthError::ServerError)?,
-                metadata: serde_json::json!({ "token_endpoint_auth_method": method }).to_string(),
+                metadata: serde_json::json!({
+                    "token_endpoint_auth_method": method,
+                    "software_id": req.software_id,
+                })
+                .to_string(),
                 secret_hash: secret.as_deref().map(|s| hash_token(s).to_vec()),
                 created_at: ts,
                 updated_at: Some(ts),
@@ -490,7 +515,7 @@ impl Service {
                     &ClientRow {
                         id: Id::new(),
                         name: client.name.clone(),
-                        kind: "agent".into(),
+                        kind: if client.android { "android" } else { "agent" }.into(),
                         scopes: scopes.clone(),
                         oauth_client_id: Some(client.client_id.clone()),
                         created_at: ts,
@@ -660,11 +685,11 @@ impl Service {
         let access = random_token()?;
         let refresh = random_token()?;
         let ts = now();
-        // Nur bekannte Agent-Scopes weitergeben, auch wenn die DB etwas anderes hält.
+        // Nur per OAuth vergebbare Scopes weitergeben, auch wenn die DB etwas anderes hält.
         let scopes = format_scopes(
             &parse_scopes(scopes)
                 .into_iter()
-                .filter(|s| AGENT_SCOPES.contains(s))
+                .filter(|s| OAUTH_SCOPES.contains(s))
                 .collect::<Vec<_>>(),
         );
         self.store.write(|repo| {
@@ -761,6 +786,10 @@ mod tests {
         assert_eq!(
             parse_requested_scopes(Some("notes:read offline_access")).unwrap(),
             [Scope::NotesRead]
+        );
+        assert_eq!(
+            parse_requested_scopes(Some("notes:read stats:read")).unwrap(),
+            [Scope::NotesRead, Scope::StatsRead]
         );
         assert!(parse_requested_scopes(Some("admin")).is_err());
         assert!(parse_requested_scopes(Some("root")).is_err());

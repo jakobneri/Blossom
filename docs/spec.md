@@ -204,7 +204,7 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET | `/audit` | Audit-Log |
 | GET | `/export` | ZIP: Markdown mit Frontmatter + JSON |
 | GET | `/health` | Status, RAM, Modellstatus |
-| GET | `/stats?days=` | Statistik: Antwortzeiten, Suchen, Embeddings, Clients, Wachstum (Scope `admin`, ADR 0005) |
+| GET | `/stats?days=` | Statistik: Antwortzeiten, Suchen, Embeddings, Clients, Wachstum (Scope `stats:read` oder `admin`, ADR 0005, 0007) |
 | GET | `/notes/{id}/suggestions` | Vorschläge für Tags, Ordner und Links aus ähnlichen Notizen (ADR 0005) |
 
 OpenAPI unter `/api/v1/openapi.json`. Optimistic Locking über `version` (409 bei Konflikt).
@@ -213,9 +213,9 @@ OpenAPI unter `/api/v1/openapi.json`. Optimistic Locking über `version` (409 be
 
 - **Login:** Google OIDC. Zulassungsliste der erlaubten Google-Konten (anfangs nur Jakob).
 - **OAuth 2.1 Authorization Server** in `blossomd`: Protected Resource Metadata (RFC 9728), AS-Metadata (RFC 8414), DCR + CIMD, PKCE S256, Refresh-Token-Rotation, `401` mit `WWW-Authenticate: Bearer resource_metadata=…`. Endpoints antworten in < 1 s (Claude-Limit 10 s).
-- **Scopes:** `notes:read`, `notes:write`, `knowledge:read`, `knowledge:write`, `admin`. Consent-Screen zeigt Client-Name und Redirect-Host. `admin` gibt es nur für die Webapp-Session und per CLI erzeugte API-Tokens, nicht per OAuth. Access-Tokens gelten 1 h, Refresh-Tokens 30 Tage (Rotation, Wiederverwendung widerruft die ganze Familie). Ressource (RFC 8707): `https://<domain>/mcp`.
+- **Scopes:** `notes:read`, `notes:write`, `knowledge:read`, `knowledge:write`, `stats:read` (nur auf Anfrage, ADR 0007), `admin`. Consent-Screen zeigt Client-Name und Redirect-Host. `admin` gibt es nur für die Webapp-Session und per CLI erzeugte API-Tokens, nicht per OAuth. Access-Tokens gelten 1 h, Refresh-Tokens 30 Tage (Rotation, Wiederverwendung widerruft die ganze Familie). Ressource (RFC 8707): `https://<domain>/mcp`.
 - **Web:** Session-Cookie (HttpOnly, Secure, SameSite=Lax), CSRF-Token.
-- **Android:** OAuth Authorization Code + PKCE über Custom Tabs, Login via Google, Tokens im Android Keystore.
+- **Android:** OAuth Authorization Code + PKCE über Custom Tabs, Login via Google, Tokens im Android Keystore. DCR mit `software_id = blossom-android` → Client-Art `android`, Inhalte `source = android` (ADR 0007).
 - **Cloudflare:** Tunnel, nur `blossomd` exponiert, kein offener Port am Router. Kein Cloudflare Access vor `/mcp`, `/oauth`, `/.well-known` (würde Claude/Gemini blockieren).
 - **Härtung:** Rate-Limits pro Client und IP (eigener Token-Bucket ohne Zusatz-Crate, ADR 0003; hinter Tunnel/Proxy Client-IP aus `server.client_ip_header`), Sicherheits-Header (`nosniff`, `X-Frame-Options`, HSTS bei https), Body-Größenlimits, strikte CSP, Secrets (Google-Client-Secret, Signing-Key) in separater Datei mit `0600`, nicht in der DB.
 - **Agenten-Schreibrechte:** Jede Änderung versioniert (`revision`) und im `audit`, Soft-Delete, Undo in der Webapp. Importierte Inhalte sind als `source=import` markiert; MCP-Antworten kennzeichnen sie als Daten, nicht als Anweisungen (Prompt-Injection).
@@ -260,7 +260,8 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 - **Screens:** Ordner, Notiz (lesen/bearbeiten), Suche, Quick-Capture, Statistik (`/stats`), Einstellungen.
 - **Share-Intent:** geteilter Text/Link → neue Notiz in `Inbox/`.
 - **Offline-Warteschlange:** Neue Notizen werden lokal mit UUIDv7 gespeichert und per WorkManager gesendet, sobald Netz da ist. Lesen und Bearbeiten nur online.
-- **3D:** v1 nicht nativ; später WebView auf die Graph-Seite.
+- **3D-Graph und Statistik:** WebView auf die Seiten der Webapp im Einbettungsmodus; Token kommt über eine JS-Schnittstelle der App, nur der eigene Server wird geladen (ADR 0007).
+- **Aufbau:** ein Modul, keine Navigations-/DI-/Markdown-Bibliothek, Ktor-Android-Engine; Release-APK per R8, lokal gebaut (ADR 0007).
 
 ## 16. Betrieb
 
