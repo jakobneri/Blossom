@@ -207,6 +207,15 @@ fn view(toml: String, version: i64, updated_at: Option<Timestamp>) -> Settings {
     }
 }
 
+/// Wirksamer Wert eines Schlüssels: aus der gespeicherten Datei, sonst der Standard.
+pub(crate) fn effective(toml: Option<&str>, key: &str) -> Option<Json> {
+    let field = FIELDS.iter().find(|f| f.key == key)?;
+    toml.and_then(|t| parse(t).ok())
+        .and_then(|doc| analyze(&doc).0.into_iter().find(|(k, _)| *k == key))
+        .map(|(_, v)| v)
+        .or_else(|| Some(default_json(&field.kind)))
+}
+
 fn insert_nested(root: &mut Map<String, Json>, key: &str, v: Json) {
     let mut segs = key.split('.').peekable();
     let mut cur = root;

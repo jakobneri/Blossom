@@ -116,6 +116,8 @@ export interface Graph {
   edges: GraphEdge[]
   truncated: boolean
   clusters: { id: number; size: number; label: string; center?: boolean }[]
+  /** Root-Knoten: liegt fest in der Mitte (ADR 0014). */
+  root?: Id | null
 }
 
 export interface CodeGraphSummary {
@@ -247,6 +249,7 @@ export interface SettingsValues {
       stretch_x: number
       stretch_y: number
       ring_max: number
+      root: string
     }
     nodes: {
       size_base: number

@@ -162,6 +162,8 @@ export default function GraphView() {
   const [selected, setSelected] = useState<GraphNode | null>(null)
   const [settling, setSettling] = useState(false)
   const centerRef = useRef(() => {})
+  // Der Root-Knoten wird im Server bestimmt: bei Änderung neu laden.
+  const rootSetting = values.graph.topics.root
 
   useEffect(() => {
     let cancelled = false
@@ -176,7 +178,7 @@ export default function GraphView() {
     return () => {
       cancelled = true
     }
-  }, [reloadSeq])
+  }, [reloadSeq, rootSetting])
 
   const current = result?.seq === reloadSeq ? result : null
   const loading = current === null
@@ -224,6 +226,7 @@ export default function GraphView() {
           onSelect={setSelected}
           onSettling={setSettling}
           centerRef={centerRef}
+          root={data.root ?? null}
         />
       )}
       {data && data.nodes.length > 0 && <GraphCenterButton onCenter={centerView} />}

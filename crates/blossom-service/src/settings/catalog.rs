@@ -308,6 +308,15 @@ pub const FIELDS: &[Field] = &[
         "Bis zu so vielen Themen liegen sie auf einem Ring, darüber auf einer Kugel.",
         int(6, 1, 50),
     ),
+    f(
+        "graph.topics.root",
+        "Root-Knoten (Mitte)",
+        "Name der Entität, die fest in der Mitte liegt; die Themen ordnen sich darum, ohne sie zu überdecken. Leer = die Entität mit deinem Namen aus dem Konto.",
+        Kind::Text {
+            default: "",
+            max_len: 200,
+        },
+    ),
     // ---- graph.nodes --------------------------------------------------------
     f(
         "graph.nodes.size_base",
