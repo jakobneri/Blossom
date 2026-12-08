@@ -250,11 +250,21 @@ const MOCK_SYMBOL_HITS = [
 interface MockOptions {
   emptyCodeGraphs?: boolean
   truncated?: boolean
+  initialCodeGraphs?: (typeof MOCK_CODE_GRAPH.graph)[]
+  conflictOnceIds?: string[]
+  onDeleteRequest?: (info: { id: string; version: string | null; auth: string | null }) => void
 }
 
 async function mockApi(page: Page, opts: MockOptions = {}) {
+  let codeGraphs = opts.emptyCodeGraphs
+    ? []
+    : (opts.initialCodeGraphs ?? [MOCK_CODE_GRAPH.graph, SECOND_CODE_GRAPH]).map((g) => ({ ...g }))
+  const conflictOnce = new Set(opts.conflictOnceIds ?? [])
+
   await page.route('**/api/v1/**', async (route) => {
-    const url = new URL(route.request().url())
+    const req = route.request()
+    const method = req.method()
+    const url = new URL(req.url())
     const path = url.pathname
     if (path === '/api/v1/session') {
       return route.fulfill({ json: MOCK_SESSION })
@@ -330,8 +340,33 @@ async function mockApi(page: Page, opts: MockOptions = {}) {
     if (path === '/api/v1/graph') {
       return route.fulfill({ json: MOCK_MAIN_GRAPH })
     }
-    if (path === '/api/v1/code-graphs') {
-      return route.fulfill({ json: opts.emptyCodeGraphs ? [] : [MOCK_CODE_GRAPH.graph, SECOND_CODE_GRAPH] })
+    if (path === '/api/v1/code-graphs' && method === 'GET') {
+      return route.fulfill({ json: codeGraphs })
+    }
+    if (path.startsWith('/api/v1/code-graphs/') && method === 'DELETE') {
+      const id = decodeURIComponent(path.slice('/api/v1/code-graphs/'.length))
+      if (!id.includes('/') && id !== 'symbols') {
+        opts.onDeleteRequest?.({
+          id,
+          version: url.searchParams.get('version'),
+          auth: req.headers()['authorization'] ?? null,
+        })
+        const idx = codeGraphs.findIndex((g) => g.id === id)
+        if (idx === -1) {
+          return route.fulfill({ status: 404, json: { error: 'not_found', message: 'not found' } })
+        }
+        if (conflictOnce.has(id)) {
+          conflictOnce.delete(id)
+          const bumped = { ...codeGraphs[idx], version: codeGraphs[idx].version + 1 }
+          codeGraphs[idx] = bumped
+          return route.fulfill({
+            status: 409,
+            json: { error: 'conflict', message: 'version conflict', current_version: bumped.version },
+          })
+        }
+        const [removed] = codeGraphs.splice(idx, 1)
+        return route.fulfill({ json: { ...removed, deleted_at: NOW } })
+      }
     }
     if (path === '/api/v1/code-graphs/symbols') {
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
@@ -421,7 +456,7 @@ for (const vp of [
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(msg.text())
+      if (msg.type() === 'error' && !msg.text().includes('status of 409')) errors.push(msg.text())
     })
 
     await page.setViewportSize({ width: vp.width, height: vp.height })
@@ -464,7 +499,7 @@ for (const vp of [
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(msg.text())
+      if (msg.type() === 'error' && !msg.text().includes('status of 409')) errors.push(msg.text())
     })
 
     await page.setViewportSize({ width: vp.width, height: vp.height })
@@ -629,4 +664,143 @@ test('android embed mode navigates between /graph and /code/{id} and supports sy
 
   const opened = await page.evaluate(() => (window as unknown as { __opened: unknown[] }).__opened)
   expect(opened).toEqual([])
+})
+
+for (const vp of [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'mobile', width: 390, height: 800 },
+]) {
+  test(`delete code graph, cancel, XSS safety, and 409 conflict (${vp.name} ${vp.width}x${vp.height})`, async ({
+    page,
+  }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !msg.text().includes('status of 409')) errors.push(msg.text())
+    })
+
+    const xssGraph = {
+      ...SECOND_CODE_GRAPH,
+      id: 'cg-xss',
+      name: 'Repo<img src=x onerror=alert(1)>VeryLongNameForMobileLayoutCheck',
+      version: 3,
+    }
+    const deleted: { id: string; version: string | null }[] = []
+
+    await page.setViewportSize({ width: vp.width, height: vp.height })
+    await mockApi(page, {
+      initialCodeGraphs: [MOCK_CODE_GRAPH.graph, xssGraph],
+      conflictOnceIds: ['cg-xss'],
+      onDeleteRequest: ({ id, version }) => deleted.push({ id, version }),
+    })
+
+    await page.goto('/code')
+    const items = page.locator('.code-graph-item')
+    await expect(items).toHaveCount(2)
+
+    // XSS-Schutz in Liste + kein horizontales Überlaufen auf 390px
+    await expect(items.nth(1).locator('.code-graph-title')).toContainText(xssGraph.name)
+    await expect(items.nth(1).locator('img')).toHaveCount(0)
+    const deleteButtons = page.getByRole('button', { name: 'Code-Graph löschen' })
+    await expect(deleteButtons).toHaveCount(2)
+    await expect(deleteButtons.nth(0)).toBeVisible()
+    await expect(deleteButtons.nth(1)).toBeVisible()
+
+    const noOverflow = await page.evaluate(() => {
+      const el = document.querySelector('.content') ?? document.documentElement
+      return el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1
+    })
+    expect(noOverflow).toBe(true)
+
+    // 1. Abbrechen öffnet keinen Graphen und sendet kein DELETE
+    await deleteButtons.first().click()
+    await expect(page).toHaveURL(/\/code$/)
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText('Blossom')
+    await expect(dialog).toContainText('deploy/code/push-graph.sh')
+
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/code-delete-dialog-${vp.width}x${vp.height}.png` })
+    }
+
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(dialog).toBeHidden()
+    expect(deleted).toEqual([])
+    await expect(items).toHaveCount(2)
+
+    // 2. Löschen bestätigt -> Eintrag verschwindet sofort ohne Reload
+    await deleteButtons.first().click()
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Löschen' }).click()
+    await expect(dialog).toBeHidden()
+    expect(deleted).toEqual([{ id: 'cg-blossom', version: '1' }])
+    await expect(items).toHaveCount(1)
+    await expect(items.first()).toContainText(xssGraph.name)
+
+    // 3. 409-Konflikt -> Liste neu laden + Hinweis anzeigen, danach klappt Löschen mit neuer Version
+    await deleteButtons.first().click()
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator('img')).toHaveCount(0)
+    await expect(dialog).toContainText(xssGraph.name)
+    await dialog.getByRole('button', { name: 'Löschen' }).click()
+    await expect(dialog).toBeHidden()
+
+    const conflictBanner = page.locator('.code-graph-conflict')
+    await expect(conflictBanner).toBeVisible()
+    await expect(conflictBanner).toContainText(xssGraph.name)
+    await expect(conflictBanner.locator('img')).toHaveCount(0)
+    await expect(items).toHaveCount(1)
+
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/code-delete-conflict-${vp.width}x${vp.height}.png` })
+    }
+
+    // Erneutes Löschen nutzt die nachgeladene Version 4 und leert die Liste
+    await deleteButtons.first().click()
+    await dialog.getByRole('button', { name: 'Löschen' }).click()
+    await expect(dialog).toBeHidden()
+    expect(deleted).toEqual([
+      { id: 'cg-blossom', version: '1' },
+      { id: 'cg-xss', version: '3' },
+      { id: 'cg-xss', version: '4' },
+    ])
+    await expect(page.locator('.empty')).toContainText('deploy/code/push-graph.sh')
+
+    expect(errors).toEqual([])
+  })
+}
+
+test('android embed mode /code supports deleting a code graph', async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as unknown as { BlossomApp: unknown }).BlossomApp = {
+      token: () => 'android-bearer-token',
+      open: () => {},
+      expired: () => {},
+    }
+  })
+
+  const deleted: { id: string; version: string | null; auth: string | null }[] = []
+  await page.setViewportSize({ width: 390, height: 800 })
+  await mockApi(page, {
+    onDeleteRequest: (info) => deleted.push(info),
+  })
+
+  await page.goto('/code')
+  await expect(page.locator('.embedded')).toBeVisible()
+  await expect(page.locator('.topbar')).toHaveCount(0)
+  await expect(page.locator('.code-graph-item')).toHaveCount(2)
+
+  await page.getByRole('button', { name: 'Code-Graph löschen' }).first().click()
+  await expect(page).toHaveURL(/\/code$/)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('Blossom')
+  await expect(dialog).toContainText('deploy/code/push-graph.sh')
+
+  await dialog.getByRole('button', { name: 'Löschen' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('.code-graph-item')).toHaveCount(1)
+  await expect(page.locator('.code-graph-item').first()).toContainText('HelperLib')
+  expect(deleted).toEqual([{ id: 'cg-blossom', version: '1', auth: 'Bearer android-bearer-token' }])
 })
