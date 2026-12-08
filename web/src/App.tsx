@@ -39,6 +39,8 @@ function Embedded() {
               <AppearanceSettings />
             </div>
           </Suspense>
+        ) : route.page === 'codes' ? (
+          <CodesView />
         ) : route.page === 'code' ? (
           <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
             <CodeGraphView key={route.id} id={route.id} symbol={route.symbol} />
