@@ -11,6 +11,7 @@ Spec §16. Kein Docker: ein Binary, systemd, davor Cloudflare Tunnel oder ein ei
 | `Caddyfile.example` | Alternative: Reverse-Proxy mit automatischem TLS |
 | `update.sh` | Update mit Snapshot und Rollback (aus dem Repo-Klon ausführen) |
 | `../.github/workflows/deploy.yml` | Auto-Deploy über einen self-hosted Runner (siehe unten) |
+| `runner/job-guard.sh` | Pre-Job-Hook für den Deploy-Runner: lässt nur `deploy.yml` von `main` laufen |
 | `ops/CLAUDE.md` | Runbook für Claude Code als Deploy-Worker auf dem Server |
 | `backup/blossom-backup.sh` | nächtlicher Snapshot + optional restic → `/usr/local/lib/blossom/` |
 | `backup/blossom-backup.{service,timer}` | systemd-Timer dafür (03:30) |
@@ -43,13 +44,29 @@ Einrichten (einmal, als der Benutzer, dem der Repo-Klon gehört und der `sudo` o
 1. GitHub → Repo → Settings → Actions → Runners → „New self-hosted runner“, Linux, passende Architektur (Pi: ARM64). Die dort gezeigten Befehle für Download und `./config.sh` ausführen, z. B. in `~/actions-runner`. Bei `config.sh` als zusätzliches Label `blossom-deploy` angeben (oder `--labels blossom-deploy`).
 2. Als Dienst installieren: `cd ~/actions-runner && sudo ./svc.sh install "$USER" && sudo ./svc.sh start`.
 3. Abweichende Pfade in `~/actions-runner/.env` setzen (`BLOSSOM_REPO=…`, `PATH=…` mit Node.js), dann `sudo ./svc.sh stop && sudo ./svc.sh start`. `~/.cargo/bin` ergänzt der Workflow selbst.
+4. Runner absichern (Pflicht, sobald außer dir jemand Schreibrechte hat), siehe unten.
+
+### Runner absichern
+
+Wer Schreibrechte hat, kann in einem eigenen Branch einen Workflow mit `runs-on: self-hosted` pushen. Der liefe auf dem Server mit den Rechten des Runner-Benutzers, ganz ohne Merge. Die Bedingungen in `deploy.yml` helfen dagegen nicht, weil ein fremder Workflow seine eigene Datei mitbringt. Runner-Gruppen mit Workflow-Beschränkung gibt es nur in Organisationen, deshalb prüft ein Pre-Job-Hook auf dem Server jeden Job, bevor ein Schritt läuft:
+
+```bash
+sudo install -d -m 0755 /usr/local/lib/blossom
+sudo install -o root -g root -m 0755 ~/src/Blossom/deploy/runner/job-guard.sh /usr/local/lib/blossom/runner-job-guard.sh
+echo 'ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/blossom/runner-job-guard.sh' >> ~/actions-runner/.env
+cd ~/actions-runner && sudo ./svc.sh stop && sudo ./svc.sh start
+```
+
+Der Hook lässt nur Jobs zu, deren Workflow `.github/workflows/deploy.yml` von `refs/heads/main` ist, ausgelöst per `push` oder `workflow_dispatch` von einem erlaubten Konto (Standard: Besitzer des Repos; weitere per `BLOSSOM_RUNNER_ALLOWED_ACTORS=a,b` in `.env`). Alles andere scheitert in „Set up runner“ mit `runner guard: job rejected`, bevor Code aus dem Workflow läuft. Der Hook liegt root-eigen außerhalb von Klon und Runner-Verzeichnis, damit ein Job ihn nicht verändern kann; nach Änderungen an `deploy/runner/` den `install`-Befehl wiederholen.
+
+Grenzen: Was auf `main` landet, läuft beim Deploy weiterhin mit den Rechten des Runner-Benutzers (`update.sh`, `build.rs`, npm-Skripte). Fremde PRs deshalb vor dem Merge auf Änderungen an `deploy/`, `.github/`, `build.rs`, `Cargo.*` und `web/package*.json` prüfen. `main` selbst schützt ein Ruleset (nur Admins dürfen mergen).
 
 Pausieren, z. B. während ein anderer Agent über Nacht viel auf `main` mergt:
 
 - auf dem Server: `touch ~/.blossom-autodeploy-pause` (fortsetzen: `rm ~/.blossom-autodeploy-pause`); Läufe werden dann als übersprungen beendet,
 - oder ohne Server-Zugriff: Repo-Variable `AUTODEPLOY=off` (Settings → Secrets and variables → Actions → Variables).
 
-`update.sh` hält während Deploy und Rollback eine Sperre (`/tmp/blossom-update.lock`), damit ein manueller Lauf und der Auto-Deploy nicht gleichzeitig bauen. Schlägt der Health-Check fehl, rollt `update.sh` wie gewohnt zurück und der Job wird rot. Der Runner führt nur Workflows dieses privaten Repos aus; PR-Workflows laufen weiter auf `ubuntu-latest`.
+`update.sh` hält während Deploy und Rollback eine Sperre (`/tmp/blossom-update.lock`), damit ein manueller Lauf und der Auto-Deploy nicht gleichzeitig bauen. Schlägt der Health-Check fehl, rollt `update.sh` wie gewohnt zurück und der Job wird rot. Der Runner ist nur an dieses Repo gebunden; PR-Workflows laufen weiter auf `ubuntu-latest`, und alles außer `deploy.yml` von `main` weist der Hook ab.
 
 ## Prüfen
 
