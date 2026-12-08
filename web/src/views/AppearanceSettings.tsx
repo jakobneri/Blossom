@@ -333,6 +333,16 @@ function FieldControl({
         </select>
       )
     case 'text':
+      if (field.key === 'graph.topics.root') {
+        return (
+          <EntityPicker
+            id={`setting-${field.key}`}
+            value={typeof value === 'string' ? value : String(field.default)}
+            maxLength={field.max_len}
+            onChange={onChange}
+          />
+        )
+      }
       return (
         <input
           id={`setting-${field.key}`}
@@ -344,6 +354,54 @@ function FieldControl({
         />
       )
   }
+}
+
+/** Textfeld mit Vorschlägen aus den vorhandenen Entitäten (Root-Knoten, ADR 0014). */
+function EntityPicker({
+  id,
+  value,
+  maxLength,
+  onChange,
+}: {
+  id: string
+  value: string
+  maxLength?: number
+  onChange: (v: string) => void
+}) {
+  const [names, setNames] = useState<string[]>([])
+  useEffect(() => {
+    let cancelled = false
+    api
+      .graph({ layers: 'entities', limit: 5000 })
+      .then((g) => {
+        if (cancelled) return
+        const top = [...g.nodes].filter((n) => n.kind === 'entity').sort((a, b) => b.degree - a.degree)
+        setNames(top.map((n) => n.label))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  return (
+    <>
+      <input
+        id={id}
+        type="text"
+        className="setting-text"
+        list={`${id}-list`}
+        placeholder="Standard: Entität mit deinem Namen"
+        value={value}
+        maxLength={maxLength}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <datalist id={`${id}-list`}>
+        {names.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+    </>
+  )
 }
 
 function NumberControl({
@@ -599,6 +657,7 @@ function PreviewGraph({ values }: { values: SettingsValues }) {
                 onSettling={setSettling}
                 centerRef={centerRef}
                 layoutSeq={layoutSeq}
+                root={graph.root ?? null}
               />
             </Suspense>
           )}

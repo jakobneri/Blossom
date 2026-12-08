@@ -109,6 +109,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
   centerRef,
   focusRef,
   layoutSeq = 0,
+  root = null,
 }: {
   nodes: N[]
   edges: E[]
@@ -121,6 +122,8 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
   centerRef: React.RefObject<() => void>
   focusRef?: React.RefObject<(id: string) => void>
   layoutSeq?: number
+  /** Root-Knoten, fest in der Mitte (ADR 0014). */
+  root?: string | null
 }) {
   const { values } = useSettings()
   const host = useRef<HTMLDivElement>(null)
@@ -378,6 +381,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
           ...(preservePositions && n.x != null ? { x: n.x, y: n.y, z: n.z } : {}),
         })),
         center: clusters.find((c) => c.center)?.id ?? null,
+        root,
         links: edges.map((e) => ({ source: e.src, target: e.dst, weight: e.weight })),
         physics: v.graph.physics,
         topics: v.graph.topics,
@@ -412,7 +416,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
       el.replaceChildren()
       onSettling(false)
     }
-  }, [rawNodes, edges, clusters, onSelect, onSettling, centerRef, focusRef])
+  }, [rawNodes, edges, clusters, onSelect, onSettling, centerRef, focusRef, root])
 
   return <div className="graph-canvas" ref={host} />
 }

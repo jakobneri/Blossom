@@ -28,6 +28,7 @@ export const DEFAULT_VALUES: SettingsValues = {
       stretch_x: 0.8,
       stretch_y: 1.25,
       ring_max: 6,
+      root: '',
     },
     nodes: {
       size_base: 1.6,

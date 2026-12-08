@@ -14,6 +14,8 @@ export interface LayoutRequest {
   links: { source: string; target: string; weight: number }[]
   /** Thema des Besitzers: liegt in der Mitte, die übrigen Themen im Ring darum. */
   center?: number | null
+  /** Root-Knoten: fest im Ursprung, die Themen halten Abstand (ADR 0014). */
+  root?: string | null
   physics: SettingsValues['graph']['physics']
   topics: SettingsValues['graph']['topics']
 }
@@ -33,6 +35,9 @@ type SimNode = {
   vx?: number
   vy?: number
   vz?: number
+  fx?: number
+  fy?: number
+  fz?: number
 }
 type SimLink = { source: string | SimNode; target: string | SimNode; weight: number }
 
@@ -40,12 +45,20 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
   const { physics, topics } = e.data
   const nodes: SimNode[] = e.data.nodes.map((n) => ({ ...n }))
   const links = e.data.links.map((l) => ({ ...l }))
-  const anchor = anchors(nodes, e.data.center ?? null, topics)
   const byId = new Map(nodes.map((n) => [n.id, n]))
-  // Kanten zwischen Themen ziehen kaum, sonst kleben die Wolken aneinander.
+  const root = e.data.root != null ? byId.get(e.data.root) : undefined
+  if (root) {
+    root.x = root.fx = 0
+    root.y = root.fy = 0
+    root.z = root.fz = 0
+  }
+  const anchor = anchors(nodes, e.data.center ?? null, root != null, topics)
+  // Kanten zwischen Themen und zum Root-Knoten ziehen kaum, sonst kleben die Wolken
+  // aneinander bzw. am Root in der Mitte.
   const cross = (l: SimLink) => {
     const a = typeof l.source === 'string' ? byId.get(l.source) : l.source
     const b = typeof l.target === 'string' ? byId.get(l.target) : l.target
+    if (root && (a === root || b === root)) return true
     return a?.cluster != null && b?.cluster != null && a.cluster !== b.cluster
   }
   const pull = (n: SimNode) => (n.cluster != null ? physics.gravity : physics.gravity_unclustered)
@@ -82,7 +95,8 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
     .force('cluster', clusterForce(nodes, physics.cluster_cohesion))
     .stop()
 
-  if (physics.center) {
+  // Mit Root-Knoten ist der Ursprung schon fest; Zentrieren würde alles gegen ihn verschieben.
+  if (physics.center && !root) {
     sim.force('center', forceCenter())
   }
   sim.alphaDecay(nodes.length > physics.large_graph_nodes ? physics.cooling_large : physics.cooling)
@@ -136,22 +150,29 @@ function clusterForce(nodes: SimNode[], strength: number) {
  * Ankerpunkte der Themen: auf einer Ellipse (hochkant, fürs Handy), bei vielen
  * Themen auf einer Kugel. Abstand so, dass sich die Wolken nur am Rand berühren.
  */
-function anchors(nodes: SimNode[], center: number | null, topics: SettingsValues['graph']['topics']) {
+function anchors(
+  nodes: SimNode[],
+  center: number | null,
+  hasRoot: boolean,
+  topics: SettingsValues['graph']['topics'],
+) {
   const size = new Map<number, number>()
   for (const n of nodes) if (n.cluster != null) size.set(n.cluster, (size.get(n.cluster) ?? 0) + 1)
   const hasCenter = center != null && size.has(center)
+  // Mitte freihalten: für das Thema des Besitzers oder den Root-Knoten.
+  const clear = hasCenter || hasRoot
   const ids = [...size.keys()].filter((id) => !hasCenter || id !== center).sort((a, b) => a - b)
   const k = ids.length
   const radius = Math.max(0, ...[...size.values()].map((s) => topics.cloud_size_base + topics.cloud_size_per_node * Math.sqrt(s)))
   const at = new Map<number, [number, number, number]>()
   if (hasCenter) at.set(center, [0, 0, 0])
-  if (k === 1 && !hasCenter) at.set(ids[0], [0, 0, 0])
+  if (k === 1 && !clear) at.set(ids[0], [0, 0, 0])
   else if (k <= topics.ring_max) {
     // Mit Mitte: Ring so weit, dass er die Wolke in der Mitte freilässt.
     const ring =
       Math.max(
         (radius * RING_OVERLAP_FACTOR) / Math.sin(Math.PI / Math.max(k, 2)),
-        hasCenter ? radius * CENTER_CLEARANCE_FACTOR : 0,
+        clear ? radius * CENTER_CLEARANCE_FACTOR : 0,
       ) * topics.spacing
     ids.forEach((id, i) => {
       const a = Math.PI / 2 + (2 * Math.PI * i) / k
@@ -159,7 +180,7 @@ function anchors(nodes: SimNode[], center: number | null, topics: SettingsValues
     })
   } else {
     // Fibonacci-Kugel: gleichmäßig verteilt; Fläche je Thema ~ (0,75 r)².
-    const sphere = Math.max(radius * RING_OVERLAP_FACTOR * Math.sqrt(k), hasCenter ? radius * CENTER_CLEARANCE_FACTOR : 0) * topics.spacing
+    const sphere = Math.max(radius * RING_OVERLAP_FACTOR * Math.sqrt(k), clear ? radius * CENTER_CLEARANCE_FACTOR : 0) * topics.spacing
     const golden = Math.PI * (3 - Math.sqrt(5))
     ids.forEach((id, i) => {
       const y = 1 - (2 * (i + 0.5)) / k

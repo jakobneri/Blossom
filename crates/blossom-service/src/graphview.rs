@@ -10,7 +10,7 @@ use blossom_embed::Kind;
 use blossom_store::{GraphNodeRow, Repo};
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, Service, require};
+use crate::{Error, Result, Service, require, settings};
 
 const DEFAULT_NODES: u32 = 2000;
 const MAX_NODES: u32 = 5000;
@@ -71,6 +71,10 @@ pub struct Graph {
     pub truncated: bool,
     /// Themen-Cluster aus den `similar`-Kanten, größte zuerst (ADR 0005).
     pub clusters: Vec<GraphCluster>,
+    /// Root-Knoten (Entität aus `graph.topics.root`, sonst die mit dem Namen des
+    /// Besitzers): liegt fest in der Mitte und gehört zu keinem Thema (ADR 0014).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<Id>,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -117,7 +121,12 @@ fn comma_list(s: Option<&str>) -> Vec<String> {
 }
 
 /// Kanten auf die Knotenmenge beschränken und Grade zählen.
-fn finish(mut nodes: Vec<GraphNode>, edges: Vec<Edge>, truncated: bool) -> (Graph, Vec<Edge>) {
+fn finish(
+    mut nodes: Vec<GraphNode>,
+    edges: Vec<Edge>,
+    truncated: bool,
+    root: Option<Id>,
+) -> (Graph, Vec<Edge>) {
     let index: HashMap<Id, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
     let mut out = Vec::new();
     let mut raw = Vec::new();
@@ -135,13 +144,14 @@ fn finish(mut nodes: Vec<GraphNode>, edges: Vec<Edge>, truncated: bool) -> (Grap
         });
         raw.push(e);
     }
-    let clusters = cluster(&mut nodes, &out);
+    let clusters = cluster(&mut nodes, &out, root);
     (
         Graph {
             nodes,
             edges: out,
             truncated,
             clusters,
+            root,
         },
         raw,
     )
@@ -259,8 +269,14 @@ fn louvain(adj: &[Vec<(usize, f64)>]) -> Vec<usize> {
 /// `mentions`-Kanten zu Entitäten. Setzt `cluster` an den Knoten und liefert die
 /// Cluster, größte zuerst. Übrige Knoten (Tags, Notizen ohne Embedding und ohne
 /// Entität) bekommen danach das häufigste Thema ihrer direkten Nachbarn.
-fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
-    let index: HashMap<Id, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+///
+/// Der Root-Knoten bleibt außen vor: Als Hub würde er sonst die Themen zusammenziehen
+/// und das größte Thema nach sich benennen (ADR 0014).
+fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge], root: Option<Id>) -> Vec<GraphCluster> {
+    let mut index: HashMap<Id, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+    if let Some(r) = root {
+        index.remove(&r);
+    }
     let similar: Vec<(usize, usize, f64)> = edges
         .iter()
         .filter(|e| e.relation == REL_SIMILAR)
@@ -402,15 +418,29 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge]) -> Vec<GraphCluster> {
 /// (falls das Konto keinen Namen hat oder er nicht passt) der erste Teil der
 /// E-Mail-Adresse vor `.`, `_`, `-` oder `+`.
 fn mark_center(clusters: &mut [GraphCluster], name: Option<&str>, email: &str) {
+    let keys = owner_names(name, email);
+    if let Some(c) = clusters
+        .iter_mut()
+        .find(|c| keys.contains(&c.label.trim().to_lowercase()))
+    {
+        c.center = true;
+    }
+}
+
+/// Einstellung für den Root-Knoten (Katalog, ADR 0014).
+const ROOT_SETTING: &str = "graph.topics.root";
+
+/// Namen des Besitzers in Kleinbuchstaben, wichtigster zuerst: voller Name,
+/// Vorname, erster Teil der E-Mail-Adresse vor `.`, `_`, `-` oder `+`.
+fn owner_names(name: Option<&str>, email: &str) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
     if let Some(full) = name
         .map(|n| n.trim().to_lowercase())
         .filter(|n| !n.is_empty())
     {
-        if let Some(first) = full.split_whitespace().next() {
-            keys.push(first.to_owned());
-        }
+        let first = full.split_whitespace().next().map(str::to_owned);
         keys.push(full);
+        keys.extend(first);
     }
     let local = email.split('@').next().unwrap_or_default().to_lowercase();
     if let Some(first) = local
@@ -420,12 +450,19 @@ fn mark_center(clusters: &mut [GraphCluster], name: Option<&str>, email: &str) {
     {
         keys.push(first.to_owned());
     }
-    if let Some(c) = clusters
-        .iter_mut()
-        .find(|c| keys.contains(&c.label.trim().to_lowercase()))
-    {
-        c.center = true;
-    }
+    keys.dedup();
+    keys
+}
+
+/// Erste Entität, deren Name (ohne Groß-/Kleinschreibung) einem der Namen entspricht,
+/// in der Reihenfolge der Namen.
+fn find_root(nodes: &[GraphNode], names: &[String]) -> Option<Id> {
+    names.iter().find_map(|name| {
+        nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Entity && n.label.trim().to_lowercase() == *name)
+            .map(|n| n.id)
+    })
 }
 
 fn tag_edges(rows: &[(Id, Id, String)]) -> Vec<Edge> {
@@ -562,8 +599,26 @@ pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Resu
     }
     let truncated = nodes.len() > limit as usize;
     nodes.truncate(limit as usize);
-    let (mut graph, edges) = finish(nodes, all_edges, truncated);
-    if let Some(u) = repo.user_by_id(actor.owner_id)? {
+    let user = repo.user_by_id(actor.owner_id)?;
+    let setting = settings::effective(
+        repo.get_settings(actor.owner_id)?
+            .as_ref()
+            .map(|(t, _, _)| t.as_str()),
+        ROOT_SETTING,
+    );
+    let root_names = match setting.as_ref().and_then(|v| v.as_str()).map(str::trim) {
+        Some(name) if !name.is_empty() => vec![name.to_lowercase()],
+        _ => user
+            .as_ref()
+            .map(|u| owner_names(u.name.as_deref(), &u.email))
+            .unwrap_or_default(),
+    };
+    let root = find_root(&nodes, &root_names);
+    let (mut graph, edges) = finish(nodes, all_edges, truncated, root);
+    // Ohne Root-Knoten wie bisher: das Thema des Besitzers in die Mitte (ADR 0008).
+    if root.is_none()
+        && let Some(u) = &user
+    {
         mark_center(&mut graph.clusters, u.name.as_deref(), &u.email);
     }
     Ok(LoadedGraph { graph, edges })
@@ -621,7 +676,7 @@ impl Service {
                     nodes.push(n);
                 }
             }
-            let (graph, _) = finish(nodes, edges, truncated);
+            let (graph, _) = finish(nodes, edges, truncated, None);
             Ok(graph)
         })
     }
@@ -833,7 +888,7 @@ mod tests {
         nodes.push(ent);
         nodes.push(gnode(NodeKind::Entity, "allein"));
 
-        let clusters = cluster(&mut nodes, &edges);
+        let clusters = cluster(&mut nodes, &edges, None);
         assert_eq!(clusters.len(), 2, "{clusters:?}");
         let a = nodes[0].cluster.unwrap();
         let b = nodes[6].cluster.unwrap();
@@ -869,13 +924,51 @@ mod tests {
         edges.push(edge(&k, &ship, REL_MENTIONS, 1.0));
         nodes.extend([k, sc, ship]);
 
-        let clusters = cluster(&mut nodes, &edges);
+        let clusters = cluster(&mut nodes, &edges, None);
         assert_eq!(clusters.len(), 2, "{clusters:?}");
         let own = nodes[6].cluster.unwrap();
         assert_ne!(Some(own), nodes[0].cluster);
         assert_eq!(nodes[7].cluster, Some(own));
         assert_eq!(nodes[8].cluster, Some(own));
         assert_eq!(clusters[own as usize].label, "Star Citizen");
+    }
+
+    /// Ein Hub („Jakob“ an jedem Eintrag) bleibt als Root-Knoten außerhalb der Themen
+    /// und benennt keines nach sich (ADR 0014).
+    #[test]
+    fn root_stays_out_of_topics() {
+        let mut nodes: Vec<GraphNode> = (0..6)
+            .map(|i| gnode(NodeKind::Note, &format!("N{i}")))
+            .collect();
+        let me = gnode(NodeKind::Entity, "Jakob");
+        let mut edges: Vec<GraphEdge> = nodes
+            .iter()
+            .map(|n| edge(n, &me, REL_MENTIONS, 1.0))
+            .collect();
+        for i in 0..3 {
+            for j in (i + 1)..3 {
+                edges.push(edge(&nodes[i], &nodes[j], REL_SIMILAR, 0.9));
+                edges.push(edge(&nodes[i + 3], &nodes[j + 3], REL_SIMILAR, 0.9));
+            }
+        }
+        edges.push(edge(&nodes[0], &nodes[3], REL_SIMILAR, 0.5));
+        let root = me.id;
+        nodes.push(me);
+
+        let names = owner_names(Some("Jakob Neri"), "x@example.org");
+        assert_eq!(names, ["jakob neri", "jakob", "x"]);
+        assert_eq!(find_root(&nodes, &names), Some(root));
+        assert_eq!(find_root(&nodes, &["blossom".into()]), None);
+
+        let clusters = cluster(&mut nodes, &edges, Some(root));
+        assert_eq!(clusters.len(), 2, "{clusters:?}");
+        assert!(clusters.iter().all(|c| c.label != "Jakob"));
+        assert_eq!(nodes[6].cluster, None);
+        // Ohne Root steckt der Hub in einem Thema, und die Themen heißen nach ihm.
+        let mut again = nodes.clone();
+        let before = cluster(&mut again, &edges, None);
+        assert!(again[6].cluster.is_some());
+        assert!(before.iter().all(|c| c.label == "Jakob"), "{before:?}");
     }
 
     #[test]
