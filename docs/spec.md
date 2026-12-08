@@ -266,7 +266,7 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 - **Screens:** Ordner, Notiz (lesen/bearbeiten), Suche, Quick-Capture, Statistik (`/stats`), Einstellungen.
 - **Share-Intent:** geteilter Text/Link → neue Notiz in `Inbox/`.
 - **Offline-Warteschlange:** Neue Notizen werden lokal mit UUIDv7 gespeichert und per WorkManager gesendet, sobald Netz da ist. Lesen und Bearbeiten nur online.
-- **3D-Graph und Statistik:** WebView auf die Seiten der Webapp im Einbettungsmodus; Token kommt über eine JS-Schnittstelle der App, nur der eigene Server wird geladen (ADR 0007).
+- **3D-Graph und Statistik:** Seiten der Webapp im Custom Tab (Browser-Anmeldung). Ein Einbettungsmodus für die WebView mit Token über eine JS-Schnittstelle existiert, lief am Gerät aber noch nicht (ADR 0007).
 - **Aufbau:** ein Modul, keine Navigations-/DI-/Markdown-Bibliothek, Ktor-Android-Engine; Release-APK per R8, lokal gebaut (ADR 0007).
 
 ## 16. Betrieb
