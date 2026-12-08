@@ -400,6 +400,7 @@ function Scene({
     }
     worker.postMessage({
       nodes: nodes.map((n) => ({ id: n.id, degree: n.degree, cluster: n.cluster })),
+      center: graph.clusters.find((c) => c.center)?.id ?? null,
       links: graph.edges.map((e) => ({ source: e.src, target: e.dst, weight: e.weight })),
     } satisfies LayoutRequest)
 
