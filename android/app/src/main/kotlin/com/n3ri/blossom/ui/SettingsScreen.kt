@@ -46,6 +46,13 @@ fun SettingsScreen(nav: Nav) {
             modifier = Modifier.clickableRow { nav.push(Screen.Stats) },
         )
         ListItem(
+            headlineContent = { Text("Code") },
+            supportingContent = { Text("Code-Graphen deiner Repositories", color = Muted) },
+            leadingContent = { Icon(BlossomIcons.Code, null, tint = Rose) },
+            colors = colors,
+            modifier = Modifier.clickableRow { nav.push(Screen.CodeList) },
+        )
+        ListItem(
             headlineContent = { Text("Schnellnotiz") },
             supportingContent = { Text("Auch über das Teilen-Menü und lange auf das App-Symbol drücken", color = Muted) },
             leadingContent = { Icon(Icons.Default.Add, null, tint = Rose) },

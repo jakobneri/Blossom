@@ -1,5 +1,6 @@
 package com.n3ri.blossom.ui
 
+import java.net.URLEncoder
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,12 @@ sealed interface Screen {
     data object Settings : Screen { override val key get() = "settings" }
     data object Graph : Screen { override val key get() = "graph" }
     data object Stats : Screen { override val key get() = "stats" }
+    data object CodeList : Screen { override val key get() = "code" }
+    data class Code(val id: String, val symbol: String? = null) : Screen {
+        override val key get() = "c:$id" + (symbol?.let { "|$it" } ?: "")
+        /** Pfad der Webapp-Ansicht, ggf. mit Deep-Link auf ein Symbol (ADR 0011). */
+        val page get() = "code/$id" + (symbol?.let { "?symbol=" + URLEncoder.encode(it, "UTF-8") } ?: "")
+    }
 
     companion object {
         fun parse(k: String): Screen = when {
@@ -57,6 +64,8 @@ sealed interface Screen {
             k == "settings" -> Settings
             k == "graph" -> Graph
             k == "stats" -> Stats
+            k == "code" -> CodeList
+            k.startsWith("c:") -> k.removePrefix("c:").split("|", limit = 2).let { Code(it[0], it.getOrNull(1)) }
             else -> Folder("")
         }
     }
@@ -73,7 +82,7 @@ private enum class Tab(val label: String, val icon: ImageVector, val root: Scree
 private fun tabOf(s: Screen): Tab = when (s) {
     is Screen.Search -> Tab.Search
     Screen.Knowledge -> Tab.Knowledge
-    Screen.Settings, Screen.Stats -> Tab.Settings
+    Screen.Settings, Screen.Stats, Screen.CodeList, is Screen.Code -> Tab.Settings
     Screen.Graph -> Tab.Graph
     else -> Tab.Notes
 }
@@ -154,6 +163,8 @@ private fun MainScreen() {
                 Screen.Settings -> SettingsScreen(nav)
                 Screen.Graph -> WebScreen("Graph", "graph", nav)
                 Screen.Stats -> WebScreen("Statistik", "stats", nav)
+                Screen.CodeList -> CodeListScreen(nav)
+                is Screen.Code -> WebScreen("Code", current.page, nav)
             }
         }
     }

@@ -54,6 +54,10 @@ class BlossomApi(
     }
 
     /** Rohes JSON von `/stats` (die Statistik-Ansicht liest nur Teile davon). */
+    suspend fun codeGraphs(): List<CodeGraphSummary> = get("/code-graphs")
+    suspend fun codeSymbols(q: String, limit: Int = 20): List<CodeSymbolHit> =
+        get("/code-graphs/symbols", "q" to q, "limit" to limit.toString())
+
     suspend fun statsJson(days: Int): String = call(HttpMethod.Get, "/stats", null, listOf("days" to days.toString())).bodyAsText()
 
     private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, String>): T =
