@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ApiError, api, formatTime, type Client, type Knowledge, type KnowledgeKind } from '../api.ts'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ApiError, api, formatTime, type Client, type Id, type Knowledge, type KnowledgeKind } from '../api.ts'
+import Versions from '../components/Versions.tsx'
+import { restoreDeletedKnowledge } from '../trash.ts'
 
 const KINDS: { value: KnowledgeKind; label: string }[] = [
   { value: 'fact', label: 'Fakt' },
@@ -18,6 +20,9 @@ export default function KnowledgeView({ focus }: { focus?: string }) {
   const [text, setText] = useState('')
   const [showDeleted, setShowDeleted] = useState(false)
   const [more, setMore] = useState(false)
+  const [reload, setReload] = useState(0)
+
+  const reloadList = useCallback(() => setReload((r) => r + 1), [])
 
   useEffect(() => {
     api.clients().then(setClients).catch(() => setClients([]))
@@ -27,16 +32,21 @@ export default function KnowledgeView({ focus }: { focus?: string }) {
   const setItems = (f: (cur: Knowledge[] | null) => Knowledge[] | null) =>
     setLoaded((l) => (l ? { key: l.key, items: f(l.items) ?? [] } : l))
   useEffect(() => {
+    let stale = false
     api.knowledge({ kind: kind || undefined, include_deleted: showDeleted, limit: PAGE }).then(async (k) => {
       // Aus Suche oder Graph verlinkter Eintrag, der nicht auf der ersten Seite steht.
       if (focus && !k.some((x) => x.id === focus)) {
         const one = await api.knowledgeItem(focus).catch(() => null)
         if (one) k = [one, ...k]
       }
+      if (stale) return
       setLoaded({ key, items: k })
       setMore(k.length >= PAGE)
     })
-  }, [key, kind, showDeleted, focus])
+    return () => {
+      stale = true
+    }
+  }, [key, kind, showDeleted, focus, reload])
 
   const loadMore = async () => {
     const next = await api.knowledge({ kind: kind || undefined, include_deleted: showDeleted, limit: PAGE, offset: items?.length ?? 0 })
@@ -81,7 +91,7 @@ export default function KnowledgeView({ focus }: { focus?: string }) {
             ))}
           </select>
           <label className="check">
-            <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} /> Gelöschte
+            <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} /> Gelöschte zeigen
           </label>
         </div>
       </header>
@@ -89,7 +99,14 @@ export default function KnowledgeView({ focus }: { focus?: string }) {
       {items && visible.length === 0 && <p className="muted">Keine Einträge.</p>}
       <ul className="knowledge">
         {visible.map((k) => (
-          <Item key={k.id} k={k} focused={k.id === focus} agent={k.created_by ? clientName.get(k.created_by) : undefined} onSaved={replace} />
+          <Item
+            key={k.id}
+            k={k}
+            focused={k.id === focus}
+            clientNames={clientName}
+            onSaved={replace}
+            onConflict={reloadList}
+          />
         ))}
       </ul>
       {more && (
@@ -101,15 +118,47 @@ export default function KnowledgeView({ focus }: { focus?: string }) {
   )
 }
 
-function Item({ k, focused, agent, onSaved }: { k: Knowledge; focused: boolean; agent?: string; onSaved: (k: Knowledge) => void }) {
+function Item({
+  k,
+  focused,
+  clientNames,
+  onSaved,
+  onConflict,
+}: {
+  k: Knowledge
+  focused: boolean
+  clientNames: ReadonlyMap<Id, string>
+  onSaved: (k: Knowledge) => void
+  onConflict: () => void
+}) {
   const [editing, setEditing] = useState(false)
   const [content, setContent] = useState(k.content)
   const [kind, setKind] = useState(k.kind)
   const [error, setError] = useState('')
+  const [showVersions, setShowVersions] = useState(false)
+  const [restoring, setRestoring] = useState(false)
+  const agent = k.created_by ? clientNames.get(k.created_by) : undefined
 
   useEffect(() => {
     if (focused) document.getElementById(`k-${k.id}`)?.scrollIntoView({ block: 'center' })
   }, [focused, k.id])
+
+  const startEdit = () => {
+    setContent(k.content)
+    setKind(k.kind)
+    setError('')
+    setEditing(true)
+  }
+
+  const handleError = (e: unknown, onConflictExtra?: () => void) => {
+    if (e instanceof ApiError && e.status === 409) {
+      onConflictExtra?.()
+      setError('Konflikt: Dieser Eintrag wurde inzwischen geändert und neu geladen.')
+      onConflict()
+    } else {
+      setError((e as Error).message)
+    }
+  }
 
   const save = async () => {
     try {
@@ -117,15 +166,29 @@ function Item({ k, focused, agent, onSaved }: { k: Knowledge; focused: boolean; 
       setEditing(false)
       setError('')
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? 'Inzwischen geändert, bitte neu laden.' : (e as Error).message)
+      handleError(e, () => setEditing(false))
     }
   }
   const remove = async () => {
     if (!confirm('Eintrag löschen? Er bleibt in den Versionen erhalten.')) return
+    setError('')
     try {
       onSaved(await api.deleteKnowledge(k.id, k.version))
     } catch (e) {
-      setError((e as Error).message)
+      handleError(e)
+    }
+  }
+  const restoreDeleted = async () => {
+    if (restoring) return
+    setRestoring(true)
+    setError('')
+    try {
+      const restored = await restoreDeletedKnowledge(k.id, k.version)
+      onSaved(restored)
+    } catch (e) {
+      handleError(e)
+    } finally {
+      setRestoring(false)
     }
   }
 
@@ -135,7 +198,7 @@ function Item({ k, focused, agent, onSaved }: { k: Knowledge; focused: boolean; 
         <span className={`kind kind-${k.kind}`}>{kindLabel(k.kind)}</span>
         {k.scope && <span className="tag">{k.scope}</span>}
         <small className="muted">
-          {agent ?? (k.created_by ? 'Unbekannter Client' : 'Web')} · {formatTime(k.updated_at)}
+          {agent ?? (k.created_by ? 'Unbekannter Client' : 'Web')} · {formatTime(k.updated_at)} · v{k.version}
           {k.deleted_at ? ' · gelöscht' : ''}
         </small>
       </div>
@@ -162,15 +225,62 @@ function Item({ k, focused, agent, onSaved }: { k: Knowledge; focused: boolean; 
         <p className="k-content">{k.content}</p>
       )}
       {k.source_ref && <small className="muted">Quelle: {k.source_ref}</small>}
-      {error && <p className="error">{error}</p>}
-      {!editing && !k.deleted_at && (
+      {error && (
+        <p className="banner warn" role="alert">
+          {error}
+        </p>
+      )}
+      {!editing && (
         <div className="actions">
-          <button className="button small ghost" onClick={() => setEditing(true)}>
-            Bearbeiten
+          {!k.deleted_at ? (
+            <>
+              <button className="button small ghost" onClick={startEdit}>
+                Bearbeiten
+              </button>
+              <button className="button small ghost danger" onClick={remove}>
+                Löschen
+              </button>
+            </>
+          ) : (
+            <button className="button small" disabled={restoring} onClick={restoreDeleted}>
+              {restoring ? 'Wird wiederhergestellt …' : 'Wiederherstellen'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="button small ghost"
+            aria-expanded={showVersions}
+            onClick={() => setShowVersions((v) => !v)}
+          >
+            Versionen
           </button>
-          <button className="button small ghost danger" onClick={remove}>
-            Löschen
-          </button>
+        </div>
+      )}
+      {showVersions && (
+        <div className="k-versions">
+          <Versions
+            id={k.id}
+            currentVersion={k.version}
+            loadRevisions={api.knowledgeRevisions}
+            restoreRevision={api.restoreKnowledge}
+            clientNames={clientNames}
+            onRestored={(restored) => {
+              setError('')
+              onSaved(restored)
+            }}
+            onConflict={onConflict}
+            renderPreview={(r) => (
+              <>
+                <div className="k-meta">
+                  <span className={`kind kind-${r.snapshot.kind}`}>{kindLabel(r.snapshot.kind)}</span>
+                  {r.snapshot.scope && <span className="tag">{r.snapshot.scope}</span>}
+                  {r.snapshot.deleted_at && <span className="muted">gelöscht</span>}
+                </div>
+                <div>{r.snapshot.content}</div>
+                {r.snapshot.source_ref && <small className="muted">Quelle: {r.snapshot.source_ref}</small>}
+              </>
+            )}
+          />
         </div>
       )}
     </li>

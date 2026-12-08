@@ -570,6 +570,9 @@ export const api = {
     request<Knowledge>('PATCH', `/knowledge/${enc(id)}`, p),
   deleteKnowledge: (id: Id, version?: number) =>
     request<Knowledge>('DELETE', `/knowledge/${enc(id)}`, undefined, { version }),
+  knowledgeRevisions: (id: Id) => request<Revision<Knowledge>[]>('GET', `/knowledge/${enc(id)}/revisions`),
+  restoreKnowledge: (id: Id, rev: number, version?: number) =>
+    request<Knowledge>('POST', `/knowledge/${enc(id)}/revisions/${rev}/restore`, undefined, { version }),
 
   search: (q: string, scope?: 'notes' | 'knowledge' | 'all', limit = 20) =>
     request<SearchHit[]>('GET', '/search', undefined, { q, scope, limit }),
