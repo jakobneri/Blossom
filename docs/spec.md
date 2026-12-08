@@ -182,6 +182,12 @@ Endpoint `https://<domain>/mcp`, Transport Streamable HTTP, Auth OAuth 2.1. Tool
 | `explain_node(id_or_name)` | Knoten kompakt mit Cluster, Grad und nach Relation/Konfidenz gruppierten Kanten (read-only, ADR 0009) |
 | `affected(seed, max_depth?)` | Geschichtete Nachbarschaft über strukturelle Kanten ohne `similar` mit Hub-Dämpfung (read-only, ADR 0009) |
 | `graph_insights()` | Zentrale Knoten (ohne Besitzer und Tags) sowie Brücken zwischen Themen-Clustern (read-only, ADR 0009) |
+| `list_code_graphs()` | Eigene Code-Graphen mit Commit-Stand, Knoten- und Kantenzahl auflisten (read-only, Scope `notes:read`, ADR 0010) |
+| `code_explain(graph, symbol)` | Symbol in einem Code-Graph kompakt erklären, Kanten nach Relation/Konfidenz gruppiert (max. 10 je Gruppe, 40 gesamt; read-only, Scope `notes:read`, ADR 0010) |
+| `code_path(graph, src, dst, max_depth?)` | Kürzester Pfad im Code-Graph per Dijkstra mit Hub-Penalty und schwächster Konfidenz (`max_depth` Default 6, max. 10; read-only, Scope `notes:read`, ADR 0010) |
+| `code_affected(graph, symbol, max_depth?)` | Geschichteter Auswirkungsradius eines Symbols mit Hub-Dämpfung ab > 6 Kanten (`max_depth` Default 2, max. 5, max. 50 Symbole; read-only, Scope `notes:read`, ADR 0010) |
+
+Code-Graph-Tools lösen `graph` per Name oder UUID auf und `symbol`/`src`/`dst` per exaktem Key/Label, Präfix oder Teilstring (bei Mehrdeutigkeit bis zu 5 Kandidaten). Alle zurückgegebenen Symbole sind mit `source=import` (`notice`) als Daten markiert.
 
 Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/{id}`.
 

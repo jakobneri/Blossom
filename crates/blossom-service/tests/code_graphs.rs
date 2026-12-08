@@ -381,3 +381,68 @@ fn code_graph_view_clusters_kinds_and_truncates_by_degree() {
     );
     assert_eq!(limited.edges.len(), 3);
 }
+
+#[test]
+fn code_analysis_resolves_symbols_and_hub_penalty() {
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let a = actor(
+        &svc,
+        "jakob@example.com",
+        vec![Scope::NotesRead, Scope::NotesWrite],
+    );
+
+    // Zwei Pfade von start -> end: über `hub` (viele Kanten -> Hub-Penalty) vs über `clean` (wenige Kanten).
+    let mut nodes = vec![
+        serde_json::json!({"id": "start", "label": "start_fn", "file_type": "function"}),
+        serde_json::json!({"id": "clean", "label": "clean_mid", "file_type": "function"}),
+        serde_json::json!({"id": "hub", "label": "hub_mid", "file_type": "function"}),
+        serde_json::json!({"id": "end", "label": "end_fn", "file_type": "function"}),
+    ];
+    let mut links = vec![
+        serde_json::json!({"source": "start", "target": "clean", "relation": "calls", "confidence": "EXTRACTED"}),
+        serde_json::json!({"source": "clean", "target": "end", "relation": "calls", "confidence": "EXTRACTED"}),
+        serde_json::json!({"source": "start", "target": "hub", "relation": "calls", "confidence": "EXTRACTED"}),
+        serde_json::json!({"source": "hub", "target": "end", "relation": "calls", "confidence": "EXTRACTED"}),
+    ];
+    for i in 0..8 {
+        let leaf = format!("leaf_{i}");
+        nodes.push(
+            serde_json::json!({"id": leaf, "label": format!("dup_symbol_{i}"), "file_type": "function"}),
+        );
+        links.push(serde_json::json!({"source": "hub", "target": leaf, "relation": "calls", "confidence": "INFERRED"}));
+    }
+    let json = serde_json::json!({
+        "schema_version": 1,
+        "nodes": nodes,
+        "links": links,
+    })
+    .to_string();
+
+    svc.import_code_graph(
+        &a,
+        ImportCodeGraph {
+            name: "Repo",
+            repo_url: None,
+            project: None,
+            built_at_commit: None,
+            json: json.as_bytes(),
+        },
+    )
+    .unwrap();
+
+    // Dijkstra bevorzugt `clean` statt `hub` wegen Hub-Penalty.
+    let path = svc
+        .code_path(&a, "repo", "start_fn", "end_fn", None)
+        .unwrap();
+    assert!(path.found);
+    assert_eq!(path.symbols[1].id, "clean");
+
+    // Teilstring-Auflösung mit > 5 Treffern begrenzt Kandidatenliste auf 5.
+    let err = svc.code_explain(&a, "Repo", "dup_symbol").unwrap_err();
+    match err {
+        Error::Validation(v) => {
+            assert!(v.message.contains("8 matches; top 5"), "{}", v.message);
+        }
+        other => panic!("expected validation error, got {other:?}"),
+    }
+}
