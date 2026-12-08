@@ -31,6 +31,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Farben aus der Einstellungs-Datei (ADR 0012): Agenten oder die Webapp können sie geändert haben.
+        if (container.auth.tokens.value != null) lifecycleScope.launch { container.userSettings.refresh() }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
@@ -43,7 +49,11 @@ class MainActivity : ComponentActivity() {
         loginBusy.value = true
         lifecycleScope.launch {
             runCatching { container.auth.handleRedirect(uri) }
-                .onSuccess { loginError.value = null; container.outbox.schedule() }
+                .onSuccess {
+                    loginError.value = null
+                    container.outbox.schedule()
+                    container.userSettings.refresh()
+                }
                 .onFailure { loginError.value = it.message ?: "Anmeldung fehlgeschlagen" }
             loginBusy.value = false
         }

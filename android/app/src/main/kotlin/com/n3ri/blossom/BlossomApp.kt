@@ -6,6 +6,7 @@ import com.n3ri.blossom.auth.AuthManager
 import com.n3ri.blossom.auth.TokenStore
 import com.n3ri.blossom.data.BlossomApi
 import com.n3ri.blossom.data.Settings
+import com.n3ri.blossom.data.UserSettings
 import com.n3ri.blossom.outbox.Outbox
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
@@ -34,6 +35,7 @@ class AppContainer(context: Context) {
     val auth = AuthManager(settings, TokenStore(context), http)
     val api = BlossomApi(http, settings, auth)
     val outbox = Outbox(context)
+    val userSettings = UserSettings(settings, api)
 }
 
 val Context.container: AppContainer get() = (applicationContext as BlossomApp).container

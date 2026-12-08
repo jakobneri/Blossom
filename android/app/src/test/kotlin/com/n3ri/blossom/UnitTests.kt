@@ -6,6 +6,9 @@ import com.n3ri.blossom.data.BlossomJson
 import com.n3ri.blossom.data.Note
 import com.n3ri.blossom.data.NotePatch
 import com.n3ri.blossom.data.Settings
+import com.n3ri.blossom.data.UserSettings
+import com.n3ri.blossom.ui.theme.parseHexColor
+import androidx.compose.ui.graphics.Color
 import com.n3ri.blossom.data.CodeSymbolHit
 import com.n3ri.blossom.ui.MdBlock
 import com.n3ri.blossom.ui.Screen
@@ -107,5 +110,15 @@ class UnitTests {
         assertEquals(screen, Screen.parse(screen.key))
         assertEquals(Screen.Code("g1"), Screen.parse(Screen.Code("g1").key))
         assertEquals("code/g1", Screen.Code("g1").page)
+    }
+
+    @Test
+    fun userSettingsTakeOnlyChangedUiColors() {
+        val json = """{"version":3,"changed":["ui.colors.accent","graph.physics.gravity"],
+            "values":{"ui":{"colors":{"accent":"#112233","background":"#0d0f15"}},"graph":{"physics":{"gravity":0.2}}},
+            "toml":"","warnings":[]}"""
+        assertEquals(mapOf("ui.colors.accent" to Color(0xFF112233)), UserSettings.uiColors(json))
+        assertEquals(Color(0x80AABBCC), parseHexColor("#aabbcc80"))
+        assertEquals(null, parseHexColor("#abc"))
     }
 }

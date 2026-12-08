@@ -126,8 +126,8 @@ fun inlineMarkdown(text: String, onWiki: ((String) -> Unit)? = null): AnnotatedS
     appendInline(text, onWiki)
 }
 
-private val linkStyle = TextLinkStyles(SpanStyle(color = Rose, textDecoration = TextDecoration.Underline))
-private val wikiStyle = TextLinkStyles(SpanStyle(color = Blush, fontWeight = FontWeight.Medium))
+private val linkStyle get() = TextLinkStyles(SpanStyle(color = Rose, textDecoration = TextDecoration.Underline))
+private val wikiStyle get() = TextLinkStyles(SpanStyle(color = Blush, fontWeight = FontWeight.Medium))
 
 private fun AnnotatedString.Builder.appendInline(text: String, onWiki: ((String) -> Unit)?) {
     var pos = 0
