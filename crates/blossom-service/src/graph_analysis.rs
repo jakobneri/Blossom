@@ -1342,7 +1342,7 @@ mod tests {
 
         // Owner-Entität "Jakob" hat viele Kanten, muss aber ausgeschlossen werden.
         for id in &cluster_a {
-            svc.link(&a, &id.to_string(), "Jakob", "mentions").unwrap();
+            svc.link(&a, &id.to_string(), "Jakob", "about").unwrap();
         }
         // Echte Konzept-Entität "Blossom" hat 3 Kanten und verbindet Cluster A & B.
         svc.link(&a, &cluster_a[0].to_string(), "Blossom", "mentions")
