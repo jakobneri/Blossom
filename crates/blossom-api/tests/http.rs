@@ -548,7 +548,9 @@ async fn code_graphs_lifecycle_and_body_limits() {
     assert!(doc["paths"]["/code-graphs"]["get"].is_object());
     assert!(doc["paths"]["/code-graphs/{id}"]["get"].is_object());
     assert!(doc["paths"]["/code-graphs/{id}"]["delete"].is_object());
+    assert!(doc["paths"]["/code-graphs/{id}/graph"]["get"].is_object());
     assert!(doc["components"]["schemas"]["CodeGraph"].is_object());
+    assert!(doc["components"]["schemas"]["CodeGraphView"].is_object());
 
     let graph_json = json!({
         "schema_version": 1,
@@ -617,6 +619,32 @@ async fn code_graphs_lifecycle_and_body_limits() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(got["name"], "Blossom");
+
+    // Hauptgraph enthält Code-Node mit Kante zur Projekt-Entität; Detail-Graph liefert Symbole + Limit.
+    let (s, main_g) = a
+        .call(Method::GET, "/api/v1/graph", Some(&a.reader), None)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let code_n = main_g["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["kind"] == "code" && n["id"] == id)
+        .expect("code node in /api/v1/graph");
+    assert_eq!(code_n["label"], "Blossom");
+    assert_eq!(code_n["detail"], "2 Symbole");
+
+    let (s, cg_view) = a
+        .call(
+            Method::GET,
+            &format!("/api/v1/code-graphs/{id}/graph?limit=1"),
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(cg_view["truncated"], true);
+    assert_eq!(cg_view["nodes"].as_array().unwrap().len(), 1);
 
     // Body-Limit: > 2 MiB funktioniert NUR auf POST /api/v1/code-graphs (bis 16 MiB).
     let pad = "a".repeat(3 * 1024 * 1024);

@@ -307,3 +307,77 @@ fn rejects_invalid_schema_and_limits() {
         .unwrap_err();
     assert!(matches!(err, Error::Validation(_)));
 }
+
+#[test]
+fn code_graph_view_clusters_kinds_and_truncates_by_degree() {
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let a = actor(&svc, "jakob@example.com", vec![Scope::Admin]);
+
+    let json = serde_json::json!({
+        "schema_version": 1,
+        "built_at_commit": "deadbeef",
+        "nodes": [
+            {"id": "src/api.rs", "label": "api.rs", "file_type": "code", "source_file": "src/api.rs", "community": 1},
+            {"id": "src/service.rs::Svc", "label": "Svc", "file_type": "struct", "source_file": "src/service.rs", "source_location": "L10-L30", "community": 1},
+            {"id": "src/service.rs::run", "label": "run", "file_type": "code", "source_file": "src/service.rs", "source_location": "L35-L50", "community": 1},
+            {"id": "README.md", "label": "README", "file_type": "doc", "source_file": "README.md", "community": 2},
+            {"id": "orphan", "label": "orphan", "file_type": "custom", "community": 9}
+        ],
+        "links": [
+            {"source": "src/api.rs", "target": "src/service.rs::Svc", "relation": "imports", "confidence": "EXTRACTED"},
+            {"source": "src/service.rs::Svc", "target": "src/service.rs::run", "relation": "defines", "confidence": "EXTRACTED"},
+            {"source": "README.md", "target": "src/service.rs::Svc", "relation": "references", "confidence": "INFERRED"},
+            {"source": "src/api.rs", "target": "src/service.rs::run", "relation": "calls", "confidence": "AMBIGUOUS"}
+        ]
+    });
+
+    let created = svc
+        .import_code_graph(
+            &a,
+            ImportCodeGraph {
+                name: "Blossom",
+                repo_url: None,
+                project: None,
+                built_at_commit: None,
+                json: json.to_string().as_bytes(),
+            },
+        )
+        .unwrap();
+
+    let full = svc.code_graph_view(&a, created.id, None).unwrap();
+    assert!(!full.truncated);
+    assert_eq!(full.nodes.len(), 5);
+    assert_eq!(full.edges.len(), 4);
+
+    let kind_of = |id: &str| {
+        full.nodes
+            .iter()
+            .find(|n| n.id == id)
+            .unwrap()
+            .kind
+            .as_str()
+    };
+    assert_eq!(kind_of("src/api.rs"), "file");
+    assert_eq!(kind_of("src/service.rs::Svc"), "struct");
+    assert_eq!(kind_of("src/service.rs::run"), "function");
+    assert_eq!(kind_of("README.md"), "docs");
+    assert_eq!(kind_of("orphan"), "other");
+
+    // Community-Label-Heuristik: häufigster Ordner (`src`), Root-Datei (`README.md`), Fallback (`Bereich 9`).
+    let cluster_labels: Vec<&str> = full.clusters.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(cluster_labels[0], "src");
+    assert!(cluster_labels.contains(&"README.md"));
+    assert!(cluster_labels.contains(&"Bereich 9"));
+
+    // Limit = 3 behält die 3 Knoten mit höchstem Grad (`Svc`:3, `api.rs`:2, `run`:2) und setzt truncated=true.
+    let limited = svc.code_graph_view(&a, created.id, Some(3)).unwrap();
+    assert!(limited.truncated);
+    assert_eq!(limited.nodes.len(), 3);
+    assert!(
+        limited
+            .nodes
+            .iter()
+            .all(|n| n.id != "orphan" && n.id != "README.md")
+    );
+    assert_eq!(limited.edges.len(), 3);
+}

@@ -27,7 +27,9 @@ pub use audit::AuditEntry;
 pub use blossom_domain as domain;
 pub use blossom_embed as embed;
 pub use blossom_store::{Store, StoreError};
-pub use code_graphs::ImportCodeGraph;
+pub use code_graphs::{
+    CodeGraphView, CodeGraphViewEdge, CodeGraphViewNode, CodeGraphViewQuery, ImportCodeGraph,
+};
 pub use error::{Error, Result};
 pub use folders::{FolderEntry, FolderListing};
 pub use graph::{EntityDetail, NodeRef, Relation, SearchHit, SearchQuery, SearchScope};

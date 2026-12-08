@@ -23,7 +23,7 @@ const TRIGRAM_SIMILARITY: f64 = 0.6;
 #[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct GraphQuery {
-    /// Kommagetrennt: notes, knowledge, entities, tags (Standard: notes,knowledge,entities)
+    /// Kommagetrennt: notes, knowledge, entities, code, tags (Standard: notes,knowledge,entities,code)
     pub layers: Option<String>,
     /// Nur Notizen unter diesem Ordner (und was mit ihnen verbunden ist)
     pub path: Option<String>,
@@ -448,11 +448,13 @@ pub(crate) struct LoadedGraph {
 pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Result<LoadedGraph> {
     let mut layers: HashSet<String> = comma_list(q.layers.as_deref()).into_iter().collect();
     if layers.is_empty() {
-        layers = ["notes", "knowledge", "entities"].map(String::from).into();
+        layers = ["notes", "knowledge", "entities", "code"]
+            .map(String::from)
+            .into();
     }
     if let Some(bad) = layers
         .iter()
-        .find(|l| !["notes", "knowledge", "entities", "tags"].contains(&l.as_str()))
+        .find(|l| !["notes", "knowledge", "entities", "tags", "code"].contains(&l.as_str()))
     {
         return Err(ValidationError::new("layers", format!("unknown layer {bad:?}")).into());
     }
@@ -461,7 +463,8 @@ pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Resu
     let entities_ok = layers.contains("entities")
         && (actor.has(Scope::NotesRead) || actor.has(Scope::KnowledgeRead));
     let tags_ok = layers.contains("tags") && actor.has(Scope::NotesRead);
-    if !(notes_ok || knowledge_ok || entities_ok || tags_ok) {
+    let code_ok = layers.contains("code") && actor.has(Scope::NotesRead);
+    if !(notes_ok || knowledge_ok || entities_ok || tags_ok || code_ok) {
         return Err(Error::Forbidden(Scope::NotesRead));
     }
     let limit = q.limit.unwrap_or(DEFAULT_NODES).clamp(1, MAX_NODES);
@@ -521,6 +524,14 @@ pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Resu
     if knowledge_ok {
         nodes.extend(
             repo.graph_knowledge(actor.owner_id, q.since, MAX_NODES)?
+                .into_iter()
+                .filter(|r| keep(&r.id))
+                .map(node),
+        );
+    }
+    if code_ok {
+        nodes.extend(
+            repo.graph_code_graphs(actor.owner_id, q.since, MAX_NODES)?
                 .into_iter()
                 .filter(|r| keep(&r.id))
                 .map(node),

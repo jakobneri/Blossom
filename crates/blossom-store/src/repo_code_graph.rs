@@ -1,6 +1,6 @@
 //! Speicherung und Abfrage von Code-Graphen (ADR 0010).
 
-use blossom_domain::{CodeEdge, CodeGraph, CodeNode};
+use blossom_domain::{CodeConfidence, CodeEdge, CodeGraph, CodeNode, NodeKind};
 
 use super::*;
 
@@ -172,5 +172,78 @@ impl Repo<'_> {
             params![blob(&graph_id), blob(&owner)],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?)
+    }
+
+    /// Lebende Code-Graphen für den Hauptgraph (`/graph`).
+    pub fn graph_code_graphs(
+        &self,
+        owner: Id,
+        since: Option<Timestamp>,
+        limit: u32,
+    ) -> Result<Vec<GraphNodeRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, node_count, updated_at FROM code_graph
+             WHERE owner_id = ?1 AND deleted_at IS NULL AND (?2 IS NULL OR updated_at >= ?2)
+             ORDER BY updated_at DESC LIMIT ?3",
+        )?;
+        let rows = stmt
+            .query_map(params![blob(&owner), since, limit], |r| {
+                let count: i64 = r.get(2)?;
+                Ok(GraphNodeRow {
+                    kind: NodeKind::Code,
+                    id: id_at(r, 0)?,
+                    label: r.get(1)?,
+                    detail: format!("{count} Symbole"),
+                    updated_at: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Alle Knoten eines Code-Graphen (sortiert nach Key für deterministische Ergebnisse).
+    pub fn load_code_nodes(&self, owner: Id, graph_id: Id) -> Result<Vec<CodeNode>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT key, label, kind, source_file, source_location, community
+             FROM code_node
+             WHERE graph_id = ?1 AND owner_id = ?2
+             ORDER BY key",
+        )?;
+        let rows = stmt
+            .query_map(params![blob(&graph_id), blob(&owner)], |r| {
+                Ok(CodeNode {
+                    key: r.get(0)?,
+                    label: r.get(1)?,
+                    kind: r.get(2)?,
+                    source_file: r.get(3)?,
+                    source_location: r.get(4)?,
+                    community: r.get(5)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Alle Kanten eines Code-Graphen.
+    pub fn load_code_edges(&self, owner: Id, graph_id: Id) -> Result<Vec<CodeEdge>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT src_key, dst_key, relation, confidence
+             FROM code_edge
+             WHERE graph_id = ?1 AND owner_id = ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![blob(&graph_id), blob(&owner)], |r| {
+                let conf_raw: String = r.get(3)?;
+                let confidence =
+                    CodeConfidence::parse(&conf_raw).ok_or_else(|| conv_err(3, conf_raw))?;
+                Ok(CodeEdge {
+                    src_key: r.get(0)?,
+                    dst_key: r.get(1)?,
+                    relation: r.get(2)?,
+                    confidence,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
     }
 }
