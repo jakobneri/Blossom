@@ -1,14 +1,19 @@
 package com.n3ri.blossom.ui
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,18 +23,53 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.n3ri.blossom.BuildConfig
+import com.n3ri.blossom.CaptureActivity
 import com.n3ri.blossom.container
 import com.n3ri.blossom.ui.theme.Muted
+import com.n3ri.blossom.ui.theme.Rose
 import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(nav: Nav) {
-    val c = LocalContext.current.container
+    val ctx = LocalContext.current
+    val c = ctx.container
     val scope = rememberCoroutineScope()
     val tokens by c.auth.tokens.collectAsState()
     val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         BlossomTopBar("Mehr", nav)
+        ListItem(
+            headlineContent = { Text("Statistik") },
+            supportingContent = { Text("Antwortzeiten, Suchen, Wachstum", color = Muted) },
+            leadingContent = { Icon(BlossomIcons.Chart, null, tint = Rose) },
+            colors = colors,
+            modifier = Modifier.clickableRow { nav.push(Screen.Stats) },
+        )
+        ListItem(
+            headlineContent = { Text("Schnellnotiz") },
+            supportingContent = { Text("Auch über das Teilen-Menü und lange auf das App-Symbol drücken", color = Muted) },
+            leadingContent = { Icon(Icons.Default.Add, null, tint = Rose) },
+            colors = colors,
+            modifier = Modifier.clickableRow {
+                ctx.startActivity(Intent(ctx, CaptureActivity::class.java).setAction("com.n3ri.blossom.CAPTURE"))
+            },
+        )
+        val pending by c.outbox.dao.observe().collectAsState(initial = emptyList())
+        ListItem(
+            headlineContent = { Text("Warteschlange") },
+            supportingContent = {
+                Text(
+                    if (pending.isEmpty()) "Alles gesendet" else pending.joinToString("\n") { n ->
+                        n.title + (n.lastError?.let { "  ($it)" } ?: "")
+                    },
+                    color = Muted,
+                )
+            },
+            trailingContent = {
+                if (pending.isNotEmpty()) TextButton(onClick = { c.outbox.schedule() }) { Text("Senden") }
+            },
+            colors = colors,
+        )
         ListItem(
             headlineContent = { Text("Server") },
             supportingContent = { Text(tokens?.server ?: c.settings.server, color = Muted) },

@@ -1,0 +1,127 @@
+package com.n3ri.blossom
+
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.n3ri.blossom.ui.parseTags
+import com.n3ri.blossom.ui.theme.BlossomTheme
+import com.n3ri.blossom.ui.theme.Muted
+import com.n3ri.blossom.ui.theme.Slate
+import kotlinx.coroutines.launch
+
+/**
+ * Schnellnotiz: aus dem Teilen-Menü (Text/Link) oder per App-Shortcut. Landet immer in der
+ * Outbox und geht von dort zum Server, auch wenn gerade kein Netz da ist (Spec §15).
+ */
+class CaptureActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        val shared = sharedContent(intent)
+        setContent { BlossomTheme { CaptureSheet(shared.first, shared.second) } }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun CaptureSheet(initialTitle: String, initialBody: String) {
+        val scope = rememberCoroutineScope()
+        var title by rememberSaveable { mutableStateOf(initialTitle) }
+        var body by rememberSaveable { mutableStateOf(initialBody) }
+        var tags by rememberSaveable { mutableStateOf("") }
+        var saving by remember { mutableStateOf(false) }
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
+
+        Box(
+            Modifier.fillMaxSize().background(Color(0x99000000))
+                .clickable(remember { MutableInteractionSource() }, null) { finish() },
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Slate, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clickable(remember { MutableInteractionSource() }, null) {}
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Schnellnotiz", style = MaterialTheme.typography.titleLarge)
+                Text("Landet in Inbox/ und wird gesendet, sobald Netz da ist.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(title, { title = it }, label = { Text("Titel (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    body,
+                    { body = it },
+                    label = { Text("Notiz") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp).focusRequester(focus),
+                )
+                OutlinedTextField(tags, { tags = it }, label = { Text("Tags") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { finish() }) { Text("Abbrechen") }
+                    Button(
+                        enabled = !saving && (title.isNotBlank() || body.isNotBlank()),
+                        onClick = {
+                            saving = true
+                            scope.launch {
+                                val t = title.trim().ifEmpty { titleFrom(body) }
+                                container.outbox.add(t, body, null, parseTags(tags))
+                                Toast.makeText(this@CaptureActivity, "Gespeichert", Toast.LENGTH_SHORT).show()
+                                finish()
+                            }
+                        },
+                    ) { Text("Speichern") }
+                }
+            }
+        }
+    }
+
+    companion object {
+        fun titleFrom(body: String): String {
+            val first = body.lineSequence().map { it.trim().trimStart('#', ' ') }.firstOrNull { it.isNotEmpty() } ?: return "Notiz"
+            val url = Regex("^https?://([^/\\s]+)").find(first)
+            return (url?.groupValues?.get(1)?.removePrefix("www.") ?: first).take(60)
+        }
+
+        /** Titel und Text aus einem ACTION_SEND-Intent. */
+        fun sharedContent(intent: Intent?): Pair<String, String> {
+            if (intent?.action != Intent.ACTION_SEND) return "" to ""
+            val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
+            val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty().trim()
+            return subject to text
+        }
+    }
+}

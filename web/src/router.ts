@@ -1,5 +1,6 @@
 // Minimaler History-Router: keine Abhängigkeit, Pfade wie /n/<id>, /f/<ordner>.
 import { useEffect, useState } from 'react'
+import { appBridge } from './embed.ts'
 
 export type Route =
   | { page: 'folder'; path: string }
@@ -54,6 +55,11 @@ export function href(r: Route): string {
 }
 
 export function navigate(r: Route | string) {
+  // In der Android-App öffnen Notiz, Wissen und Entität die native Ansicht.
+  if (appBridge && typeof r !== 'string') {
+    if (r.page === 'note' || r.page === 'entity') return appBridge.open(r.page, r.id)
+    if (r.page === 'knowledge' && r.focus) return appBridge.open('knowledge', r.focus)
+  }
   const target = typeof r === 'string' ? r : href(r)
   if (target === location.pathname + location.search) return
   history.pushState(null, '', target)

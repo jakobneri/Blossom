@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         loginBusy.value = true
         lifecycleScope.launch {
             runCatching { container.auth.handleRedirect(uri) }
-                .onSuccess { loginError.value = null }
+                .onSuccess { loginError.value = null; container.outbox.schedule() }
                 .onFailure { loginError.value = it.message ?: "Anmeldung fehlgeschlagen" }
             loginBusy.value = false
         }

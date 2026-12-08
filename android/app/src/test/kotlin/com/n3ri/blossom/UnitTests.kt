@@ -70,6 +70,22 @@ class UnitTests {
     }
 
     @Test
+    fun uuidV7HasVersionVariantAndTime() {
+        val id = com.n3ri.blossom.data.UuidV7.generate(0x0123456789ABL)
+        assertTrue(Regex("^01234567-89ab-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$").matches(id))
+        val a = com.n3ri.blossom.data.UuidV7.generate(1000)
+        val b = com.n3ri.blossom.data.UuidV7.generate(2000)
+        assertTrue(a < b)
+    }
+
+    @Test
+    fun captureTitles() {
+        assertEquals("example.org", CaptureActivity.titleFrom("https://www.example.org/x?y\nmehr"))
+        assertEquals("Einkauf", CaptureActivity.titleFrom("\n# Einkauf\n- Milch"))
+        assertEquals("Notiz", CaptureActivity.titleFrom("  "))
+    }
+
+    @Test
     fun parsesTags() {
         assertEquals(listOf("a", "b-c", "d"), parseTags("#a, b-c  d,a"))
     }

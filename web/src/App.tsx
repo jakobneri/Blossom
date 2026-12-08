@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { ApiError, api, onUnauthorized, setCsrf, type Session } from './api.ts'
 import { linkProps, useRoute, type Route } from './router.ts'
+import { embedded } from './embed.ts'
 import Sidebar from './components/Sidebar.tsx'
 import FolderView from './views/FolderView.tsx'
 import NoteView from './views/NoteView.tsx'
@@ -15,6 +16,27 @@ const GraphView = lazy(() => import('./views/GraphView.tsx'))
 type State = { status: 'loading' } | { status: 'anon' } | { status: 'ok'; session: Session }
 
 export default function App() {
+  if (embedded) return <Embedded />
+  return <WebApp />
+}
+
+/** Android-App: nur Graph oder Statistik, ohne Kopfzeile und Seitenleiste (ADR 0007). */
+function Embedded() {
+  const route = useRoute()
+  return (
+    <div className="embedded">
+      {route.page === 'stats' ? (
+        <StatsView />
+      ) : (
+        <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
+          <GraphView />
+        </Suspense>
+      )}
+    </div>
+  )
+}
+
+function WebApp() {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [error, setError] = useState('')
 
