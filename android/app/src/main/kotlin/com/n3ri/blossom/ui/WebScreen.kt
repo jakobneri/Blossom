@@ -5,11 +5,27 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.unit.dp
+import com.n3ri.blossom.ui.theme.Muted
+import com.n3ri.blossom.ui.theme.Slate
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
@@ -47,6 +63,9 @@ fun WebScreen(title: String, page: String, nav: Nav) {
     var ready by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var knowledgeId by remember { mutableStateOf<String?>(null) }
+    // Was beim Laden schiefging (Netz, HTTP, JS-Fehler); wird unten eingeblendet.
+    val problems = remember { mutableStateListOf<String>() }
+    var loaded by remember { mutableStateOf(false) }
     val server = c.settings.server
     val origin = remember(server) { server.toUri().let { "${it.scheme}://${it.authority}" } }
 
@@ -64,7 +83,33 @@ fun WebScreen(title: String, page: String, nav: Nav) {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                    Log.d("BlossomWeb", "${m.messageLevel()} ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                    if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        problems += "JS: ${m.message()}".take(300)
+                    }
+                    return true
+                }
+            }
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    loaded = true
+                }
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    problems += "Laden: ${error.description} (${request.url.path})"
+                }
+
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                    problems += "HTTP ${response.statusCode}: ${request.url.path}"
+                }
+
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    problems += "Darstellung abgestürzt" + if (detail.didCrash()) "" else " (zu wenig Speicher)"
+                    return true
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val u = request.url
                     if ("${u.scheme}://${u.authority}" == origin) return false
@@ -122,6 +167,22 @@ fun WebScreen(title: String, page: String, nav: Nav) {
                     factory = { webView.also { it.loadUrl("$server/$page") } },
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
+            if (ready && !loaded && problems.isEmpty()) CircularProgressIndicator()
+            if (problems.isNotEmpty()) {
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp)
+                        .background(Slate, RoundedCornerShape(12.dp)).padding(12.dp),
+                ) {
+                    Text("Seite lädt nicht richtig:", color = MaterialTheme.colorScheme.error)
+                    problems.takeLast(4).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Muted) }
+                    Row {
+                        TextButton(onClick = { problems.clear(); loaded = false; webView.reload() }) { Text("Neu laden") }
+                        TextButton(onClick = {
+                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$server/$page"))) }
+                        }) { Text("Im Browser öffnen") }
+                    }
+                }
             }
         }
     }
