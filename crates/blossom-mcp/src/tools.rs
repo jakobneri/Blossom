@@ -427,6 +427,65 @@ Cross-Topic-Brücken zwischen Themen-Clustern.",
     ) -> Result<CallToolResult, ErrorData> {
         self.run(&parts, move |svc, a| svc.graph_insights(a)).await
     }
+
+    #[tool(
+        description = "Importierte Code-Graphen auflisten (ID, Name, Repo-URL, Commit, Knoten-/Kantenzahl).",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_code_graphs(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| svc.list_code_graphs(a))
+            .await
+    }
+
+    #[tool(
+        description = "Code-Symbol kompakt erklären: Art, Datei/Zeilen, Grad und Kanten \
+gruppiert nach Relation und Konfidenz (EXTRACTED/INFERRED/AMBIGUOUS).",
+        annotations(read_only_hint = true)
+    )]
+    async fn code_explain(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::CodeExplain>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            svc.code_explain(a, &p.graph, &p.symbol)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Kürzesten Pfad zwischen zwei Symbolen in einem Code-Graph finden \
+(Dijkstra mit Hub-Penalty und schwächster Konfidenz).",
+        annotations(read_only_hint = true)
+    )]
+    async fn code_path(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::CodePath>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            svc.code_path(a, &p.graph, &p.src, &p.dst, p.max_depth)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Auswirkungsradius eines Symbols im Code-Graph über Schichten mit Hub-Dämpfung.",
+        annotations(read_only_hint = true)
+    )]
+    async fn code_affected(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::CodeAffected>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            svc.code_affected(a, &p.graph, &p.symbol, p.max_depth)
+        })
+        .await
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
