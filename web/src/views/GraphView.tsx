@@ -1,40 +1,31 @@
 // 3D-Graph (Spec §14): 3d-force-graph rendert, das Layout rechnet ein Web Worker.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+// Eine feste Ansicht ohne Filter: Notizen, Wissen und Entitäten, Themen als Wolken.
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ForceGraph3D, { type ConfigOptions, type ForceGraph3DInstance } from '3d-force-graph'
 import { api, type Graph, type GraphNode, type NodeKind } from '../api.ts'
 import { navigate, type Route } from '../router.ts'
 import type { LayoutRequest, LayoutUpdate } from '../graph/layout.worker.ts'
-import { TopicOverlay, MUTED, TOPICS, nodeObject, puffStride, type NodeStyle } from '../graph/nebula.ts'
+import { TopicOverlay, nodeObject, puffStride, type NodeStyle } from '../graph/nebula.ts'
+import { related } from '../graph/highlight.ts'
 
 type N = GraphNode & { x?: number; y?: number; z?: number; fx?: number; fy?: number; fz?: number }
 type L = { source: string | N; target: string | N; relation: string; weight: number }
 
-const COLORS: Record<NodeKind, string> = {
-  note: '#f28db2',
-  knowledge: '#8fc8ff',
-  entity: '#ffd9a8',
-  tag: '#9aa0b5',
-}
 const LINK_COLORS: Record<string, string> = {
   links_to: '#f28db2',
   mentions: '#ffd9a8',
   similar: '#8fc8ff',
   tagged: '#6f7387',
 }
-// Bei „Farbe: Thema“ tragen die Wolken das Thema, die Formen bleiben hell.
+// Die Wolken tragen das Thema, die Formen bleiben hell.
 const NODE_LIGHT = '#fbd3e0'
-const LAYERS: { kind: NodeKind; key: string; label: string }[] = [
-  { kind: 'note', key: 'notes', label: 'Notizen' },
-  { kind: 'knowledge', key: 'knowledge', label: 'Agent-Wissen' },
-  { kind: 'entity', key: 'entities', label: 'Entitäten' },
-  { kind: 'tag', key: 'tags', label: 'Tags' },
-]
-const SINCE: { label: string; days: number }[] = [
-  { label: 'Alle Zeiten', days: 0 },
-  { label: 'Letzte 7 Tage', days: 7 },
-  { label: 'Letzte 30 Tage', days: 30 },
-  { label: 'Letztes Jahr', days: 365 },
-]
+const KIND_LABEL: Record<NodeKind, string> = {
+  note: 'Notiz',
+  knowledge: 'Agent-Wissen',
+  entity: 'Entität',
+  tag: 'Tag',
+}
+const LAYERS = 'notes,knowledge,entities'
 
 // Die Typen von 3d-force-graph kennen keine eigenen Knotentypen im Konstruktor.
 const Graph3D = ForceGraph3D as unknown as new (el: HTMLElement, o?: ConfigOptions) => ForceGraph3DInstance<N, L>
@@ -50,104 +41,58 @@ function routeOf(n: GraphNode): Route | null {
 }
 
 export default function GraphView() {
-  const [layers, setLayers] = useState(['notes', 'knowledge', 'entities'])
-  const [path, setPath] = useState('')
-  const [tags, setTags] = useState('')
-  const [days, setDays] = useState(0)
-  const [query, setQuery] = useState({ path: '', tags: '' })
-  const [result, setResult] = useState<{ key: string; graph?: Graph; error?: string } | null>(null)
+  const [reload, setReload] = useState(0)
+  const [result, setResult] = useState<{ key: number; graph?: Graph; error?: string } | null>(null)
   const [selected, setSelected] = useState<N | null>(null)
   const [settling, setSettling] = useState(false)
-  const [colorBy, setColorBy] = useState<'kind' | 'topic'>('topic')
-  const [focus, setFocus] = useState<number | null>(null)
 
-  const key = JSON.stringify([layers, query, days])
   useEffect(() => {
     api
-      .graph({
-        layers: layers.join(','),
-        path: query.path || undefined,
-        tags: query.tags || undefined,
-        since: days ? Date.now() - days * 86400000 : undefined,
-        limit: 5000,
-      })
-      .then((graph) => setResult({ key, graph }))
-      .catch((e: Error) => setResult({ key, error: e.message }))
-  }, [key, layers, query, days])
-  const current = result?.key === key ? result : null
-  const data = current?.graph ?? null
-  const error = current?.error ?? ''
+      .graph({ layers: LAYERS, limit: 5000 })
+      .then((graph) => setResult({ key: reload, graph }))
+      .catch((e: Error) => setResult({ key: reload, error: e.message }))
+  }, [reload])
+  // Beim Neuladen bleibt der alte Graph stehen, bis der neue da ist.
+  const data = result?.graph ?? null
+  const error = result?.error ?? ''
+  const loading = result?.key !== reload
 
-  const toggle = (key: string) =>
-    setLayers((cur) => (cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]))
-
-  const style = useCallback(
-    (n: N, puffEvery: number): NodeStyle => ({
-      color: colorBy === 'kind' ? COLORS[n.kind] : NODE_LIGHT,
-      dim: focus !== null && n.cluster !== focus,
-      puffEvery,
-      focus,
-    }),
-    [colorBy, focus],
-  )
-
-  const counts = useMemo(() => {
-    const c: Partial<Record<NodeKind, number>> = {}
-    for (const n of data?.nodes ?? []) c[n.kind] = (c[n.kind] ?? 0) + 1
-    return c
-  }, [data])
+  const select = useCallback((n: N | null) => setSelected(n), [])
 
   return (
     <div className="graph-page">
-      <form
-        className="graph-filters"
-        onSubmit={(e) => {
-          e.preventDefault()
-          setQuery({ path: path.trim(), tags: tags.trim() })
-        }}
-      >
-        {LAYERS.map((l) => (
-          <label key={l.key} className="check layer">
-            <input type="checkbox" checked={layers.includes(l.key)} onChange={() => toggle(l.key)} />
-            <span className="dot" style={{ background: COLORS[l.kind] }} />
-            {l.label}
-            {counts[l.kind] ? <small className="muted"> {counts[l.kind]}</small> : null}
-          </label>
-        ))}
-        <input placeholder="Ordner" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Ordner" />
-        <input placeholder="Tags, kommagetrennt" value={tags} onChange={(e) => setTags(e.target.value)} aria-label="Tags" />
-        <select
-          value={colorBy}
-          onChange={(e) => {
-            setColorBy(e.target.value as 'kind' | 'topic')
-            setFocus(null)
-          }}
-          aria-label="Färbung"
-        >
-          <option value="kind">Farbe: Typ</option>
-          <option value="topic">Farbe: Thema</option>
-        </select>
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Zeitraum">
-          {SINCE.map((s) => (
-            <option key={s.days} value={s.days}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-        <button className="button" type="submit">
-          Filtern
-        </button>
-        {settling && <small className="muted">Layout wird berechnet …</small>}
-        {data?.truncated && <small className="warn">Auf 5.000 Knoten begrenzt, bitte filtern.</small>}
-      </form>
       {error && <p className="error pad">{error}</p>}
       {!data && !error && <p className="muted pad">Lädt …</p>}
-      {data && data.nodes.length === 0 && <p className="muted pad">Keine Knoten für diese Auswahl.</p>}
-      {data && data.nodes.length > 0 && <Scene graph={data} style={style} focus={focus} onSelect={setSelected} onSettling={setSettling} />}
-      {data && colorBy === 'topic' && <TopicLegend graph={data} focus={focus} onFocus={setFocus} />}
+      {data && data.nodes.length === 0 && <p className="muted pad">Noch keine Knoten.</p>}
+      {data && data.nodes.length > 0 && <Scene graph={data} onSelect={select} onSettling={setSettling} />}
+      <div className="graph-status">
+        {(settling || loading) && data && <small className="muted">{loading ? 'Lädt …' : 'Layout …'}</small>}
+        {data?.truncated && <small className="warn">Auf 5.000 Knoten begrenzt</small>}
+        <button
+          className={`graph-reload${loading ? ' spinning' : ''}`}
+          onClick={() => {
+            setSelected(null)
+            setReload((r) => r + 1)
+          }}
+          aria-label="Neu laden"
+          title="Neu laden"
+          disabled={loading && !!data}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path
+              d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      </div>
       {selected && (
         <div className="graph-card">
-          <span className={`kind kind-${selected.kind}`}>{LAYERS.find((l) => l.kind === selected.kind)?.label}</span>
+          <span className={`kind kind-${selected.kind}`}>{KIND_LABEL[selected.kind]}</span>
           <strong>{selected.label}</strong>
           {selected.detail && <small className="muted">{selected.detail}</small>}
           {selected.cluster != null && data?.clusters[selected.cluster] && (
@@ -170,66 +115,17 @@ export default function GraphView() {
   )
 }
 
-function TopicLegend({ graph, focus, onFocus }: { graph: Graph; focus: number | null; onFocus: (c: number | null) => void }) {
-  if (graph.clusters.length === 0) {
-    return (
-      <div className="graph-legend">
-        <small className="muted">Noch keine Themen. Sie entstehen aus ähnlichen Notizen und brauchen Embeddings.</small>
-      </div>
-    )
-  }
-  const shown = graph.clusters.slice(0, TOPICS.length)
-  const rest = graph.clusters.slice(TOPICS.length).reduce((s, c) => s + c.size, 0)
-  return (
-    <div className="graph-legend" role="list" aria-label="Themen">
-      {shown.map((c) => (
-        <button
-          key={c.id}
-          role="listitem"
-          className={focus === c.id ? 'active' : ''}
-          aria-pressed={focus === c.id}
-          onClick={() => onFocus(focus === c.id ? null : c.id)}
-        >
-          <span className="dot" style={{ background: TOPICS[c.id] }} />
-          <span className="name">{c.label}</span>
-          <small className="muted">{c.size}</small>
-        </button>
-      ))}
-      {rest > 0 && (
-        <span className="rest">
-          <span className="dot" style={{ background: MUTED }} />
-          Weitere Themen <small className="muted">{rest}</small>
-        </span>
-      )}
-    </div>
-  )
-}
-
 function Scene({
   graph,
-  style,
-  focus,
   onSelect,
   onSettling,
 }: {
   graph: Graph
-  style: (n: N, puffEvery: number) => NodeStyle
-  focus: number | null
   onSelect: (n: N | null) => void
   onSettling: (b: boolean) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
-  const fgRef = useRef<ForceGraph3DInstance<N, L> | null>(null)
   const overlay = useRef(new TopicOverlay())
-  // Farbe und Fokus ohne neues Layout umschalten: nur die Knotenobjekte neu bauen.
-  const styleRef = useRef(style)
-  const focusRef = useRef(focus)
-  const refresh = useRef(() => {})
-  useEffect(() => {
-    styleRef.current = style
-    focusRef.current = focus
-    refresh.current()
-  }, [style, focus])
 
   useEffect(() => {
     const el = host.current!
@@ -243,7 +139,12 @@ function Scene({
     })
     const big = nodes.length > 2000
     const puffEvery = puffStride(nodes)
-    const object = (n: N) => nodeObject(n, styleRef.current(n, puffEvery))
+    // Angetippter Knoten und was mit ihm zusammenhängt; leer = alles normal.
+    let lit: Set<string> | null = null
+    const degree = new Map(nodes.map((n) => [n.id, n.degree]))
+    const style = (n: N): NodeStyle => ({ color: NODE_LIGHT, dim: lit !== null && !lit.has(n.id), puffEvery, focus: null })
+    const object = (n: N) => nodeObject(n, style(n))
+    const endpoint = (x: string | N) => (typeof x === 'string' ? x : x.id)
     const fil = overlay.current
 
     const fg: ForceGraph3DInstance<N, L> = new Graph3D(el, { controlType: 'orbit' })
@@ -256,6 +157,7 @@ function Scene({
       .nodeThreeObject(object)
       .linkColor((l) => LINK_COLORS[l.relation] ?? '#b9bccb')
       .linkOpacity(big ? 0.1 : 0.18)
+      .linkVisibility((l) => lit === null || (lit.has(endpoint(l.source)) && lit.has(endpoint(l.target))))
       // Haarlinien statt Zylinder: ruhiger und deutlich billiger.
       .linkWidth(0)
       .enableNodeDrag(false)
@@ -267,20 +169,25 @@ function Scene({
       .warmupTicks(0)
       .onNodeClick((n) => {
         onSelect(n)
-        const d = 60
-        const r = Math.hypot(n.x ?? 0, n.y ?? 0, n.z ?? 0) || 1
-        const k = 1 + d / r
-        fg.cameraPosition({ x: (n.x ?? 0) * k, y: (n.y ?? 0) * k, z: (n.z ?? 0) * k }, { x: n.x ?? 0, y: n.y ?? 0, z: n.z ?? 0 }, 800)
+        const next = related(n.id, graph.edges, degree)
+        setLit(next)
+        // Kamera auf den Knoten und seine Verwandten, nicht hinein in die Wolke.
+        fg.zoomToFit(800, 80, (m) => next.has(m.id))
       })
-      .onBackgroundClick(() => onSelect(null))
+      .onBackgroundClick(() => {
+        onSelect(null)
+        setLit(null)
+      })
       .graphData({ nodes, links })
 
-    fgRef.current = fg
     fg.scene().add(fil.group)
     const names = graph.clusters.map((c) => c.label)
-    const updateOverlay = () => fil.update(nodes, graph.edges, focusRef.current, names)
-    refresh.current = () => {
+    const updateOverlay = () => fil.update(nodes, graph.edges, null, names)
+    // Hervorheben ohne neues Layout: Knotenobjekte und Kanten-Sichtbarkeit neu setzen.
+    function setLit(next: Set<string> | null) {
+      lit = next
       fg.nodeThreeObject(object)
+      fg.linkVisibility(fg.linkVisibility())
       updateOverlay()
     }
     const worker = new Worker(new URL('../graph/layout.worker.ts', import.meta.url), { type: 'module' })
@@ -313,8 +220,6 @@ function Scene({
     return () => {
       worker.terminate()
       resize.disconnect()
-      fgRef.current = null
-      refresh.current = () => {}
       fg.scene().remove(fil.group)
       fil.group.clear()
       fg._destructor()

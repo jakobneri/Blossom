@@ -792,27 +792,6 @@ td.target {
   flex-direction: column;
 }
 
-.graph-filters {
-  display: flex;
-  gap: 0.6rem;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 0.6rem 1rem;
-  border-bottom: 1px solid var(--line);
-  font-size: 0.9rem;
-}
-
-.graph-filters input:not([type='checkbox']) {
-  width: 11rem;
-}
-
-.layer .dot {
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  display: inline-block;
-}
-
 .graph-canvas {
   flex: 1;
   min-height: 0;
@@ -1123,51 +1102,43 @@ td.mono {
   margin-bottom: 0.5rem;
 }
 
-/* Themen-Legende im Graph */
-.graph-legend {
+/* Graph: Status und Neu-laden-Knopf oben rechts */
+.graph-status {
   position: absolute;
-  left: 1rem;
-  bottom: 1rem;
-  max-width: 18rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  padding: 0.6rem 0.7rem;
-  background: #161925ee;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  font-size: 0.85rem;
-}
-
-.graph-legend button,
-.graph-legend .rest {
-  all: unset;
+  top: 0.75rem;
+  right: 0.75rem;
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.15rem 0.35rem;
-  border-radius: 6px;
+  gap: 0.5rem;
+  z-index: 2;
 }
 
-.graph-legend button {
-  cursor: pointer;
-}
-
-.graph-legend button:hover,
-.graph-legend button.active {
-  background: var(--bg-3);
-}
-
-.graph-legend .name {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.graph-legend .dot {
-  width: 10px;
-  height: 10px;
+.graph-reload {
+  all: unset;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
-  flex: none;
+  color: var(--muted, #b9bccb);
+  background: #161925aa;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.graph-reload:hover,
+.graph-reload:focus-visible {
+  opacity: 1;
+  color: #fbd3e0;
+}
+
+.graph-reload.spinning svg {
+  animation: graph-spin 0.9s linear infinite;
+}
+
+@keyframes graph-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

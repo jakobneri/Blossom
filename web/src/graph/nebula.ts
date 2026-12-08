@@ -42,7 +42,7 @@ function material(color: string, dim: boolean) {
       emissive: color,
       emissiveIntensity: 0.35,
       transparent: true,
-      opacity: dim ? 0.25 : 0.8,
+      opacity: dim ? 0.12 : 0.85,
     })
     materials.set(key, m)
   }
@@ -142,31 +142,31 @@ function labelTexture(text: string, color: string) {
   const key = `${color}|${text}`
   let t = labelTextures.get(key)
   if (!t) {
+    // Weiße Schrift auf dunkler Pille mit Rand in der Themenfarbe: auf jeder Wolke lesbar.
     const c = document.createElement('canvas')
     const g = c.getContext('2d')!
-    const font = '600 64px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+    const font = '600 60px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+    const h = 104
     g.font = font
-    const w = Math.ceil(g.measureText(text).width) + 48
+    const w = Math.ceil(g.measureText(text).width) + 72
     c.width = w
-    c.height = 96
+    c.height = h
+    const r = 40
+    g.beginPath()
+    g.roundRect(6, 6, w - 12, h - 12, r)
+    g.fillStyle = 'rgba(13,15,21,0.78)'
+    g.fill()
+    g.lineWidth = 4
+    g.strokeStyle = color
+    g.stroke()
     g.font = font
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    g.shadowColor = 'rgba(13,15,21,0.9)'
-    g.shadowBlur = 16
     g.fillStyle = '#ffffff'
-    g.fillText(text, w / 2, 50)
-    g.shadowBlur = 0
-    g.globalCompositeOperation = 'source-atop'
-    // Leichter Schimmer in der Themenfarbe.
-    const grad = g.createLinearGradient(0, 0, 0, 96)
-    grad.addColorStop(0, '#ffffff')
-    grad.addColorStop(1, color)
-    g.fillStyle = grad
-    g.fillRect(0, 0, w, 96)
+    g.fillText(text, w / 2, h / 2 + 3)
     const map = new THREE.CanvasTexture(c)
     map.colorSpace = THREE.SRGBColorSpace
-    t = { map, aspect: w / 96 }
+    t = { map, aspect: w / h }
     labelTextures.set(key, t)
   }
   return t
@@ -217,12 +217,14 @@ export class TopicOverlay {
         new THREE.SpriteMaterial({
           map,
           transparent: true,
-          opacity: focus !== null && focus !== c ? 0.25 : 0.95,
+          opacity: focus !== null && focus !== c ? 0.3 : 1,
           depthTest: false,
           depthWrite: false,
+          // Feste Bildschirmgröße: beim Zoomen weder winzig noch riesig.
+          sizeAttenuation: false,
         }),
       )
-      const h = Math.max(10, spread * 0.7)
+      const h = 0.022
       sprite.scale.set(h * aspect, h, 1)
       sprite.position.copy(center)
       sprite.raycast = noRaycast
