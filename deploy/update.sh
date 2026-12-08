@@ -6,7 +6,7 @@
 #   deploy/update.sh --status     Version, Dienststatus, Health
 #
 # Annahmen wie in deploy/README.md; abweichende Pfade über Umgebungsvariablen.
-set -euo pipefail
+set -Eeuo pipefail
 
 REPO="${BLOSSOM_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 CONFIG="${BLOSSOM_CONFIG:-/etc/blossom/config.toml}"
@@ -34,6 +34,10 @@ trap 'rm -f "$BLOSSOM_UPDATE_COPY"' EXIT
 
 log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+# Unerwartete Fehler mit Zeile und Befehl melden (sonst endet ein Lauf im CI stumm).
+trap 'printf "ERROR: line %s: %s (exit %s)\n" "$LINENO" "$BASH_COMMAND" "$?" >&2' ERR
+# Ohne Terminal (Auto-Deploy) nie auf ein Passwort warten, sondern sofort mit Meldung scheitern.
+if [[ -t 0 ]]; then sudo() { command sudo "$@"; }; else sudo() { command sudo -n "$@"; }; fi
 
 # Nie zwei Deploys gleichzeitig (manuell und Auto-Deploy teilen sich den Klon).
 locked=""
@@ -114,7 +118,8 @@ deploy() {
     ts="$(date +%Y%m%d-%H%M%S)"
     snap="$BACKUPS/pre-$ts.db"
     sudo install -d -o blossom -g blossom -m 0750 "$BACKUPS"
-    if [[ -x "$BIN" && -f "$DB" ]]; then
+    # Datenverzeichnis gehört blossom (0750): Existenz per sudo prüfen, sonst fehlt der Snapshot.
+    if [[ -x "$BIN" ]] && sudo ls "$DB" >/dev/null 2>&1; then
         # Mit dem ALTEN Binary: Schema bleibt unverändert, Migrationen laufen erst nach dem Tausch.
         log "Snapshot $snap"
         sudo -u blossom "$BIN" --config "$CONFIG" snapshot "$snap"
