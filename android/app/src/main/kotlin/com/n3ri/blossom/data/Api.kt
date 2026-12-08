@@ -58,6 +58,9 @@ class BlossomApi(
     suspend fun codeSymbols(q: String, limit: Int = 20): List<CodeSymbolHit> =
         get("/code-graphs/symbols", "q" to q, "limit" to limit.toString())
 
+    /** Rohes JSON von `/settings` (ADR 0012). */
+    suspend fun settingsJson(): String = call(HttpMethod.Get, "/settings", null, emptyList()).bodyAsText()
+
     suspend fun statsJson(days: Int): String = call(HttpMethod.Get, "/stats", null, listOf("days" to days.toString())).bodyAsText()
 
     private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, String>): T =
