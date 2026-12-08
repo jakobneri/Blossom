@@ -8,6 +8,12 @@ import type { NodeKind } from '../api.ts'
 export const TOPICS = ['#f28db2', '#9d8cf2', '#5ec8d8', '#f2b880', '#7fd6a4', '#e86f8f', '#8fb8f2', '#d9a0e8']
 export const MUTED = '#4a4f63'
 
+export const glowLinkMaterial = new THREE.MeshBasicMaterial({
+  color: '#ffffff',
+  transparent: true,
+  opacity: 0.92,
+})
+
 // Höchstzahl an Wolken-Sprites: begrenzt Überzeichnung (Fill-Rate) auf schwachen GPUs.
 const MAX_PUFFS = 1500
 const PUFF_SIZE = 80
@@ -33,16 +39,16 @@ const geometries: Record<NodeKind, THREE.BufferGeometry> = {
 }
 
 const materials = new Map<string, THREE.MeshLambertMaterial>()
-function material(color: string, dim: boolean) {
-  const key = `${color}|${dim}`
+function material(color: string, dim: boolean, bright: boolean) {
+  const key = `${color}|${dim}|${bright}`
   let m = materials.get(key)
   if (!m) {
     m = new THREE.MeshLambertMaterial({
       color,
       emissive: color,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: bright ? 0.8 : dim ? 0.15 : 0.35,
       transparent: true,
-      opacity: dim ? 0.25 : 0.8,
+      opacity: bright ? 1 : dim ? 0.12 : 0.8,
     })
     materials.set(key, m)
   }
@@ -100,9 +106,10 @@ export function topicColor(cluster: number | null | undefined) {
 export interface NodeStyle {
   color: string
   dim: boolean
+  bright: boolean
+  scale?: number
   /** Jeder wievielte Knoten eines Themas eine Wolke trägt (1 = jeder). */
   puffEvery: number
-  focus: number | null
 }
 
 export function nodeSize(degree: number) {
@@ -112,24 +119,39 @@ export function nodeSize(degree: number) {
 /** Form je Typ, dazu ein Wolken-Sprite in der Themenfarbe als Kind (bewegt sich mit). */
 export function nodeObject(n: Node, s: NodeStyle) {
   const group = new THREE.Group()
-  const mesh = new THREE.Mesh(geometries[n.kind], material(s.color, s.dim))
-  mesh.scale.setScalar(nodeSize(n.degree))
+  const mesh = new THREE.Mesh(geometries[n.kind], material(s.color, s.dim, s.bright))
+  mesh.scale.setScalar(nodeSize(n.degree) * (s.scale ?? 1))
+  mesh.userData.nodeMesh = true
   group.add(mesh)
 
   const h = hash(n.id)
   if (n.cluster != null && TOPICS[n.cluster] && Math.floor(h * 1000) % s.puffEvery === 0) {
-    const off = s.focus !== null && s.focus !== n.cluster
-    const sprite = new THREE.Sprite(
-      puffMaterial(TOPICS[n.cluster], off ? 0.025 : Math.round((PUFF_OPACITY * (0.7 + 0.6 * h)) * 100) / 100),
-    )
+    const baseOpacity = Math.round((PUFF_OPACITY * (0.7 + 0.6 * h)) * 100) / 100
+    const sprite = new THREE.Sprite(puffMaterial(TOPICS[n.cluster], s.dim ? 0.03 : baseOpacity))
     // Startgröße; TopicOverlay.update passt sie an die Ausdehnung des Themas an.
     sprite.userData.puff = (0.75 + 0.6 * h) * Math.sqrt(s.puffEvery)
+    sprite.userData.puffOpacity = baseOpacity
     sprite.scale.setScalar(PUFF_SIZE * sprite.userData.puff)
     sprite.raycast = noRaycast // Wolken dürfen keine Taps abfangen
     sprite.renderOrder = -1
     group.add(sprite)
   }
   return group
+}
+
+/** Passt bestehende Knoten-Meshes und Wolken ohne Neuaufbau der Objekte an. */
+export function applyNodeStyle(n: Node, s: NodeStyle) {
+  for (const child of n.__threeObj?.children ?? []) {
+    if (child.userData.nodeMesh) {
+      const mesh = child as THREE.Mesh
+      mesh.material = material(s.color, s.dim, s.bright)
+      mesh.scale.setScalar(nodeSize(n.degree) * (s.scale ?? 1))
+    } else if (child.userData.puff && n.cluster != null && TOPICS[n.cluster]) {
+      const sprite = child as THREE.Sprite
+      const baseOpacity = (sprite.userData.puffOpacity as number | undefined) ?? PUFF_OPACITY
+      sprite.material = puffMaterial(TOPICS[n.cluster], s.dim ? 0.03 : baseOpacity)
+    }
+  }
 }
 
 export function puffStride(nodes: Node[]) {
@@ -144,26 +166,44 @@ function labelTexture(text: string, color: string) {
   if (!t) {
     const c = document.createElement('canvas')
     const g = c.getContext('2d')!
-    const font = '600 64px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+    const font = '600 48px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
     g.font = font
-    const w = Math.ceil(g.measureText(text).width) + 48
+    const tw = Math.ceil(g.measureText(text).width)
+    const padX = 28
+    const dotR = 10
+    const gap = 16
+    const pillH = 74
+    const pillY = (96 - pillH) / 2
+    const w = tw + padX * 2 + dotR * 2 + gap
     c.width = w
     c.height = 96
+
+    // Dunkles Pill-Badge mit Themen-Akzent für klaren Kontrast auf jeder Wolke.
+    const bx = 4
+    const bw = w - 8
+    const r = pillH / 2
+    g.beginPath()
+    g.roundRect(bx, pillY, bw, pillH, r)
+    g.fillStyle = 'rgba(13, 15, 21, 0.88)'
+    g.fill()
+    g.save()
+    g.globalAlpha = 0.8
+    g.lineWidth = 2.5
+    g.strokeStyle = color
+    g.stroke()
+    g.restore()
+
+    g.beginPath()
+    g.arc(bx + padX + dotR, 48, dotR, 0, Math.PI * 2)
+    g.fillStyle = color
+    g.fill()
+
     g.font = font
-    g.textAlign = 'center'
+    g.textAlign = 'left'
     g.textBaseline = 'middle'
-    g.shadowColor = 'rgba(13,15,21,0.9)'
-    g.shadowBlur = 16
-    g.fillStyle = '#ffffff'
-    g.fillText(text, w / 2, 50)
-    g.shadowBlur = 0
-    g.globalCompositeOperation = 'source-atop'
-    // Leichter Schimmer in der Themenfarbe.
-    const grad = g.createLinearGradient(0, 0, 0, 96)
-    grad.addColorStop(0, '#ffffff')
-    grad.addColorStop(1, color)
-    g.fillStyle = grad
-    g.fillRect(0, 0, w, 96)
+    g.fillStyle = '#f5f7fc'
+    g.fillText(text, bx + padX + dotR * 2 + gap, 49)
+
     const map = new THREE.CanvasTexture(c)
     map.colorSpace = THREE.SRGBColorSpace
     t = { map, aspect: w / 96 }
@@ -180,19 +220,20 @@ function labelTexture(text: string, color: string) {
 export class TopicOverlay {
   readonly group = new THREE.Group()
 
-  update(nodes: Node[], edges: { src: string; dst: string }[], focus: number | null, names: string[]) {
+  update(nodes: Node[], edges: { src: string; dst: string }[], highlighted: Set<string> | null, names: string[]) {
     for (const c of this.group.children) if (c.userData.label) (c as THREE.Sprite).material.dispose()
     this.group.clear()
-    const sum = new Map<number, { x: number; y: number; z: number; n: number }>()
+    const sum = new Map<number, { x: number; y: number; z: number; n: number; active: boolean }>()
     const byId = new Map<string, Node>()
     for (const n of nodes) {
       byId.set(n.id, n)
       if (n.cluster == null || !TOPICS[n.cluster]) continue
-      const s = sum.get(n.cluster) ?? { x: 0, y: 0, z: 0, n: 0 }
+      const s = sum.get(n.cluster) ?? { x: 0, y: 0, z: 0, n: 0, active: false }
       s.x += n.x ?? 0
       s.y += n.y ?? 0
       s.z += n.z ?? 0
       s.n++
+      if (highlighted?.has(n.id)) s.active = true
       sum.set(n.cluster, s)
     }
     for (const [c, s] of sum) {
@@ -217,12 +258,12 @@ export class TopicOverlay {
         new THREE.SpriteMaterial({
           map,
           transparent: true,
-          opacity: focus !== null && focus !== c ? 0.25 : 0.95,
+          opacity: highlighted && !s.active ? 0.35 : 0.96,
           depthTest: false,
           depthWrite: false,
         }),
       )
-      const h = Math.max(10, spread * 0.7)
+      const h = Math.max(11, spread * 0.72)
       sprite.scale.set(h * aspect, h, 1)
       sprite.position.copy(center)
       sprite.raycast = noRaycast
@@ -247,7 +288,7 @@ export class TopicOverlay {
       const len = from.distanceTo(to)
       const steps = Math.min(40, Math.max(4, Math.round(len / 12)))
       const strength = Math.min(1, 0.35 + Math.log2(1 + count) * 0.2)
-      const off = focus !== null && focus !== a && focus !== b
+      const off = highlighted !== null && !pa.active && !pb.active
       for (let i = 1; i < steps; i++) {
         const t = i / steps
         const sprite = new THREE.Sprite(puffMaterial(t < 0.5 ? TOPICS[a] : TOPICS[b], off ? 0.02 : Math.round(0.12 * strength * 100) / 100))
