@@ -274,8 +274,26 @@ fn louvain(adj: &[Vec<(usize, f64)>]) -> Vec<usize> {
 /// und das größte Thema nach sich benennen (ADR 0014).
 fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge], root: Option<Id>) -> Vec<GraphCluster> {
     let mut index: HashMap<Id, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+    // Einträge, die den Root-Knoten erwähnen (Persönliches), bilden eine eigene Wolke
+    // um ihn und nehmen nicht am Clustering der Themen teil.
+    let mut own: Vec<usize> = Vec::new();
     if let Some(r) = root {
         index.remove(&r);
+        let mut seen = HashSet::new();
+        for e in edges
+            .iter()
+            .filter(|e| e.relation == REL_MENTIONS && e.dst == r)
+        {
+            if let Some(&i) = index.get(&e.src)
+                && nodes[i].kind != NodeKind::Entity
+                && seen.insert(i)
+            {
+                own.push(i);
+            }
+        }
+        for i in &own {
+            index.remove(&nodes[*i].id);
+        }
     }
     let similar: Vec<(usize, usize, f64)> = edges
         .iter()
@@ -389,6 +407,28 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge], root: Option<Id>) -> Ve
             }
         })
         .collect();
+    // Root-Wolke: der Root-Knoten mit seinen persönlichen Einträgen, in der Mitte.
+    if let Some(r) = root
+        && !own.is_empty()
+    {
+        let id = clusters.len() as u32;
+        let mut size = own.len() as u32;
+        for &i in &own {
+            nodes[i].cluster = Some(id);
+        }
+        let mut label = String::new();
+        if let Some(n) = nodes.iter_mut().find(|n| n.id == r) {
+            n.cluster = Some(id);
+            label = n.label.clone();
+            size += 1;
+        }
+        clusters.push(GraphCluster {
+            id,
+            size,
+            label,
+            center: true,
+        });
+    }
     // Übrige Knoten: häufigstes Thema der direkten Nachbarn (eine Runde, keine Ketten).
     let before: Vec<Option<u32>> = nodes.iter().map(|n| n.cluster).collect();
     let mut votes: Vec<HashMap<u32, u32>> = vec![HashMap::new(); nodes.len()];
@@ -933,25 +973,24 @@ mod tests {
         assert_eq!(clusters[own as usize].label, "Star Citizen");
     }
 
-    /// Ein Hub („Jakob“ an jedem Eintrag) bleibt als Root-Knoten außerhalb der Themen
-    /// und benennt keines nach sich (ADR 0014).
+    /// Der Root-Knoten bleibt außerhalb der Themen; Einträge, die ihn erwähnen, bilden
+    /// eine eigene Wolke in der Mitte (ADR 0014).
     #[test]
-    fn root_stays_out_of_topics() {
-        let mut nodes: Vec<GraphNode> = (0..6)
+    fn root_gets_its_own_cloud() {
+        let mut nodes: Vec<GraphNode> = (0..8)
             .map(|i| gnode(NodeKind::Note, &format!("N{i}")))
             .collect();
         let me = gnode(NodeKind::Entity, "Jakob");
-        let mut edges: Vec<GraphEdge> = nodes
-            .iter()
-            .map(|n| edge(n, &me, REL_MENTIONS, 1.0))
-            .collect();
-        for i in 0..3 {
-            for j in (i + 1)..3 {
-                edges.push(edge(&nodes[i], &nodes[j], REL_SIMILAR, 0.9));
-                edges.push(edge(&nodes[i + 3], &nodes[j + 3], REL_SIMILAR, 0.9));
+        let mut edges: Vec<GraphEdge> = Vec::new();
+        for g in [0, 4] {
+            for i in g..g + 4 {
+                for j in (i + 1)..g + 4 {
+                    edges.push(edge(&nodes[i], &nodes[j], REL_SIMILAR, 0.9));
+                }
             }
+            edges.push(edge(&nodes[g], &me, REL_MENTIONS, 1.0));
         }
-        edges.push(edge(&nodes[0], &nodes[3], REL_SIMILAR, 0.5));
+        edges.push(edge(&nodes[1], &nodes[5], REL_SIMILAR, 0.5));
         let root = me.id;
         nodes.push(me);
 
@@ -961,14 +1000,15 @@ mod tests {
         assert_eq!(find_root(&nodes, &["blossom".into()]), None);
 
         let clusters = cluster(&mut nodes, &edges, Some(root));
-        assert_eq!(clusters.len(), 2, "{clusters:?}");
-        assert!(clusters.iter().all(|c| c.label != "Jakob"));
-        assert_eq!(nodes[6].cluster, None);
-        // Ohne Root steckt der Hub in einem Thema, und die Themen heißen nach ihm.
-        let mut again = nodes.clone();
-        let before = cluster(&mut again, &edges, None);
-        assert!(again[6].cluster.is_some());
-        assert!(before.iter().all(|c| c.label == "Jakob"), "{before:?}");
+        assert_eq!(clusters.len(), 3, "{clusters:?}");
+        let rc = clusters.iter().find(|c| c.center).expect("root cloud");
+        assert_eq!(rc.label, "Jakob");
+        assert_eq!(rc.size, 3);
+        assert_eq!(nodes[8].cluster, Some(rc.id));
+        assert_eq!(nodes[0].cluster, Some(rc.id));
+        assert_eq!(nodes[4].cluster, Some(rc.id));
+        assert!(clusters.iter().filter(|c| !c.center).all(|c| c.size == 3));
+        assert_ne!(nodes[1].cluster, Some(rc.id));
     }
 
     #[test]
