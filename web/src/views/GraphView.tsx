@@ -4,37 +4,28 @@ import ForceGraph3D, { type ConfigOptions, type ForceGraph3DInstance } from '3d-
 import { api, type Graph, type GraphNode, type NodeKind } from '../api.ts'
 import { navigate, type Route } from '../router.ts'
 import type { LayoutRequest, LayoutUpdate } from '../graph/layout.worker.ts'
-import { TopicOverlay, MUTED, TOPICS, nodeObject, puffStride, type NodeStyle } from '../graph/nebula.ts'
+import { TopicOverlay, applyNodeStyle, glowLinkMaterial, nodeObject, puffStride, type NodeStyle } from '../graph/nebula.ts'
 
-type N = GraphNode & { x?: number; y?: number; z?: number; fx?: number; fy?: number; fz?: number }
+type N = GraphNode & { x?: number; y?: number; z?: number; fx?: number; fy?: number; fz?: number; __threeObj?: THREE.Object3D }
 type L = { source: string | N; target: string | N; relation: string; weight: number }
+import type * as THREE from 'three'
 
-const COLORS: Record<NodeKind, string> = {
-  note: '#f28db2',
-  knowledge: '#8fc8ff',
-  entity: '#ffd9a8',
-  tag: '#9aa0b5',
-}
 const LINK_COLORS: Record<string, string> = {
   links_to: '#f28db2',
   mentions: '#ffd9a8',
   similar: '#8fc8ff',
   tagged: '#6f7387',
 }
-// Bei „Farbe: Thema“ tragen die Wolken das Thema, die Formen bleiben hell.
+const KIND_LABELS: Record<NodeKind, string> = {
+  note: 'Notiz',
+  knowledge: 'Agent-Wissen',
+  entity: 'Entität',
+  tag: 'Tag',
+}
+// Die Themenwolken tragen die Farbe, die Formen bleiben hell.
 const NODE_LIGHT = '#fbd3e0'
-const LAYERS: { kind: NodeKind; key: string; label: string }[] = [
-  { kind: 'note', key: 'notes', label: 'Notizen' },
-  { kind: 'knowledge', key: 'knowledge', label: 'Agent-Wissen' },
-  { kind: 'entity', key: 'entities', label: 'Entitäten' },
-  { kind: 'tag', key: 'tags', label: 'Tags' },
-]
-const SINCE: { label: string; days: number }[] = [
-  { label: 'Alle Zeiten', days: 0 },
-  { label: 'Letzte 7 Tage', days: 7 },
-  { label: 'Letzte 30 Tage', days: 30 },
-  { label: 'Letztes Jahr', days: 365 },
-]
+const NODE_SELECTED = '#ffffff'
+const FIXED_LAYERS = 'notes,knowledge,entities'
 
 // Die Typen von 3d-force-graph kennen keine eigenen Knotentypen im Konstruktor.
 const Graph3D = ForceGraph3D as unknown as new (el: HTMLElement, o?: ConfigOptions) => ForceGraph3DInstance<N, L>
@@ -49,111 +40,220 @@ function routeOf(n: GraphNode): Route | null {
   return null
 }
 
+const edgeKey = (a: string, b: string, relation: string) => (a < b ? `${a}|${b}|${relation}` : `${b}|${a}|${relation}`)
+
+interface Highlight {
+  selectedId: string
+  nodes: Set<string>
+  edges: Set<string>
+}
+
+/**
+ * Findet alle mit `startId` tatsächlich zusammenhängenden Knoten (max. 2 Hops):
+ * - Hop 1: alle expliziten Nachbarn (`links_to`, `mentions`, …) sowie die bis zu
+ *   2 stärksten `similar`-Nachbarn im selben Thema über dem Median.
+ * - Hop 2 („über eine Node hinweg“): weiter über explizite `links_to`-Notizen
+ *   und spezifische Entitäten (<= 6 Kanten), nicht jedoch über Mega-Hub-Entitäten
+ *   oder schwache `similar`-Ketten.
+ */
+function computeHighlight(graph: Graph, startId: string): Highlight {
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]))
+  const explicitDeg = new Map<string, number>()
+  const explicitAdj = new Map<string, { to: string; relation: string }[]>()
+  const simAdj = new Map<string, { to: string; weight: number }[]>()
+
+  let lo = Infinity
+  let hi = -Infinity
+  for (const e of graph.edges) {
+    if (e.relation === 'similar') {
+      if (e.weight < lo) lo = e.weight
+      if (e.weight > hi) hi = e.weight
+      const a = nodeById.get(e.src)?.cluster
+      const b = nodeById.get(e.dst)?.cluster
+      if (a != null && b != null && a !== b) continue
+      const sa = simAdj.get(e.src) ?? []
+      sa.push({ to: e.dst, weight: e.weight })
+      simAdj.set(e.src, sa)
+      const sb = simAdj.get(e.dst) ?? []
+      sb.push({ to: e.src, weight: e.weight })
+      simAdj.set(e.dst, sb)
+    } else {
+      explicitDeg.set(e.src, (explicitDeg.get(e.src) ?? 0) + 1)
+      explicitDeg.set(e.dst, (explicitDeg.get(e.dst) ?? 0) + 1)
+      const ea = explicitAdj.get(e.src) ?? []
+      ea.push({ to: e.dst, relation: e.relation })
+      explicitAdj.set(e.src, ea)
+      const eb = explicitAdj.get(e.dst) ?? []
+      eb.push({ to: e.src, relation: e.relation })
+      explicitAdj.set(e.dst, eb)
+    }
+  }
+
+  const span = hi - lo
+  const thresh = span < 1e-9 ? 0.85 : lo + 0.55 * span
+  const topSim = new Set<string>()
+  for (const [u, list] of simAdj) {
+    list.sort((a, b) => b.weight - a.weight)
+    for (const item of list.slice(0, 2)) {
+      if (item.weight >= thresh) topSim.add(edgeKey(u, item.to, 'similar'))
+    }
+  }
+
+  const nodes = new Set<string>([startId])
+  const edges = new Set<string>()
+  const hop1: { id: string; relation: string }[] = []
+
+  for (const next of explicitAdj.get(startId) ?? []) {
+    nodes.add(next.to)
+    edges.add(edgeKey(startId, next.to, next.relation))
+    hop1.push({ id: next.to, relation: next.relation })
+  }
+  for (const next of simAdj.get(startId) ?? []) {
+    const key = edgeKey(startId, next.to, 'similar')
+    if (!topSim.has(key)) continue
+    nodes.add(next.to)
+    edges.add(key)
+    hop1.push({ id: next.to, relation: 'similar' })
+  }
+
+  const MAX_HUB_DEG = 6
+  for (const { id: v, relation: r1 } of hop1) {
+    const vKind = nodeById.get(v)?.kind
+    if (r1 === 'similar') {
+      for (const w of explicitAdj.get(v) ?? []) {
+        if (w.relation === 'links_to') {
+          nodes.add(w.to)
+          edges.add(edgeKey(v, w.to, w.relation))
+        }
+      }
+    } else if (vKind === 'entity') {
+      if ((explicitDeg.get(v) ?? 0) <= MAX_HUB_DEG) {
+        for (const w of explicitAdj.get(v) ?? []) {
+          nodes.add(w.to)
+          edges.add(edgeKey(v, w.to, w.relation))
+        }
+      }
+    } else if (r1 === 'links_to') {
+      for (const w of explicitAdj.get(v) ?? []) {
+        const wKind = nodeById.get(w.to)?.kind
+        if (w.relation === 'links_to' || (wKind === 'entity' && (explicitDeg.get(w.to) ?? 0) <= MAX_HUB_DEG)) {
+          nodes.add(w.to)
+          edges.add(edgeKey(v, w.to, w.relation))
+        }
+      }
+    }
+  }
+
+  return { selectedId: startId, nodes, edges }
+}
+
 export default function GraphView() {
-  const [layers, setLayers] = useState(['notes', 'knowledge', 'entities'])
-  const [path, setPath] = useState('')
-  const [tags, setTags] = useState('')
-  const [days, setDays] = useState(0)
-  const [query, setQuery] = useState({ path: '', tags: '' })
-  const [result, setResult] = useState<{ key: string; graph?: Graph; error?: string } | null>(null)
+  const [reloadSeq, setReloadSeq] = useState(0)
+  const [result, setResult] = useState<{ seq: number; graph?: Graph; error?: string } | null>(null)
   const [selected, setSelected] = useState<N | null>(null)
   const [settling, setSettling] = useState(false)
-  const [colorBy, setColorBy] = useState<'kind' | 'topic'>('topic')
-  const [focus, setFocus] = useState<number | null>(null)
+  const centerRef = useRef(() => {})
 
-  const key = JSON.stringify([layers, query, days])
   useEffect(() => {
+    let cancelled = false
     api
-      .graph({
-        layers: layers.join(','),
-        path: query.path || undefined,
-        tags: query.tags || undefined,
-        since: days ? Date.now() - days * 86400000 : undefined,
-        limit: 5000,
+      .graph({ layers: FIXED_LAYERS, limit: 5000 })
+      .then((graph) => {
+        if (!cancelled) setResult({ seq: reloadSeq, graph })
       })
-      .then((graph) => setResult({ key, graph }))
-      .catch((e: Error) => setResult({ key, error: e.message }))
-  }, [key, layers, query, days])
-  const current = result?.key === key ? result : null
+      .catch((e: Error) => {
+        if (!cancelled) setResult({ seq: reloadSeq, error: e.message })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [reloadSeq])
+
+  const current = result?.seq === reloadSeq ? result : null
+  const loading = current === null
   const data = current?.graph ?? null
   const error = current?.error ?? ''
 
-  const toggle = (key: string) =>
-    setLayers((cur) => (cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]))
+  const reload = useCallback(() => {
+    setSelected(null)
+    setReloadSeq((s) => s + 1)
+  }, [])
 
-  const style = useCallback(
-    (n: N, puffEvery: number): NodeStyle => ({
-      color: colorBy === 'kind' ? COLORS[n.kind] : NODE_LIGHT,
-      dim: focus !== null && n.cluster !== focus,
-      puffEvery,
-      focus,
-    }),
-    [colorBy, focus],
+  const centerView = useCallback(() => {
+    setSelected(null)
+    centerRef.current()
+  }, [])
+
+  const highlight = useMemo(
+    () => (data && selected ? computeHighlight(data, selected.id) : null),
+    [data, selected],
   )
 
-  const counts = useMemo(() => {
-    const c: Partial<Record<NodeKind, number>> = {}
-    for (const n of data?.nodes ?? []) c[n.kind] = (c[n.kind] ?? 0) + 1
-    return c
-  }, [data])
+  const style = useCallback(
+    (n: N, puffEvery: number): NodeStyle => {
+      if (!highlight) return { color: NODE_LIGHT, dim: false, bright: false, scale: 1, puffEvery }
+      if (n.id === highlight.selectedId) {
+        return { color: NODE_SELECTED, dim: false, bright: true, scale: 1.3, puffEvery }
+      }
+      if (highlight.nodes.has(n.id)) {
+        return { color: NODE_LIGHT, dim: false, bright: true, scale: 1.08, puffEvery }
+      }
+      return { color: NODE_LIGHT, dim: true, bright: false, scale: 0.9, puffEvery }
+    },
+    [highlight],
+  )
 
   return (
     <div className="graph-page">
-      <form
-        className="graph-filters"
-        onSubmit={(e) => {
-          e.preventDefault()
-          setQuery({ path: path.trim(), tags: tags.trim() })
-        }}
-      >
-        {LAYERS.map((l) => (
-          <label key={l.key} className="check layer">
-            <input type="checkbox" checked={layers.includes(l.key)} onChange={() => toggle(l.key)} />
-            <span className="dot" style={{ background: COLORS[l.kind] }} />
-            {l.label}
-            {counts[l.kind] ? <small className="muted"> {counts[l.kind]}</small> : null}
-          </label>
-        ))}
-        <input placeholder="Ordner" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Ordner" />
-        <input placeholder="Tags, kommagetrennt" value={tags} onChange={(e) => setTags(e.target.value)} aria-label="Tags" />
-        <select
-          value={colorBy}
-          onChange={(e) => {
-            setColorBy(e.target.value as 'kind' | 'topic')
-            setFocus(null)
-          }}
-          aria-label="Färbung"
+      <div className="graph-controls">
+        {settling && <small className="graph-pill muted">Layout …</small>}
+        {data?.truncated && <small className="graph-pill warn">Auf 5.000 Knoten begrenzt</small>}
+        <button
+          type="button"
+          className={`graph-reload${loading || settling ? ' spinning' : ''}`}
+          onClick={reload}
+          disabled={loading}
+          aria-label="Graph neu laden"
+          title="Graph neu laden"
         >
-          <option value="kind">Farbe: Typ</option>
-          <option value="topic">Farbe: Thema</option>
-        </select>
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Zeitraum">
-          {SINCE.map((s) => (
-            <option key={s.days} value={s.days}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-        <button className="button" type="submit">
-          Filtern
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
         </button>
-        {settling && <small className="muted">Layout wird berechnet …</small>}
-        {data?.truncated && <small className="warn">Auf 5.000 Knoten begrenzt, bitte filtern.</small>}
-      </form>
+      </div>
       {error && <p className="error pad">{error}</p>}
       {!data && !error && <p className="muted pad">Lädt …</p>}
-      {data && data.nodes.length === 0 && <p className="muted pad">Keine Knoten für diese Auswahl.</p>}
-      {data && data.nodes.length > 0 && <Scene graph={data} style={style} focus={focus} onSelect={setSelected} onSettling={setSettling} />}
-      {data && colorBy === 'topic' && <TopicLegend graph={data} focus={focus} onFocus={setFocus} />}
+      {data && data.nodes.length === 0 && <p className="muted pad">Noch keine Knoten vorhanden.</p>}
+      {data && data.nodes.length > 0 && (
+        <Scene graph={data} style={style} highlight={highlight} onSelect={setSelected} onSettling={setSettling} centerRef={centerRef} />
+      )}
+      {data && data.nodes.length > 0 && (
+        <button
+          type="button"
+          className="graph-center"
+          onClick={centerView}
+          aria-label="Ansicht zentrieren"
+          title="Ansicht zentrieren"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+          </svg>
+        </button>
+      )}
       {selected && (
         <div className="graph-card">
-          <span className={`kind kind-${selected.kind}`}>{LAYERS.find((l) => l.kind === selected.kind)?.label}</span>
+          <span className={`kind kind-${selected.kind}`}>{KIND_LABELS[selected.kind]}</span>
           <strong>{selected.label}</strong>
           {selected.detail && <small className="muted">{selected.detail}</small>}
           {selected.cluster != null && data?.clusters[selected.cluster] && (
             <small className="muted">Thema: {data.clusters[selected.cluster].label}</small>
           )}
-          <small className="muted">{selected.degree} Verbindungen</small>
+          <small className="muted">
+            {selected.degree} Verbindungen
+            {highlight && highlight.nodes.size > 1 ? ` · ${highlight.nodes.size - 1} im Verbund` : ''}
+          </small>
           <div className="actions">
             {routeOf(selected) && (
               <button className="button primary small" onClick={() => navigate(routeOf(selected)!)}>
@@ -170,66 +270,33 @@ export default function GraphView() {
   )
 }
 
-function TopicLegend({ graph, focus, onFocus }: { graph: Graph; focus: number | null; onFocus: (c: number | null) => void }) {
-  if (graph.clusters.length === 0) {
-    return (
-      <div className="graph-legend">
-        <small className="muted">Noch keine Themen. Sie entstehen aus ähnlichen Notizen und brauchen Embeddings.</small>
-      </div>
-    )
-  }
-  const shown = graph.clusters.slice(0, TOPICS.length)
-  const rest = graph.clusters.slice(TOPICS.length).reduce((s, c) => s + c.size, 0)
-  return (
-    <div className="graph-legend" role="list" aria-label="Themen">
-      {shown.map((c) => (
-        <button
-          key={c.id}
-          role="listitem"
-          className={focus === c.id ? 'active' : ''}
-          aria-pressed={focus === c.id}
-          onClick={() => onFocus(focus === c.id ? null : c.id)}
-        >
-          <span className="dot" style={{ background: TOPICS[c.id] }} />
-          <span className="name">{c.label}</span>
-          <small className="muted">{c.size}</small>
-        </button>
-      ))}
-      {rest > 0 && (
-        <span className="rest">
-          <span className="dot" style={{ background: MUTED }} />
-          Weitere Themen <small className="muted">{rest}</small>
-        </span>
-      )}
-    </div>
-  )
-}
-
 function Scene({
   graph,
   style,
-  focus,
+  highlight,
   onSelect,
   onSettling,
+  centerRef,
 }: {
   graph: Graph
   style: (n: N, puffEvery: number) => NodeStyle
-  focus: number | null
+  highlight: Highlight | null
   onSelect: (n: N | null) => void
   onSettling: (b: boolean) => void
+  centerRef: React.RefObject<() => void>
 }) {
   const host = useRef<HTMLDivElement>(null)
   const fgRef = useRef<ForceGraph3DInstance<N, L> | null>(null)
   const overlay = useRef(new TopicOverlay())
-  // Farbe und Fokus ohne neues Layout umschalten: nur die Knotenobjekte neu bauen.
   const styleRef = useRef(style)
-  const focusRef = useRef(focus)
+  const highlightRef = useRef(highlight)
   const refresh = useRef(() => {})
+
   useEffect(() => {
     styleRef.current = style
-    focusRef.current = focus
+    highlightRef.current = highlight
     refresh.current()
-  }, [style, focus])
+  }, [style, highlight])
 
   useEffect(() => {
     const el = host.current!
@@ -242,9 +309,21 @@ function Scene({
       return source && target ? [{ source, target, relation: e.relation, weight: e.weight }] : []
     })
     const big = nodes.length > 2000
+    const baseLinkOpacity = big ? 0.1 : 0.18
     const puffEvery = puffStride(nodes)
     const object = (n: N) => nodeObject(n, styleRef.current(n, puffEvery))
     const fil = overlay.current
+
+    const linkEndpointIds = (l: L) => ({
+      src: typeof l.source === 'string' ? l.source : l.source.id,
+      dst: typeof l.target === 'string' ? l.target : l.target.id,
+    })
+    const isActiveLink = (l: L) => {
+      const h = highlightRef.current
+      if (!h) return true
+      const { src, dst } = linkEndpointIds(l)
+      return h.edges.has(edgeKey(src, dst, l.relation))
+    }
 
     const fg: ForceGraph3DInstance<N, L> = new Graph3D(el, { controlType: 'orbit' })
       .backgroundColor('rgba(0,0,0,0)')
@@ -254,8 +333,9 @@ function Scene({
       .nodeId('id')
       .nodeLabel((n) => `${escapeHtml(n.label)}${n.detail ? `<br><small>${escapeHtml(n.detail)}</small>` : ''}`)
       .nodeThreeObject(object)
+      .linkVisibility(isActiveLink)
       .linkColor((l) => LINK_COLORS[l.relation] ?? '#b9bccb')
-      .linkOpacity(big ? 0.1 : 0.18)
+      .linkOpacity(baseLinkOpacity)
       // Haarlinien statt Zylinder: ruhiger und deutlich billiger.
       .linkWidth(0)
       .enableNodeDrag(false)
@@ -267,20 +347,35 @@ function Scene({
       .warmupTicks(0)
       .onNodeClick((n) => {
         onSelect(n)
-        const d = 60
-        const r = Math.hypot(n.x ?? 0, n.y ?? 0, n.z ?? 0) || 1
-        const k = 1 + d / r
-        fg.cameraPosition({ x: (n.x ?? 0) * k, y: (n.y ?? 0) * k, z: (n.z ?? 0) * k }, { x: n.x ?? 0, y: n.y ?? 0, z: n.z ?? 0 }, 800)
+        const nx = n.x ?? 0
+        const ny = n.y ?? 0
+        const nz = n.z ?? 0
+        const cam = fg.cameraPosition()
+        const dx = cam.x - nx
+        const dy = cam.y - ny
+        const dz = cam.z - nz
+        const cur = Math.hypot(dx, dy, dz) || 1
+        const dist = cur <= 95 ? cur : Math.max(95, Math.min(165, cur * 0.65))
+        const s = dist / cur
+        fg.cameraPosition({ x: nx + dx * s, y: ny + dy * s, z: nz + dz * s }, { x: nx, y: ny, z: nz }, 650)
       })
       .onBackgroundClick(() => onSelect(null))
       .graphData({ nodes, links })
 
     fgRef.current = fg
+    centerRef.current = () => fg.zoomToFit(600, 60)
     fg.scene().add(fil.group)
     const names = graph.clusters.map((c) => c.label)
-    const updateOverlay = () => fil.update(nodes, graph.edges, focusRef.current, names)
+    const updateOverlay = () => fil.update(nodes, graph.edges, highlightRef.current?.nodes ?? null, names)
     refresh.current = () => {
-      fg.nodeThreeObject(object)
+      const h = highlightRef.current
+      for (const n of nodes) applyNodeStyle(n, styleRef.current(n, puffEvery))
+      fg.linkVisibility((l) => isActiveLink(l))
+        .linkWidth((l) => (h && isActiveLink(l) ? 1.0 : 0))
+        .linkMaterial((l) => (h && isActiveLink(l) ? glowLinkMaterial : null))
+        .linkColor((l) => (h ? '#ffffff' : (LINK_COLORS[l.relation] ?? '#b9bccb')))
+        .linkOpacity(h ? 0.92 : baseLinkOpacity)
+      fg.d3ReheatSimulation()
       updateOverlay()
     }
     const worker = new Worker(new URL('../graph/layout.worker.ts', import.meta.url), { type: 'module' })
@@ -314,6 +409,7 @@ function Scene({
       worker.terminate()
       resize.disconnect()
       fgRef.current = null
+      centerRef.current = () => {}
       refresh.current = () => {}
       fg.scene().remove(fil.group)
       fil.group.clear()
@@ -321,7 +417,7 @@ function Scene({
       el.replaceChildren()
       onSettling(false)
     }
-  }, [graph, onSelect, onSettling])
+  }, [graph, onSelect, onSettling, centerRef])
 
   return <div className="graph-canvas" ref={host} />
 }
