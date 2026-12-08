@@ -542,15 +542,11 @@ function PreviewGraph({ values }: { values: SettingsValues }) {
     [selected],
   )
   const style = useCallback(
-    (n: SceneNode, puffEvery: number): NodeStyle => nodeStyleForHighlight(n.id, highlight, puffEvery),
-    [highlight],
+    (n: SceneNode, puffEvery: number): NodeStyle =>
+      nodeStyleForHighlight(n.id, highlight, puffEvery, values.graph.nodes),
+    [highlight, values.graph.nodes],
   )
-  const sceneNodes: SceneNode[] = useMemo(
-    () => (graph?.nodes ?? []).map((n) => ({ ...n })),
-    // layoutSeq löst eine Neuberechnung im Preview-Worker aus.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [graph, layoutSeq],
-  )
+  const sceneNodes: SceneNode[] = useMemo(() => (graph?.nodes ?? []).map((n) => ({ ...n })), [graph])
 
   return (
     <aside className="appearance-preview">
@@ -593,6 +589,7 @@ function PreviewGraph({ values }: { values: SettingsValues }) {
                 onSelect={setSelected}
                 onSettling={setSettling}
                 centerRef={centerRef}
+                layoutSeq={layoutSeq}
               />
             </Suspense>
           )}

@@ -3,6 +3,7 @@ import { ApiError, api, formatTime, type Note } from '../api.ts'
 import { linkProps, navigate } from '../router.ts'
 import NoteDetails, { type Apply } from './NoteDetails.tsx'
 import type { EditorHandle } from '../editor/Editor.tsx'
+import { useSettings } from '../settings.tsx'
 
 const Editor = lazy(() => import('../editor/Editor.tsx'))
 
@@ -14,8 +15,6 @@ const parseTags = (raw: string) =>
     .filter(Boolean)
 
 type Status = 'saved' | 'dirty' | 'saving' | 'conflict' | 'error'
-
-const AUTOSAVE_MS = 800
 
 export default function NoteView({ id, onChanged }: { id: string; onChanged: () => void }) {
   const [note, setNote] = useState<Note | null>(null)
@@ -40,6 +39,7 @@ export default function NoteView({ id, onChanged }: { id: string; onChanged: () 
 }
 
 function NoteEditor({ note: initial, onReload, onChanged }: { note: Note; onReload: () => void; onChanged: () => void }) {
+  const { values } = useSettings()
   const [note, setNote] = useState(initial)
   const [title, setTitle] = useState(initial.title)
   const [tags, setTags] = useState(initial.tags.join(', '))
@@ -89,7 +89,7 @@ function NoteEditor({ note: initial, onReload, onChanged }: { note: Note; onRelo
   }, [initial.id, onChanged])
 
   const queue = useCallback(
-    (patch: Patch, delay = AUTOSAVE_MS) => {
+    (patch: Patch, delay = values.editor.autosave_ms) => {
       pending.current = { ...pending.current, ...patch }
       setStatus((s) => (s === 'conflict' ? s : 'dirty'))
       clearTimeout(timer.current)
@@ -97,7 +97,7 @@ function NoteEditor({ note: initial, onReload, onChanged }: { note: Note; onRelo
         void flush()
       }, delay)
     },
-    [flush],
+    [flush, values.editor.autosave_ms],
   )
 
   // Beim Verlassen ungespeicherte Änderungen senden bzw. warnen.

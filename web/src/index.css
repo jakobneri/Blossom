@@ -1781,6 +1781,8 @@ td.mono {
 
 .preview-stage {
   position: relative;
+  display: flex;
+  flex-direction: column;
   height: 22rem;
   min-width: 0;
   overflow: hidden;
