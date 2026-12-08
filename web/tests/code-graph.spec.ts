@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { DEFAULT_VALUES } from '../src/settingsDefaults.ts'
 
 const NOW = Date.now()
 
@@ -257,6 +258,14 @@ async function mockApi(page: Page, opts: MockOptions = {}) {
     const path = url.pathname
     if (path === '/api/v1/session') {
       return route.fulfill({ json: MOCK_SESSION })
+    }
+    if (path === '/api/v1/settings') {
+      return route.fulfill({
+        json: { toml: '', version: 0, updated_at: null, values: DEFAULT_VALUES, changed: [], warnings: [] },
+      })
+    }
+    if (path === '/api/v1/settings/schema') {
+      return route.fulfill({ json: { sections: [], fields: [] } })
     }
     if (path === '/api/v1/folders') {
       return route.fulfill({ json: [{ path: '', notes: 2, notes_total: 2 }] })

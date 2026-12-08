@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { ApiError, api, onUnauthorized, setCsrf, type Session } from './api.ts'
+import { SettingsProvider } from './settings.tsx'
 import { linkProps, useRoute, type Route } from './router.ts'
 import { embedded } from './embed.ts'
 import Sidebar from './components/Sidebar.tsx'
@@ -26,19 +27,21 @@ export default function App() {
 function Embedded() {
   const route = useRoute()
   return (
-    <div className="embedded">
-      {route.page === 'stats' ? (
-        <StatsView />
-      ) : route.page === 'code' ? (
-        <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
-          <CodeGraphView key={route.id} id={route.id} symbol={route.symbol} />
-        </Suspense>
-      ) : (
-        <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
-          <GraphView />
-        </Suspense>
-      )}
-    </div>
+    <SettingsProvider>
+      <div className="embedded">
+        {route.page === 'stats' ? (
+          <StatsView />
+        ) : route.page === 'code' ? (
+          <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
+            <CodeGraphView key={route.id} id={route.id} symbol={route.symbol} />
+          </Suspense>
+        ) : (
+          <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
+            <GraphView />
+          </Suspense>
+        )}
+      </div>
+    </SettingsProvider>
   )
 }
 
@@ -65,7 +68,11 @@ function WebApp() {
   if (error) return <Splash text={`Server nicht erreichbar: ${error}`} />
   if (state.status === 'loading') return <Splash text="Lädt …" />
   if (state.status === 'anon') return <Login />
-  return <Shell session={state.session} />
+  return (
+    <SettingsProvider>
+      <Shell session={state.session} />
+    </SettingsProvider>
+  )
 }
 
 function Splash({ text, children }: { text: string; children?: React.ReactNode }) {
