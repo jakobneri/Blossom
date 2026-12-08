@@ -58,7 +58,7 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
   const cross = (l: SimLink) => {
     const a = typeof l.source === 'string' ? byId.get(l.source) : l.source
     const b = typeof l.target === 'string' ? byId.get(l.target) : l.target
-    if (root && (a === root || b === root)) return true
+    if (root && root.cluster == null && (a === root || b === root)) return true
     return a?.cluster != null && b?.cluster != null && a.cluster !== b.cluster
   }
   const pull = (n: SimNode) => (n.cluster != null ? physics.gravity : physics.gravity_unclustered)
