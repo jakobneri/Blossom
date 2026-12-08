@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, formatTime, type Graph, type Note, type NoteSuggestions, type Revision } from '../api.ts'
+import { api, type Graph, type Note, type NoteSuggestions } from '../api.ts'
+import Versions from '../components/Versions.tsx'
 import { linkProps, type Route } from '../router.ts'
 
 type Group = { title: string; items: { id: string; label: string; route: Route; detail?: string | null }[] }
@@ -49,8 +50,22 @@ export interface Apply {
   link: (title: string) => void
 }
 
-export default function NoteDetails({ note, onRestored, apply }: { note: Note; onRestored: () => void; apply?: Apply }) {
-  const [tab, setTab] = useState<'links' | 'versions'>('links')
+export default function NoteDetails({
+  note,
+  onRestored,
+  onConflict,
+  initialTab = 'links',
+  initialRestoreError,
+  apply,
+}: {
+  note: Note
+  onRestored: () => void
+  onConflict?: () => void
+  initialTab?: 'links' | 'versions'
+  initialRestoreError?: string
+  apply?: Apply
+}) {
+  const [tab, setTab] = useState<'links' | 'versions'>(initialTab)
   return (
     <aside className="details">
       <div className="tabs">
@@ -67,7 +82,23 @@ export default function NoteDetails({ note, onRestored, apply }: { note: Note; o
           <Links note={note} />
         </>
       ) : (
-        <Versions note={note} onRestored={onRestored} />
+        <Versions
+          id={note.id}
+          currentVersion={note.version}
+          loadRevisions={api.noteRevisions}
+          restoreRevision={api.restoreNote}
+          onRestored={onRestored}
+          onConflict={onConflict}
+          initialError={initialRestoreError}
+          renderPreview={(r) => (
+            <>
+              <strong>{r.snapshot.title}</strong>
+              {r.snapshot.deleted_at ? ' (gelöscht)' : ''}
+              {'\n'}
+              {r.snapshot.body_md}
+            </>
+          )}
+        />
       )}
     </aside>
   )
@@ -156,46 +187,4 @@ function Links({ note }: { note: Note }) {
   )
 }
 
-function Versions({ note, onRestored }: { note: Note; onRestored: () => void }) {
-  const [revs, setRevs] = useState<Revision<Note>[] | null>(null)
-  const [open, setOpen] = useState<number | null>(null)
-  useEffect(() => {
-    api.noteRevisions(note.id).then((r) => setRevs([...r].sort((a, b) => b.version - a.version)))
-  }, [note.id, note.version])
 
-  const restore = async (rev: number) => {
-    if (!confirm(`Version ${rev} wiederherstellen? Der aktuelle Stand bleibt als Version erhalten.`)) return
-    try {
-      await api.restoreNote(note.id, rev, note.version)
-      onRestored()
-    } catch (e) {
-      alert((e as Error).message)
-    }
-  }
-
-  if (!revs) return <p className="muted">Lädt …</p>
-  return (
-    <ul className="versions">
-      {revs.map((r) => (
-        <li key={r.version}>
-          <button className="link" onClick={() => setOpen(open === r.version ? null : r.version)}>
-            v{r.version} · {formatTime(r.ts)}
-          </button>
-          {r.version !== note.version && (
-            <button className="button small" onClick={() => restore(r.version)}>
-              Wiederherstellen
-            </button>
-          )}
-          {open === r.version && (
-            <pre className="preview">
-              <strong>{r.snapshot.title}</strong>
-              {r.snapshot.deleted_at ? ' (gelöscht)' : ''}
-              {'\n'}
-              {r.snapshot.body_md}
-            </pre>
-          )}
-        </li>
-      ))}
-    </ul>
-  )
-}

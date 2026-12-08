@@ -27,6 +27,7 @@ export default function NoteView({
 }) {
   const [note, setNote] = useState<Note | null>(null)
   const [loadError, setLoadError] = useState('')
+  const [restoreConflict, setRestoreConflict] = useState('')
   // Bei Neuladen nach Konflikt oder Wiederherstellen den Editor neu aufbauen.
   const [generation, setGeneration] = useState(0)
 
@@ -41,19 +42,43 @@ export default function NoteView({
   }, [id])
   useEffect(load, [load])
 
+  const reloadFresh = useCallback(() => {
+    setRestoreConflict('')
+    load()
+  }, [load])
+
+  const handleRestoreConflict = useCallback(() => {
+    setRestoreConflict('Konflikt: Die Notiz wurde inzwischen geändert und neu geladen.')
+    load()
+  }, [load])
+
   if (loadError) return <p className="error pad">{loadError}</p>
   if (!note) return <p className="muted pad">Lädt …</p>
-  return <NoteEditor key={generation} note={note} onReload={load} onChanged={onChanged} onDeleted={onDeleted} />
+  return (
+    <NoteEditor
+      key={generation}
+      note={note}
+      onReload={reloadFresh}
+      onRestoreConflict={handleRestoreConflict}
+      restoreConflict={restoreConflict}
+      onChanged={onChanged}
+      onDeleted={onDeleted}
+    />
+  )
 }
 
 function NoteEditor({
   note: initial,
   onReload,
+  onRestoreConflict,
+  restoreConflict,
   onChanged,
   onDeleted,
 }: {
   note: Note
   onReload: () => void
+  onRestoreConflict: () => void
+  restoreConflict: string
   onChanged: () => void
   onDeleted?: (note: Note) => void
 }) {
@@ -271,7 +296,19 @@ function NoteEditor({
           <Editor initial={initial.body_md} onChange={onBody} readOnly={deleted} handleRef={editor} />
         </Suspense>
       </section>
-      {showDetails && <NoteDetails note={note} onRestored={onReload} apply={deleted ? undefined : apply} />}
+      {showDetails && (
+        <NoteDetails
+          note={note}
+          onRestored={() => {
+            onReload()
+            onChanged()
+          }}
+          onConflict={onRestoreConflict}
+          initialTab={restoreConflict ? 'versions' : 'links'}
+          initialRestoreError={restoreConflict}
+          apply={deleted ? undefined : apply}
+        />
+      )}
     </div>
   )
 }
