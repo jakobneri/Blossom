@@ -269,6 +269,15 @@ function Item({
               onSaved(restored)
             }}
             onConflict={onConflict}
+            getDiffSource={(r) => ({
+              text: r.snapshot.content,
+              meta: [
+                { label: 'Art', value: kindLabel(r.snapshot.kind) },
+                { label: 'Bereich', value: r.snapshot.scope ?? '' },
+                { label: 'Quelle', value: r.snapshot.source_ref ?? '' },
+                { label: 'Status', value: r.snapshot.deleted_at ? 'gelöscht' : '' },
+              ],
+            })}
             renderPreview={(r) => (
               <>
                 <div className="k-meta">
