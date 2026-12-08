@@ -6,7 +6,10 @@ import com.n3ri.blossom.data.BlossomJson
 import com.n3ri.blossom.data.Note
 import com.n3ri.blossom.data.NotePatch
 import com.n3ri.blossom.data.Settings
+import com.n3ri.blossom.data.CodeSymbolHit
 import com.n3ri.blossom.ui.MdBlock
+import com.n3ri.blossom.ui.Screen
+import com.n3ri.blossom.ui.codeHits
 import com.n3ri.blossom.ui.inlineMarkdown
 import com.n3ri.blossom.ui.parseMarkdown
 import com.n3ri.blossom.ui.parseTags
@@ -88,5 +91,21 @@ class UnitTests {
     @Test
     fun parsesTags() {
         assertEquals(listOf("a", "b-c", "d"), parseTags("#a, b-c  d,a"))
+    }
+
+    @Test
+    fun codeSymbolsAndDeepLinks() {
+        val json = """[{"graph_id":"g1","graph_name":"blossom","key":"crates_x::run","label":"run()","kind":"function",
+            "source_file":"crates/x.rs","source_location":"L4","degree":3,"extra":1}]"""
+        val hits = codeHits(BlossomJson.decodeFromString<List<CodeSymbolHit>>(json))
+        assertEquals("run()", hits[0].title)
+        assertEquals("blossom  ·  crates/x.rs:L4", hits[0].path)
+        assertEquals("Funktion", hits[0].snippet)
+
+        val screen = Screen.Code("g1", "a b::c")
+        assertEquals("code/g1?symbol=a+b%3A%3Ac", screen.page)
+        assertEquals(screen, Screen.parse(screen.key))
+        assertEquals(Screen.Code("g1"), Screen.parse(Screen.Code("g1").key))
+        assertEquals("code/g1", Screen.Code("g1").page)
     }
 }

@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.n3ri.blossom.container
+import com.n3ri.blossom.data.CodeSymbolHit
 import com.n3ri.blossom.data.Knowledge
 import com.n3ri.blossom.data.SearchHit
 import com.n3ri.blossom.ui.theme.Blush
@@ -50,7 +51,7 @@ import com.n3ri.blossom.ui.theme.Rose
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
-private val scopes = listOf("all" to "Alles", "notes" to "Notizen", "knowledge" to "Wissen")
+private val scopes = listOf("all" to "Alles", "notes" to "Notizen", "knowledge" to "Wissen", "code" to "Code")
 private val tagQuery = Regex("^#(\\S+)$")
 
 @Composable
@@ -75,8 +76,15 @@ fun SearchScreen(initial: String, nav: Nav) {
             val tag = tagQuery.find(q)?.groupValues?.get(1)
             hits = if (tag != null) {
                 c.api.notesByTag(tag).map { SearchHit("note", it.id, it.title, it.path, "", 0.0, it.source) }
+            } else if (scope == "code") {
+                codeHits(c.api.codeSymbols(q, 30))
             } else {
-                c.api.search(q, scope)
+                val main = c.api.search(q, scope)
+                // Code-Symbole nur ergänzen; ein Fehler dort soll die normale Suche nicht stören.
+                val code = if (scope == "all" && q.length >= 2) {
+                    runCatching { codeHits(c.api.codeSymbols(q, 10)) }.getOrDefault(emptyList())
+                } else emptyList()
+                main + code
             }
             error = null
         } catch (e: CancellationException) {
@@ -93,7 +101,7 @@ fun SearchScreen(initial: String, nav: Nav) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Notizen und Wissen durchsuchen") },
+            placeholder = { Text("Notizen, Wissen und Code durchsuchen") },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = {
                 if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Clear, "Leeren") }
@@ -131,9 +139,13 @@ fun SearchScreen(initial: String, nav: Nav) {
                     },
                     leadingContent = {
                         Icon(
-                            if (h.kind == "knowledge") BlossomIcons.Bulb else BlossomIcons.Note,
+                            when (h.kind) {
+                                "knowledge" -> BlossomIcons.Bulb
+                                "code" -> BlossomIcons.Code
+                                else -> BlossomIcons.Note
+                            },
                             null,
-                            tint = if (h.kind == "knowledge") Rose else Blush,
+                            tint = if (h.kind == "note") Blush else Rose,
                         )
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -141,6 +153,7 @@ fun SearchScreen(initial: String, nav: Nav) {
                         when (h.kind) {
                             "note" -> nav.push(Screen.Note(h.id))
                             "knowledge" -> knowledge = Knowledge(h.id, h.title)
+                            "code" -> h.id.split(CODE_SEP, limit = 2).let { nav.push(Screen.Code(it[0], it.getOrNull(1))) }
                             else -> query = h.title
                         }
                     },
@@ -160,8 +173,33 @@ fun SearchScreen(initial: String, nav: Nav) {
     }
 }
 
+private const val CODE_SEP = "\u0000"
+
+/** Code-Symbole als Suchtreffer; die ID trägt Graph und Symbol-Key für den Deep-Link. */
+internal fun codeHits(hits: List<CodeSymbolHit>): List<SearchHit> = hits.map { s ->
+    SearchHit(
+        kind = "code",
+        id = s.graphId + CODE_SEP + s.key,
+        title = s.label,
+        path = listOfNotNull(s.graphName, listOfNotNull(s.sourceFile, s.sourceLocation).joinToString(":").ifEmpty { null })
+            .joinToString("  ·  "),
+        snippet = symbolKindLabel(s.kind),
+    )
+}
+
+fun symbolKindLabel(kind: String): String = when (kind) {
+    "file" -> "Datei"
+    "class" -> "Klasse"
+    "struct" -> "Struct"
+    "function" -> "Funktion"
+    "method" -> "Methode"
+    "docs" -> "Doku"
+    else -> "Symbol"
+}
+
 fun kindLabel(kind: String): String = when (kind) {
     "note" -> "Notiz"
+    "code" -> "Code"
     "knowledge" -> "Wissen"
     "entity" -> "Entität"
     "tag" -> "Tag"

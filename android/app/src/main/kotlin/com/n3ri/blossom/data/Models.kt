@@ -16,6 +16,29 @@ data class NoteSummary(
 )
 
 @Serializable
+data class CodeGraphSummary(
+    val id: String,
+    val name: String,
+    val repoUrl: String? = null,
+    val builtAtCommit: String? = null,
+    val nodeCount: Long = 0,
+    val edgeCount: Long = 0,
+    val updatedAt: Long = 0,
+)
+
+@Serializable
+data class CodeSymbolHit(
+    val graphId: String,
+    val graphName: String,
+    val key: String,
+    val label: String,
+    val kind: String = "other",
+    val sourceFile: String? = null,
+    val sourceLocation: String? = null,
+    val degree: Long = 0,
+)
+
+@Serializable
 data class Note(
     val id: String,
     val path: String,
