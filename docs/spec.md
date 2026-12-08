@@ -1,6 +1,6 @@
 # Blossom – Spec v1.0
 
-Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002) · v1.2: M4.5 Statistik + Embedding-Funktionen (ADR 0005)
+Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002) · v1.2: M4.5 Statistik + Embedding-Funktionen (ADR 0005) · v1.3: Anpassbarkeit per Config-Datei geplant (#77)
 
 ## 1. Vision
 
@@ -278,6 +278,7 @@ React + TypeScript + Vite, statisch gebaut und in `blossomd` eingebettet.
 - **Agent-Wissen:** Liste + Bearbeiten/Löschen, filterbar nach Agent.
 - **Statistik:** Antwortzeiten je Endpoint und MCP-Tool, Suchen (Texte, Länge, Treffer, Anteil ohne Treffer, Beitrag der Vektoren), Embedding-Nutzung, Nutzung je Client, Wachstum; Zeiträume 24 h, 7 und 30 Tage (ADR 0005).
 - **Einstellungen:** verbundene Clients, Tokens widerrufen, Audit-Log, Import, Export, LLM-Modul und Budget.
+- **Anpassbarkeit (geplant, #77):** Alle Darstellungs- und Verhaltenseinstellungen (Graph-Physik wie Gravity, Elastizität, Abstoßung; Farben, Schriften, Knotenformen und -größen, Wolken, Labels, Highlight) kommen aus einer für den User sichtbaren und editierbaren Config-Datei. Die Einstellungsseite (Web, ggf. Android) schreibt in diese Datei, Agenten können sie per MCP für den User ändern. Format, Ort, Schema, Live-Reload und Pro-User vs. global sind offen und werden vor der Umsetzung per ADR entschieden.
 
 ## 15. Android-App
 
@@ -305,7 +306,7 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 | M1 Kern + Auth | Notes/Folders/Knowledge-CRUD, Revisionen, Google-Login, OAuth-Server, REST + OpenAPI, nächtlicher Backup-Snapshot | Sichere API, Daten gesichert |
 | M2 MCP | `blossom-mcp` mit allen Tools, Tests mit Claude Connector, Claude Code, Gemini CLI | Agenten nutzen Blossom von überall |
 | M3 Suche + Graph | Embedder, FTS5 + `sqlite-vec` hybrid, Kanten (Links, Mentions, Similar), `/graph` | Gedächtnis durchsuchbar und vernetzt |
-| M4 Webapp | Ordner, Editor, 3D-Graph, Agent-Wissen, Einstellungen | Jakob sieht und pflegt alles |
+| M4 Webapp | Ordner, Editor, 3D-Graph, Agent-Wissen, Einstellungen; geplant: Anpassbarkeit per Config-Datei + Einstellungsseite + MCP (#77) | Jakob sieht und pflegt alles |
 | M4.5 Statistik + Embedding-Funktionen | Messpunkte, `/stats`, Statistik-Seite; Dubletten-Schutz, Vorschläge, Themen-Cluster, `recall` (ADR 0005) | Jakob sieht, wie gut Blossom läuft und was die Embeddings bringen |
 | M5 Android | Ordner, Notiz, Suche, Quick-Capture, Share-Intent, Outbox | Mobile Erfassung |
 | M6 Import + Backup komplett | Importer, restic-Retention, Google Drive optional, Restore-Test | Externe Quellen, Datensicherheit |
