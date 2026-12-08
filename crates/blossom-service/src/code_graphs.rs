@@ -1,16 +1,168 @@
 //! Code-Graphen importieren, auflisten, abrufen und löschen (ADR 0010).
 
+use std::collections::{HashMap, HashSet};
+
 use blossom_domain::{
-    Actor, CodeGraph, Edge, EdgeOrigin, EntityRef, Id, MAX_CODE_GRAPH_META_LEN,
-    MAX_CODE_GRAPH_URL_LEN, NodeKind, REL_ABOUT, Scope, ValidationError, now,
-    validate_code_graph_meta, validate_code_graph_name,
+    Actor, CodeConfidence, CodeEdge, CodeGraph, CodeNode, Edge, EdgeOrigin, EntityRef, Id,
+    MAX_CODE_GRAPH_META_LEN, MAX_CODE_GRAPH_URL_LEN, NodeKind, REL_ABOUT, Scope, Source,
+    ValidationError, now, validate_code_graph_meta, validate_code_graph_name,
 };
 use blossom_ingest::parse_code_graph;
-use blossom_store::EntityKind;
+use blossom_store::{EntityKind, Repo};
+use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, Result, Service, audit::record, error::check_version, graph::resolve_entity, require,
+    Error, GraphCluster, Result, Service,
+    audit::record,
+    error::check_version,
+    graph::resolve_entity,
+    graph_analysis::{
+        AdjEdge, DEFAULT_AFFECTED_DEPTH, DEFAULT_PATH_DEPTH, MAX_AFFECTED_DEPTH, MAX_PATH_DEPTH,
+        dijkstra_shortest_path, group_explained_edges, layered_affected, round3,
+    },
+    require,
 };
+
+pub const MAX_CODE_VIEW_NODES: u32 = 5000;
+
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct CodeGraphViewQuery {
+    /// Höchstzahl Symbol-Knoten (Standard und Maximum 5000, nach Grad gefiltert).
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CodeGraphViewNode {
+    pub id: String,
+    /// Kanonische Symbolart: `file`, `class`, `struct`, `function`, `method`, `docs`, `other`.
+    pub kind: String,
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_location: Option<String>,
+    pub degree: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CodeGraphViewEdge {
+    pub src: String,
+    pub dst: String,
+    pub relation: String,
+    pub confidence: CodeConfidence,
+    pub weight: f64,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CodeGraphView {
+    pub graph: CodeGraph,
+    pub nodes: Vec<CodeGraphViewNode>,
+    pub edges: Vec<CodeGraphViewEdge>,
+    pub truncated: bool,
+    pub clusters: Vec<GraphCluster>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CodeGraphRef {
+    pub id: Id,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub built_at_commit: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CodeSymbol {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_location: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub community: Option<i64>,
+    pub degree: u32,
+    /// Markiert Symbolnamen und Dateipfade als fremde Daten (Prompt-Injection).
+    pub source: Source,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CodeExplainedEdge {
+    pub direction: String,
+    pub symbol: CodeSymbol,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CodeEdgeGroup {
+    pub relation: String,
+    pub confidence: CodeConfidence,
+    pub count: usize,
+    pub edges: Vec<CodeExplainedEdge>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CodeExplainResult {
+    pub graph: CodeGraphRef,
+    pub symbol: CodeSymbol,
+    pub total_edges: usize,
+    pub truncated: bool,
+    pub groups: Vec<CodeEdgeGroup>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CodePathStep {
+    pub from: String,
+    pub to: String,
+    pub relation: String,
+    pub direction: String,
+    pub confidence: CodeConfidence,
+    pub cost: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CodePathResult {
+    pub graph: CodeGraphRef,
+    pub found: bool,
+    pub src: CodeSymbol,
+    pub dst: CodeSymbol,
+    pub max_depth: u8,
+    pub hops: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_cost: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weakest_confidence: Option<CodeConfidence>,
+    pub symbols: Vec<CodeSymbol>,
+    pub steps: Vec<CodePathStep>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CodeAffectedSymbol {
+    pub symbol: CodeSymbol,
+    pub via_relation: String,
+    pub via_direction: String,
+    pub confidence: CodeConfidence,
+    pub via_symbol_id: String,
+    pub damped: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CodeAffectedLayer {
+    pub depth: u8,
+    pub symbols: Vec<CodeAffectedSymbol>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CodeAffectedResult {
+    pub graph: CodeGraphRef,
+    pub seed: CodeSymbol,
+    pub max_depth: u8,
+    pub total_affected: usize,
+    pub truncated: bool,
+    pub layers: Vec<CodeAffectedLayer>,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct ImportCodeGraph<'a> {
@@ -195,4 +347,577 @@ impl Service {
             Ok(graph)
         })
     }
+
+    /// Liefert Knoten, Kanten und Community-Cluster eines Code-Graphen für `/code/{id}`.
+    /// Bei mehr als `limit` Knoten (max. 5000) bleiben die Knoten mit dem höchsten Grad
+    /// stehen (`truncated = true`).
+    pub fn code_graph_view(
+        &self,
+        actor: &Actor,
+        id: Id,
+        limit: Option<u32>,
+    ) -> Result<CodeGraphView> {
+        require(actor, Scope::NotesRead)?;
+        let limit = limit
+            .unwrap_or(MAX_CODE_VIEW_NODES)
+            .clamp(1, MAX_CODE_VIEW_NODES) as usize;
+
+        let (graph, raw_nodes, raw_edges) = self.store.read(|repo| {
+            let graph = repo
+                .get_code_graph(actor.owner_id, id)?
+                .ok_or(Error::NotFound)?;
+            let nodes = repo.load_code_nodes(actor.owner_id, id)?;
+            let edges = repo.load_code_edges(actor.owner_id, id)?;
+            Ok::<_, Error>((graph, nodes, edges))
+        })?;
+
+        let mut total_deg: HashMap<&str, u32> = HashMap::with_capacity(raw_nodes.len());
+        for e in &raw_edges {
+            *total_deg.entry(e.src_key.as_str()).or_default() += 1;
+            *total_deg.entry(e.dst_key.as_str()).or_default() += 1;
+        }
+
+        let truncated = raw_nodes.len() > limit;
+        let kept_nodes: Vec<&CodeNode> = if truncated {
+            let mut order: Vec<usize> = (0..raw_nodes.len()).collect();
+            order.sort_by(|&a, &b| {
+                let da = total_deg
+                    .get(raw_nodes[a].key.as_str())
+                    .copied()
+                    .unwrap_or(0);
+                let db = total_deg
+                    .get(raw_nodes[b].key.as_str())
+                    .copied()
+                    .unwrap_or(0);
+                db.cmp(&da)
+                    .then_with(|| raw_nodes[a].key.cmp(&raw_nodes[b].key))
+            });
+            order.truncate(limit);
+            order.into_iter().map(|i| &raw_nodes[i]).collect()
+        } else {
+            raw_nodes.iter().collect()
+        };
+
+        let kept_keys: HashSet<&str> = kept_nodes.iter().map(|n| n.key.as_str()).collect();
+        let mut visible_deg: HashMap<&str, u32> = HashMap::with_capacity(kept_nodes.len());
+        let mut edges = Vec::new();
+        for e in &raw_edges {
+            if kept_keys.contains(e.src_key.as_str()) && kept_keys.contains(e.dst_key.as_str()) {
+                *visible_deg.entry(e.src_key.as_str()).or_default() += 1;
+                *visible_deg.entry(e.dst_key.as_str()).or_default() += 1;
+                edges.push(CodeGraphViewEdge {
+                    src: e.src_key.clone(),
+                    dst: e.dst_key.clone(),
+                    relation: e.relation.clone(),
+                    confidence: e.confidence,
+                    weight: confidence_weight(e.confidence),
+                });
+            }
+        }
+
+        let (cluster_map, clusters) = build_community_clusters(&kept_nodes);
+        let nodes = kept_nodes
+            .into_iter()
+            .map(|n| CodeGraphViewNode {
+                id: n.key.clone(),
+                kind: canonical_symbol_kind(n),
+                label: n.label.clone(),
+                source_file: n.source_file.clone(),
+                source_location: n.source_location.clone(),
+                degree: visible_deg.get(n.key.as_str()).copied().unwrap_or(0),
+                cluster: n.community.and_then(|c| cluster_map.get(&c).copied()),
+            })
+            .collect();
+
+        Ok(CodeGraphView {
+            graph,
+            nodes,
+            edges,
+            truncated,
+            clusters,
+        })
+    }
+
+    /// Erklärt ein Symbol in einem Code-Graph kompakt mit nach Relation und Konfidenz
+    /// gruppierten Kanten.
+    pub fn code_explain(
+        &self,
+        actor: &Actor,
+        graph_query: &str,
+        symbol_query: &str,
+    ) -> Result<CodeExplainResult> {
+        require(actor, Scope::NotesRead)?;
+        let ctx = self.load_code_context(actor, graph_query)?;
+        let idx = ctx.resolve_symbol(symbol_query, "symbol")?;
+        let symbol = ctx.symbol(idx);
+        let target_key = ctx.nodes[idx].key.as_str();
+
+        let mut grouped: HashMap<(String, CodeConfidence), Vec<CodeExplainedEdge>> = HashMap::new();
+        let mut total_edges = 0usize;
+
+        for e in &ctx.edges {
+            let (other_key, direction) = if e.src_key == target_key && e.dst_key != target_key {
+                (e.dst_key.as_str(), "out")
+            } else if e.dst_key == target_key && e.src_key != target_key {
+                (e.src_key.as_str(), "in")
+            } else {
+                continue;
+            };
+            let Some(&other_idx) = ctx.index.get(other_key) else {
+                continue;
+            };
+            total_edges += 1;
+            grouped
+                .entry((e.relation.clone(), e.confidence))
+                .or_default()
+                .push(CodeExplainedEdge {
+                    direction: direction.into(),
+                    symbol: ctx.symbol(other_idx),
+                });
+        }
+
+        let (raw_groups, truncated) = group_explained_edges(grouped, |a, b| {
+            b.symbol
+                .degree
+                .cmp(&a.symbol.degree)
+                .then_with(|| a.symbol.label.cmp(&b.symbol.label))
+                .then_with(|| a.symbol.id.cmp(&b.symbol.id))
+        });
+        let groups = raw_groups
+            .into_iter()
+            .map(|g| CodeEdgeGroup {
+                relation: g.relation,
+                confidence: g.confidence,
+                count: g.count,
+                edges: g.edges,
+            })
+            .collect();
+
+        Ok(CodeExplainResult {
+            graph: ctx.graph_ref(),
+            symbol,
+            total_edges,
+            truncated,
+            groups,
+        })
+    }
+
+    /// Kürzester Pfad zwischen zwei Symbolen in einem Code-Graph (Dijkstra mit Hub-Penalty
+    /// und schwächster Konfidenz).
+    pub fn code_path(
+        &self,
+        actor: &Actor,
+        graph_query: &str,
+        src_query: &str,
+        dst_query: &str,
+        max_depth: Option<u8>,
+    ) -> Result<CodePathResult> {
+        require(actor, Scope::NotesRead)?;
+        let max_depth = max_depth
+            .unwrap_or(DEFAULT_PATH_DEPTH)
+            .clamp(1, MAX_PATH_DEPTH);
+        let ctx = self.load_code_context(actor, graph_query)?;
+        let src_idx = ctx.resolve_symbol(src_query, "src")?;
+        let dst_idx = ctx.resolve_symbol(dst_query, "dst")?;
+        let src = ctx.symbol(src_idx);
+        let dst = ctx.symbol(dst_idx);
+
+        if src_idx == dst_idx {
+            return Ok(CodePathResult {
+                graph: ctx.graph_ref(),
+                found: true,
+                src: src.clone(),
+                dst,
+                max_depth,
+                hops: 0,
+                total_cost: Some(0.0),
+                weakest_confidence: None,
+                symbols: vec![src],
+                steps: Vec::new(),
+            });
+        }
+
+        let adj = ctx.build_adj();
+        let Some(raw) = dijkstra_shortest_path(&adj, &ctx.degrees, src_idx, dst_idx, max_depth)
+        else {
+            return Ok(CodePathResult {
+                graph: ctx.graph_ref(),
+                found: false,
+                src,
+                dst,
+                max_depth,
+                hops: 0,
+                total_cost: None,
+                weakest_confidence: None,
+                symbols: Vec::new(),
+                steps: Vec::new(),
+            });
+        };
+
+        let mut symbol_indices = Vec::with_capacity(raw.steps.len() + 1);
+        symbol_indices.push(src_idx);
+        let mut weakest: Option<CodeConfidence> = None;
+        let mut steps = Vec::with_capacity(raw.steps.len());
+
+        for step in raw.steps {
+            let e = &ctx.edges[step.edge_idx];
+            weakest = Some(weakest.map_or(e.confidence, |w| w.min(e.confidence)));
+            symbol_indices.push(step.to);
+            steps.push(CodePathStep {
+                from: ctx.nodes[step.from].key.clone(),
+                to: ctx.nodes[step.to].key.clone(),
+                relation: e.relation.clone(),
+                direction: if step.outgoing { "out" } else { "in" }.into(),
+                confidence: e.confidence,
+                cost: round3(step.step_cost),
+            });
+        }
+
+        let symbols = symbol_indices.into_iter().map(|i| ctx.symbol(i)).collect();
+        Ok(CodePathResult {
+            graph: ctx.graph_ref(),
+            found: true,
+            src,
+            dst,
+            max_depth,
+            hops: steps.len(),
+            total_cost: Some(round3(raw.total_cost)),
+            weakest_confidence: weakest,
+            symbols,
+            steps,
+        })
+    }
+
+    /// Geschichteter Auswirkungsradius eines Symbols in einem Code-Graph mit Hub-Dämpfung.
+    pub fn code_affected(
+        &self,
+        actor: &Actor,
+        graph_query: &str,
+        symbol_query: &str,
+        max_depth: Option<u8>,
+    ) -> Result<CodeAffectedResult> {
+        require(actor, Scope::NotesRead)?;
+        let max_depth = max_depth
+            .unwrap_or(DEFAULT_AFFECTED_DEPTH)
+            .clamp(1, MAX_AFFECTED_DEPTH);
+        let ctx = self.load_code_context(actor, graph_query)?;
+        let seed_idx = ctx.resolve_symbol(symbol_query, "symbol")?;
+        let seed = ctx.symbol(seed_idx);
+
+        let adj = ctx.build_adj();
+        let labels: Vec<&str> = ctx.nodes.iter().map(|n| n.label.as_str()).collect();
+        let keys: Vec<&str> = ctx.nodes.iter().map(|n| n.key.as_str()).collect();
+        let raw = layered_affected(&adj, &ctx.degrees, &labels, &keys, seed_idx, max_depth);
+
+        let mut layers = Vec::with_capacity(raw.layers.len());
+        for (depth, items) in raw.layers {
+            let mut symbols: Vec<CodeAffectedSymbol> = items
+                .into_iter()
+                .map(|item| {
+                    let e = &ctx.edges[item.edge_idx];
+                    CodeAffectedSymbol {
+                        symbol: ctx.symbol(item.node),
+                        via_relation: e.relation.clone(),
+                        via_direction: if item.outgoing { "out" } else { "in" }.into(),
+                        confidence: e.confidence,
+                        via_symbol_id: ctx.nodes[item.via_node].key.clone(),
+                        damped: item.damped,
+                    }
+                })
+                .collect();
+            symbols.sort_by(|a, b| {
+                b.confidence
+                    .cmp(&a.confidence)
+                    .then_with(|| b.symbol.degree.cmp(&a.symbol.degree))
+                    .then_with(|| a.symbol.label.cmp(&b.symbol.label))
+            });
+            layers.push(CodeAffectedLayer { depth, symbols });
+        }
+
+        Ok(CodeAffectedResult {
+            graph: ctx.graph_ref(),
+            seed,
+            max_depth,
+            total_affected: raw.total_affected,
+            truncated: raw.truncated,
+            layers,
+        })
+    }
+
+    fn load_code_context(&self, actor: &Actor, graph_query: &str) -> Result<CodeContext> {
+        let q = graph_query.trim();
+        if q.is_empty() {
+            return Err(ValidationError::new("graph", "must not be empty").into());
+        }
+        self.store.read(|repo| {
+            let graph = resolve_code_graph(repo, actor.owner_id, q)?;
+            let nodes = repo.load_code_nodes(actor.owner_id, graph.id)?;
+            let edges = repo.load_code_edges(actor.owner_id, graph.id)?;
+            Ok(CodeContext::new(graph, nodes, edges))
+        })
+    }
+}
+
+struct CodeContext {
+    graph: CodeGraph,
+    nodes: Vec<CodeNode>,
+    edges: Vec<CodeEdge>,
+    index: HashMap<String, usize>,
+    degrees: Vec<u32>,
+}
+
+impl CodeContext {
+    fn new(graph: CodeGraph, nodes: Vec<CodeNode>, edges: Vec<CodeEdge>) -> Self {
+        let index: HashMap<String, usize> = nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.key.clone(), i))
+            .collect();
+        let mut degrees = vec![0u32; nodes.len()];
+        for e in &edges {
+            if let (Some(&a), Some(&b)) = (index.get(&e.src_key), index.get(&e.dst_key))
+                && a != b
+            {
+                degrees[a] += 1;
+                degrees[b] += 1;
+            }
+        }
+        Self {
+            graph,
+            nodes,
+            edges,
+            index,
+            degrees,
+        }
+    }
+
+    fn graph_ref(&self) -> CodeGraphRef {
+        CodeGraphRef {
+            id: self.graph.id,
+            name: self.graph.name.clone(),
+            built_at_commit: self.graph.built_at_commit.clone(),
+        }
+    }
+
+    fn symbol(&self, idx: usize) -> CodeSymbol {
+        let n = &self.nodes[idx];
+        CodeSymbol {
+            id: n.key.clone(),
+            label: n.label.clone(),
+            kind: canonical_symbol_kind(n),
+            source_file: n.source_file.clone(),
+            source_location: n.source_location.clone(),
+            community: n.community,
+            degree: self.degrees[idx],
+            source: Source::Import,
+        }
+    }
+
+    fn build_adj(&self) -> Vec<Vec<AdjEdge>> {
+        let mut adj = vec![Vec::new(); self.nodes.len()];
+        for (edge_idx, e) in self.edges.iter().enumerate() {
+            let (Some(&a), Some(&b)) = (self.index.get(&e.src_key), self.index.get(&e.dst_key))
+            else {
+                continue;
+            };
+            if a == b {
+                continue;
+            }
+            let base_cost = code_confidence_cost(e.confidence);
+            let conf_rank = code_confidence_rank(e.confidence);
+            adj[a].push(AdjEdge {
+                to: b,
+                edge_idx,
+                outgoing: true,
+                base_cost,
+                conf_rank,
+            });
+            adj[b].push(AdjEdge {
+                to: a,
+                edge_idx,
+                outgoing: false,
+                base_cost,
+                conf_rank,
+            });
+        }
+        adj
+    }
+
+    fn resolve_symbol(&self, raw: &str, field: &'static str) -> Result<usize> {
+        let q = raw.trim();
+        if q.is_empty() {
+            return Err(ValidationError::new(field, "must not be empty").into());
+        }
+        if let Some(&idx) = self.index.get(q) {
+            return Ok(idx);
+        }
+        let lower = q.to_lowercase();
+        let mut exact = Vec::new();
+        let mut prefix = Vec::new();
+        let mut substr = Vec::new();
+
+        for (i, n) in self.nodes.iter().enumerate() {
+            let label = n.label.to_lowercase();
+            if label == lower {
+                exact.push(i);
+            } else if label.starts_with(&lower) {
+                prefix.push(i);
+            } else if label.contains(&lower) {
+                substr.push(i);
+            }
+        }
+
+        let mut matches = if !exact.is_empty() {
+            exact
+        } else if !prefix.is_empty() {
+            prefix
+        } else if !substr.is_empty() {
+            substr
+        } else {
+            return Err(Error::NotFound);
+        };
+
+        if matches.len() == 1 {
+            return Ok(matches[0]);
+        }
+
+        matches.sort_by(|&a, &b| {
+            self.degrees[b]
+                .cmp(&self.degrees[a])
+                .then_with(|| self.nodes[a].label.cmp(&self.nodes[b].label))
+                .then_with(|| self.nodes[a].key.cmp(&self.nodes[b].key))
+        });
+        let total = matches.len();
+        let listed: Vec<String> = matches
+            .into_iter()
+            .take(5)
+            .map(|i| {
+                let n = &self.nodes[i];
+                let loc = match (&n.source_file, &n.source_location) {
+                    (Some(f), Some(l)) => format!(", {f}:{l}"),
+                    (Some(f), None) => format!(", {f}"),
+                    _ => String::new(),
+                };
+                format!("{} (key={}{loc})", n.label, n.key)
+            })
+            .collect();
+        Err(ValidationError::new(
+            field,
+            format!(
+                "ambiguous symbol {q:?} ({total} matches; top {}): {}",
+                listed.len(),
+                listed.join("; ")
+            ),
+        )
+        .into())
+    }
+}
+
+fn resolve_code_graph(repo: &Repo<'_>, owner: Id, query: &str) -> Result<CodeGraph> {
+    if let Ok(id) = query.parse::<Id>() {
+        return repo.get_code_graph(owner, id)?.ok_or(Error::NotFound);
+    }
+    if let Some(g) = repo.code_graph_by_name(owner, query)? {
+        return Ok(g);
+    }
+    repo.list_code_graphs(owner)?
+        .into_iter()
+        .find(|g| g.name.eq_ignore_ascii_case(query))
+        .ok_or(Error::NotFound)
+}
+
+fn code_confidence_cost(confidence: CodeConfidence) -> f64 {
+    match confidence {
+        CodeConfidence::Extracted => 1.0,
+        CodeConfidence::Inferred => 1.15,
+        CodeConfidence::Ambiguous => 1.35,
+    }
+}
+
+fn code_confidence_rank(confidence: CodeConfidence) -> u8 {
+    match confidence {
+        CodeConfidence::Extracted => 2,
+        CodeConfidence::Inferred => 1,
+        CodeConfidence::Ambiguous => 0,
+    }
+}
+
+fn confidence_weight(confidence: CodeConfidence) -> f64 {
+    match confidence {
+        CodeConfidence::Extracted => 1.0,
+        CodeConfidence::Inferred => 0.7,
+        CodeConfidence::Ambiguous => 0.4,
+    }
+}
+
+fn canonical_symbol_kind(node: &CodeNode) -> String {
+    match node.kind.trim().to_ascii_lowercase().as_str() {
+        "file" | "module" | "package" | "crate" => "file",
+        "class" => "class",
+        "struct" | "trait" | "interface" | "enum" | "type" => "struct",
+        "function" | "fn" => "function",
+        "method" => "method",
+        "code" => {
+            if node.source_location.is_none()
+                && node
+                    .source_file
+                    .as_deref()
+                    .is_some_and(|f| node.key == f || node.label == f)
+            {
+                "file"
+            } else {
+                "function"
+            }
+        }
+        "doc" | "docs" | "document" | "markdown" | "rationale" | "comment" => "docs",
+        _ => "other",
+    }
+    .to_owned()
+}
+
+fn build_community_clusters(nodes: &[&CodeNode]) -> (HashMap<i64, u32>, Vec<GraphCluster>) {
+    let mut groups: HashMap<i64, Vec<&CodeNode>> = HashMap::new();
+    for &n in nodes {
+        if let Some(c) = n.community {
+            groups.entry(c).or_default().push(n);
+        }
+    }
+    let mut ordered: Vec<(i64, Vec<&CodeNode>)> = groups.into_iter().collect();
+    ordered.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
+
+    let mut id_map = HashMap::with_capacity(ordered.len());
+    let mut clusters = Vec::with_capacity(ordered.len());
+    for (idx, (community, members)) in ordered.into_iter().enumerate() {
+        let cluster_id = idx as u32;
+        id_map.insert(community, cluster_id);
+        clusters.push(GraphCluster {
+            id: cluster_id,
+            size: members.len() as u32,
+            label: community_label(community, &members),
+            center: false,
+        });
+    }
+    (id_map, clusters)
+}
+
+fn community_label(community: i64, members: &[&CodeNode]) -> String {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for m in members {
+        let Some(path) = m.source_file.as_deref().map(str::trim) else {
+            continue;
+        };
+        if path.is_empty() {
+            continue;
+        }
+        let area = match path.rsplit_once('/') {
+            Some((dir, _)) if !dir.is_empty() => dir,
+            _ => path,
+        };
+        *counts.entry(area).or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(a.0)))
+        .map(|(label, _)| label.to_owned())
+        .unwrap_or_else(|| format!("Bereich {community}"))
 }

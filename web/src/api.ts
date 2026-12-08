@@ -5,7 +5,9 @@ import { appBridge } from './embed.ts'
 export type Id = string
 export type Ts = number
 export type Source = 'web' | 'android' | 'agent' | 'import'
-export type NodeKind = 'note' | 'knowledge' | 'entity' | 'tag'
+export type NodeKind = 'note' | 'knowledge' | 'entity' | 'tag' | 'code'
+export type CodeSymbolKind = 'file' | 'class' | 'struct' | 'function' | 'method' | 'docs' | 'other'
+export type CodeConfidence = 'EXTRACTED' | 'INFERRED' | 'AMBIGUOUS'
 export type KnowledgeKind = 'fact' | 'preference' | 'reference' | 'summary'
 
 export interface Session {
@@ -112,6 +114,47 @@ export interface GraphEdge {
 export interface Graph {
   nodes: GraphNode[]
   edges: GraphEdge[]
+  truncated: boolean
+  clusters: { id: number; size: number; label: string; center?: boolean }[]
+}
+
+export interface CodeGraphSummary {
+  id: Id
+  name: string
+  repo_url?: string | null
+  built_at_commit?: string | null
+  graphify_version?: string | null
+  entity_id?: Id | null
+  node_count: number
+  edge_count: number
+  version: number
+  created_at: Ts
+  updated_at: Ts
+  deleted_at?: Ts | null
+}
+
+export interface CodeGraphNode {
+  id: string
+  kind: CodeSymbolKind
+  label: string
+  source_file?: string | null
+  source_location?: string | null
+  degree: number
+  cluster?: number | null
+}
+
+export interface CodeGraphEdge {
+  src: string
+  dst: string
+  relation: string
+  confidence: CodeConfidence
+  weight: number
+}
+
+export interface CodeGraphView {
+  graph: CodeGraphSummary
+  nodes: CodeGraphNode[]
+  edges: CodeGraphEdge[]
   truncated: boolean
   clusters: { id: number; size: number; label: string; center?: boolean }[]
 }
@@ -321,6 +364,8 @@ export const api = {
 
   graph: (q: { layers?: string; path?: string; tags?: string; since?: number; limit?: number }) =>
     request<Graph>('GET', '/graph', undefined, q),
+  codeGraph: (id: Id, limit = 5000) =>
+    request<CodeGraphView>('GET', `/code-graphs/${enc(id)}/graph`, undefined, { limit }),
   neighbors: (kind: NodeKind, id: Id, depth = 1) =>
     request<Graph>('GET', `/graph/node/${kind}/${enc(id)}/neighbors`, undefined, { depth }),
 

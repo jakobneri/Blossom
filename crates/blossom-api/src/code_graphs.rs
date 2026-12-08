@@ -5,7 +5,7 @@ use axum::{
     http::StatusCode,
 };
 use blossom_service::{
-    ImportCodeGraph,
+    CodeGraphView, CodeGraphViewQuery, ImportCodeGraph,
     domain::{CodeGraph, Id},
 };
 use serde::Deserialize;
@@ -120,5 +120,25 @@ pub async fn delete(
 ) -> ApiResult<Json<CodeGraph>> {
     Ok(Json(
         blocking(&s, move |svc| svc.delete_code_graph(&a, id, v.version)).await?,
+    ))
+}
+
+/// Knoten, Kanten und Community-Cluster eines Code-Graphen für `/code/{id}` (max. 5000 Knoten).
+#[utoipa::path(
+    get,
+    path = "/code-graphs/{id}/graph",
+    tag = "code-graphs",
+    params(("id" = String, Path), CodeGraphViewQuery),
+    responses((status = 200, body = CodeGraphView), (status = 404, body = ErrorBody)),
+    security(("bearer" = []))
+)]
+pub async fn graph(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+    Query(q): Query<CodeGraphViewQuery>,
+) -> ApiResult<Json<CodeGraphView>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.code_graph_view(&a, id, q.limit)).await?,
     ))
 }

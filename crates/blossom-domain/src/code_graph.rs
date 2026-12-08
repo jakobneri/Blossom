@@ -10,12 +10,14 @@ pub const MAX_CODE_GRAPH_URL_LEN: usize = 500;
 pub const MAX_CODE_GRAPH_META_LEN: usize = 100;
 
 /// Konfidenz einer Kante im Code-Graph (Graphify-Konvention).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum CodeConfidence {
-    Extracted,
-    Inferred,
     Ambiguous,
+    Inferred,
+    Extracted,
 }
 
 impl CodeConfidence {

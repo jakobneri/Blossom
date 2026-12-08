@@ -53,6 +53,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         graph::search, graph::entity,
         graph::graph, graph::neighbors, graph::suggestions, graph::merge,
         code_graphs::import, code_graphs::list, code_graphs::get, code_graphs::delete,
+        code_graphs::graph,
         metrics::stats, admin::audit, admin::clients, admin::revoke_client, session::info, session::logout,
     ),
     modifiers(&BearerAuth),
@@ -141,6 +142,7 @@ pub fn router(service: AppState) -> Router {
             "/code-graphs/{id}",
             get(code_graphs::get).delete(code_graphs::delete),
         )
+        .route("/code-graphs/{id}/graph", get(code_graphs::graph))
         .route("/session", get(session::info))
         .route("/session/logout", post(session::logout))
         .route("/audit", get(admin::audit))

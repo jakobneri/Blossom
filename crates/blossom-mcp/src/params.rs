@@ -209,3 +209,33 @@ pub struct Affected {
     /// Max. Schichttiefe (Standard 2, höchstens 5)
     pub max_depth: Option<u8>,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CodeExplain {
+    /// Name oder ID des importierten Code-Graphen (aus list_code_graphs)
+    pub graph: String,
+    /// Symbol-Key oder -Name (exakt -> Präfix -> Teilstring)
+    pub symbol: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CodePath {
+    /// Name oder ID des importierten Code-Graphen
+    pub graph: String,
+    /// Start-Symbol (Key oder Name)
+    pub src: String,
+    /// Ziel-Symbol (Key oder Name)
+    pub dst: String,
+    /// Max. Schritte (Standard 6, höchstens 10)
+    pub max_depth: Option<u8>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CodeAffected {
+    /// Name oder ID des importierten Code-Graphen
+    pub graph: String,
+    /// Ausgangs-Symbol (Key oder Name)
+    pub symbol: String,
+    /// Max. Schichttiefe (Standard 2, höchstens 5)
+    pub max_depth: Option<u8>,
+}

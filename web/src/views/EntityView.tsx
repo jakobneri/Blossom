@@ -5,6 +5,7 @@ import { linkProps, type Route } from '../router.ts'
 function routeOf(n: NodeRef): Route {
   if (n.kind === 'note') return { page: 'note', id: n.id }
   if (n.kind === 'entity') return { page: 'entity', id: n.id }
+  if (n.kind === 'code') return { page: 'code', id: n.id }
   return { page: 'knowledge', focus: n.id }
 }
 

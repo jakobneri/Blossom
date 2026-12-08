@@ -343,6 +343,26 @@ mark {
   color: #ffd9a8;
 }
 
+.kind-code,
+.kind-file {
+  color: #7fd6a4;
+}
+
+.kind-class,
+.kind-struct {
+  color: #9d8cf2;
+}
+
+.kind-function,
+.kind-method {
+  color: var(--pink);
+}
+
+.kind-docs,
+.kind-other {
+  color: #5ec8d8;
+}
+
 /* Ordnerbaum */
 .tree {
   display: flex;
@@ -811,6 +831,55 @@ td.target {
   gap: 0.45rem;
 }
 
+.graph-topbar {
+  position: absolute;
+  top: 0.85rem;
+  left: 0.85rem;
+  right: 7.5rem;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.graph-topbar > * {
+  pointer-events: auto;
+}
+
+.graph-back {
+  height: 2.1rem;
+  padding: 0 0.7rem 0 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: #161925ee;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.graph-back:hover {
+  border-color: var(--pink);
+  background: var(--bg-3);
+}
+
+.graph-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-msg {
+  margin-top: 3rem;
+}
+
 .graph-pill {
   padding: 0.3rem 0.6rem;
   background: #161925ee;
@@ -876,7 +945,7 @@ td.target {
   right: 0.85rem;
   bottom: 3.6rem;
   z-index: 5;
-  width: 18rem;
+  width: 20rem;
   max-width: calc(100vw - 1.7rem);
   display: grid;
   gap: 0.3rem;
@@ -884,6 +953,78 @@ td.target {
   background: #161925ee;
   border: 1px solid var(--line);
   border-radius: 12px;
+}
+
+.graph-loc {
+  font-size: 0.78rem;
+  word-break: break-all;
+  color: var(--pink-soft);
+}
+
+.graph-edges {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0;
+  max-height: 10rem;
+  overflow-y: auto;
+  display: grid;
+  gap: 0.2rem;
+}
+
+.graph-edge-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.4rem;
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.graph-edge-btn:hover {
+  border-color: var(--pink);
+}
+
+.graph-edge-rel {
+  flex-shrink: 0;
+}
+
+.graph-edge-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conf {
+  flex-shrink: 0;
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+}
+
+.conf-extracted {
+  color: var(--ok);
+  border-color: #8fe3b044;
+}
+
+.conf-inferred {
+  color: var(--warn);
+  border-color: #ffd27a44;
+}
+
+.conf-ambiguous {
+  color: #8fc8ff;
+  border-color: #8fc8ff44;
 }
 
 .scene-tooltip {
