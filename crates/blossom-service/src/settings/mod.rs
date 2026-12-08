@@ -1,0 +1,646 @@
+//! Nutzer-Einstellungen (ADR 0012): eine TOML-Datei je Besitzer, die nur vom Standard
+//! abweichende Werte enthält. Webapp, Android und Agenten (MCP) lesen und schreiben
+//! dieselbe Datei; Kommentare und Reihenfolge bleiben beim Ändern erhalten.
+
+mod catalog;
+
+pub use catalog::{FIELDS, Field, Kind, SECTIONS, SHAPES, Section};
+
+use blossom_domain::{Actor, Scope, Timestamp, ValidationError, now};
+use blossom_store::EntityKind;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value as Json};
+use toml_edit::{DocumentMut, Item, TableLike, Value};
+
+use crate::{Error, Result, Service, audit, error::check_version, require};
+
+/// Größte Einstellungs-Datei.
+pub const MAX_SETTINGS_BYTES: usize = 64 * 1024;
+
+/// Inhalt einer neuen (leeren) Datei.
+pub const SETTINGS_HEADER: &str = "\
+# Blossom-Einstellungen (ADR 0012)
+# Hier stehen nur Werte, die vom Standard abweichen. Alle Schlüssel mit Standardwerten,
+# Grenzen und Erklärungen: Einstellungsseite oder GET /api/v1/settings/schema.
+# Beispiel:
+# [graph.physics]
+# gravity = 0.1
+";
+
+/// Die Einstellungs-Datei mit den daraus wirksamen Werten.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct Settings {
+    /// Die Datei (TOML): nur abweichende Werte und Kommentare.
+    pub toml: String,
+    /// 0 = noch nie gespeichert.
+    pub version: i64,
+    pub updated_at: Option<Timestamp>,
+    /// Wirksame Werte aller Schlüssel (Standard + Datei), verschachtelt wie die Schlüssel:
+    /// `values.graph.physics.gravity`.
+    #[schema(value_type = Object)]
+    pub values: Json,
+    /// Schlüssel, die die Datei setzt (Rest = Standard).
+    pub changed: Vec<String>,
+    /// Ignorierte Einträge der gespeicherten Datei (z. B. Schlüssel, die es nicht mehr gibt).
+    pub warnings: Vec<String>,
+}
+
+/// Änderung: entweder `set`/`reset` (Datei wird gezielt angepasst, Kommentare bleiben)
+/// oder `toml` (ganze Datei ersetzen).
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
+pub struct SettingsPatch {
+    /// Erwartete aktuelle Version; bei Abweichung 409 statt Überschreiben.
+    pub version: Option<i64>,
+    /// Schlüssel → neuer Wert, z. B. `{"graph.physics.gravity": 0.1}`.
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    pub set: Map<String, Json>,
+    /// Schlüssel oder ganze Sektionen (z. B. `graph.physics`) auf Standard zurücksetzen;
+    /// `*` setzt alles zurück.
+    #[serde(default)]
+    pub reset: Vec<String>,
+    /// Ganze Datei ersetzen (nicht zusammen mit `set`/`reset`).
+    pub toml: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct SettingsSchema {
+    pub sections: Vec<SchemaSection>,
+    pub fields: Vec<SchemaField>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct SchemaSection {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub help: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct SchemaField {
+    pub key: &'static str,
+    pub section: &'static str,
+    pub label: &'static str,
+    pub help: &'static str,
+    /// `number`, `integer`, `bool`, `color`, `palette`, `choice` oder `text`.
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    #[schema(value_type = Object)]
+    pub default: Json,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<&'static [&'static str]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_items: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_items: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_len: Option<usize>,
+}
+
+impl Service {
+    /// Katalog aller Einstellungen. Statisch, braucht nur eine Anmeldung.
+    pub fn settings_schema(&self, actor: &Actor) -> Result<SettingsSchema> {
+        require(actor, Scope::NotesRead)?;
+        Ok(schema())
+    }
+
+    pub fn get_settings(&self, actor: &Actor) -> Result<Settings> {
+        require(actor, Scope::NotesRead)?;
+        let row = self.store.read(|repo| repo.get_settings(actor.owner_id))?;
+        Ok(match row {
+            Some((toml, version, ts)) => view(toml, version, Some(ts)),
+            None => view(SETTINGS_HEADER.to_owned(), 0, None),
+        })
+    }
+
+    /// Datei ändern; jede Änderung erzeugt Revision und Audit (`settings.update`).
+    pub fn update_settings(&self, actor: &Actor, patch: SettingsPatch) -> Result<Settings> {
+        require(actor, Scope::NotesWrite)?;
+        let replace = patch.toml.is_some();
+        if replace && (!patch.set.is_empty() || !patch.reset.is_empty()) {
+            return Err(invalid("either `toml` or `set`/`reset`, not both"));
+        }
+        if !replace && patch.set.is_empty() && patch.reset.is_empty() {
+            return Err(invalid("nothing to change: give `set`, `reset` or `toml`"));
+        }
+        self.store.write(|repo| {
+            let (current, version) = match repo.get_settings(actor.owner_id)? {
+                Some((toml, version, _)) => (toml, version),
+                None => (SETTINGS_HEADER.to_owned(), 0),
+            };
+            check_version(patch.version, version)?;
+            let next = match &patch.toml {
+                Some(text) => {
+                    let doc = parse(text)?;
+                    let problems = analyze(&doc).1;
+                    if !problems.is_empty() {
+                        return Err(invalid(problems.join("; ")));
+                    }
+                    text.clone()
+                }
+                None => apply(&current, &patch.set, &patch.reset)?,
+            };
+            if next.len() > MAX_SETTINGS_BYTES {
+                return Err(invalid(format!(
+                    "settings file larger than {MAX_SETTINGS_BYTES} bytes"
+                )));
+            }
+            let version = version + 1;
+            let ts = now();
+            repo.put_settings(actor.owner_id, &next, version, ts)?;
+            audit::record(
+                repo,
+                actor,
+                EntityKind::Settings,
+                actor.owner_id,
+                version,
+                &serde_json::json!({ "toml": next }),
+                "update",
+                ts,
+            )?;
+            Ok(view(next, version, Some(ts)))
+        })
+    }
+}
+
+fn invalid(message: impl Into<String>) -> Error {
+    Error::Validation(ValidationError::new("settings", message))
+}
+
+fn parse(text: &str) -> Result<DocumentMut> {
+    if text.len() > MAX_SETTINGS_BYTES {
+        return Err(invalid(format!(
+            "settings file larger than {MAX_SETTINGS_BYTES} bytes"
+        )));
+    }
+    text.parse::<DocumentMut>()
+        .map_err(|e| invalid(format!("TOML: {}", e.to_string().trim())))
+}
+
+fn view(toml: String, version: i64, updated_at: Option<Timestamp>) -> Settings {
+    let (set, warnings) = match parse(&toml) {
+        Ok(doc) => analyze(&doc),
+        Err(e) => (Vec::new(), vec![e.to_string()]),
+    };
+    let changed = set.iter().map(|(k, _)| (*k).to_owned()).collect();
+    let mut values = Map::new();
+    for f in FIELDS {
+        let v = set
+            .iter()
+            .find(|(k, _)| *k == f.key)
+            .map_or_else(|| default_json(&f.kind), |(_, v)| v.clone());
+        insert_nested(&mut values, f.key, v);
+    }
+    Settings {
+        toml,
+        version,
+        updated_at,
+        values: Json::Object(values),
+        changed,
+        warnings,
+    }
+}
+
+fn insert_nested(root: &mut Map<String, Json>, key: &str, v: Json) {
+    let mut segs = key.split('.').peekable();
+    let mut cur = root;
+    while let Some(seg) = segs.next() {
+        if segs.peek().is_none() {
+            cur.insert(seg.to_owned(), v);
+            return;
+        }
+        let next = cur
+            .entry(seg.to_owned())
+            .or_insert_with(|| Json::Object(Map::new()));
+        let Json::Object(m) = next else { return };
+        cur = m;
+    }
+}
+
+/// Gültige Werte der Datei (Schlüssel → JSON) und alle Probleme.
+fn analyze(doc: &DocumentMut) -> (Vec<(&'static str, Json)>, Vec<String>) {
+    let mut leaves = Vec::new();
+    let mut problems = Vec::new();
+    collect(doc.as_table(), "", &mut leaves, &mut problems);
+    let mut set = Vec::new();
+    for (key, value) in leaves {
+        match catalog::field(&key) {
+            Some(f) => match check(&f.kind, value) {
+                Ok(v) => set.push((f.key, v)),
+                Err(e) => problems.push(format!("{key}: {e}")),
+            },
+            None => problems.push(format!("{key}: unknown key")),
+        }
+    }
+    (set, problems)
+}
+
+fn collect<'a>(
+    table: &'a dyn TableLike,
+    prefix: &str,
+    out: &mut Vec<(String, &'a Value)>,
+    problems: &mut Vec<String>,
+) {
+    for (k, item) in table.iter() {
+        let key = if prefix.is_empty() {
+            k.to_owned()
+        } else {
+            format!("{prefix}.{k}")
+        };
+        match item {
+            Item::Value(Value::InlineTable(t)) => collect(t, &key, out, problems),
+            Item::Value(v) => out.push((key, v)),
+            Item::Table(t) => collect(t, &key, out, problems),
+            Item::ArrayOfTables(_) => problems.push(format!("{key}: arrays of tables not allowed")),
+            Item::None => {}
+        }
+    }
+}
+
+/// Prüft einen TOML-Wert gegen seine Art und liefert ihn als JSON.
+fn check(kind: &Kind, v: &Value) -> std::result::Result<Json, String> {
+    match *kind {
+        Kind::Number { min, max, .. } => {
+            let n = match v {
+                Value::Float(x) => *x.value(),
+                Value::Integer(x) => *x.value() as f64,
+                _ => return Err("expected a number".into()),
+            };
+            if !n.is_finite() || n < min || n > max {
+                return Err(format!("{n} out of range {min}..={max}"));
+            }
+            Ok(Json::from(n))
+        }
+        Kind::Integer { min, max, .. } => {
+            let Value::Integer(x) = v else {
+                return Err("expected an integer".into());
+            };
+            let n = *x.value();
+            if n < min || n > max {
+                return Err(format!("{n} out of range {min}..={max}"));
+            }
+            Ok(Json::from(n))
+        }
+        Kind::Bool(_) => match v {
+            Value::Boolean(b) => Ok(Json::from(*b.value())),
+            _ => Err("expected true or false".into()),
+        },
+        Kind::Color(_) => color(v),
+        Kind::Palette {
+            min_items,
+            max_items,
+            ..
+        } => {
+            let Value::Array(a) = v else {
+                return Err("expected a list of colors".into());
+            };
+            if !(min_items..=max_items).contains(&a.len()) {
+                return Err(format!("needs {min_items} to {max_items} colors"));
+            }
+            a.iter().map(color).collect::<std::result::Result<_, _>>()
+        }
+        Kind::Choice { options, .. } => match v {
+            Value::String(s) if options.contains(&s.value().as_str()) => {
+                Ok(Json::from(s.value().as_str()))
+            }
+            _ => Err(format!("expected one of {}", options.join(", "))),
+        },
+        Kind::Text { max_len, .. } => {
+            let Value::String(s) = v else {
+                return Err("expected a string".into());
+            };
+            let s = s.value();
+            if s.len() > max_len || s.chars().any(char::is_control) {
+                return Err(format!(
+                    "at most {max_len} characters, no control characters"
+                ));
+            }
+            Ok(Json::from(s.as_str()))
+        }
+    }
+}
+
+fn color(v: &Value) -> std::result::Result<Json, String> {
+    match v {
+        Value::String(s) if is_color(s.value()) => Ok(Json::from(s.value().to_ascii_lowercase())),
+        _ => Err("expected a color #rrggbb or #rrggbbaa".into()),
+    }
+}
+
+pub(crate) fn is_color(s: &str) -> bool {
+    (s.len() == 7 || s.len() == 9)
+        && s.starts_with('#')
+        && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn default_json(kind: &Kind) -> Json {
+    match *kind {
+        Kind::Number { default, .. } => Json::from(default),
+        Kind::Integer { default, .. } => Json::from(default),
+        Kind::Bool(b) => Json::from(b),
+        Kind::Color(c) => Json::from(c),
+        Kind::Palette { default, .. } => Json::from(default.to_vec()),
+        Kind::Choice { default, .. } => Json::from(default),
+        Kind::Text { default, .. } => Json::from(default),
+    }
+}
+
+/// JSON-Wert aus einer Änderung in einen TOML-Wert der passenden Art.
+fn to_toml(kind: &Kind, v: &Json) -> std::result::Result<Value, String> {
+    let value = match (kind, v) {
+        (Kind::Integer { .. }, Json::Number(n)) => match n.as_i64() {
+            Some(i) => Value::from(i),
+            None => match n.as_f64() {
+                Some(x) if x.fract() == 0.0 && x.abs() < 9.0e15 => Value::from(x as i64),
+                _ => return Err("expected an integer".into()),
+            },
+        },
+        (Kind::Number { .. }, Json::Number(n)) => match n.as_f64() {
+            Some(x) => Value::from(x),
+            None => return Err("expected a number".into()),
+        },
+        (Kind::Bool(_), Json::Bool(b)) => Value::from(*b),
+        (Kind::Color(_) | Kind::Choice { .. } | Kind::Text { .. }, Json::String(s)) => {
+            Value::from(s.as_str())
+        }
+        (Kind::Palette { .. }, Json::Array(a)) => {
+            let mut arr = toml_edit::Array::new();
+            for c in a {
+                match c {
+                    Json::String(s) => arr.push(s.as_str()),
+                    _ => return Err("expected a list of colors".into()),
+                }
+            }
+            Value::Array(arr)
+        }
+        _ => return Err("wrong type".into()),
+    };
+    // Über `check` normalisieren (z. B. Farben klein).
+    let normalized = check(kind, &value)?;
+    Ok(match (kind, normalized) {
+        (Kind::Color(_), Json::String(s)) => Value::from(s),
+        (Kind::Palette { .. }, Json::Array(a)) => {
+            Value::Array(a.iter().filter_map(Json::as_str).collect())
+        }
+        _ => value,
+    })
+}
+
+/// Wendet `set`/`reset` auf die Datei an; Kommentare und Reihenfolge bleiben.
+fn apply(current: &str, set: &Map<String, Json>, reset: &[String]) -> Result<String> {
+    // Eine kaputte gespeicherte Datei (nur per Hand möglich) wird nicht stillschweigend verworfen.
+    let mut doc = parse(current)?;
+    let mut problems = Vec::new();
+    for key in reset {
+        let key = key.trim();
+        if key == "*" {
+            doc = parse(SETTINGS_HEADER)?;
+        } else if catalog::field(key).is_some()
+            || FIELDS.iter().any(|f| f.key.starts_with(&format!("{key}.")))
+        {
+            remove_path(&mut doc, key);
+        } else {
+            problems.push(format!("{key}: unknown key or section"));
+        }
+    }
+    for (key, v) in set {
+        let Some(f) = catalog::field(key) else {
+            problems.push(format!("{key}: unknown key"));
+            continue;
+        };
+        match to_toml(&f.kind, v) {
+            Ok(value) => {
+                if let Err(e) = set_path(&mut doc, f.key, value) {
+                    problems.push(format!("{key}: {e}"));
+                }
+            }
+            Err(e) => problems.push(format!("{key}: {e}")),
+        }
+    }
+    if !problems.is_empty() {
+        return Err(invalid(problems.join("; ")));
+    }
+    prune(doc.as_table_mut());
+    Ok(doc.to_string())
+}
+
+fn set_path(doc: &mut DocumentMut, key: &str, value: Value) -> std::result::Result<(), String> {
+    let segs: Vec<&str> = key.split('.').collect();
+    let (last, parents) = segs.split_last().expect("key not empty");
+    let mut table: &mut dyn TableLike = doc.as_table_mut();
+    for seg in parents {
+        if table.get(seg).is_none() {
+            let mut t = toml_edit::Table::new();
+            t.set_implicit(true);
+            table.insert(seg, Item::Table(t));
+        }
+        table = table
+            .get_mut(seg)
+            .and_then(Item::as_table_like_mut)
+            .ok_or_else(|| format!("`{seg}` is a value, not a section"))?;
+    }
+    match table.get_mut(last) {
+        Some(Item::Value(old)) => {
+            let decor = old.decor().clone();
+            *old = value;
+            *old.decor_mut() = decor;
+        }
+        Some(Item::Table(_) | Item::ArrayOfTables(_)) => {
+            return Err(format!("`{last}` is a section, not a value"));
+        }
+        _ => {
+            table.insert(last, Item::Value(value));
+        }
+    }
+    Ok(())
+}
+
+fn remove_path(doc: &mut DocumentMut, key: &str) {
+    let segs: Vec<&str> = key.split('.').collect();
+    let (last, parents) = segs.split_last().expect("key not empty");
+    let mut table: &mut dyn TableLike = doc.as_table_mut();
+    for seg in parents {
+        match table.get_mut(seg).and_then(Item::as_table_like_mut) {
+            Some(t) => table = t,
+            None => return,
+        }
+    }
+    table.remove(last);
+}
+
+/// Entfernt leere Abschnitte, damit nach einem Zurücksetzen keine leeren `[a.b]` stehen bleiben.
+fn prune(table: &mut dyn TableLike) {
+    let keys: Vec<String> = table.iter().map(|(k, _)| k.to_owned()).collect();
+    for k in keys {
+        let empty = match table.get_mut(&k).and_then(Item::as_table_like_mut) {
+            Some(t) => {
+                prune(t);
+                t.is_empty()
+            }
+            None => false,
+        };
+        if empty {
+            table.remove(&k);
+        }
+    }
+}
+
+fn schema() -> SettingsSchema {
+    SettingsSchema {
+        sections: SECTIONS
+            .iter()
+            .map(|s| SchemaSection {
+                key: s.key,
+                label: s.label,
+                help: s.help,
+            })
+            .collect(),
+        fields: FIELDS
+            .iter()
+            .map(|f| {
+                let mut out = SchemaField {
+                    key: f.key,
+                    section: catalog::section_of(f.key),
+                    label: f.label,
+                    help: f.help,
+                    kind: "",
+                    default: default_json(&f.kind),
+                    min: None,
+                    max: None,
+                    step: None,
+                    options: None,
+                    min_items: None,
+                    max_items: None,
+                    max_len: None,
+                };
+                match f.kind {
+                    Kind::Number { min, max, step, .. } => {
+                        out.kind = "number";
+                        out.min = Some(min);
+                        out.max = Some(max);
+                        out.step = Some(step);
+                    }
+                    Kind::Integer { min, max, .. } => {
+                        out.kind = "integer";
+                        out.min = Some(min as f64);
+                        out.max = Some(max as f64);
+                        out.step = Some(1.0);
+                    }
+                    Kind::Bool(_) => out.kind = "bool",
+                    Kind::Color(_) => out.kind = "color",
+                    Kind::Palette {
+                        min_items,
+                        max_items,
+                        ..
+                    } => {
+                        out.kind = "palette";
+                        out.min_items = Some(min_items);
+                        out.max_items = Some(max_items);
+                    }
+                    Kind::Choice { options, .. } => {
+                        out.kind = "choice";
+                        out.options = Some(options);
+                    }
+                    Kind::Text { max_len, .. } => {
+                        out.kind = "text";
+                        out.max_len = Some(max_len);
+                    }
+                }
+                out
+            })
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn set(pairs: &[(&str, Json)]) -> Map<String, Json> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn defaults_without_file() {
+        let s = view(SETTINGS_HEADER.to_owned(), 0, None);
+        assert!(s.changed.is_empty() && s.warnings.is_empty());
+        assert_eq!(s.values["graph"]["physics"]["gravity"], 0.06);
+        assert_eq!(s.values["graph"]["colors"]["topics"][0], "#f28db2");
+        assert_eq!(s.values["editor"]["autosave_ms"], 800);
+    }
+
+    #[test]
+    fn set_keeps_comments_and_reset_prunes() {
+        let start = "# meine Datei\n[graph.physics]\n# straffer\nelasticity = 0.5 # Feder\n";
+        let out = apply(
+            start,
+            &set(&[
+                ("graph.physics.elasticity", Json::from(0.7)),
+                ("graph.colors.muted", Json::from("#AABBCC")),
+                ("graph.labels.font_weight", Json::from(700.0)),
+            ]),
+            &[],
+        )
+        .unwrap();
+        assert!(out.contains("# meine Datei"), "{out}");
+        assert!(out.contains("# straffer"), "{out}");
+        assert!(out.contains("elasticity = 0.7 # Feder"), "{out}");
+        assert!(out.contains("[graph.colors]\nmuted = \"#aabbcc\""), "{out}");
+        assert!(!out.contains("[graph]\n"), "{out}");
+        let s = view(out.clone(), 1, None);
+        assert_eq!(s.values["graph"]["physics"]["elasticity"], 0.7);
+        assert_eq!(s.values["graph"]["labels"]["font_weight"], 700);
+        assert_eq!(s.changed.len(), 3);
+
+        let out = apply(
+            &out,
+            &Map::new(),
+            &["graph.colors".into(), "graph.labels.font_weight".into()],
+        )
+        .unwrap();
+        assert!(!out.contains("graph.colors"), "{out}");
+        assert!(!out.contains("[graph.labels]"), "{out}");
+        assert!(out.contains("elasticity"), "{out}");
+        let out = apply(&out, &Map::new(), &["*".into()]).unwrap();
+        assert_eq!(out, SETTINGS_HEADER);
+    }
+
+    #[test]
+    fn rejects_bad_values() {
+        for (k, v) in [
+            ("graph.physics.gravity", Json::from(5.0)),
+            ("graph.physics.gravity", Json::from("viel")),
+            ("graph.nodes.color", Json::from("pink")),
+            ("graph.shapes.note", Json::from("star")),
+            ("graph.colors.topics", Json::from(Vec::<String>::new())),
+            ("graph.clouds.max_puffs", Json::from(1.5)),
+            ("graph.nope", Json::from(1)),
+        ] {
+            assert!(
+                apply(SETTINGS_HEADER, &set(&[(k, v.clone())]), &[]).is_err(),
+                "{k} = {v}"
+            );
+        }
+        assert!(apply(SETTINGS_HEADER, &Map::new(), &["graph.nix".into()]).is_err());
+    }
+
+    #[test]
+    fn analyze_reports_unknown_and_invalid() {
+        let doc = parse("graph = { physics = { gravity = 2.0, foo = 1 } }\n[ui.colors]\ntext = \"#fff\"\naccent = \"#ffffff80\"\n").unwrap();
+        let (set, problems) = analyze(&doc);
+        assert_eq!(set.len(), 1, "{set:?}");
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        let s = view("x = [".into(), 3, None);
+        assert_eq!(s.warnings.len(), 1);
+        assert_eq!(s.values["graph"]["physics"]["gravity"], 0.06);
+    }
+}

@@ -239,3 +239,22 @@ pub struct CodeAffected {
     /// Max. Schichttiefe (Standard 2, höchstens 5)
     pub max_depth: Option<u8>,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct GetSettings {
+    /// true: zusätzlich den Katalog aller Schlüssel (Typ, Standard, Grenzen, Erklärung) liefern.
+    /// Vor der ersten Änderung einmal mit true lesen.
+    pub schema: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpdateSettings {
+    /// Erwartete aktuelle Version (aus get_settings); bei Abweichung Konflikt statt Überschreiben
+    pub version: Option<i64>,
+    /// Schlüssel → neuer Wert, z. B. {"graph.physics.gravity": 0.1, "graph.colors.topics": ["#ff8800", "#00aaff"]}
+    pub set: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Schlüssel oder Sektionen (z. B. "graph.physics") auf Standard zurücksetzen; "*" = alles
+    pub reset: Option<Vec<String>>,
+    /// Ganze TOML-Datei ersetzen (nur wenn ausdrücklich gewünscht; nicht zusammen mit set/reset)
+    pub toml: Option<String>,
+}

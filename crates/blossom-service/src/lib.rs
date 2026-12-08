@@ -18,6 +18,7 @@ mod notes;
 pub mod oauth;
 mod recall;
 mod session;
+pub mod settings;
 mod stats;
 mod suggestions;
 mod tokens;
@@ -49,6 +50,7 @@ pub use recall::RecallItem;
 pub use session::{
     GoogleIdentity, NewSession, SESSION_COOKIE, SESSION_TTL_MS, SessionAuth, SessionInfo,
 };
+pub use settings::{SchemaField, SchemaSection, Settings, SettingsPatch, SettingsSchema};
 pub use stats::{
     Bucket, ClientUsage, EmbedStats, Growth, GrowthDay, HistoryDay, Overview, QueryCount,
     QueryEntry, SearchStats, StatsReport, Timing,

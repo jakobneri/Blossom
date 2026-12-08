@@ -42,6 +42,8 @@ uuid = { version = "1", default-features = false, features = ["std", "v7", "serd
 # Web-Assets: Release bettet web/dist ein, Debug liest von der Platte.
 rust-embed = { version = "8", default-features = false }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+# Nutzer-Einstellungen (ADR 0012): Kommentare und Reihenfolge bleiben beim Ändern erhalten.
+toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "env-filter", "ansi"] }

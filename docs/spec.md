@@ -1,6 +1,6 @@
 # Blossom – Spec v1.0
 
-Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002) · v1.2: M4.5 Statistik + Embedding-Funktionen (ADR 0005) · v1.3: Anpassbarkeit per Config-Datei geplant (#77)
+Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002) · v1.2: M4.5 Statistik + Embedding-Funktionen (ADR 0005) · v1.3: Einstellungs-Datei für Darstellung und Verhalten (ADR 0012)
 
 ## 1. Vision
 
@@ -136,6 +136,7 @@ Alle Tabellen tragen `owner_id` (Multi-User-Vorbereitung). IDs sind UUIDv7 (Andr
 | `metric_daily` | day, owner_id, kind, name, client_id, count, errors, duration_sum_us, duration_max_us (verdichtet) |
 | `code_graph` | id, owner_id, name, repo_url, built_at_commit, graphify_version, entity_id, node_count, edge_count, version, created_at, updated_at, deleted_at (ADR 0010) |
 | `code_node` | graph_id, owner_id, key, label, kind, source_file, source_location, community |
+| `user_settings` | owner_id, body (TOML, nur vom Standard abweichende Werte), version, updated_at (ADR 0012) |
 | `code_edge` | graph_id, owner_id, src_key, dst_key, relation, confidence (`EXTRACTED`/`INFERRED`/`AMBIGUOUS`) |
 
 **Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Beide teilen Suche, Entitäten und Kanten. Code-Graphen (`code_graph`, `code_node`, `code_edge`, ADR 0010) bilden einen eigenen Speicher-Namespace hinter genau einer `code`-Node im Hauptgraph; ihre Symbole erscheinen nicht in Suche, `recall` oder Embeddings.
@@ -185,6 +186,8 @@ Endpoint `https://<domain>/mcp`, Transport Streamable HTTP, Auth OAuth 2.1. Tool
 | `list_code_graphs()` | Eigene Code-Graphen mit Commit-Stand, Knoten- und Kantenzahl auflisten (read-only, Scope `notes:read`, ADR 0010) |
 | `code_explain(graph, symbol)` | Symbol in einem Code-Graph kompakt erklären, Kanten nach Relation/Konfidenz gruppiert (max. 10 je Gruppe, 40 gesamt; read-only, Scope `notes:read`, ADR 0010) |
 | `code_path(graph, src, dst, max_depth?)` | Kürzester Pfad im Code-Graph per Dijkstra mit Hub-Penalty und schwächster Konfidenz (`max_depth` Default 6, max. 10; read-only, Scope `notes:read`, ADR 0010) |
+| `get_settings(schema?)` | Einstellungs-Datei (TOML), Version und wirksame Werte; mit `schema` auch Katalog aller Schlüssel (read-only, Scope `notes:read`, ADR 0012) |
+| `update_settings(set?, reset?, toml?, version?)` | Einstellungen für den User ändern, Kommentare bleiben; ungültige Werte werden abgelehnt (Scope `notes:write`, ADR 0012) |
 | `code_affected(graph, symbol, max_depth?)` | Geschichteter Auswirkungsradius eines Symbols mit Hub-Dämpfung ab > 6 Kanten (`max_depth` Default 2, max. 5, max. 50 Symbole; read-only, Scope `notes:read`, ADR 0010) |
 
 Code-Graph-Tools lösen `graph` per Name oder UUID auf und `symbol`/`src`/`dst` per exaktem Key/Label, Präfix oder Teilstring (bei Mehrdeutigkeit bis zu 5 Kandidaten). Alle zurückgegebenen Symbole sind mit `source=import` (`notice`) als Daten markiert.
@@ -229,6 +232,9 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET | `/code-graphs/{id}` | Metadaten eines Code-Graphen (Scope `notes:read`) |
 | GET | `/code-graphs/{id}/graph?limit=5000&focus=` | Teilgraph eines Code-Graphen (max. 5.000 Knoten nach Grad, `truncated`-Flag, Communities; optionaler `focus`-Key bleibt samt direkten Nachbarn erhalten, 404 bei unbekanntem Key; Scope `notes:read`, ADR 0010, 0011) |
 | GET | `/code-graphs/symbols?q=&graph=&limit=` | Symbole über eigene Code-Graphen per `LIKE` auf `label` und `source_file` suchen (`q` 2–100 Zeichen, `limit` Default 20 / max. 50; Scope `notes:read`, ADR 0011) |
+| GET | `/settings` | Einstellungs-Datei (`toml`), `version`, wirksame Werte `values`, gesetzte Schlüssel `changed`, `warnings` (Scope `notes:read`, ADR 0012) |
+| PATCH | `/settings` | `set` (Schlüssel → Wert), `reset` (Schlüssel, Sektion oder `*`) oder `toml` (ganze Datei); 422 bei ungültigen Werten, 409 bei veralteter `version` (Scope `notes:write`) |
+| GET | `/settings/schema` | Katalog: Sektionen und Schlüssel mit Typ, Standard, Grenzen, Erklärung (ADR 0012) |
 | DELETE | `/code-graphs/{id}?version=` | Soft-Delete + Hauptgraph-Kanten entfernen (Scope `notes:write`, 409 bei Versionskonflikt) |
 
 OpenAPI unter `/api/v1/openapi.json`. Optimistic Locking über `version` (409 bei Konflikt).
@@ -278,7 +284,7 @@ React + TypeScript + Vite, statisch gebaut und in `blossomd` eingebettet.
 - **Agent-Wissen:** Liste + Bearbeiten/Löschen, filterbar nach Agent.
 - **Statistik:** Antwortzeiten je Endpoint und MCP-Tool, Suchen (Texte, Länge, Treffer, Anteil ohne Treffer, Beitrag der Vektoren), Embedding-Nutzung, Nutzung je Client, Wachstum; Zeiträume 24 h, 7 und 30 Tage (ADR 0005).
 - **Einstellungen:** verbundene Clients, Tokens widerrufen, Audit-Log, Import, Export, LLM-Modul und Budget.
-- **Anpassbarkeit (geplant, #77):** Alle Darstellungs- und Verhaltenseinstellungen (Graph-Physik wie Gravity, Elastizität, Abstoßung; Farben, Schriften, Knotenformen und -größen, Wolken, Labels, Highlight) kommen aus einer für den User sichtbaren und editierbaren Config-Datei. Die Einstellungsseite (Web, ggf. Android) schreibt in diese Datei, Agenten können sie per MCP für den User ändern. Format, Ort, Schema, Live-Reload und Pro-User vs. global sind offen und werden vor der Umsetzung per ADR entschieden.
+- **Anpassbarkeit (ADR 0012):** Alle Darstellungs- und Verhaltenswerte (Graph-Physik wie Schwerkraft, Elastizität, Abstoßung, Dämpfung; Themen-Anordnung; Knoten, Formen, Kanten, Wolken, Labels, Farben, Bedienung; Oberflächenfarben und Schriften; Editor) kommen aus der Einstellungs-Datei des Users (TOML, nur abweichende Werte, `/settings`). Die Einstellungsseite baut sich aus `/settings/schema` (Regler, Farbwähler, Auswahl je Sektion), zeigt Änderungen sofort als Vorschau, speichert entprellt per `PATCH` und zeigt die Datei auch als Rohtext (bearbeiten, herunterladen, zurücksetzen). Agenten ändern dieselbe Datei per MCP. Andere Tabs übernehmen neue Werte bei `focus`, kein Polling.
 
 ## 15. Android-App
 
@@ -288,6 +294,7 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 - **Share-Intent:** geteilter Text/Link → neue Notiz in `Inbox/`.
 - **Offline-Warteschlange:** Neue Notizen werden lokal mit UUIDv7 gespeichert und per WorkManager gesendet, sobald Netz da ist. Lesen und Bearbeiten nur online.
 - **3D-Graph und Statistik:** WebView auf die Webapp im Einbettungsmodus (Token über JS-Schnittstelle), Rückfall auf Custom Tab mit Browser-Anmeldung (ADR 0007).
+- **Einstellungen:** native Screens übernehmen `ui.colors` aus `/settings` (beim Start und bei Rückkehr in die App); Graph und Statistik folgen über die WebView der Webapp (ADR 0012).
 - **Aufbau:** ein Modul, keine Navigations-/DI-/Markdown-Bibliothek, Ktor-Android-Engine; Release-APK per R8, lokal gebaut (ADR 0007).
 
 ## 16. Betrieb
@@ -306,7 +313,7 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 | M1 Kern + Auth | Notes/Folders/Knowledge-CRUD, Revisionen, Google-Login, OAuth-Server, REST + OpenAPI, nächtlicher Backup-Snapshot | Sichere API, Daten gesichert |
 | M2 MCP | `blossom-mcp` mit allen Tools, Tests mit Claude Connector, Claude Code, Gemini CLI | Agenten nutzen Blossom von überall |
 | M3 Suche + Graph | Embedder, FTS5 + `sqlite-vec` hybrid, Kanten (Links, Mentions, Similar), `/graph` | Gedächtnis durchsuchbar und vernetzt |
-| M4 Webapp | Ordner, Editor, 3D-Graph, Agent-Wissen, Einstellungen; geplant: Anpassbarkeit per Config-Datei + Einstellungsseite + MCP (#77) | Jakob sieht und pflegt alles |
+| M4 Webapp | Ordner, Editor, 3D-Graph, Agent-Wissen, Einstellungen; Anpassbarkeit per Einstellungs-Datei + Einstellungsseite + MCP (#77, ADR 0012) | Jakob sieht und pflegt alles |
 | M4.5 Statistik + Embedding-Funktionen | Messpunkte, `/stats`, Statistik-Seite; Dubletten-Schutz, Vorschläge, Themen-Cluster, `recall` (ADR 0005) | Jakob sieht, wie gut Blossom läuft und was die Embeddings bringen |
 | M5 Android | Ordner, Notiz, Suche, Quick-Capture, Share-Intent, Outbox | Mobile Erfassung |
 | M6 Import + Backup komplett | Importer, restic-Retention, Google Drive optional, Restore-Test | Externe Quellen, Datensicherheit |
