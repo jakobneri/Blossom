@@ -2,7 +2,15 @@ import { useEffect, useState } from 'react'
 import { api, formatTime, type FolderListing } from '../api.ts'
 import { linkProps, navigate } from '../router.ts'
 
-export default function FolderView({ path, onChanged }: { path: string; onChanged: () => void }) {
+export default function FolderView({
+  path,
+  version = 0,
+  onChanged,
+}: {
+  path: string
+  version?: number
+  onChanged: () => void
+}) {
   const [listing, setListing] = useState<FolderListing | null>(null)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -12,7 +20,7 @@ export default function FolderView({ path, onChanged }: { path: string; onChange
       .folder(path)
       .then(setListing)
       .catch((e: Error) => setError(e.message))
-  }, [path, reload])
+  }, [path, reload, version])
 
   const crumbs = path ? path.split('/') : []
 
