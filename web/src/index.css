@@ -1176,3 +1176,14 @@ td.mono {
 .suggest > .chip {
   margin-bottom: 0.5rem;
 }
+
+/* Android-App (embed.ts): ganze Fläche für Graph oder Statistik */
+.embedded {
+  height: 100dvh;
+  overflow: auto;
+  position: relative;
+}
+
+.embedded:has(> .graph-page) {
+  overflow: hidden;
+}

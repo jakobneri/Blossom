@@ -44,6 +44,8 @@ sealed interface Screen {
     data class Search(val query: String = "") : Screen { override val key get() = "s:$query" }
     data object Knowledge : Screen { override val key get() = "k" }
     data object Settings : Screen { override val key get() = "settings" }
+    data object Graph : Screen { override val key get() = "graph" }
+    data object Stats : Screen { override val key get() = "stats" }
 
     companion object {
         fun parse(k: String): Screen = when {
@@ -53,6 +55,8 @@ sealed interface Screen {
             k.startsWith("s:") -> Search(k.removePrefix("s:"))
             k == "k" -> Knowledge
             k == "settings" -> Settings
+            k == "graph" -> Graph
+            k == "stats" -> Stats
             else -> Folder("")
         }
     }
@@ -61,6 +65,7 @@ sealed interface Screen {
 private enum class Tab(val label: String, val icon: ImageVector, val root: Screen) {
     Notes("Notizen", BlossomIcons.Folder, Screen.Folder("")),
     Search("Suche", Icons.Default.Search, Screen.Search()),
+    Graph("Graph", BlossomIcons.Graph, Screen.Graph),
     Knowledge("Wissen", BlossomIcons.Bulb, Screen.Knowledge),
     Settings("Mehr", Icons.Default.Settings, Screen.Settings),
 }
@@ -68,7 +73,8 @@ private enum class Tab(val label: String, val icon: ImageVector, val root: Scree
 private fun tabOf(s: Screen): Tab = when (s) {
     is Screen.Search -> Tab.Search
     Screen.Knowledge -> Tab.Knowledge
-    Screen.Settings -> Tab.Settings
+    Screen.Settings, Screen.Stats -> Tab.Settings
+    Screen.Graph -> Tab.Graph
     else -> Tab.Notes
 }
 
@@ -140,6 +146,8 @@ private fun MainScreen() {
                 is Screen.Search -> SearchScreen(current.query, nav)
                 Screen.Knowledge -> KnowledgeScreen(toast)
                 Screen.Settings -> SettingsScreen(nav)
+                Screen.Graph -> WebScreen("Graph", "graph", nav)
+                Screen.Stats -> WebScreen("Statistik", "stats", nav)
             }
         }
     }

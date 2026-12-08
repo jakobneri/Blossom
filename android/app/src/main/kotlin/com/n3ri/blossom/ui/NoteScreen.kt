@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.n3ri.blossom.CaptureActivity
 import com.n3ri.blossom.container
 import com.n3ri.blossom.data.ApiException
 import com.n3ri.blossom.data.NewNote
@@ -47,6 +48,7 @@ import com.n3ri.blossom.data.Note
 import com.n3ri.blossom.data.NotePatch
 import com.n3ri.blossom.ui.theme.Muted
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 fun parseTags(raw: String): List<String> =
     raw.split(',', ' ', '\n').map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.distinct()
@@ -220,19 +222,24 @@ fun NoteEditorNew(folder: String, initialBody: String, nav: Nav, toast: (String)
             saving = true
             error = null
             scope.launch {
-                runCatching {
-                    val p = path.trim().trim('/')
-                    c.api.createNote(
-                        NewNote(
-                            title = title.trim().ifEmpty { body.lineSequence().firstOrNull { it.isNotBlank() }?.take(60) ?: "Notiz" },
-                            bodyMd = body,
-                            path = if (p.isEmpty()) null else "$p/",
-                            tags = parseTags(tags),
-                        ),
+                val p = path.trim().trim('/')
+                val t = title.trim().ifEmpty { CaptureActivity.titleFrom(body) }
+                try {
+                    val note = c.api.createNote(
+                        NewNote(title = t, bodyMd = body, path = if (p.isEmpty()) null else "$p/", tags = parseTags(tags)),
                     )
-                }.onSuccess { toast("Angelegt"); nav.replace(Screen.Note(it.id)) }
-                    .onFailure { error = it.userMessage() }
-                saving = false
+                    toast("Angelegt")
+                    nav.replace(Screen.Note(note.id))
+                } catch (e: IOException) {
+                    // Offline: in die Warteschlange, WorkManager sendet später.
+                    c.outbox.add(t, body, p, parseTags(tags))
+                    toast("Offline gespeichert, wird gesendet")
+                    nav.pop()
+                } catch (e: Exception) {
+                    error = e.userMessage()
+                } finally {
+                    saving = false
+                }
             }
         },
     )

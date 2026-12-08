@@ -1,4 +1,6 @@
-// REST-Client für /api/v1 (Spec §10). Auth per Session-Cookie, CSRF-Token bei Schreibzugriffen.
+// REST-Client für /api/v1 (Spec §10). Auth per Session-Cookie, CSRF-Token bei Schreibzugriffen;
+// in der Android-App per Bearer-Token (embed.ts).
+import { appBridge } from './embed.ts'
 
 export type Id = string
 export type Ts = number
@@ -252,16 +254,18 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && csrf) headers['X-CSRF-Token'] = csrf
+  if (appBridge) headers['Authorization'] = `Bearer ${appBridge.token()}`
   const res = await fetch(url(path, query), {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: 'same-origin',
+    credentials: appBridge ? 'omit' : 'same-origin',
   })
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
-    if (res.status === 401 && path !== '/session') onUnauthorized.dispatchEvent(new Event('401'))
+    if (res.status === 401 && appBridge) appBridge.expired()
+    else if (res.status === 401 && path !== '/session') onUnauthorized.dispatchEvent(new Event('401'))
     throw new ApiError(
       res.status,
       data.error ?? 'error',

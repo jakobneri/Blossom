@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="capture"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_capture">
+        <intent
+            android:action="com.n3ri.blossom.CAPTURE"
+            android:targetPackage="com.n3ri.blossom"
+            android:targetClass="com.n3ri.blossom.CaptureActivity" />
+    </shortcut>
+</shortcuts>
