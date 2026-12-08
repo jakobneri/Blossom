@@ -536,3 +536,181 @@ async fn requests_show_up_in_stats() {
         .unwrap();
     assert_eq!(reader["requests"], 3);
 }
+
+#[tokio::test]
+async fn code_graphs_lifecycle_and_body_limits() {
+    let a = app();
+
+    let (_, doc) = a
+        .call(Method::GET, "/api/v1/openapi.json", None, None)
+        .await;
+    assert!(doc["paths"]["/code-graphs"]["post"].is_object());
+    assert!(doc["paths"]["/code-graphs"]["get"].is_object());
+    assert!(doc["paths"]["/code-graphs/{id}"]["get"].is_object());
+    assert!(doc["paths"]["/code-graphs/{id}"]["delete"].is_object());
+    assert!(doc["paths"]["/code-graphs/{id}/graph"]["get"].is_object());
+    assert!(doc["components"]["schemas"]["CodeGraph"].is_object());
+    assert!(doc["components"]["schemas"]["CodeGraphView"].is_object());
+
+    let graph_json = json!({
+        "schema_version": 1,
+        "built_at_commit": "abc1234",
+        "graphify_version": "0.3.2",
+        "nodes": [
+            {"id": "src/lib.rs", "label": "lib.rs", "file_type": "code", "community": 0},
+            {"id": "README.md", "label": "README", "file_type": "doc", "community": 0}
+        ],
+        "links": [
+            {"source": "README.md", "target": "src/lib.rs", "relation": "references", "confidence": "INFERRED"}
+        ]
+    });
+
+    // reader (notes:read, knowledge:read) darf nicht importieren.
+    let (s, _) = a
+        .call(
+            Method::POST,
+            "/api/v1/code-graphs?name=Blossom&project=Blossom",
+            Some(&a.reader),
+            Some(graph_json.clone()),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let (s, created) = a
+        .admin(
+            Method::POST,
+            "/api/v1/code-graphs?name=Blossom&project=Blossom&repo_url=https%3A%2F%2Fexample.com%2FB",
+            Some(graph_json.clone()),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(created["version"], 1);
+    assert_eq!(created["node_count"], 2);
+    assert_eq!(created["edge_count"], 1);
+    assert!(created["entity_id"].is_string());
+    let id = created["id"].as_str().unwrap().to_owned();
+
+    // Re-Import ersetzt denselben Graph (200 OK, version = 2).
+    let (s, replaced) = a
+        .admin(
+            Method::POST,
+            "/api/v1/code-graphs?name=Blossom&project=Blossom",
+            Some(graph_json),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(replaced["id"], id);
+    assert_eq!(replaced["version"], 2);
+
+    // reader darf lesen.
+    let (s, list) = a
+        .call(Method::GET, "/api/v1/code-graphs", Some(&a.reader), None)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    let (s, got) = a
+        .call(
+            Method::GET,
+            &format!("/api/v1/code-graphs/{id}"),
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(got["name"], "Blossom");
+
+    // Hauptgraph enthält Code-Node mit Kante zur Projekt-Entität; Detail-Graph liefert Symbole + Limit.
+    let (s, main_g) = a
+        .call(Method::GET, "/api/v1/graph", Some(&a.reader), None)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let code_n = main_g["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["kind"] == "code" && n["id"] == id)
+        .expect("code node in /api/v1/graph");
+    assert_eq!(code_n["label"], "Blossom");
+    assert_eq!(code_n["detail"], "2 Symbole");
+
+    let (s, cg_view) = a
+        .call(
+            Method::GET,
+            &format!("/api/v1/code-graphs/{id}/graph?limit=1"),
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(cg_view["truncated"], true);
+    assert_eq!(cg_view["nodes"].as_array().unwrap().len(), 1);
+
+    // Body-Limit: > 2 MiB funktioniert NUR auf POST /api/v1/code-graphs (bis 16 MiB).
+    let pad = "a".repeat(3 * 1024 * 1024);
+    let big_graph = json!({
+        "schema_version": 1,
+        "nodes": [{"id": "n1", "label": "n1", "extra": pad}],
+        "links": []
+    });
+    let (s, big_res) = a
+        .admin(
+            Method::POST,
+            "/api/v1/code-graphs?name=BigGraph",
+            Some(big_graph),
+        )
+        .await;
+    assert_eq!(
+        s,
+        StatusCode::CREATED,
+        "3 MiB graph upload failed: {big_res}"
+    );
+
+    let big_note_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header(header::AUTHORIZATION, format!("Bearer {}", a.admin))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(format!(
+            r#"{{"title":"big","body_md":"{pad}"}}"#
+        )))
+        .unwrap();
+    let res = a.router.clone().oneshot(big_note_req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    let too_big_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/code-graphs?name=TooBig")
+        .header(header::AUTHORIZATION, format!("Bearer {}", a.admin))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(vec![b' '; 17 * 1024 * 1024]))
+        .unwrap();
+    let res = a.router.clone().oneshot(too_big_req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    // Löschen: reader verboten, admin erlaubt, danach 404 auf GET.
+    let (s, _) = a
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/code-graphs/{id}"),
+            Some(&a.reader),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let (s, del) = a
+        .admin(
+            Method::DELETE,
+            &format!("/api/v1/code-graphs/{id}?version=2"),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(del["deleted_at"].is_i64());
+
+    let (s, _) = a
+        .admin(Method::GET, &format!("/api/v1/code-graphs/{id}"), None)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

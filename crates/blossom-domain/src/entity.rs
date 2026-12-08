@@ -43,6 +43,7 @@ pub enum NodeKind {
     Knowledge,
     Entity,
     Tag,
+    Code,
 }
 
 impl NodeKind {
@@ -52,13 +53,20 @@ impl NodeKind {
             Self::Knowledge => "knowledge",
             Self::Entity => "entity",
             Self::Tag => "tag",
+            Self::Code => "code",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Note, Self::Knowledge, Self::Entity, Self::Tag]
-            .into_iter()
-            .find(|k| k.as_str() == s)
+        [
+            Self::Note,
+            Self::Knowledge,
+            Self::Entity,
+            Self::Tag,
+            Self::Code,
+        ]
+        .into_iter()
+        .find(|k| k.as_str() == s)
     }
 }
 
@@ -106,6 +114,7 @@ pub struct Edge {
 pub const REL_MENTIONS: &str = "mentions";
 pub const REL_LINKS_TO: &str = "links_to";
 pub const REL_SIMILAR: &str = "similar";
+pub const REL_ABOUT: &str = "about";
 
 /// Für Entity-Resolution ohne LLM: klein, Leerraum zusammengefasst.
 pub fn normalize_entity_name(name: &str) -> String {

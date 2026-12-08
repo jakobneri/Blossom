@@ -304,3 +304,64 @@ fn wikilinks_become_edges() {
     );
     assert_eq!(links(d.id), ["A", "B"]);
 }
+
+#[test]
+fn main_graph_includes_code_nodes_and_inherits_cluster() {
+    let (svc, a) = setup();
+    // 3 ähnliche Notizen + Entität "Blossom", damit ein Themen-Cluster rund um "Blossom" entsteht.
+    for i in 1..=3 {
+        note(
+            &svc,
+            &a,
+            "Projekte/",
+            &format!("Blossom Note {i}"),
+            &[],
+            &["Blossom"],
+        );
+    }
+
+    let cg = svc
+        .import_code_graph(
+            &a,
+            blossom_service::ImportCodeGraph {
+                name: "BlossomRepo",
+                repo_url: None,
+                project: Some("Blossom"),
+                built_at_commit: Some("abc123"),
+                json: br#"{"schema_version":1,"nodes":[{"id":"a","label":"a"},{"id":"b","label":"b"}],"links":[]}"#,
+            },
+        )
+        .unwrap();
+
+    let g = svc.graph(&a, &GraphQuery::default()).unwrap();
+    let code_node = g
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Code && n.id == cg.id)
+        .expect("code node emitted in /graph");
+    assert_eq!(code_node.label, "BlossomRepo");
+    assert_eq!(code_node.detail.as_deref(), Some("2 Symbole"));
+    assert_eq!(code_node.degree, 1);
+    assert!(
+        code_node.cluster.is_some(),
+        "should inherit neighbor cluster"
+    );
+    assert!(
+        g.edges
+            .iter()
+            .any(|e| e.src == cg.id && e.relation == "about"),
+        "about edge present"
+    );
+
+    // Layer-Filter ohne `code` blendet Code-Nodes aus.
+    let without_code = svc
+        .graph(
+            &a,
+            &GraphQuery {
+                layers: Some("notes,knowledge,entities".into()),
+                ..GraphQuery::default()
+            },
+        )
+        .unwrap();
+    assert!(without_code.nodes.iter().all(|n| n.kind != NodeKind::Code));
+}

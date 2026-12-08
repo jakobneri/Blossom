@@ -19,6 +19,9 @@ const TABLES: &[&str] = &[
     "revision",
     "audit",
     "import_job",
+    "code_graph",
+    "code_node",
+    "code_edge",
 ];
 
 fn temp_db(name: &str) -> std::path::PathBuf {
@@ -137,6 +140,34 @@ fn constraints_and_fts_work() {
     assert_eq!(hits("herbstlaub"), 1);
     conn.execute("DELETE FROM chunk", []).unwrap();
     assert_eq!(hits("herbstlaub"), 0);
+
+    // Code-Graph-Tabellen sowie `edge` ('code') und `revision` ('code_graph') prüfen.
+    let graph_id = [20u8; 16];
+    let entity_id = [21u8; 16];
+    conn.execute(
+        "INSERT INTO entity (id, owner_id, name, norm_name, type, created_at, updated_at)
+         VALUES (?1, ?2, 'Blossom', 'blossom', 'project', 0, 0)",
+        params![&entity_id[..], &user[..]],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO code_graph (id, owner_id, name, entity_id, created_at, updated_at)
+         VALUES (?1, ?2, 'Blossom', ?3, 0, 0)",
+        params![&graph_id[..], &user[..], &entity_id[..]],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO edge (id, owner_id, src_kind, src_id, dst_kind, dst_id, relation, origin, created_at)
+         VALUES (?1, ?2, 'code', ?3, 'entity', ?4, 'about', 'user', 0)",
+        params![&[22u8; 16][..], &user[..], &graph_id[..], &entity_id[..]],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO revision (id, owner_id, entity_kind, entity_id, version, snapshot, ts)
+         VALUES (?1, ?2, 'code_graph', ?3, 1, '{}', 0)",
+        params![&[23u8; 16][..], &user[..], &graph_id[..]],
+    )
+    .unwrap();
 }
 
 #[test]

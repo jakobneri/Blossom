@@ -12,6 +12,7 @@ import StatsView from './views/StatsView.tsx'
 
 // three.js ist groß: nur laden, wenn der Graph geöffnet wird.
 const GraphView = lazy(() => import('./views/GraphView.tsx'))
+const CodeGraphView = lazy(() => import('./views/CodeGraphView.tsx'))
 
 type State = { status: 'loading' } | { status: 'anon' } | { status: 'ok'; session: Session }
 
@@ -27,6 +28,10 @@ function Embedded() {
     <div className="embedded">
       {route.page === 'stats' ? (
         <StatsView />
+      ) : route.page === 'code' ? (
+        <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
+          <CodeGraphView key={route.id} id={route.id} />
+        </Suspense>
       ) : (
         <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
           <GraphView />
@@ -102,7 +107,8 @@ function Shell({ session }: { session: Session }) {
   const menuOpen = menuRoute === route
   const setMenuOpen = (f: (open: boolean) => boolean) => setMenuRoute(f(menuOpen) ? route : null)
 
-  const active = route.page === 'note' || route.page === 'entity' ? 'folder' : route.page
+  const active =
+    route.page === 'note' || route.page === 'entity' ? 'folder' : route.page === 'code' ? 'graph' : route.page
   return (
     <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
       <header className="topbar">
@@ -144,6 +150,12 @@ function Page({ route, onChanged }: { route: Route; onChanged: () => void }) {
       return (
         <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
           <GraphView />
+        </Suspense>
+      )
+    case 'code':
+      return (
+        <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
+          <CodeGraphView key={route.id} id={route.id} />
         </Suspense>
       )
     case 'knowledge':

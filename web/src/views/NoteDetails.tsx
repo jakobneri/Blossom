@@ -29,7 +29,9 @@ function group(note: Note, g: Graph): Group[] {
         ? { page: 'note', id: other.id }
         : other.kind === 'entity'
           ? { page: 'entity', id: other.id }
-          : { page: 'knowledge', focus: other.id }
+          : other.kind === 'code'
+            ? { page: 'code', id: other.id }
+            : { page: 'knowledge', focus: other.id }
     groups[key].items.push({
       id: other.id,
       label: other.label,

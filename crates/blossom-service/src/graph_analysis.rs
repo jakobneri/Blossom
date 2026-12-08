@@ -22,10 +22,10 @@ use crate::{
 };
 
 const MAX_GRAPH_NODES: u32 = 5000;
-const DEFAULT_PATH_DEPTH: u8 = 6;
-const MAX_PATH_DEPTH: u8 = 10;
-const DEFAULT_AFFECTED_DEPTH: u8 = 2;
-const MAX_AFFECTED_DEPTH: u8 = 5;
+pub(crate) const DEFAULT_PATH_DEPTH: u8 = 6;
+pub(crate) const MAX_PATH_DEPTH: u8 = 10;
+pub(crate) const DEFAULT_AFFECTED_DEPTH: u8 = 2;
+pub(crate) const MAX_AFFECTED_DEPTH: u8 = 5;
 const MAX_AFFECTED_NODES: usize = 50;
 /// Knoten oberhalb dieser Schwelle expliziter Kanten werden in `affected` nicht weiter expandiert.
 const HUB_DEGREE_THRESHOLD: u32 = 6;
@@ -71,11 +71,19 @@ impl EdgeConfidence {
         }
     }
 
-    fn base_cost(self) -> f64 {
+    pub(crate) fn base_cost(self) -> f64 {
         match self {
             Self::Stated => 1.0,
             Self::Extracted => 1.1,
             Self::Semantic => 1.3,
+        }
+    }
+
+    pub(crate) fn rank(self) -> u8 {
+        match self {
+            Self::Stated => 2,
+            Self::Extracted => 1,
+            Self::Semantic => 0,
         }
     }
 }
@@ -326,6 +334,7 @@ impl GraphContext {
                 NodeKind::Note => 1,
                 NodeKind::Knowledge => 2,
                 NodeKind::Tag => 3,
+                NodeKind::Code => 4,
             }
         };
         let mut best: Option<(u8, u8, usize, usize)> = None;
@@ -363,11 +372,12 @@ impl GraphContext {
 }
 
 #[derive(Clone, Copy)]
-struct AdjEdge {
-    to: usize,
-    edge_idx: usize,
-    outgoing: bool,
-    confidence: EdgeConfidence,
+pub(crate) struct AdjEdge {
+    pub to: usize,
+    pub edge_idx: usize,
+    pub outgoing: bool,
+    pub base_cost: f64,
+    pub conf_rank: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -377,6 +387,242 @@ struct PathParent {
     edge_idx: usize,
     outgoing: bool,
     step_cost: f64,
+}
+
+pub(crate) struct RawPathStep {
+    pub from: usize,
+    pub to: usize,
+    pub edge_idx: usize,
+    pub outgoing: bool,
+    pub step_cost: f64,
+}
+
+pub(crate) struct RawShortestPath {
+    pub total_cost: f64,
+    pub steps: Vec<RawPathStep>,
+}
+
+pub(crate) struct RawAffectedItem {
+    pub node: usize,
+    pub via_node: usize,
+    pub edge_idx: usize,
+    pub outgoing: bool,
+    pub damped: bool,
+}
+
+pub(crate) struct RawAffected {
+    pub total_affected: usize,
+    pub truncated: bool,
+    pub layers: Vec<(u8, Vec<RawAffectedItem>)>,
+}
+
+pub(crate) fn dijkstra_shortest_path(
+    adj: &[Vec<AdjEdge>],
+    node_degrees: &[u32],
+    src_idx: usize,
+    dst_idx: usize,
+    max_depth: u8,
+) -> Option<RawShortestPath> {
+    let n = adj.len();
+    let cols = max_depth as usize + 1;
+    let mut dist = vec![f64::INFINITY; n * cols];
+    let mut parent: Vec<Option<PathParent>> = vec![None; n * cols];
+    let mut heap = BinaryHeap::new();
+
+    dist[src_idx * cols] = 0.0;
+    heap.push(DijkstraState {
+        cost: 0.0,
+        hops: 0,
+        node: src_idx,
+    });
+
+    let mut goal_state: Option<(u8, f64)> = None;
+
+    while let Some(DijkstraState { cost, hops, node }) = heap.pop() {
+        if cost > dist[node * cols + hops as usize] {
+            continue;
+        }
+        if node == dst_idx {
+            goal_state = Some((hops, cost));
+            break;
+        }
+        if hops == max_depth {
+            continue;
+        }
+        let next_hops = hops + 1;
+        for &edge in &adj[node] {
+            let hub_penalty = if edge.to == dst_idx {
+                0.0
+            } else {
+                let deg = node_degrees[edge.to];
+                HUB_PENALTY_PER_DEGREE * f64::from(deg.saturating_sub(2))
+            };
+            let step_cost = edge.base_cost + hub_penalty;
+            let next_cost = cost + step_cost;
+            let slot = edge.to * cols + next_hops as usize;
+            // Pareto-Dominanz: nur wenn nicht bereits mit <= Schritten und <= Kosten erreicht.
+            let dominated =
+                (0..=next_hops as usize).any(|d| dist[edge.to * cols + d] <= next_cost + 1e-12);
+            if !dominated {
+                dist[slot] = next_cost;
+                parent[slot] = Some(PathParent {
+                    prev_node: node,
+                    prev_hops: hops,
+                    edge_idx: edge.edge_idx,
+                    outgoing: edge.outgoing,
+                    step_cost,
+                });
+                heap.push(DijkstraState {
+                    cost: next_cost,
+                    hops: next_hops,
+                    node: edge.to,
+                });
+            }
+        }
+    }
+
+    let (goal_hops, total_cost) = goal_state?;
+    let mut rev_steps = Vec::new();
+    let mut cur_node = dst_idx;
+    let mut cur_hops = goal_hops;
+    while cur_hops > 0 {
+        let p = parent[cur_node * cols + cur_hops as usize].expect("path parent missing");
+        rev_steps.push(RawPathStep {
+            from: p.prev_node,
+            to: cur_node,
+            edge_idx: p.edge_idx,
+            outgoing: p.outgoing,
+            step_cost: p.step_cost,
+        });
+        cur_node = p.prev_node;
+        cur_hops = p.prev_hops;
+    }
+    rev_steps.reverse();
+    Some(RawShortestPath {
+        total_cost,
+        steps: rev_steps,
+    })
+}
+
+pub(crate) fn layered_affected(
+    adj: &[Vec<AdjEdge>],
+    node_degrees: &[u32],
+    node_labels: &[&str],
+    node_keys: &[&str],
+    seed_idx: usize,
+    max_depth: u8,
+) -> RawAffected {
+    let mut structural_degree = vec![0u32; adj.len()];
+    for (i, nbs) in adj.iter().enumerate() {
+        structural_degree[i] = nbs.len() as u32;
+    }
+
+    let mut visited: HashSet<usize> = HashSet::from([seed_idx]);
+    let mut queue = VecDeque::from([(seed_idx, 0u8)]);
+    let mut by_layer: HashMap<u8, Vec<RawAffectedItem>> = HashMap::new();
+    let mut total_affected = 0usize;
+    let mut truncated = false;
+
+    while let Some((cur, depth)) = queue.pop_front() {
+        if depth >= max_depth {
+            continue;
+        }
+        let mut neighbors = adj[cur].clone();
+        neighbors.sort_by(|a, b| {
+            b.conf_rank
+                .cmp(&a.conf_rank)
+                .then_with(|| node_degrees[b.to].cmp(&node_degrees[a.to]))
+                .then_with(|| node_labels[a.to].cmp(node_labels[b.to]))
+                .then_with(|| node_keys[a.to].cmp(node_keys[b.to]))
+        });
+        let next_depth = depth + 1;
+        for nb in neighbors {
+            if visited.contains(&nb.to) {
+                continue;
+            }
+            if total_affected >= MAX_AFFECTED_NODES {
+                truncated = true;
+                break;
+            }
+            visited.insert(nb.to);
+            total_affected += 1;
+            let damped = structural_degree[nb.to] > HUB_DEGREE_THRESHOLD;
+            by_layer
+                .entry(next_depth)
+                .or_default()
+                .push(RawAffectedItem {
+                    node: nb.to,
+                    via_node: cur,
+                    edge_idx: nb.edge_idx,
+                    outgoing: nb.outgoing,
+                    damped,
+                });
+            if !damped && next_depth < max_depth {
+                queue.push_back((nb.to, next_depth));
+            }
+        }
+        if truncated {
+            break;
+        }
+    }
+
+    let mut layers = Vec::new();
+    for d in 1..=max_depth {
+        if let Some(items) = by_layer.remove(&d) {
+            layers.push((d, items));
+        }
+    }
+
+    RawAffected {
+        total_affected,
+        truncated,
+        layers,
+    }
+}
+
+pub(crate) struct GroupedEdges<K, V> {
+    pub relation: String,
+    pub confidence: K,
+    pub count: usize,
+    pub edges: Vec<V>,
+}
+
+pub(crate) fn group_explained_edges<K, V>(
+    mut grouped: HashMap<(String, K), Vec<V>>,
+    item_sort: impl Fn(&V, &V) -> Ordering,
+) -> (Vec<GroupedEdges<K, V>>, bool)
+where
+    K: Ord + Clone + Eq + std::hash::Hash,
+{
+    let mut keys: Vec<(String, K)> = grouped.keys().cloned().collect();
+    keys.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| grouped[b].len().cmp(&grouped[a].len()))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+
+    let mut remaining = MAX_EXPLAIN_EDGES;
+    let mut truncated = false;
+    let mut out = Vec::with_capacity(keys.len());
+
+    for key in keys {
+        let mut edges = grouped.remove(&key).unwrap_or_default();
+        edges.sort_by(&item_sort);
+        let count = edges.len();
+        let take = count.min(MAX_GROUP_EDGES).min(remaining);
+        if take < count {
+            truncated = true;
+        }
+        edges.truncate(take);
+        remaining = remaining.saturating_sub(take);
+        out.push(GroupedEdges {
+            relation: key.0,
+            confidence: key.1,
+            count,
+            edges,
+        });
+    }
+    (out, truncated)
 }
 
 #[derive(Clone, Copy)]
@@ -412,7 +658,7 @@ impl PartialOrd for DijkstraState {
     }
 }
 
-fn round3(v: f64) -> f64 {
+pub(crate) fn round3(v: f64) -> f64 {
     (v * 1000.0).round() / 1000.0
 }
 
@@ -437,13 +683,15 @@ fn build_adj(ctx: &GraphContext, filter: impl Fn(&Edge) -> bool) -> Vec<Vec<AdjE
             to: b,
             edge_idx,
             outgoing: true,
-            confidence,
+            base_cost: confidence.base_cost(),
+            conf_rank: confidence.rank(),
         });
         adj[b].push(AdjEdge {
             to: a,
             edge_idx,
             outgoing: false,
-            confidence,
+            base_cost: confidence.base_cost(),
+            conf_rank: confidence.rank(),
         });
     }
     adj
@@ -529,66 +777,9 @@ impl Service {
             }
 
             let adj = build_adj(&ctx, |_| true);
-            let n = ctx.nodes().len();
-            // dist[(node, depth)] = (best_cost, prev_node, prev_depth, edge_idx, outgoing, step_cost)
-            let cols = max_depth as usize + 1;
-            let mut dist = vec![f64::INFINITY; n * cols];
-            let mut parent: Vec<Option<PathParent>> = vec![None; n * cols];
-            let mut heap = BinaryHeap::new();
-
-            dist[src_idx * cols] = 0.0;
-            heap.push(DijkstraState {
-                cost: 0.0,
-                hops: 0,
-                node: src_idx,
-            });
-
-            let mut goal_state: Option<(u8, f64)> = None;
-
-            while let Some(DijkstraState { cost, hops, node }) = heap.pop() {
-                if cost > dist[node * cols + hops as usize] {
-                    continue;
-                }
-                if node == dst_idx {
-                    goal_state = Some((hops, cost));
-                    break;
-                }
-                if hops == max_depth {
-                    continue;
-                }
-                let next_hops = hops + 1;
-                for &edge in &adj[node] {
-                    let hub_penalty = if edge.to == dst_idx {
-                        0.0
-                    } else {
-                        let deg = ctx.nodes()[edge.to].degree;
-                        HUB_PENALTY_PER_DEGREE * f64::from(deg.saturating_sub(2))
-                    };
-                    let step_cost = edge.confidence.base_cost() + hub_penalty;
-                    let next_cost = cost + step_cost;
-                    let slot = edge.to * cols + next_hops as usize;
-                    // Pareto-Dominanz: nur wenn nicht bereits mit <= Schritten und <= Kosten erreicht.
-                    let dominated = (0..=next_hops as usize)
-                        .any(|d| dist[edge.to * cols + d] <= next_cost + 1e-12);
-                    if !dominated {
-                        dist[slot] = next_cost;
-                        parent[slot] = Some(PathParent {
-                            prev_node: node,
-                            prev_hops: hops,
-                            edge_idx: edge.edge_idx,
-                            outgoing: edge.outgoing,
-                            step_cost,
-                        });
-                        heap.push(DijkstraState {
-                            cost: next_cost,
-                            hops: next_hops,
-                            node: edge.to,
-                        });
-                    }
-                }
-            }
-
-            let Some((goal_hops, total_cost)) = goal_state else {
+            let degrees: Vec<u32> = ctx.nodes().iter().map(|n| n.degree).collect();
+            let Some(raw) = dijkstra_shortest_path(&adj, &degrees, src_idx, dst_idx, max_depth)
+            else {
                 return Ok(ShortestPathResult {
                     found: false,
                     src: src_node,
@@ -602,40 +793,28 @@ impl Service {
                 });
             };
 
-            let mut rev_nodes = vec![dst_idx];
-            let mut rev_steps = Vec::new();
-            let mut cur_node = dst_idx;
-            let mut cur_hops = goal_hops;
+            let mut node_indices = Vec::with_capacity(raw.steps.len() + 1);
+            node_indices.push(src_idx);
             let mut weakest: Option<EdgeConfidence> = None;
+            let mut steps = Vec::with_capacity(raw.steps.len());
 
-            while cur_hops > 0 {
-                let PathParent {
-                    prev_node,
-                    prev_hops,
-                    edge_idx,
-                    outgoing,
-                    step_cost,
-                } = parent[cur_node * cols + cur_hops as usize].expect("path parent missing");
-                let e = &ctx.edges()[edge_idx];
+            for step in raw.steps {
+                let e = &ctx.edges()[step.edge_idx];
                 let conf = EdgeConfidence::from_edge(&e.relation, e.origin);
                 weakest = Some(weakest.map_or(conf, |w| w.min(conf)));
-                rev_steps.push(PathStep {
-                    from: ctx.nodes()[prev_node].id,
-                    to: ctx.nodes()[cur_node].id,
+                node_indices.push(step.to);
+                steps.push(PathStep {
+                    from: ctx.nodes()[step.from].id,
+                    to: ctx.nodes()[step.to].id,
                     relation: e.relation.clone(),
-                    direction: if outgoing { "out" } else { "in" }.into(),
+                    direction: if step.outgoing { "out" } else { "in" }.into(),
                     confidence: conf,
                     weight: e.weight,
-                    cost: round3(step_cost),
+                    cost: round3(step.step_cost),
                 });
-                rev_nodes.push(prev_node);
-                cur_node = prev_node;
-                cur_hops = prev_hops;
             }
 
-            rev_nodes.reverse();
-            rev_steps.reverse();
-            let nodes = rev_nodes
+            let nodes = node_indices
                 .into_iter()
                 .map(|i| ctx.to_analysis_node(i))
                 .collect();
@@ -645,11 +824,11 @@ impl Service {
                 src: src_node,
                 dst: dst_node,
                 max_depth,
-                hops: rev_steps.len(),
-                total_cost: Some(round3(total_cost)),
+                hops: steps.len(),
+                total_cost: Some(round3(raw.total_cost)),
                 weakest_confidence: weakest,
                 nodes,
-                steps: rev_steps,
+                steps,
             })
         })
     }
@@ -689,39 +868,21 @@ impl Service {
                     });
             }
 
-            let mut keys: Vec<(String, EdgeConfidence)> = grouped.keys().cloned().collect();
-            keys.sort_by(|a, b| {
-                b.1.cmp(&a.1)
-                    .then_with(|| grouped[b].len().cmp(&grouped[a].len()))
-                    .then_with(|| a.0.cmp(&b.0))
+            let (raw_groups, truncated) = group_explained_edges(grouped, |a, b| {
+                b.weight
+                    .total_cmp(&a.weight)
+                    .then_with(|| b.node.degree.cmp(&a.node.degree))
+                    .then_with(|| a.node.label.cmp(&b.node.label))
             });
-
-            let mut remaining = MAX_EXPLAIN_EDGES;
-            let mut truncated = false;
-            let mut groups = Vec::with_capacity(keys.len());
-
-            for key in keys {
-                let mut edges = grouped.remove(&key).unwrap_or_default();
-                edges.sort_by(|a, b| {
-                    b.weight
-                        .total_cmp(&a.weight)
-                        .then_with(|| b.node.degree.cmp(&a.node.degree))
-                        .then_with(|| a.node.label.cmp(&b.node.label))
-                });
-                let count = edges.len();
-                let take = count.min(MAX_GROUP_EDGES).min(remaining);
-                if take < count {
-                    truncated = true;
-                }
-                edges.truncate(take);
-                remaining = remaining.saturating_sub(take);
-                groups.push(EdgeGroup {
-                    relation: key.0,
-                    confidence: key.1,
-                    count,
-                    edges,
-                });
-            }
+            let groups = raw_groups
+                .into_iter()
+                .map(|g| EdgeGroup {
+                    relation: g.relation,
+                    confidence: g.confidence,
+                    count: g.count,
+                    edges: g.edges,
+                })
+                .collect();
 
             Ok(NodeExplanation {
                 node,
@@ -749,77 +910,42 @@ impl Service {
             let seed_node = ctx.to_analysis_node(seed_idx);
 
             let adj = build_adj(&ctx, |e| is_structural_relation(&e.relation));
-            let mut structural_degree = vec![0u32; ctx.nodes().len()];
-            for (i, nbs) in adj.iter().enumerate() {
-                structural_degree[i] = nbs.len() as u32;
-            }
+            let degrees: Vec<u32> = ctx.nodes().iter().map(|n| n.degree).collect();
+            let labels: Vec<&str> = ctx.nodes().iter().map(|n| n.label.as_str()).collect();
+            let id_strings: Vec<String> = ctx.nodes().iter().map(|n| n.id.to_string()).collect();
+            let keys: Vec<&str> = id_strings.iter().map(String::as_str).collect();
 
-            let mut visited: HashSet<usize> = HashSet::from([seed_idx]);
-            let mut queue = VecDeque::from([(seed_idx, 0u8)]);
-            let mut by_layer: HashMap<u8, Vec<AffectedNode>> = HashMap::new();
-            let mut total_affected = 0usize;
-            let mut truncated = false;
-
-            while let Some((cur, depth)) = queue.pop_front() {
-                if depth >= max_depth {
-                    continue;
-                }
-                let mut neighbors = adj[cur].clone();
-                neighbors.sort_by(|a, b| {
+            let raw = layered_affected(&adj, &degrees, &labels, &keys, seed_idx, max_depth);
+            let mut layers = Vec::with_capacity(raw.layers.len());
+            for (depth, items) in raw.layers {
+                let mut nodes: Vec<AffectedNode> = items
+                    .into_iter()
+                    .map(|item| {
+                        let e = &ctx.edges()[item.edge_idx];
+                        AffectedNode {
+                            node: ctx.to_analysis_node(item.node),
+                            via_relation: e.relation.clone(),
+                            via_direction: if item.outgoing { "out" } else { "in" }.into(),
+                            confidence: EdgeConfidence::from_edge(&e.relation, e.origin),
+                            via_node_id: ctx.nodes()[item.via_node].id,
+                            damped: item.damped,
+                        }
+                    })
+                    .collect();
+                nodes.sort_by(|a, b| {
                     b.confidence
                         .cmp(&a.confidence)
-                        .then_with(|| ctx.nodes()[b.to].degree.cmp(&ctx.nodes()[a.to].degree))
-                        .then_with(|| ctx.nodes()[a.to].label.cmp(&ctx.nodes()[b.to].label))
-                        .then_with(|| ctx.nodes()[a.to].id.cmp(&ctx.nodes()[b.to].id))
+                        .then_with(|| b.node.degree.cmp(&a.node.degree))
+                        .then_with(|| a.node.label.cmp(&b.node.label))
                 });
-                let next_depth = depth + 1;
-                for nb in neighbors {
-                    if visited.contains(&nb.to) {
-                        continue;
-                    }
-                    if total_affected >= MAX_AFFECTED_NODES {
-                        truncated = true;
-                        break;
-                    }
-                    visited.insert(nb.to);
-                    total_affected += 1;
-                    let damped = structural_degree[nb.to] > HUB_DEGREE_THRESHOLD;
-                    let e = &ctx.edges()[nb.edge_idx];
-                    by_layer.entry(next_depth).or_default().push(AffectedNode {
-                        node: ctx.to_analysis_node(nb.to),
-                        via_relation: e.relation.clone(),
-                        via_direction: if nb.outgoing { "out" } else { "in" }.into(),
-                        confidence: nb.confidence,
-                        via_node_id: ctx.nodes()[cur].id,
-                        damped,
-                    });
-                    if !damped && next_depth < max_depth {
-                        queue.push_back((nb.to, next_depth));
-                    }
-                }
-                if truncated {
-                    break;
-                }
-            }
-
-            let mut layers = Vec::new();
-            for d in 1..=max_depth {
-                if let Some(mut nodes) = by_layer.remove(&d) {
-                    nodes.sort_by(|a, b| {
-                        b.confidence
-                            .cmp(&a.confidence)
-                            .then_with(|| b.node.degree.cmp(&a.node.degree))
-                            .then_with(|| a.node.label.cmp(&b.node.label))
-                    });
-                    layers.push(AffectedLayer { depth: d, nodes });
-                }
+                layers.push(AffectedLayer { depth, nodes });
             }
 
             Ok(AffectedResult {
                 seed: seed_node,
                 max_depth,
-                total_affected,
-                truncated,
+                total_affected: raw.total_affected,
+                truncated: raw.truncated,
                 layers,
             })
         })

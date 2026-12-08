@@ -1,57 +1,31 @@
-// 3D-Graph (Spec §14): 3d-force-graph rendert, das Layout rechnet ein Web Worker.
+// 3D-Hauptgraph (Spec §14): Notizen, Wissen, Entitäten und Code-Graphen in fester Ansicht.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import ForceGraph3D, { type ConfigOptions, type ForceGraph3DInstance } from '3d-force-graph'
 import { api, type Graph, type GraphNode, type NodeKind } from '../api.ts'
+import { GraphCenterButton, GraphControls, Scene, type Highlight } from '../graph/Scene.tsx'
+import { edgeKey, nodeStyleForHighlight, type NodeStyle } from '../graph/nebula.ts'
 import { navigate, type Route } from '../router.ts'
-import type { LayoutRequest, LayoutUpdate } from '../graph/layout.worker.ts'
-import { TopicOverlay, applyNodeStyle, glowLinkMaterial, nodeObject, puffStride, type NodeStyle } from '../graph/nebula.ts'
 
-type N = GraphNode & { x?: number; y?: number; z?: number; fx?: number; fy?: number; fz?: number; __threeObj?: THREE.Object3D }
-type L = { source: string | N; target: string | N; relation: string; weight: number }
-import type * as THREE from 'three'
-
-const LINK_COLORS: Record<string, string> = {
-  links_to: '#f28db2',
-  mentions: '#ffd9a8',
-  similar: '#8fc8ff',
-  tagged: '#6f7387',
-}
 const KIND_LABELS: Record<NodeKind, string> = {
   note: 'Notiz',
   knowledge: 'Agent-Wissen',
   entity: 'Entität',
   tag: 'Tag',
+  code: 'Code-Graph',
 }
-// Die Themenwolken tragen die Farbe, die Formen bleiben hell.
-const NODE_LIGHT = '#fbd3e0'
-const NODE_SELECTED = '#ffffff'
-const FIXED_LAYERS = 'notes,knowledge,entities'
-
-// Die Typen von 3d-force-graph kennen keine eigenen Knotentypen im Konstruktor.
-const Graph3D = ForceGraph3D as unknown as new (el: HTMLElement, o?: ConfigOptions) => ForceGraph3DInstance<N, L>
-
-const escapeHtml = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+const FIXED_LAYERS = 'notes,knowledge,entities,code'
 
 function routeOf(n: GraphNode): Route | null {
   if (n.kind === 'note') return { page: 'note', id: n.id }
   if (n.kind === 'entity') return { page: 'entity', id: n.id }
   if (n.kind === 'knowledge') return { page: 'knowledge', focus: n.id }
+  if (n.kind === 'code') return { page: 'code', id: n.id }
   return null
-}
-
-const edgeKey = (a: string, b: string, relation: string) => (a < b ? `${a}|${b}|${relation}` : `${b}|${a}|${relation}`)
-
-interface Highlight {
-  selectedId: string
-  nodes: Set<string>
-  edges: Set<string>
 }
 
 /**
  * Findet alle mit `startId` tatsächlich zusammenhängenden Knoten (max. 2 Hops):
  * - Hop 1: alle direkten Nachbarn und anliegenden Kanten des gewählten Knotens
- *   (alle expliziten wie `links_to`, `mentions`, … sowie alle `similar`-Kanten,
+ *   (alle expliziten wie `links_to`, `mentions`, `about`, … sowie alle `similar`-Kanten,
  *   auch über Themengrenzen hinweg).
  * - Hop 2 („über eine Node hinweg“): weiter über explizite `links_to`-Notizen
  *   und spezifische Entitäten (<= 6 Kanten), sowie von starken `similar`-Nachbarn
@@ -155,7 +129,7 @@ function computeHighlight(graph: Graph, startId: string): Highlight {
 export default function GraphView() {
   const [reloadSeq, setReloadSeq] = useState(0)
   const [result, setResult] = useState<{ seq: number; graph?: Graph; error?: string } | null>(null)
-  const [selected, setSelected] = useState<N | null>(null)
+  const [selected, setSelected] = useState<GraphNode | null>(null)
   const [settling, setSettling] = useState(false)
   const centerRef = useRef(() => {})
 
@@ -195,74 +169,47 @@ export default function GraphView() {
   )
 
   const style = useCallback(
-    (n: N, puffEvery: number): NodeStyle => {
-      if (!highlight) return { color: NODE_LIGHT, dim: false, bright: false, scale: 1, puffEvery }
-      if (n.id === highlight.selectedId) {
-        return { color: NODE_SELECTED, dim: false, bright: true, scale: 1.3, puffEvery }
-      }
-      if (highlight.nodes.has(n.id)) {
-        return { color: NODE_LIGHT, dim: false, bright: true, scale: 1.08, puffEvery }
-      }
-      return { color: NODE_LIGHT, dim: true, bright: false, scale: 0.9, puffEvery }
-    },
+    (n: GraphNode, puffEvery: number): NodeStyle => nodeStyleForHighlight(n.id, highlight, puffEvery),
     [highlight],
   )
 
+  const clusterLabel =
+    selected?.cluster != null ? data?.clusters.find((c) => c.id === selected.cluster)?.label : undefined
+  const selectedRoute = selected ? routeOf(selected) : null
+
   return (
     <div className="graph-page">
-      <div className="graph-controls">
-        {settling && <small className="graph-pill muted">Layout …</small>}
-        {data?.truncated && <small className="graph-pill warn">Auf 5.000 Knoten begrenzt</small>}
-        <button
-          type="button"
-          className={`graph-reload${loading || settling ? ' spinning' : ''}`}
-          onClick={reload}
-          disabled={loading}
-          aria-label="Graph neu laden"
-          title="Graph neu laden"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-            <polyline points="21 3 21 9 15 9" />
-          </svg>
-        </button>
-      </div>
+      <GraphControls settling={settling} truncated={data?.truncated} loading={loading} onReload={reload} />
       {error && <p className="error pad">{error}</p>}
       {!data && !error && <p className="muted pad">Lädt …</p>}
       {data && data.nodes.length === 0 && <p className="muted pad">Noch keine Knoten vorhanden.</p>}
       {data && data.nodes.length > 0 && (
-        <Scene graph={data} style={style} highlight={highlight} onSelect={setSelected} onSettling={setSettling} centerRef={centerRef} />
+        <Scene
+          nodes={data.nodes}
+          edges={data.edges}
+          clusters={data.clusters}
+          style={style}
+          highlight={highlight}
+          onSelect={setSelected}
+          onSettling={setSettling}
+          centerRef={centerRef}
+        />
       )}
-      {data && data.nodes.length > 0 && (
-        <button
-          type="button"
-          className="graph-center"
-          onClick={centerView}
-          aria-label="Ansicht zentrieren"
-          title="Ansicht zentrieren"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
-          </svg>
-        </button>
-      )}
+      {data && data.nodes.length > 0 && <GraphCenterButton onCenter={centerView} />}
       {selected && (
         <div className="graph-card">
           <span className={`kind kind-${selected.kind}`}>{KIND_LABELS[selected.kind]}</span>
           <strong>{selected.label}</strong>
           {selected.detail && <small className="muted">{selected.detail}</small>}
-          {selected.cluster != null && data?.clusters[selected.cluster] && (
-            <small className="muted">Thema: {data.clusters[selected.cluster].label}</small>
-          )}
+          {clusterLabel && <small className="muted">Thema: {clusterLabel}</small>}
           <small className="muted">
-            {selected.degree} Verbindungen
+            {selected.degree === 1 ? '1 Verbindung' : `${selected.degree} Verbindungen`}
             {highlight && highlight.nodes.size > 1 ? ` · ${highlight.nodes.size - 1} im Verbund` : ''}
           </small>
           <div className="actions">
-            {routeOf(selected) && (
-              <button className="button primary small" onClick={() => navigate(routeOf(selected)!)}>
-                Öffnen
+            {selectedRoute && (
+              <button className="button primary small" onClick={() => navigate(selectedRoute)}>
+                {selected.kind === 'code' ? 'Code-Graph öffnen' : 'Öffnen'}
               </button>
             )}
             <button className="button small ghost" onClick={() => setSelected(null)}>
@@ -273,170 +220,4 @@ export default function GraphView() {
       )}
     </div>
   )
-}
-
-function Scene({
-  graph,
-  style,
-  highlight,
-  onSelect,
-  onSettling,
-  centerRef,
-}: {
-  graph: Graph
-  style: (n: N, puffEvery: number) => NodeStyle
-  highlight: Highlight | null
-  onSelect: (n: N | null) => void
-  onSettling: (b: boolean) => void
-  centerRef: React.RefObject<() => void>
-}) {
-  const host = useRef<HTMLDivElement>(null)
-  const fgRef = useRef<ForceGraph3DInstance<N, L> | null>(null)
-  const overlay = useRef(new TopicOverlay())
-  const styleRef = useRef(style)
-  const highlightRef = useRef(highlight)
-  const refresh = useRef(() => {})
-
-  useEffect(() => {
-    styleRef.current = style
-    highlightRef.current = highlight
-    refresh.current()
-  }, [style, highlight])
-
-  useEffect(() => {
-    const el = host.current!
-    const nodes: N[] = graph.nodes.map((n) => ({ ...n }))
-    // Knotenobjekte statt IDs: ohne Link-Kraft löst 3d-force-graph IDs nicht selbst auf.
-    const byId = new Map(nodes.map((n) => [n.id, n]))
-    const links: L[] = graph.edges.flatMap((e) => {
-      const source = byId.get(e.src)
-      const target = byId.get(e.dst)
-      return source && target ? [{ source, target, relation: e.relation, weight: e.weight }] : []
-    })
-    const big = nodes.length > 2000
-    const baseLinkOpacity = big ? 0.1 : 0.18
-    const puffEvery = puffStride(nodes)
-    const object = (n: N) => nodeObject(n, styleRef.current(n, puffEvery))
-    const fil = overlay.current
-
-    const linkEndpointIds = (l: L) => ({
-      src: typeof l.source === 'string' ? l.source : l.source.id,
-      dst: typeof l.target === 'string' ? l.target : l.target.id,
-    })
-    const isActiveLink = (l: L) => {
-      const h = highlightRef.current
-      if (!h) return true
-      const { src, dst } = linkEndpointIds(l)
-      return h.edges.has(edgeKey(src, dst, l.relation))
-    }
-
-    const fg: ForceGraph3DInstance<N, L> = new Graph3D(el, { controlType: 'orbit' })
-      .backgroundColor('rgba(0,0,0,0)')
-      .width(el.clientWidth)
-      .height(el.clientHeight)
-      .showNavInfo(false)
-      .nodeId('id')
-      .nodeLabel((n) => `${escapeHtml(n.label)}${n.detail ? `<br><small>${escapeHtml(n.detail)}</small>` : ''}`)
-      .nodeThreeObject(object)
-      .linkVisibility(isActiveLink)
-      .linkColor((l) => LINK_COLORS[l.relation] ?? '#b9bccb')
-      .linkOpacity(baseLinkOpacity)
-      // Haarlinien statt Zylinder: ruhiger und deutlich billiger.
-      .linkWidth(0)
-      .enableNodeDrag(false)
-      // Kein Layout im Hauptthread: alle Kräfte aus, Positionen kommen vom Worker.
-      .d3Force('link', null)
-      .d3Force('charge', null)
-      .d3Force('center', null)
-      .cooldownTicks(1)
-      .warmupTicks(0)
-      .onNodeClick((n) => {
-        onSelect(n)
-        const nx = n.x ?? 0
-        const ny = n.y ?? 0
-        const nz = n.z ?? 0
-        const cam = fg.cameraPosition()
-        const dx = cam.x - nx
-        const dy = cam.y - ny
-        const dz = cam.z - nz
-        const cur = Math.hypot(dx, dy, dz) || 1
-        const dist = cur <= 95 ? cur : Math.max(95, Math.min(165, cur * 0.65))
-        const s = dist / cur
-        fg.cameraPosition({ x: nx + dx * s, y: ny + dy * s, z: nz + dz * s }, { x: nx, y: ny, z: nz }, 650)
-      })
-      .onBackgroundClick(() => onSelect(null))
-      .graphData({ nodes, links })
-
-    fgRef.current = fg
-    centerRef.current = () => fg.zoomToFit(600, 60)
-    fg.scene().add(fil.group)
-    const names = graph.clusters.map((c) => c.label)
-    const updateLabels = () => fil.updateLabels(fg.camera(), el.clientHeight, highlightRef.current !== null)
-    const updateOverlay = () => {
-      fil.update(nodes, graph.edges, highlightRef.current?.nodes ?? null, names)
-      updateLabels()
-    }
-    const controls = fg.controls() as {
-      addEventListener?: (type: 'change', fn: () => void) => void
-      removeEventListener?: (type: 'change', fn: () => void) => void
-    }
-    controls.addEventListener?.('change', updateLabels)
-    refresh.current = () => {
-      const h = highlightRef.current
-      for (const n of nodes) applyNodeStyle(n, styleRef.current(n, puffEvery))
-      fg.linkVisibility((l) => isActiveLink(l))
-        .linkWidth((l) => (h && isActiveLink(l) ? 1.0 : 0))
-        .linkMaterial((l) => (h && isActiveLink(l) ? glowLinkMaterial : null))
-        .linkColor((l) => (h ? '#ffffff' : (LINK_COLORS[l.relation] ?? '#b9bccb')))
-        .linkOpacity(h ? 0.92 : baseLinkOpacity)
-      fg.d3ReheatSimulation()
-      updateOverlay()
-    }
-    const worker = new Worker(new URL('../graph/layout.worker.ts', import.meta.url), { type: 'module' })
-    let fitted = false
-    onSettling(true)
-    worker.onmessage = (e: MessageEvent<LayoutUpdate>) => {
-      const p = e.data.positions
-      nodes.forEach((n, i) => {
-        n.fx = n.x = p[i * 3]
-        n.fy = n.y = p[i * 3 + 1]
-        n.fz = n.z = p[i * 3 + 2]
-      })
-      fg.d3ReheatSimulation()
-      updateOverlay()
-      if (!fitted || e.data.done) {
-        // Erst nach dem nächsten Engine-Tick, sonst misst zoomToFit alte Positionen.
-        const ms = fitted ? 600 : 0
-        setTimeout(() => fg.zoomToFit(ms, 60), 50)
-        fitted = true
-      }
-      if (e.data.done) onSettling(false)
-    }
-    worker.postMessage({
-      nodes: nodes.map((n) => ({ id: n.id, degree: n.degree, cluster: n.cluster })),
-      center: graph.clusters.find((c) => c.center)?.id ?? null,
-      links: graph.edges.map((e) => ({ source: e.src, target: e.dst, weight: e.weight })),
-    } satisfies LayoutRequest)
-
-    const resize = new ResizeObserver(() => {
-      fg.width(el.clientWidth).height(el.clientHeight)
-      updateLabels()
-    })
-    resize.observe(el)
-    return () => {
-      controls.removeEventListener?.('change', updateLabels)
-      worker.terminate()
-      resize.disconnect()
-      fgRef.current = null
-      centerRef.current = () => {}
-      refresh.current = () => {}
-      fg.scene().remove(fil.group)
-      fil.clear()
-      fg._destructor()
-      el.replaceChildren()
-      onSettling(false)
-    }
-  }, [graph, onSelect, onSettling, centerRef])
-
-  return <div className="graph-canvas" ref={host} />
 }

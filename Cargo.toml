@@ -15,6 +15,7 @@ blossom-store = { path = "crates/blossom-store" }
 blossom-service = { path = "crates/blossom-service" }
 blossom-auth = { path = "crates/blossom-auth" }
 blossom-embed = { path = "crates/blossom-embed" }
+blossom-ingest = { path = "crates/blossom-ingest" }
 blossom-mcp = { path = "crates/blossom-mcp" }
 blossom-api = { path = "crates/blossom-api" }
 anyhow = "1"

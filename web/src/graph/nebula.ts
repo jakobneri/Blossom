@@ -2,7 +2,7 @@
 // Themen als weiche Farbwolken (Sprites), die ineinander verlaufen.
 // Alles teilt Geometrien, Materialien und eine Textur, damit es auf Handys flüssig bleibt.
 import * as THREE from 'three'
-import type { NodeKind } from '../api.ts'
+import type { CodeSymbolKind, NodeKind } from '../api.ts'
 
 // Rosé als Leitfarbe, der Rest gedeckt und auf Dunkel abgestimmt. Mehr als acht Themen werden grau.
 export const TOPICS = ['#f28db2', '#9d8cf2', '#5ec8d8', '#f2b880', '#7fd6a4', '#e86f8f', '#8fb8f2', '#d9a0e8']
@@ -19,9 +19,11 @@ const MAX_PUFFS = 1500
 const PUFF_SIZE = 80
 const PUFF_OPACITY = 0.15
 
+export type ShapeKind = NodeKind | CodeSymbolKind
+
 type Node = {
   id: string
-  kind: NodeKind
+  kind: ShapeKind
   degree: number
   cluster?: number | null
   x?: number
@@ -31,11 +33,25 @@ type Node = {
   __threeObj?: THREE.Object3D
 }
 
-const geometries: Record<NodeKind, THREE.BufferGeometry> = {
-  note: new THREE.SphereGeometry(1, 12, 8),
-  knowledge: new THREE.OctahedronGeometry(1.25),
-  entity: new THREE.TetrahedronGeometry(1.4),
-  tag: new THREE.BoxGeometry(1.3, 1.3, 1.3),
+const sphere = new THREE.SphereGeometry(1, 12, 8)
+const octahedron = new THREE.OctahedronGeometry(1.25)
+const tetrahedron = new THREE.TetrahedronGeometry(1.4)
+const box = new THREE.BoxGeometry(1.3, 1.3, 1.3)
+const dodecahedron = new THREE.DodecahedronGeometry(1.3)
+
+const geometries: Record<ShapeKind, THREE.BufferGeometry> = {
+  note: sphere,
+  knowledge: octahedron,
+  entity: tetrahedron,
+  tag: box,
+  code: dodecahedron,
+  file: box,
+  class: octahedron,
+  struct: octahedron,
+  function: sphere,
+  method: sphere,
+  docs: tetrahedron,
+  other: tetrahedron,
 }
 
 const materials = new Map<string, THREE.MeshLambertMaterial>()
@@ -103,6 +119,28 @@ export function topicColor(cluster: number | null | undefined) {
   return cluster == null ? MUTED : (TOPICS[cluster] ?? MUTED)
 }
 
+export const NODE_LIGHT = '#fbd3e0'
+export const NODE_SELECTED = '#ffffff'
+
+export function edgeKey(a: string, b: string, relation: string) {
+  return a < b ? `${a}|${b}|${relation}` : `${b}|${a}|${relation}`
+}
+
+export function nodeStyleForHighlight(
+  id: string,
+  highlight: { selectedId: string; nodes: Set<string> } | null,
+  puffEvery: number,
+): NodeStyle {
+  if (!highlight) return { color: NODE_LIGHT, dim: false, bright: false, scale: 1, puffEvery }
+  if (id === highlight.selectedId) {
+    return { color: NODE_SELECTED, dim: false, bright: true, scale: 1.3, puffEvery }
+  }
+  if (highlight.nodes.has(id)) {
+    return { color: NODE_LIGHT, dim: false, bright: true, scale: 1.08, puffEvery }
+  }
+  return { color: NODE_LIGHT, dim: true, bright: false, scale: 0.9, puffEvery }
+}
+
 export interface NodeStyle {
   color: string
   dim: boolean
@@ -119,7 +157,7 @@ export function nodeSize(degree: number) {
 /** Form je Typ, dazu ein Wolken-Sprite in der Themenfarbe als Kind (bewegt sich mit). */
 export function nodeObject(n: Node, s: NodeStyle) {
   const group = new THREE.Group()
-  const mesh = new THREE.Mesh(geometries[n.kind], material(s.color, s.dim, s.bright))
+  const mesh = new THREE.Mesh(geometries[n.kind] ?? tetrahedron, material(s.color, s.dim, s.bright))
   mesh.scale.setScalar(nodeSize(n.degree) * (s.scale ?? 1))
   mesh.userData.nodeMesh = true
   group.add(mesh)
@@ -239,7 +277,7 @@ export class TopicOverlay {
     this.labels = []
   }
 
-  update(nodes: Node[], edges: { src: string; dst: string }[], highlighted: Set<string> | null, names: string[]) {
+  update(nodes: Node[], edges: { src: string; dst: string }[], highlighted: Set<string> | null, names: Map<number, string> | string[]) {
     this.clear()
     const sum = new Map<number, { x: number; y: number; z: number; n: number; active: boolean }>()
     const byId = new Map<string, Node>()
@@ -255,7 +293,7 @@ export class TopicOverlay {
       sum.set(n.cluster, s)
     }
     for (const [c, s] of sum) {
-      const name = names[c]
+      const name = names instanceof Map ? names.get(c) : names[c]
       if (!name || s.n < 2) continue
       const center = new THREE.Vector3(s.x / s.n, s.y / s.n, s.z / s.n)
       let spread = 0

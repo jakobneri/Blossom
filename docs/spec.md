@@ -134,26 +134,32 @@ Alle Tabellen tragen `owner_id` (Multi-User-Vorbereitung). IDs sind UUIDv7 (Andr
 | `llm_job` | id, kind, target, status, cost_estimate, created_at (nur mit Feature `llm`) |
 | `metric` | id, owner_id, ts, kind (http/mcp/search/embed_*), name, client_id, duration_us, ok, hits, size, extra, text (Rohdaten, 30 Tage, ADR 0005) |
 | `metric_daily` | day, owner_id, kind, name, client_id, count, errors, duration_sum_us, duration_max_us (verdichtet) |
+| `code_graph` | id, owner_id, name, repo_url, built_at_commit, graphify_version, entity_id, node_count, edge_count, version, created_at, updated_at, deleted_at (ADR 0010) |
+| `code_node` | graph_id, owner_id, key, label, kind, source_file, source_location, community |
+| `code_edge` | graph_id, owner_id, src_key, dst_key, relation, confidence (`EXTRACTED`/`INFERRED`/`AMBIGUOUS`) |
 
-**Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Beide teilen Suche, Entitäten und Kanten.
+**Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Beide teilen Suche, Entitäten und Kanten. Code-Graphen (`code_graph`, `code_node`, `code_edge`, ADR 0010) bilden einen eigenen Speicher-Namespace hinter genau einer `code`-Node im Hauptgraph; ihre Symbole erscheinen nicht in Suche, `recall` oder Embeddings.
 
 **Ordner** sind virtuell über `path`.
 
 ## 8. Graph
 
-Nodes: Notizen, Knowledge-Einträge, Entitäten, Tags (optional einblendbar).
+Nodes: Notizen, Knowledge-Einträge, Entitäten, Tags (optional einblendbar), Code-Graphen (Art `code`, genau eine Node je Repo, ADR 0010).
 
 | Kantentyp | Quelle |
 |---|---|
 | `links_to` | `[[Wikilinks]]` und Markdown-Links, deterministisch geparst |
 | `mentions` | Entitäten, die der Agent beim Schreiben übergibt |
 | `relation:*` | Relationen zwischen Entitäten vom Agent (z. B. `works_on`) |
+| `about` | Code-Graph (`code`) → Projekt-Entität beim Import (mit `origin=user`, ADR 0010) |
 | `similar` | System: Top-k (k=5) nächste Nachbarn über Embeddings, Schwelle 0,75, beim Schreiben aktualisiert |
 | `tagged` | Tags |
 
 **Entity-Resolution ohne LLM:** normalisierter Name + Aliase exakt, sonst Embedding-Ähnlichkeit des Namens > 0,9 → Merge-Vorschlag in der Webapp, kein Auto-Merge.
 
 **Abgeleitete Kanten-Konfidenz und Graph-Analyse (ADR 0009):** Kanten tragen keine eigene Konfidenz-Spalte, sondern werden bei der Abfrage deterministisch eingeordnet: `similar` → `semantic`, `links_to`/`tagged` oder `origin == system` (außer `similar`) → `extracted`, `mentions`/`relation:*` von `agent`, `user` oder `llm` → `stated`. Auf dem im Speicher geladenen Graph (inkl. Louvain-Themenclustern aus ADR 0006) arbeiten zustandslose Analyse-Abfragen mit `owner_id`- und Scope-Prüfung: `shortest_path` (Dijkstra mit Hub-Penalty und Weakest-Link-Konfidenz), `explain_node` (gruppiert nach Relation und Konfidenz), `affected` (geschichtete strukturelle Nachbarschaft ohne `similar`/`tagged` mit Hub-Dämpfung ab > 6 expliziten Kanten) sowie `graph_insights` (zentrale Knoten ohne Besitzer-Entität und Tags, plus Cross-Topic-Brücken zwischen Clustern).
+
+**Code-Graphen im Hauptgraph und als Teilansicht (ADR 0010):** Im Hauptgraph (`GET /api/v1/graph`, Standard-`layers` `notes,knowledge,entities,code`) erscheint je nicht gelöschtem `code_graph` genau eine `code`-Node (`label` = Name, `detail` = „N Symbole“). Sie geht nicht in Louvain ein, sondern übernimmt das Thema ihres direkten `about`-Nachbarn. Ihre Symbole und Kanten bleiben vom Hauptgraph isoliert und werden erst über `GET /api/v1/code-graphs/{id}/graph?limit=5000` geladen (Kürzung auf die Knoten mit höchstem Grad samt Flag `truncated`; Kantengewichte `EXTRACTED` = 1,0, `INFERRED` = 0,7, `AMBIGUOUS` = 0,4; Cluster aus Graphifys Communities, benannt nach häufigstem Ordner bzw. Datei oder `Bereich N`).
 
 ## 9. MCP-Server
 
@@ -176,6 +182,12 @@ Endpoint `https://<domain>/mcp`, Transport Streamable HTTP, Auth OAuth 2.1. Tool
 | `explain_node(id_or_name)` | Knoten kompakt mit Cluster, Grad und nach Relation/Konfidenz gruppierten Kanten (read-only, ADR 0009) |
 | `affected(seed, max_depth?)` | Geschichtete Nachbarschaft über strukturelle Kanten ohne `similar` mit Hub-Dämpfung (read-only, ADR 0009) |
 | `graph_insights()` | Zentrale Knoten (ohne Besitzer und Tags) sowie Brücken zwischen Themen-Clustern (read-only, ADR 0009) |
+| `list_code_graphs()` | Eigene Code-Graphen mit Commit-Stand, Knoten- und Kantenzahl auflisten (read-only, Scope `notes:read`, ADR 0010) |
+| `code_explain(graph, symbol)` | Symbol in einem Code-Graph kompakt erklären, Kanten nach Relation/Konfidenz gruppiert (max. 10 je Gruppe, 40 gesamt; read-only, Scope `notes:read`, ADR 0010) |
+| `code_path(graph, src, dst, max_depth?)` | Kürzester Pfad im Code-Graph per Dijkstra mit Hub-Penalty und schwächster Konfidenz (`max_depth` Default 6, max. 10; read-only, Scope `notes:read`, ADR 0010) |
+| `code_affected(graph, symbol, max_depth?)` | Geschichteter Auswirkungsradius eines Symbols mit Hub-Dämpfung ab > 6 Kanten (`max_depth` Default 2, max. 5, max. 50 Symbole; read-only, Scope `notes:read`, ADR 0010) |
+
+Code-Graph-Tools lösen `graph` per Name oder UUID auf und `symbol`/`src`/`dst` per exaktem Key/Label, Präfix oder Teilstring (bei Mehrdeutigkeit bis zu 5 Kandidaten). Alle zurückgegebenen Symbole sind mit `source=import` (`notice`) als Daten markiert.
 
 Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/{id}`.
 
@@ -199,7 +211,7 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET/POST | `/knowledge` | Agent-Wissen; POST mit Dubletten-Schutz: 201 neu, 200 mit `duplicate` (ADR 0005) |
 | GET/PATCH/DELETE | `/knowledge/{id}` | Pflege |
 | GET | `/search` | Hybrid-Suche |
-| GET | `/graph?layers=&path=&tags=&since=&limit=` | Nodes + Edges für 3D |
+| GET | `/graph?layers=&path=&tags=&since=&limit=` | Nodes + Edges für 3D (Standard-`layers`: `notes,knowledge,entities,code`) |
 | GET | `/graph/node/{kind}/{id}/neighbors?depth=` | Nachladen |
 | GET/PATCH/POST | `/entities`, `/entities/{id}`, `/entities/{id}/merge` | Entitäten |
 | GET | `/entities/suggestions` | Merge-Vorschläge (Embedding ≥ 0,9, sonst ähnliche Schreibweise) |
@@ -212,6 +224,11 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET | `/health` | Status, RAM, Modellstatus |
 | GET | `/stats?days=` | Statistik: Antwortzeiten, Suchen, Embeddings, Clients, Wachstum (Scope `stats:read` oder `admin`, ADR 0005, 0007) |
 | GET | `/notes/{id}/suggestions` | Vorschläge für Tags, Ordner und Links aus ähnlichen Notizen (ADR 0005) |
+| POST | `/code-graphs` | Graphify-`graph.json` hochladen (max. 16 MB, `schema_version` 1; Query: `name` Pflicht, `repo_url`, `project`, `built_at_commit`; Scope `notes:write`; 201 neu, 200 Re-Import; ADR 0010) |
+| GET | `/code-graphs` | Eigene Code-Graphen auflisten (Scope `notes:read`, ADR 0010) |
+| GET | `/code-graphs/{id}` | Metadaten eines Code-Graphen (Scope `notes:read`) |
+| GET | `/code-graphs/{id}/graph?limit=5000` | Teilgraph eines Code-Graphen (max. 5.000 Knoten nach Grad, `truncated`-Flag, Communities; Scope `notes:read`, ADR 0010) |
+| DELETE | `/code-graphs/{id}?version=` | Soft-Delete + Hauptgraph-Kanten entfernen (Scope `notes:write`, 409 bei Versionskonflikt) |
 
 OpenAPI unter `/api/v1/openapi.json`. Optimistic Locking über `version` (409 bei Konflikt).
 
@@ -245,6 +262,7 @@ Cargo-Feature `llm`, zur Laufzeit standardmäßig `enabled = false`.
 | Markdown/Text | Notizen | – |
 | PDF, DOCX | Notizen oder Agent-Wissen (wählbar) | Text-Extraktion in Rust |
 | Chat-Exports (Claude, Gemini, ChatGPT JSON) | Agent-Wissen (Referenz) | Pro Konversation ein Eintrag, gechunkt |
+| Graphify `graph.json` (`POST /api/v1/code-graphs`) | Code-Graph (`code_graph` / `code_node` / `code_edge`) | `schema_version` 1, max. 16 MB / 30.000 Knoten / 100.000 Kanten; Re-Import ersetzt Snapshot in einer Transaktion (ADR 0010) |
 
 Dedupe über `content_hash`. Ohne Metadaten landen Notizen unter `Inbox/Import/<Datum>/`.
 
@@ -254,7 +272,8 @@ React + TypeScript + Vite, statisch gebaut und in `blossomd` eingebettet.
 
 - **Layout:** links Ordnerbaum und Suche, Mitte wahlweise Editor oder 3D-Graph, rechts Details (Backlinks, Entitäten, Versionen).
 - **Editor:** CodeMirror 6 (Markdown), Autosave, `[[`-Autovervollständigung.
-- **3D-Graph:** three.js über `3d-force-graph`. Eine feste Ansicht ohne Filterleiste und ohne Legende (Notizen, Agent-Wissen, Entitäten; ADR 0007), dazu nur zwei kleine runde Knöpfe: Neu laden (oben rechts) und Ansicht zentrieren (unten rechts). Die Seite scrollt nicht. Darstellung „Nebula“: kleine, halbtransparente Formen je Typ (Notiz Kugel, Wissen Oktaeder, Entität Tetraeder, Tag Würfel), Größe nach Grad, Kanten als Haarlinien. Themen (Cluster per Louvain über gespreizte `similar`-Kanten und die `mentions`-Kanten zu Entitäten, Tags übernehmen das häufigste Thema ihrer Nachbarn; das Thema des Besitzers liegt in der Mitte; ADR 0005, 0006, 0008) erscheinen als weiche Farbwolken mit eigenem Ankerpunkt im Layout, die sich nur an den Rändern überlappen; der Themenname steht als kontrastreiches Pill-Label in der Wolke. Verlinkte Themen verbindet ein Gasfaden. Antippen zoomt sanft auf den Knoten und hebt zusammenhängende Knoten hervor (höchstens zwei Schritte: direkt alle expliziten Nachbarn und die bis zu zwei stärksten `similar`-Nachbarn im selben Thema; weiter nur über `links_to` und spezifische Entitäten mit höchstens 6 Kanten, nicht über Hubs oder schwache `similar`-Ketten), die Verbindungen leuchten weiß, der Rest wird gedimmt. Layout im Web Worker. Ziel 5.000 Nodes flüssig, darüber Level-of-Detail und Cluster.
+- **3D-Graph:** three.js über `3d-force-graph`. Eine feste Ansicht ohne Filterleiste und ohne Legende (Notizen, Agent-Wissen, Entitäten, Code-Graphen; ADR 0007, 0010), dazu nur zwei kleine runde Knöpfe: Neu laden (oben rechts) und Ansicht zentrieren (unten rechts). Die Seite scrollt nicht. Darstellung „Nebula“: kleine, halbtransparente Formen je Typ (Notiz Kugel, Wissen Oktaeder, Entität Tetraeder, Tag Würfel, Code-Graph Dodekaeder), Größe nach Grad, Kanten als Haarlinien. Themen (Cluster per Louvain über gespreizte `similar`-Kanten und die `mentions`-Kanten zu Entitäten, Tags übernehmen das häufigste Thema ihrer Nachbarn, Code-Graphen das Thema ihres `about`-Nachbarn; das Thema des Besitzers liegt in der Mitte; ADR 0005, 0006, 0008) erscheinen als weiche Farbwolken mit eigenem Ankerpunkt im Layout, die sich nur an den Rändern überlappen; der Themenname steht als kontrastreiches Pill-Label in der Wolke. Verlinkte Themen verbindet ein Gasfaden. Antippen zoomt sanft auf den Knoten und hebt zusammenhängende Knoten hervor (höchstens zwei Schritte: direkt alle expliziten Nachbarn und die bis zu zwei stärksten `similar`-Nachbarn im selben Thema; weiter nur über `links_to` und spezifische Entitäten mit höchstens 6 Kanten, nicht über Hubs oder schwache `similar`-Ketten), die Verbindungen leuchten weiß, der Rest wird gedimmt; bei `code`-Knoten bietet die Detailkarte „Code-Graph öffnen“ (`/code/{id}`). Layout im Web Worker. Ziel 5.000 Nodes flüssig, darüber Level-of-Detail und Cluster.
+- **Code-Graph (`/code/{id}`):** Eigene 3D-Nebula-Ansicht (gemeinsame `Scene`-Komponente, auch im Android-Einbettungsmodus unter `/code/{id}`, ohne Filterleiste). Formen nach Symbolart (`file` Würfel, `class`/`struct` Oktaeder, `function`/`method` Kugel, `docs`/`other` Tetraeder), Themen-Wolken aus Graphifys Communities, Detailkarte zeigt `source_file:source_location` sowie Kanten-Konfidenz (`EXTRACTED`/`INFERRED`/`AMBIGUOUS`); dazu Zurück-Knopf zum Hauptgraph sowie Neu laden und Ansicht zentrieren.
 - **Agent-Wissen:** Liste + Bearbeiten/Löschen, filterbar nach Agent.
 - **Statistik:** Antwortzeiten je Endpoint und MCP-Tool, Suchen (Texte, Länge, Treffer, Anteil ohne Treffer, Beitrag der Vektoren), Embedding-Nutzung, Nutzung je Client, Wachstum; Zeiträume 24 h, 7 und 30 Tage (ADR 0005).
 - **Einstellungen:** verbundene Clients, Tokens widerrufen, Audit-Log, Import, Export, LLM-Modul und Budget.

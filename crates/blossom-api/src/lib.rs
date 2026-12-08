@@ -5,6 +5,7 @@
 
 mod admin;
 mod auth;
+mod code_graphs;
 mod error;
 mod folders;
 mod graph;
@@ -19,6 +20,7 @@ use std::sync::Arc;
 use axum::{
     Json, Router,
     extract::DefaultBodyLimit,
+    handler::Handler,
     routing::{get, post},
 };
 use blossom_service::{Error, Service};
@@ -34,6 +36,8 @@ pub type AppState = Arc<Service>;
 
 /// Größte Anfrage: Notizen sind auf 1 MiB begrenzt, plus JSON-Overhead.
 const BODY_LIMIT: usize = 2 * 1024 * 1024;
+/// Nur `POST /api/v1/code-graphs` darf größere Graphify-Exports annehmen (ADR 0010).
+const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -48,6 +52,8 @@ const BODY_LIMIT: usize = 2 * 1024 * 1024;
         knowledge::revisions, knowledge::restore,
         graph::search, graph::entity,
         graph::graph, graph::neighbors, graph::suggestions, graph::merge,
+        code_graphs::import, code_graphs::list, code_graphs::get, code_graphs::delete,
+        code_graphs::graph,
         metrics::stats, admin::audit, admin::clients, admin::revoke_client, session::info, session::logout,
     ),
     modifiers(&BearerAuth),
@@ -57,6 +63,7 @@ const BODY_LIMIT: usize = 2 * 1024 * 1024;
         (name = "knowledge", description = "Agent-Wissen"),
         (name = "search", description = "Suche und Entitäten"),
         (name = "graph", description = "Graph-Ansicht, Nachbarn, Entitäten zusammenführen"),
+        (name = "code-graphs", description = "Importierte Code-Graphen (Graphify)"),
         (name = "system", description = "Status, Audit, Clients"),
     )
 )]
@@ -126,6 +133,16 @@ pub fn router(service: AppState) -> Router {
         .route("/entities/{id}/merge", post(graph::merge))
         .route("/graph", get(graph::graph))
         .route("/graph/node/{kind}/{id}/neighbors", get(graph::neighbors))
+        .route(
+            "/code-graphs",
+            get(code_graphs::list)
+                .post(code_graphs::import.layer(DefaultBodyLimit::max(CODE_GRAPH_BODY_LIMIT))),
+        )
+        .route(
+            "/code-graphs/{id}",
+            get(code_graphs::get).delete(code_graphs::delete),
+        )
+        .route("/code-graphs/{id}/graph", get(code_graphs::graph))
         .route("/session", get(session::info))
         .route("/session/logout", post(session::logout))
         .route("/audit", get(admin::audit))

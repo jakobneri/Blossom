@@ -416,3 +416,158 @@ async fn graph_analysis_tools_roundtrip_and_mark_imports() {
     assert!(!central.is_empty());
     assert!(central.iter().all(|c| c["node"]["label"] != "Jakob"));
 }
+
+fn import_sample_code_graph(t: &T) -> blossom_service::domain::CodeGraph {
+    let admin = Actor {
+        owner_id: t.owner,
+        client_id: None,
+        source: Source::Web,
+        scopes: vec![Scope::Admin],
+    };
+    let payload = json!({
+        "schema_version": 1,
+        "built_at_commit": "cafebabe",
+        "nodes": [
+            {"id": "src/main.rs::main", "label": "main", "file_type": "function", "source_file": "src/main.rs", "source_location": "L1-L20", "community": 0},
+            {"id": "src/service.rs::Service", "label": "Service", "file_type": "struct", "source_file": "src/service.rs", "source_location": "L10-L80", "community": 1},
+            {"id": "src/store.rs::Store", "label": "Store", "file_type": "struct", "source_file": "src/store.rs", "source_location": "L5-L50", "community": 2},
+            {"id": "src/hub.rs::Hub", "label": "Hub", "file_type": "struct", "source_file": "src/hub.rs", "community": 3},
+            {"id": "src/a.rs::h1", "label": "helper_alpha", "file_type": "function", "source_file": "src/a.rs", "community": 3},
+            {"id": "src/b.rs::h2", "label": "helper_beta", "file_type": "function", "source_file": "src/b.rs", "community": 3},
+            {"id": "src/c.rs::h3", "label": "helper_gamma", "file_type": "function", "source_file": "src/c.rs", "community": 3},
+            {"id": "src/d.rs::h4", "label": "helper_delta", "file_type": "function", "source_file": "src/d.rs", "community": 3},
+            {"id": "src/e.rs::h5", "label": "helper_epsilon", "file_type": "function", "source_file": "src/e.rs", "community": 3},
+            {"id": "src/f.rs::h6", "label": "helper_zeta", "file_type": "function", "source_file": "src/f.rs", "community": 3},
+            {"id": "src/g.rs::h7", "label": "helper_eta", "file_type": "function", "source_file": "src/g.rs", "community": 3}
+        ],
+        "links": [
+            {"source": "src/main.rs::main", "target": "src/service.rs::Service", "relation": "calls", "confidence": "EXTRACTED"},
+            {"source": "src/service.rs::Service", "target": "src/store.rs::Store", "relation": "uses", "confidence": "INFERRED"},
+            {"source": "src/main.rs::main", "target": "src/hub.rs::Hub", "relation": "calls", "confidence": "EXTRACTED"},
+            {"source": "src/hub.rs::Hub", "target": "src/a.rs::h1", "relation": "calls", "confidence": "AMBIGUOUS"},
+            {"source": "src/hub.rs::Hub", "target": "src/b.rs::h2", "relation": "calls", "confidence": "AMBIGUOUS"},
+            {"source": "src/hub.rs::Hub", "target": "src/c.rs::h3", "relation": "calls", "confidence": "AMBIGUOUS"},
+            {"source": "src/hub.rs::Hub", "target": "src/d.rs::h4", "relation": "calls", "confidence": "AMBIGUOUS"},
+            {"source": "src/hub.rs::Hub", "target": "src/e.rs::h5", "relation": "calls", "confidence": "AMBIGUOUS"},
+            {"source": "src/hub.rs::Hub", "target": "src/f.rs::h6", "relation": "calls", "confidence": "AMBIGUOUS"},
+            {"source": "src/hub.rs::Hub", "target": "src/g.rs::h7", "relation": "calls", "confidence": "AMBIGUOUS"}
+        ]
+    });
+    t.svc
+        .import_code_graph(
+            &admin,
+            blossom_service::ImportCodeGraph {
+                name: "Blossom",
+                repo_url: Some("https://github.com/jakobneri/Blossom"),
+                project: None,
+                built_at_commit: None,
+                json: payload.to_string().as_bytes(),
+            },
+        )
+        .unwrap()
+}
+
+#[tokio::test]
+async fn mcp_list_code_graphs() {
+    let t = setup();
+    let cg = import_sample_code_graph(&t);
+
+    let (err, list) = t.call(&t.token, "list_code_graphs", json!({})).await;
+    assert!(!err, "{list}");
+    let items = list.as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], cg.id.to_string());
+    assert_eq!(items[0]["name"], "Blossom");
+    assert_eq!(items[0]["built_at_commit"], "cafebabe");
+
+    // Ohne notes:read -> Tool-Fehler.
+    let (err, msg) = t.call(&t.reader, "list_code_graphs", json!({})).await;
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("notes:read"));
+}
+
+#[tokio::test]
+async fn mcp_code_explain() {
+    let t = setup();
+    import_sample_code_graph(&t);
+
+    let (err, exp) = t
+        .call(
+            &t.token,
+            "code_explain",
+            json!({"graph": "Blossom", "symbol": "Service"}),
+        )
+        .await;
+    assert!(!err, "{exp}");
+    assert_eq!(exp["graph"]["name"], "Blossom");
+    assert_eq!(exp["symbol"]["id"], "src/service.rs::Service");
+    assert_eq!(exp["symbol"]["source"], "import");
+    assert!(exp["symbol"]["notice"].as_str().is_some());
+    assert_eq!(exp["total_edges"], 2);
+    assert_eq!(exp["groups"][0]["confidence"], "EXTRACTED");
+    assert!(
+        exp["groups"][0]["edges"][0]["symbol"]["notice"]
+            .as_str()
+            .is_some()
+    );
+
+    // Mehrdeutiger Präfix "helper_" liefert bis zu 5 Kandidaten.
+    let (err, msg) = t
+        .call(
+            &t.token,
+            "code_explain",
+            json!({"graph": "Blossom", "symbol": "helper_"}),
+        )
+        .await;
+    assert!(err);
+    let text = msg.as_str().unwrap();
+    assert!(text.contains("ambiguous"), "{text}");
+    assert!(text.contains("top 5"), "{text}");
+}
+
+#[tokio::test]
+async fn mcp_code_path() {
+    let t = setup();
+    let cg = import_sample_code_graph(&t);
+
+    let (err, path) = t
+        .call(
+            &t.token,
+            "code_path",
+            json!({"graph": cg.id.to_string(), "src": "main", "dst": "Store", "max_depth": 4}),
+        )
+        .await;
+    assert!(!err, "{path}");
+    assert_eq!(path["found"], true);
+    assert_eq!(path["hops"], 2);
+    assert_eq!(path["weakest_confidence"], "INFERRED");
+    assert_eq!(path["src"]["source"], "import");
+    assert!(path["src"]["notice"].as_str().is_some());
+    assert_eq!(path["steps"][0]["confidence"], "EXTRACTED");
+    assert_eq!(path["steps"][1]["confidence"], "INFERRED");
+}
+
+#[tokio::test]
+async fn mcp_code_affected() {
+    let t = setup();
+    import_sample_code_graph(&t);
+
+    let (err, aff) = t
+        .call(
+            &t.token,
+            "code_affected",
+            json!({"graph": "Blossom", "symbol": "main", "max_depth": 3}),
+        )
+        .await;
+    assert!(!err, "{aff}");
+    assert_eq!(aff["seed"]["id"], "src/main.rs::main");
+    assert!(aff["seed"]["notice"].as_str().is_some());
+    // Hub (> 6 Kanten) wird in Tiefe 1 gelistet mit damped=true, aber seine 7 helper_* werden nicht expandiert.
+    let layer1 = aff["layers"][0]["symbols"].as_array().unwrap();
+    let hub = layer1
+        .iter()
+        .find(|s| s["symbol"]["label"] == "Hub")
+        .expect("Hub in layer 1");
+    assert_eq!(hub["damped"], true);
+    assert_eq!(aff["total_affected"], 3); // Service, Hub in Tiefe 1 + Store in Tiefe 2
+}

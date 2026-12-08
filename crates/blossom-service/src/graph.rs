@@ -117,7 +117,7 @@ impl Service {
                             index_knowledge(repo, *owner, &k)?;
                         }
                     }
-                    NodeKind::Entity | NodeKind::Tag => {}
+                    NodeKind::Entity | NodeKind::Tag | NodeKind::Code => {}
                 }
             }
             Ok(todo.len())
@@ -262,7 +262,7 @@ impl Service {
                             source: None,
                         });
                     }
-                    NodeKind::Entity | NodeKind::Tag => {}
+                    NodeKind::Entity | NodeKind::Tag | NodeKind::Code => {}
                 }
                 if c.vector_only && hits.len() > before {
                     vec_only += 1;
@@ -906,14 +906,14 @@ fn origin(actor: &Actor) -> EdgeOrigin {
 
 fn write_scope(kind: NodeKind) -> Scope {
     match kind {
-        NodeKind::Note | NodeKind::Tag => Scope::NotesWrite,
+        NodeKind::Note | NodeKind::Tag | NodeKind::Code => Scope::NotesWrite,
         NodeKind::Knowledge | NodeKind::Entity => Scope::KnowledgeWrite,
     }
 }
 
 fn read_scope(kind: NodeKind) -> Scope {
     match kind {
-        NodeKind::Note | NodeKind::Tag => Scope::NotesRead,
+        NodeKind::Note | NodeKind::Tag | NodeKind::Code => Scope::NotesRead,
         NodeKind::Knowledge | NodeKind::Entity => Scope::KnowledgeRead,
     }
 }
@@ -937,7 +937,12 @@ fn audit_edge(repo: &Repo<'_>, actor: &Actor, e: &Edge, ts: Timestamp) -> Result
 }
 
 /// Findet eine Entität über Name/Alias oder legt sie an.
-fn resolve_entity(repo: &Repo<'_>, actor: &Actor, r: &EntityRef, ts: Timestamp) -> Result<Entity> {
+pub(crate) fn resolve_entity(
+    repo: &Repo<'_>,
+    actor: &Actor,
+    r: &EntityRef,
+    ts: Timestamp,
+) -> Result<Entity> {
     let name = validate_entity_name(&r.name)?;
     let norm = normalize_entity_name(&name);
     if let Some(e) = repo.find_entity(actor.owner_id, &norm)? {
@@ -1086,6 +1091,7 @@ fn node_ref(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<Op
             .filter(|k| k.deleted_at.is_none())
             .map(|k| preview(&k.content, 80)),
         NodeKind::Entity => repo.get_entity(actor.owner_id, id)?.map(|e| e.name),
+        NodeKind::Code => repo.get_code_graph(actor.owner_id, id)?.map(|g| g.name),
         NodeKind::Tag => None,
     };
     Ok(label.map(|label| NodeRef { kind, id, label }))
