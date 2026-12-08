@@ -875,7 +875,34 @@ fn canonical_symbol_kind(node: &CodeNode) -> String {
     .to_owned()
 }
 
+/// Tiefster Verzeichnis-Präfix, den alle Quelldateien gemeinsam haben.
+/// Nur der Verzeichnisteil zählt, der Dateiname nicht. Leer, wenn es keinen gibt.
+fn common_dir_prefix(nodes: &[&CodeNode]) -> String {
+    let mut common: Option<Vec<&str>> = None;
+    for n in nodes {
+        let Some(path) = n.source_file.as_deref().map(str::trim) else {
+            continue;
+        };
+        if path.is_empty() {
+            continue;
+        }
+        let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
+        let segments: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
+        common = Some(match common {
+            None => segments,
+            Some(prev) => prev
+                .iter()
+                .zip(segments.iter())
+                .take_while(|(a, b)| a == b)
+                .map(|(a, _)| *a)
+                .collect(),
+        });
+    }
+    common.map(|c| c.join("/")).unwrap_or_default()
+}
+
 fn build_community_clusters(nodes: &[&CodeNode]) -> (HashMap<i64, u32>, Vec<GraphCluster>) {
+    let prefix = common_dir_prefix(nodes);
     let mut groups: HashMap<i64, Vec<&CodeNode>> = HashMap::new();
     for &n in nodes {
         if let Some(c) = n.community {
@@ -893,14 +920,18 @@ fn build_community_clusters(nodes: &[&CodeNode]) -> (HashMap<i64, u32>, Vec<Grap
         clusters.push(GraphCluster {
             id: cluster_id,
             size: members.len() as u32,
-            label: community_label(community, &members),
+            label: community_label(community, &members, &prefix),
             center: false,
         });
     }
     (id_map, clusters)
 }
 
-fn community_label(community: i64, members: &[&CodeNode]) -> String {
+/// Bezeichnet einen Cluster nach dem häufigsten Bereich seiner Dateien.
+/// `prefix` ist das gemeinsame Verzeichnis aller Dateien und wird vor der
+/// Bereichsbestimmung abgeschnitten. Liegt eine Datei direkt im Präfix, dient
+/// ihr Dateiname ohne Endung als Bereich.
+fn community_label(community: i64, members: &[&CodeNode], prefix: &str) -> String {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for m in members {
         let Some(path) = m.source_file.as_deref().map(str::trim) else {
@@ -909,9 +940,17 @@ fn community_label(community: i64, members: &[&CodeNode]) -> String {
         if path.is_empty() {
             continue;
         }
-        let area = match path.rsplit_once('/') {
+        let rel = if prefix.is_empty() {
+            path
+        } else {
+            path.strip_prefix(prefix)
+                .and_then(|r| r.strip_prefix('/'))
+                .unwrap_or(path)
+        };
+        let area = match rel.rsplit_once('/') {
             Some((dir, _)) if !dir.is_empty() => dir,
-            _ => path,
+            _ if prefix.is_empty() => rel,
+            _ => file_stem(rel),
         };
         *counts.entry(area).or_default() += 1;
     }
@@ -920,4 +959,75 @@ fn community_label(community: i64, members: &[&CodeNode]) -> String {
         .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(a.0)))
         .map(|(label, _)| label.to_owned())
         .unwrap_or_else(|| format!("Bereich {community}"))
+}
+
+/// Dateiname ohne Endung (`src/store.rs` -> `store`). Dotfiles bleiben ganz.
+fn file_stem(rel: &str) -> &str {
+    let file = rel.rsplit('/').next().unwrap_or(rel);
+    match file.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => file,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(file: &str, community: i64) -> CodeNode {
+        CodeNode {
+            key: format!("{file}::{community}"),
+            label: file.to_owned(),
+            kind: "code".to_owned(),
+            source_file: Some(file.to_owned()),
+            source_location: None,
+            community: Some(community),
+        }
+    }
+
+    #[test]
+    fn common_prefix_uses_directory_part_only() {
+        let a = node("src/a.rs", 1);
+        let b = node("src/b/x.rs", 2);
+        assert_eq!(common_dir_prefix(&[&a, &b]), "src");
+
+        let c = node("src/store/mod.rs", 3);
+        let d = node("src/store/x.rs", 3);
+        assert_eq!(common_dir_prefix(&[&c, &d]), "src/store");
+
+        let root = node("README.md", 4);
+        assert_eq!(common_dir_prefix(&[&a, &root]), "");
+    }
+
+    #[test]
+    fn labels_strip_common_prefix_and_name_direct_files_by_stem() {
+        let a = node("src/a.rs", 1);
+        let b = node("src/b/x.rs", 2);
+        let (_, clusters) = build_community_clusters(&[&a, &b]);
+        let mut labels: Vec<&str> = clusters.iter().map(|c| c.label.as_str()).collect();
+        labels.sort_unstable();
+        assert_eq!(labels, vec!["a", "b"]);
+    }
+
+    #[test]
+    fn without_common_prefix_labels_stay_as_before() {
+        let a = node("src/a.rs", 1);
+        let b = node("src/b.rs", 1);
+        let c = node("docs/x.md", 1);
+        assert_eq!(community_label(1, &[&a, &b, &c], ""), "src");
+
+        let root = node("README.md", 1);
+        assert_eq!(community_label(1, &[&root], ""), "README.md");
+
+        let empty = node("", 7);
+        assert_eq!(community_label(7, &[&empty], ""), "Bereich 7");
+    }
+
+    #[test]
+    fn single_file_graph_is_labeled_by_stem() {
+        let main = node("src/main.rs", 1);
+        let (_, clusters) = build_community_clusters(&[&main]);
+        assert_eq!(clusters.len(), 1);
+        assert_eq!(clusters[0].label, "main");
+    }
 }

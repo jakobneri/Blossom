@@ -15,6 +15,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -101,6 +102,9 @@ fun WebScreen(title: String, page: String, nav: Nav) {
     val problems = remember { mutableStateListOf<String>() }
     var healthy by remember { mutableStateOf<Boolean?>(null) }
     var view by remember { mutableStateOf<WebView?>(null) }
+    // Zurück innerhalb der Webapp (z. B. vom Graph zurück zur Übersicht), bevor die native Ansicht gewechselt wird.
+    var canGoBack by remember { mutableStateOf(false) }
+    BackHandler(enabled = canGoBack) { view?.goBack() }
     val server = c.settings.server
     val origin = remember(server) { server.toUri().let { "${it.scheme}://${it.authority}" } }
 
@@ -162,6 +166,11 @@ fun WebScreen(title: String, page: String, nav: Nav) {
                                 }
                             }
                             webViewClient = object : WebViewClient() {
+                                override fun doUpdateVisitedHistory(v: WebView, url: String?, isReload: Boolean) {
+                                    super.doUpdateVisitedHistory(v, url, isReload)
+                                    canGoBack = v.canGoBack()
+                                }
+
                                 override fun onPageFinished(v: WebView, url: String) {
                                     v.postDelayed({ probe(v) }, 3000)
                                 }
