@@ -1,0 +1,131 @@
+/* App */
+"app.name" = "Blossom";
+"app.tagline" = "Dein Gedächtnis";
+
+/* Tabs */
+"tab.notes" = "Notizen";
+"tab.search" = "Suche";
+"tab.graph" = "Graph";
+"tab.knowledge" = "Wissen";
+"tab.more" = "Mehr";
+
+/* Login */
+"login.server.label" = "Server-URL";
+"login.server.placeholder" = "http://127.0.0.1:8081";
+"login.localhost.preset" = "localhost:8081 nutzen";
+"login.mode.token" = "Lokal / Token";
+"login.mode.oauth" = "OAuth / Google";
+"login.token.label" = "API-Bearer-Token";
+"login.token.placeholder" = "Token aus blossomd token create einfügen";
+"login.token.hint" = "Für lokales Testen ./ios/scripts/dev-local.sh ausführen und das gedruckte Token einfügen.";
+"login.button.connect" = "Verbinden";
+"login.button.oauth" = "Mit Google anmelden";
+"login.oauth.hint" = "Nutzt OAuth 2.1 + PKCE gegen deinen Blossom-Server.";
+
+/* Common */
+"common.cancel" = "Abbrechen";
+"common.save" = "Speichern";
+"common.delete" = "Löschen";
+"common.edit" = "Bearbeiten";
+"common.close" = "Schließen";
+"common.retry" = "Nochmal versuchen";
+"common.reload" = "Neu laden";
+"common.share" = "Teilen";
+"common.send" = "Senden";
+"common.loading" = "Lädt…";
+"common.empty" = "Noch leer.";
+
+/* Folders & Notes */
+"folder.root" = "Blossom";
+"folder.notes_count" = "%d Notizen";
+"note.new" = "Neue Notiz";
+"note.edit" = "Bearbeiten";
+"note.title" = "Titel";
+"note.title_optional" = "Titel (optional)";
+"note.path" = "Pfad";
+"note.folder_hint" = "Ordner (leer = Inbox)";
+"note.tags" = "Tags (mit Komma getrennt)";
+"note.markdown" = "Markdown";
+"note.empty_body" = "Leer. Tippe auf Bearbeiten zum Schreiben.";
+"note.source" = "von %@";
+"note.delete.title" = "Notiz löschen?";
+"note.delete.message" = "Die Notiz landet im Papierkorb (über Revisionen wiederherstellbar).";
+"note.conflict.title" = "Inzwischen geändert";
+"note.conflict.message" = "Die Notiz wurde woanders bearbeitet. Deine Fassung trotzdem speichern oder neu laden?";
+"note.conflict.save_mine" = "Meine speichern";
+"note.toast.saved" = "Gespeichert";
+"note.toast.created" = "Angelegt";
+"note.toast.queued" = "Offline gespeichert, wird gesendet";
+"note.toast.deleted" = "Gelöscht";
+"note.untitled" = "Notiz";
+
+/* Quick Capture */
+"capture.title" = "Schnellnotiz";
+"capture.subtitle" = "Landet in Inbox/ und wird gesendet, sobald Netz da ist.";
+"capture.body_label" = "Notiz";
+
+/* Search */
+"search.title" = "Suche";
+"search.placeholder" = "Notizen, Wissen und Code durchsuchen";
+"search.scope.all" = "Alles";
+"search.scope.notes" = "Notizen";
+"search.scope.knowledge" = "Wissen";
+"search.scope.code" = "Code";
+"search.empty_prompt" = "Nach Begriff oder #tag suchen";
+"search.no_results" = "Keine Treffer.";
+
+/* Knowledge */
+"knowledge.title" = "Wissen";
+"knowledge.empty" = "Noch kein Agent-Wissen.";
+"knowledge.source" = "Quelle: %@";
+"knowledge.forget" = "Vergessen";
+"knowledge.forget.title" = "Vergessen?";
+"knowledge.toast.forgotten" = "Vergessen";
+"knowledge.kind.fact" = "Fakt";
+"knowledge.kind.preference" = "Vorliebe";
+"knowledge.kind.reference" = "Referenz";
+"knowledge.kind.summary" = "Zusammenfassung";
+
+/* Code Graphs */
+"code.title" = "Code";
+"code.empty" = "Noch keine Code-Graphen. Hochladen mit deploy/code/push-graph.sh.";
+"code.summary" = "%d Symbole, %d Kanten";
+
+/* Settings / More */
+"settings.title" = "Mehr";
+"settings.stats" = "Statistik";
+"settings.stats.subtitle" = "Antwortzeiten, Suchen, Wachstum";
+"settings.appearance" = "Darstellung";
+"settings.appearance.subtitle" = "Graph-Physik, Farben, Schriften, Formen";
+"settings.code" = "Code";
+"settings.code.subtitle" = "Code-Graphen deiner Repositories";
+"settings.capture" = "Schnellnotiz";
+"settings.capture.subtitle" = "Neue Notiz in Inbox/ (auch offline)";
+"settings.outbox" = "Warteschlange";
+"settings.outbox.empty" = "Alles gesendet";
+"settings.server" = "Server";
+"settings.auth_mode" = "Anmeldung";
+"settings.auth_mode.oauth" = "OAuth 2.1 + PKCE";
+"settings.auth_mode.token" = "Lokales API-Token";
+"settings.scopes" = "Berechtigungen";
+"settings.version" = "Version";
+"settings.sign_out" = "Abmelden";
+
+/* WebView */
+"web.error.title" = "Ansicht lädt nicht richtig:";
+"web.open_safari" = "In Safari öffnen";
+"web.not_built" = "Web-Assets sind auf diesem Server nicht eingebettet. Baue web/dist und blossomd neu.";
+
+/* Errors */
+"error.unauthorized" = "Bitte neu anmelden";
+"error.forbidden" = "Keine Berechtigung";
+"error.not_found" = "Nicht gefunden";
+"error.conflict" = "Konflikt: inzwischen geändert";
+"error.rate_limited" = "Zu viele Anfragen, kurz warten";
+"error.network" = "Keine Verbindung zum Server";
+"error.invalid_url" = "Ungültige Server-URL";
+"error.invalid_token" = "Token darf nicht leer sein";
+"error.oauth_no_pending" = "Keine laufende Anmeldung";
+"error.oauth_state" = "Ungültiger Rückruf (state)";
+"error.oauth_denied" = "Anmeldung abgelehnt oder abgebrochen";
+"error.oauth_exchange" = "Token-Tausch fehlgeschlagen";
