@@ -1,4 +1,4 @@
-// CodeMirror 6 mit Markdown und `[[`-Autovervollständigung (Spec §14). Per import() nachgeladen.
+// CodeMirror 6 mit Markdown, Formatierungsbefehlen und `[[`-Autovervollständigung (Spec §14).
 import { useEffect, useRef } from 'react'
 import { Compartment, EditorState } from '@codemirror/state'
 import {
@@ -9,7 +9,7 @@ import {
   placeholder,
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { markdown } from '@codemirror/lang-markdown'
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import {
   autocompletion,
@@ -23,6 +23,15 @@ import { tags as t } from '@lezer/highlight'
 import { api } from '../api.ts'
 import { useSettings } from '../settings.tsx'
 import { t as tr } from '../i18n.tsx'
+import {
+  continueListOnEnter,
+  insertLink,
+  runFormatCommand,
+  toggleBold,
+  toggleItalic,
+  toggleTask,
+  type FormatCommand,
+} from './commands.ts'
 
 const highlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: '1.4em', fontWeight: '700', color: 'var(--focus)' },
@@ -43,7 +52,7 @@ function makeTheme(dark: boolean) {
     {
       '&': { height: '100%', backgroundColor: 'transparent' },
       '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.6' },
-      '.cm-content': { padding: '1rem 0', caretColor: 'var(--focus)', maxWidth: '52rem' },
+      '.cm-content': { padding: '0.8rem 0 2rem', caretColor: 'var(--focus)', maxWidth: '52rem' },
       '&.cm-focused': { outline: 'none' },
       '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--ink) 4%, transparent)' },
       '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
@@ -71,33 +80,52 @@ function makeTheme(dark: boolean) {
 const darkTheme = makeTheme(true)
 const lightTheme = makeTheme(false)
 
-/** `[[` + Suchbegriff → Notizen aus der Suche, eingefügt als `[[Ordner/Titel]]`. */
+/** `[[` + Suchbegriff → Notizen aus `/search` oder `/notes` (entprellt 200 ms), eingefügt als `[[Titel]]`. */
 async function linkCompletions(ctx: CompletionContext): Promise<CompletionResult | null> {
   const m = ctx.matchBefore(/\[\[[^\]|#\n]*$/)
   if (!m) return null
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 200)
+    ctx.addEventListener('abort', () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+  if (ctx.aborted) return null
+
   const term = m.text.slice(2).trim()
   const notes = term
     ? (await api.search(term, 'notes', 12)).map((h) => ({ title: h.title, path: h.path ?? '' }))
     : (await api.notes({ limit: 12 })).map((n) => ({ title: n.title, path: n.path }))
+  if (ctx.aborted) return null
+
   const closing = ctx.state.sliceDoc(ctx.pos, ctx.pos + 2) === ']]'
   return {
     from: m.from + 2,
     filter: false,
-    options: notes.map((n) => {
-      const target = n.path.replace(/\.md$/, '')
-      return {
-        label: n.title,
-        detail: n.path,
-        apply: closing ? target : `${target}]]`,
-      }
-    }),
+    options: notes.map((n) => ({
+      label: n.title,
+      detail: n.path,
+      apply: closing ? n.title : `${n.title}]]`,
+    })),
   }
 }
 
-/** Von außen nutzbare Befehle, z. B. für Link-Vorschläge. */
+function effectiveFontSize(configured: number): number {
+  if (typeof window === 'undefined') return configured
+  const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+  if (coarse || window.innerWidth <= 820) return Math.max(16, configured)
+  return configured
+}
+
+/** Von außen nutzbare Befehle, z. B. für Formatierungsleiste, Titel-Enter und Vorschläge. */
 export interface EditorHandle {
   /** Hängt eine Zeile ans Ende an. */
   appendLine: (text: string) => void
+  /** Setzt den Tastatur-Fokus in den Editor. */
+  focus: () => void
+  /** Führt einen Formatierungs- oder History-Befehl aus. */
+  runCommand: (cmd: FormatCommand) => boolean
 }
 
 export default function Editor({
@@ -105,11 +133,13 @@ export default function Editor({
   onChange,
   readOnly = false,
   handleRef,
+  onReady,
 }: {
   initial: string
   onChange: (text: string) => void
   readOnly?: boolean
   handleRef?: React.RefObject<EditorHandle | null>
+  onReady?: () => void
 }) {
   const { values, palette } = useSettings()
   const host = useRef<HTMLDivElement>(null)
@@ -132,13 +162,26 @@ export default function Editor({
           drawSelection(),
           highlightActiveLine(),
           wrapComp.current.of(values.editor.line_wrap ? EditorView.lineWrapping : []),
-          sizeComp.current.of(EditorView.theme({ '&': { fontSize: `${values.editor.font_size}px` } })),
-          markdown(),
+          sizeComp.current.of(
+            EditorView.theme({ '&': { fontSize: `${effectiveFontSize(values.editor.font_size)}px` } }),
+          ),
+          markdown({ base: markdownLanguage }),
           syntaxHighlighting(highlight),
           closeBrackets(),
           autocompletion({ override: [linkCompletions], activateOnTyping: true }),
           placeholder(tr('editor.placeholder')),
-          keymap.of([...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+          keymap.of([
+            { key: 'Mod-b', run: toggleBold, preventDefault: true },
+            { key: 'Mod-i', run: toggleItalic, preventDefault: true },
+            { key: 'Mod-k', run: insertLink, preventDefault: true },
+            { key: 'Mod-Shift-x', run: toggleTask, preventDefault: true },
+            { key: 'Enter', run: continueListOnEnter },
+            ...closeBracketsKeymap,
+            ...completionKeymap,
+            ...defaultKeymap,
+            ...historyKeymap,
+            indentWithTab,
+          ]),
           themeComp.current.of(palette.isLight ? lightTheme : darkTheme),
           EditorState.readOnly.of(readOnly),
           EditorView.updateListener.of((u) => {
@@ -155,8 +198,15 @@ export default function Editor({
           const sep = doc.length === 0 ? '' : doc.toString().endsWith('\n') ? '' : '\n'
           view.dispatch({ changes: { from: doc.length, insert: sep + text + '\n' } })
         },
+        focus: () => view.focus(),
+        runCommand: (cmd) => {
+          const ok = runFormatCommand(view, cmd)
+          view.focus()
+          return ok
+        },
       }
     }
+    onReady?.()
     return () => {
       if (handleRef) handleRef.current = null
       viewRef.current = null
@@ -167,13 +217,20 @@ export default function Editor({
   }, [])
 
   useEffect(() => {
-    viewRef.current?.dispatch({
-      effects: [
-        wrapComp.current.reconfigure(values.editor.line_wrap ? EditorView.lineWrapping : []),
-        sizeComp.current.reconfigure(EditorView.theme({ '&': { fontSize: `${values.editor.font_size}px` } })),
-        themeComp.current.reconfigure(palette.isLight ? lightTheme : darkTheme),
-      ],
-    })
+    const updateSize = () => {
+      viewRef.current?.dispatch({
+        effects: [
+          wrapComp.current.reconfigure(values.editor.line_wrap ? EditorView.lineWrapping : []),
+          sizeComp.current.reconfigure(
+            EditorView.theme({ '&': { fontSize: `${effectiveFontSize(values.editor.font_size)}px` } }),
+          ),
+          themeComp.current.reconfigure(palette.isLight ? lightTheme : darkTheme),
+        ],
+      })
+    }
+    updateSize()
+    addEventListener('resize', updateSize)
+    return () => removeEventListener('resize', updateSize)
   }, [values.editor.line_wrap, values.editor.font_size, palette.isLight])
 
   return <div className="editor" ref={host} />
