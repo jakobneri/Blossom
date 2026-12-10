@@ -103,7 +103,7 @@ pub const SECTIONS: &[Section] = &[
     Section {
         key: "graph.physics",
         label: "Graph: Physik",
-        help: "Kräfte des Layouts (Web Worker, d3-force-3d). Wirkt nach dem Neuladen des Graphs.",
+        help: "Kräfte des Layouts im Web Worker.",
     },
     Section {
         key: "graph.topics",
@@ -153,7 +153,7 @@ pub const SECTIONS: &[Section] = &[
     Section {
         key: "ui.colors",
         label: "Oberfläche: Farben",
-        help: "Farben der Webapp (CSS-Variablen) und der Android-App.",
+        help: "Farben der Webapp und der Android-App.",
     },
     Section {
         key: "ui.font",
@@ -703,69 +703,69 @@ pub const FIELDS: &[Field] = &[
     f(
         "ui.colors.accent",
         "Akzent",
-        "Akzentfarbe (Knöpfe, Links). CSS `--pink`.",
+        "Akzentfarbe für Knöpfe und Links.",
         Kind::Color("#f28db2"),
     ),
     f(
         "ui.colors.accent_soft",
         "Akzent hell",
-        "Helle Akzentfarbe. CSS `--pink-soft`.",
+        "Helle Akzentfarbe.",
         Kind::Color("#fbd3e0"),
     ),
     f(
         "ui.colors.background",
         "Hintergrund",
-        "Seitenhintergrund. CSS `--bg`.",
+        "Seitenhintergrund.",
         Kind::Color("#0d0f15"),
     ),
     f(
         "ui.colors.surface",
         "Fläche",
-        "Seitenleiste, Karten. CSS `--bg-2`.",
+        "Hintergrund für Seitenleiste und Karten.",
         Kind::Color("#161925"),
     ),
     f(
         "ui.colors.surface_2",
         "Fläche 2",
-        "Eingabefelder, Hover. CSS `--bg-3`.",
+        "Hintergrund für Eingabefelder und Hover-Zustände.",
         Kind::Color("#1e2231"),
     ),
     f(
         "ui.colors.line",
         "Linien",
-        "Rahmen und Trennlinien. CSS `--line`.",
+        "Rahmen und Trennlinien.",
         Kind::Color("#2c3144"),
     ),
     f(
         "ui.colors.text",
         "Text",
-        "Textfarbe. CSS `--text`.",
+        "Haupttextfarbe.",
         Kind::Color("#e8e9f0"),
     ),
     f(
         "ui.colors.muted",
         "Text gedämpft",
-        "Nebentext. CSS `--muted`.",
+        "Farbe für Nebentext.",
         Kind::Color("#9a9fb5"),
     ),
     f(
         "ui.colors.danger",
         "Fehler",
-        "CSS `--danger`.",
+        "Farbe für Fehler und Löschaktionen.",
         Kind::Color("#ff7a85"),
     ),
     f(
         "ui.colors.warn",
         "Warnung",
-        "CSS `--warn`.",
+        "Farbe für Warnungen.",
         Kind::Color("#ffd27a"),
     ),
-    f("ui.colors.ok", "OK", "CSS `--ok`.", Kind::Color("#8fe3b0")),
+    f("ui.colors.ok", "OK", "Farbe für Erfolgsmeldungen.", Kind::Color("#8fe3b0")),
     // ---- ui.font ------------------------------------------------------------
     f(
         "ui.font.family",
         "Schrift",
-        "CSS-Schriftfamilie der Oberfläche.",
+        "Schriftfamilie der Oberfläche.",
         Kind::Text {
             default: "system-ui, -apple-system, \"Segoe UI\", sans-serif",
             max_len: 200,

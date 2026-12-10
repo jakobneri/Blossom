@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiError, formatTime, type Id, type Revision } from '../api.ts'
 import { diffLines, diffMeta, groupDiffBlocks, type DiffLine, type DiffSource } from '../diff.ts'
+import { useI18n } from '../i18n.tsx'
 
 export interface VersionsProps<T> {
   id: Id
@@ -40,6 +41,7 @@ export default function Versions<T>({
   clientNames,
   initialError,
 }: VersionsProps<T>) {
+  const { locale, t } = useI18n()
   const [revs, setRevs] = useState<Revision<T>[] | null>(null)
   const [open, setOpen] = useState<number | null>(null)
   const [viewMode, setViewMode] = useState<'diff' | 'full'>('diff')
@@ -95,7 +97,7 @@ export default function Versions<T>({
 
   const restore = async (rev: number) => {
     if (restoringRev !== null) return
-    if (!confirm(`Version ${rev} wiederherstellen? Der aktuelle Stand bleibt als Version erhalten.`)) return
+    if (!confirm(t('versions.restoreConfirmFull', { rev }))) return
     setRestoringRev(rev)
     setError('')
     try {
@@ -103,7 +105,7 @@ export default function Versions<T>({
       onRestored(restored)
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        setError('Konflikt: Der Eintrag wurde inzwischen geändert und neu geladen.')
+        setError(t('versions.conflictInline'))
         setReload((r) => r + 1)
         onConflict?.()
       } else {
@@ -114,7 +116,7 @@ export default function Versions<T>({
     }
   }
 
-  if (!revs && !error) return <p className="muted">Lädt …</p>
+  if (!revs && !error) return <p className="muted">{t('common.loading')}</p>
 
   return (
     <div className="versions-wrap">
@@ -123,11 +125,11 @@ export default function Versions<T>({
           {error}
         </p>
       )}
-      {revs && revs.length === 0 && <p className="muted">Keine Versionen vorhanden.</p>}
+      {revs && revs.length === 0 && <p className="muted">{t('versions.none')}</p>}
       {revs && revs.length > 0 && (
         <ul className="versions">
           {revs.map((r) => {
-            const clientLabel = clientNames ? ((r.client_id && clientNames.get(r.client_id)) || 'unbekannt') : null
+            const clientLabel = clientNames ? ((r.client_id && clientNames.get(r.client_id)) || t('versions.unknownClient')) : null
             const isOpen = open === r.version
             return (
               <li key={r.version}>
@@ -138,7 +140,7 @@ export default function Versions<T>({
                   onClick={() => toggleOpen(r.version)}
                 >
                   <span>
-                    v{r.version} · {formatTime(r.ts)}
+                    v{r.version} · {formatTime(r.ts, locale)}
                     {clientLabel !== null && <span className="muted"> · {clientLabel}</span>}
                   </span>
                 </button>
@@ -149,7 +151,7 @@ export default function Versions<T>({
                     disabled={restoringRev !== null}
                     onClick={() => restore(r.version)}
                   >
-                    {restoringRev === r.version ? 'Wird wiederhergestellt …' : 'Wiederherstellen'}
+                    {restoringRev === r.version ? t('versions.restoring') : t('versions.restore')}
                   </button>
                 )}
                 {isOpen && (
@@ -157,7 +159,7 @@ export default function Versions<T>({
                     {getDiffSource && openDiff ? (
                       <>
                         <div className="version-preview-head">
-                          <div className="tabs version-preview-tabs" role="tablist" aria-label="Versionsansicht">
+                          <div className="tabs version-preview-tabs" role="tablist" aria-label={t('versions.viewAria')}>
                             <button
                               type="button"
                               role="tab"
@@ -165,7 +167,7 @@ export default function Versions<T>({
                               className={viewMode === 'diff' ? 'active' : ''}
                               onClick={() => setViewMode('diff')}
                             >
-                              Änderungen
+                              {t('versions.showDiff')}
                             </button>
                             <button
                               type="button"
@@ -174,11 +176,11 @@ export default function Versions<T>({
                               className={viewMode === 'full' ? 'active' : ''}
                               onClick={() => setViewMode('full')}
                             >
-                              Volltext
+                              {t('versions.fullText')}
                             </button>
                           </div>
                           {!openDiff.hasPrev && viewMode === 'diff' && (
-                            <span className="muted version-diff-hint">Erste Version</span>
+                            <span className="muted version-diff-hint">{t('versions.firstVersion')}</span>
                           )}
                         </div>
                         {viewMode === 'full' ? (
@@ -206,12 +208,12 @@ export default function Versions<T>({
                                   className="diff-collapse"
                                   onClick={() => expandBlock(block.startIndex)}
                                 >
-                                  … {block.lines.length} unveränderte Zeilen
+                                  {t('versions.unchangedLines', { count: block.lines.length })}
                                 </button>
                               ),
                             )}
                             {openDiff.metaLines.length === 0 && openDiff.blocks.length === 0 && (
-                              <p className="muted diff-empty">Keine inhaltlichen Änderungen.</p>
+                              <p className="muted diff-empty">{t('versions.noContentChanges')}</p>
                             )}
                           </div>
                         )}

@@ -1,68 +1,109 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, formatTime, type AuditEntry, type Client, type Health, type MergeSuggestion } from '../api.ts'
+import { useI18n } from '../i18n.tsx'
 import { linkProps } from '../router.ts'
+import { LogoutIcon } from '../components/Icons.tsx'
 import AppearanceSettings from './AppearanceSettings.tsx'
 
 export default function SettingsView() {
+  const { t } = useI18n()
   return (
     <section className="page settings">
       <header className="page-head">
-        <h2>Einstellungen</h2>
+        <h2>{t('settings.title')}</h2>
         <button
           className="button"
+          data-tip={t('settings.logoutTip')}
+          data-tip-pos="bottom-end"
           onClick={async () => {
             await api.logout().catch(() => undefined)
             location.href = '/'
           }}
         >
-          Abmelden
+          <LogoutIcon size={14} />
+          <span>{t('settings.logout')}</span>
         </button>
       </header>
+      <LanguageCard />
       <AppearanceSettings />
       <Status />
       <Clients />
       <Suggestions />
       <Audit />
       <section className="card">
-        <h3>Import, Export, LLM</h3>
-        <p className="muted">Import und Export kommen mit M6, das optionale LLM-Modul mit Budget mit M7.</p>
+        <h3>{t('settings.importExportTitle')}</h3>
+        <p className="muted">{t('settings.importExportDesc')}</p>
       </section>
     </section>
   )
 }
 
+function LanguageCard() {
+  const { locale, setLocale, t } = useI18n()
+  return (
+    <section className="card">
+      <h3>{t('settings.langTitle')}</h3>
+      <p className="muted">{t('settings.langDesc')}</p>
+      <div className="tabs" role="group" aria-label={t('common.language')}>
+        <button
+          type="button"
+          className={locale === 'de' ? 'active' : ''}
+          aria-pressed={locale === 'de'}
+          data-tip={t('settings.langDeTip')}
+          onClick={() => setLocale('de')}
+        >
+          {t('common.german')} (DE)
+        </button>
+        <button
+          type="button"
+          className={locale === 'en' ? 'active' : ''}
+          aria-pressed={locale === 'en'}
+          data-tip={t('settings.langEnTip')}
+          onClick={() => setLocale('en')}
+        >
+          {t('common.english')} (EN)
+        </button>
+      </div>
+    </section>
+  )
+}
+
 function Status() {
+  const { t } = useI18n()
   const [h, setH] = useState<Health | null>(null)
   useEffect(() => {
     api.health().then(setH).catch(() => setH(null))
   }, [])
   if (!h) return null
-  const model = { disabled: 'aus (nur Volltextsuche)', unloaded: 'bereit, nicht geladen', loaded: 'geladen', failed: 'Fehler beim Laden' }[h.embed_model]
+  const model = {
+    disabled: t('settings.embedDisabled'),
+    unloaded: t('settings.embedUnloaded'),
+    loaded: t('settings.embedLoaded'),
+    failed: t('settings.embedFailed'),
+  }[h.embed_model]
   const [done, total] = h.embedded_chunks ?? [0, 0]
   return (
     <section className="card">
-      <h3>Server</h3>
+      <h3>{t('settings.serverTitle')}</h3>
       <dl className="facts">
-        <dt>Status</dt>
-        <dd className={h.status === 'ok' ? 'ok' : 'warn'}>{h.status === 'ok' ? 'OK' : 'eingeschränkt'}</dd>
-        <dt>Version</dt>
+        <dt>{t('settings.status')}</dt>
+        <dd className={h.status === 'ok' ? 'ok' : 'warn'}>{h.status === 'ok' ? t('common.ok') : t('common.degraded')}</dd>
+        <dt>{t('settings.version')}</dt>
         <dd>{h.version}</dd>
-        <dt>Läuft seit</dt>
+        <dt>{t('settings.uptime')}</dt>
         <dd>{duration(h.uptime_secs)}</dd>
         {h.rss_bytes != null && (
           <>
-            <dt>Arbeitsspeicher</dt>
+            <dt>{t('settings.ram')}</dt>
             <dd>{(h.rss_bytes / 1048576).toFixed(1)} MB</dd>
           </>
         )}
-        <dt>Embedding-Modell</dt>
+        <dt>{t('settings.embedModel')}</dt>
         <dd>{model}</dd>
         {h.embed_model !== 'disabled' && (
           <>
-            <dt>Vektoren</dt>
-            <dd>
-              {done} / {total} Abschnitte
-            </dd>
+            <dt>{t('settings.vectors')}</dt>
+            <dd>{t('settings.vectorsVal', { done, total })}</dd>
           </>
         )}
       </dl>
@@ -78,32 +119,33 @@ function duration(secs: number) {
 }
 
 function Clients() {
+  const { locale, t } = useI18n()
   const [clients, setClients] = useState<Client[] | null>(null)
   const load = () => {
     api.clients().then(setClients)
   }
   useEffect(load, [])
   const revoke = async (c: Client) => {
-    if (!confirm(`Zugriff für „${c.name}“ widerrufen? Alle Tokens dieses Clients werden ungültig.`)) return
+    if (!confirm(t('settings.revokeConfirm', { name: c.name }))) return
     await api.revokeClient(c.id)
     load()
   }
   return (
     <section className="card">
-      <h3>Verbundene Clients</h3>
+      <h3>{t('settings.clientsTitle')}</h3>
       <p className="muted">
-        Neue Agenten verbinden sich per OAuth über <code>/mcp</code>; API-Tokens legst du auf dem Server mit{' '}
-        <code>blossomd token create</code> an.
+        {t('settings.clientsHelp1')} <code>/mcp</code>{t('settings.clientsHelp2')}{' '}
+        <code>blossomd token create</code> {t('settings.clientsHelp3')}
       </p>
-      {clients && clients.length === 0 && <p className="muted">Keine.</p>}
+      {clients && clients.length === 0 && <p className="muted">{t('common.noneDot')}</p>}
       {clients && clients.length > 0 && (
         <table>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Art</th>
-              <th>Rechte</th>
-              <th>Zuletzt aktiv</th>
+              <th>{t('settings.colName')}</th>
+              <th>{t('settings.colKind')}</th>
+              <th>{t('settings.colScopes')}</th>
+              <th>{t('settings.colLastSeen')}</th>
               <th />
             </tr>
           </thead>
@@ -113,10 +155,10 @@ function Clients() {
                 <td>{c.name}</td>
                 <td>{c.kind}</td>
                 <td className="scopes">{c.scopes.join(' ')}</td>
-                <td>{c.last_seen ? formatTime(c.last_seen) : 'nie'}</td>
+                <td>{c.last_seen ? formatTime(c.last_seen, locale) : t('common.never')}</td>
                 <td>
                   <button className="button small danger" onClick={() => revoke(c)}>
-                    Widerrufen
+                    {t('settings.revoke')}
                   </button>
                 </td>
               </tr>
@@ -129,20 +171,21 @@ function Clients() {
 }
 
 function Suggestions() {
+  const { t } = useI18n()
   const [items, setItems] = useState<MergeSuggestion[] | null>(null)
   const load = () => {
     api.suggestions().then(setItems).catch(() => setItems([]))
   }
   useEffect(load, [])
   const merge = async (from: MergeSuggestion['a'], into: MergeSuggestion['a']) => {
-    if (!confirm(`„${from.name}“ in „${into.name}“ zusammenführen? „${from.name}“ wird Alias.`)) return
+    if (!confirm(t('settings.mergeAliasConfirm', { from: from.name, into: into.name }))) return
     await api.mergeEntity(from.id, into.id)
     load()
   }
   if (!items || items.length === 0) return null
   return (
     <section className="card">
-      <h3>Mögliche doppelte Entitäten</h3>
+      <h3>{t('settings.suggestionsDupTitle')}</h3>
       <ul className="plain suggestions">
         {items.map((s) => (
           <li key={`${s.a.id}-${s.b.id}`}>
@@ -151,7 +194,7 @@ function Suggestions() {
             <a {...linkProps({ page: 'entity', id: s.b.id })}>{s.b.name}</a>
             <small className="muted">
               {' '}
-              {Math.round(s.score * 100)} % ({s.reason === 'name' ? 'Schreibweise' : 'Bedeutung'})
+              {Math.round(s.score * 100)} % ({s.reason === 'name' ? t('settings.reasonSpelling') : t('settings.reasonMeaning')})
             </small>
             <span className="actions">
               <button className="button small" onClick={() => merge(s.b, s.a)}>
@@ -169,6 +212,7 @@ function Suggestions() {
 }
 
 function Audit() {
+  const { locale, t } = useI18n()
   const [entries, setEntries] = useState<AuditEntry[]>([])
   const [done, setDone] = useState(false)
   const [clients, setClients] = useState<Client[]>([])
@@ -187,21 +231,21 @@ function Audit() {
   }, [])
   return (
     <section className="card">
-      <h3>Audit-Log</h3>
+      <h3>{t('settings.auditLogTitle')}</h3>
       <table>
         <thead>
           <tr>
-            <th>Zeit</th>
-            <th>Client</th>
-            <th>Aktion</th>
-            <th>Ziel</th>
+            <th>{t('settings.auditColTime')}</th>
+            <th>{t('settings.auditColClient')}</th>
+            <th>{t('settings.colAction')}</th>
+            <th>{t('settings.colTarget')}</th>
           </tr>
         </thead>
         <tbody>
           {entries.map((e) => (
             <tr key={e.seq}>
-              <td>{formatTime(e.ts)}</td>
-              <td>{e.client_id ? (names.get(e.client_id) ?? '?') : 'Web'}</td>
+              <td>{formatTime(e.ts, locale)}</td>
+              <td>{e.client_id ? (names.get(e.client_id) ?? '?') : t('knowledge.web')}</td>
               <td>{e.action}</td>
               <td className="target">{e.target}</td>
             </tr>
@@ -210,7 +254,7 @@ function Audit() {
       </table>
       {!done && entries.length > 0 && (
         <button className="button" onClick={() => more(entries[entries.length - 1].seq)}>
-          Ältere laden
+          {t('settings.auditLoadOlder')}
         </button>
       )}
     </section>

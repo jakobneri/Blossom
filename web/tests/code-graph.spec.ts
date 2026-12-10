@@ -488,8 +488,8 @@ for (const vp of [
     await expect(page.locator('.graph-back')).toContainText('Hauptgraph')
     await expect(page.locator('.graph-title')).toContainText('Blossom')
     await expect(page.locator('.graph-title')).toContainText('a1b2c3d')
-    await expect(page.locator('.topbar nav a', { hasText: 'Code' })).toHaveClass(/active/)
-    await expect(page.locator('.topbar nav a', { hasText: /^Graph$/ })).not.toHaveClass(/active/)
+    await expect(page.locator('.rail-nav a', { hasText: 'CODE' })).toHaveClass(/active/)
+    await expect(page.locator('.rail-nav a', { hasText: 'GRAPH' })).not.toHaveClass(/active/)
 
     await waitForGraphSettled(page)
     await clickNode(page, 'src/service.rs::import_code_graph')
@@ -517,19 +517,19 @@ for (const vp of [
 
     // 1. Menü „Code“ zwischen „Graph“ und „Agent-Wissen“
     await page.goto('/')
-    await expect(page.locator('.topbar nav a')).toHaveText([
-      'Notizen',
-      'Graph',
-      'Code',
-      'Agent-Wissen',
-      'Pflege',
-      'Statistik',
-      'Einstellungen',
+    await expect(page.locator('.rail-nav a .rail-label')).toHaveText([
+      'NOTIZEN',
+      'GRAPH',
+      'CODE',
+      'WISSEN',
+      'PFLEGE',
+      'STATISTIK',
+      'KONFIG',
     ])
 
-    await page.locator('.topbar nav a', { hasText: 'Code' }).click()
+    await page.locator('.rail-nav a', { hasText: 'CODE' }).click()
     await expect(page).toHaveURL(/\/code$/)
-    await expect(page.locator('.topbar nav a', { hasText: 'Code' })).toHaveClass(/active/)
+    await expect(page.locator('.rail-nav a', { hasText: 'CODE' })).toHaveClass(/active/)
 
     const items = page.locator('.code-graph-item')
     await expect(items).toHaveCount(2)

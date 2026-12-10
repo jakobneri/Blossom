@@ -2,7 +2,9 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, formatTime, type Note } from '../api.ts'
 import { linkProps, navigate } from '../router.ts'
 import NoteDetails, { type Apply } from './NoteDetails.tsx'
+import { PanelRightCloseIcon, PanelRightOpenIcon, TrashIcon } from '../components/Icons.tsx'
 import type { EditorHandle } from '../editor/Editor.tsx'
+import { useI18n } from '../i18n.tsx'
 import { useSettings } from '../settings.tsx'
 
 const Editor = lazy(() => import('../editor/Editor.tsx'))
@@ -25,6 +27,7 @@ export default function NoteView({
   onChanged: () => void
   onDeleted?: (note: Note) => void
 }) {
+  const { t } = useI18n()
   const [note, setNote] = useState<Note | null>(null)
   const [loadError, setLoadError] = useState('')
   const [restoreConflict, setRestoreConflict] = useState('')
@@ -38,8 +41,8 @@ export default function NoteView({
         setNote(n)
         setGeneration((g) => g + 1)
       })
-      .catch((e: Error) => setLoadError(e instanceof ApiError && e.status === 404 ? 'Notiz nicht gefunden.' : e.message))
-  }, [id])
+      .catch((e: Error) => setLoadError(e instanceof ApiError && e.status === 404 ? t('note.notFound') : e.message))
+  }, [id, t])
   useEffect(load, [load])
 
   const reloadFresh = useCallback(() => {
@@ -48,12 +51,12 @@ export default function NoteView({
   }, [load])
 
   const handleRestoreConflict = useCallback(() => {
-    setRestoreConflict('Konflikt: Die Notiz wurde inzwischen geändert und neu geladen.')
+    setRestoreConflict(t('note.conflictReloaded'))
     load()
-  }, [load])
+  }, [load, t])
 
   if (loadError) return <p className="error pad">{loadError}</p>
-  if (!note) return <p className="muted pad">Lädt …</p>
+  if (!note) return <p className="muted pad">{t('common.loading')}</p>
   return (
     <NoteEditor
       key={generation}
@@ -83,6 +86,7 @@ function NoteEditor({
   onDeleted?: (note: Note) => void
 }) {
   const { values } = useSettings()
+  const { locale, t } = useI18n()
   const [note, setNote] = useState(initial)
   const [title, setTitle] = useState(initial.title)
   const [tags, setTags] = useState(initial.tags.join(', '))
@@ -221,7 +225,7 @@ function NoteEditor({
       <section className="note">
         <header className="note-head">
           <nav className="crumbs">
-            <a {...linkProps({ page: 'folder', path: '' })}>Alle Ordner</a>
+            <a {...linkProps({ page: 'folder', path: '' })}>{t('nav.allFolders')}</a>
             {folder
               .split('/')
               .filter(Boolean)
@@ -234,29 +238,44 @@ function NoteEditor({
           </nav>
           <div className="actions">
             <SaveState status={status} />
-            <button className="button ghost" onClick={() => setShowDetails((s) => !s)}>
-              {showDetails ? 'Details ausblenden' : 'Details'}
+            <button
+              type="button"
+              className={`icon-btn small ghost${showDetails ? ' active' : ''}`}
+              onClick={() => setShowDetails((s) => !s)}
+              aria-label={showDetails ? t('note.detailsHideTip') : t('note.detailsShowTip')}
+              aria-pressed={showDetails}
+              data-tip={showDetails ? t('note.detailsHideTip') : t('note.detailsShowTip')}
+              data-tip-pos="bottom"
+            >
+              {showDetails ? <PanelRightCloseIcon size={15} /> : <PanelRightOpenIcon size={15} />}
             </button>
             {!deleted && (
-              <button className="button danger ghost" onClick={remove}>
-                Löschen
+              <button
+                type="button"
+                className="icon-btn small danger ghost"
+                onClick={remove}
+                aria-label={t('common.delete')}
+                data-tip={t('note.trashTip')}
+                data-tip-pos="bottom-end"
+              >
+                <TrashIcon size={15} />
               </button>
             )}
           </div>
         </header>
-        {deleted && <p className="banner">Diese Notiz ist gelöscht. Unter „Versionen“ lässt sie sich wiederherstellen.</p>}
+        {deleted && <p className="banner">{t('note.deletedBanner')}</p>}
         {status === 'conflict' && (
           <div className="banner warn">
-            Die Notiz wurde inzwischen woanders geändert.
+            {t('note.conflictInline')}
             <button className="button" onClick={onReload}>
-              Neu laden (meine Änderungen verwerfen)
+              {t('note.conflictReload')}
             </button>
             <button className="button danger" onClick={overwrite}>
-              Meine Version speichern
+              {t('note.conflictOverwrite')}
             </button>
           </div>
         )}
-        {status === 'error' && <p className="banner warn">Speichern fehlgeschlagen: {message}</p>}
+        {status === 'error' && <p className="banner warn">{t('note.saveFailed', { message })}</p>}
         <input
           className="title-input"
           value={title}
@@ -264,11 +283,11 @@ function NoteEditor({
           onChange={(e) => setTitle(e.target.value)}
           onBlur={commitTitle}
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-          aria-label="Titel"
+          aria-label={t('note.titleLabel')}
         />
         <div className="meta-row">
           <label>
-            Pfad
+            {t('details.metaPath')}
             <input
               value={path}
               disabled={deleted}
@@ -278,21 +297,22 @@ function NoteEditor({
             />
           </label>
           <label>
-            Tags
+            {t('note.tagsLabel')}
             <input
               value={tags}
               disabled={deleted}
-              placeholder="z. B. idee, garten"
+              placeholder={t('note.tagsSamplePlaceholder')}
               onChange={(e) => setTags(e.target.value)}
               onBlur={commitTags}
               onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             />
           </label>
           <small className="muted">
-            {note.source !== 'web' && <>Herkunft: {note.source} · </>}geändert {formatTime(note.updated_at)} · v{note.version}
+            {note.source !== 'web' && <>{t('note.sourceMeta', { source: note.source })}</>}
+            {t('note.updatedShort', { time: formatTime(note.updated_at, locale), version: note.version })}
           </small>
         </div>
-        <Suspense fallback={<p className="muted">Editor lädt …</p>}>
+        <Suspense fallback={<p className="muted">{t('note.editorLoading')}</p>}>
           <Editor initial={initial.body_md} onChange={onBody} readOnly={deleted} handleRef={editor} />
         </Suspense>
       </section>
@@ -314,7 +334,14 @@ function NoteEditor({
 }
 
 function SaveState({ status }: { status: Status }) {
-  const text = { saved: 'Gespeichert', dirty: 'Ungespeichert', saving: 'Speichert …', conflict: 'Konflikt', error: 'Fehler' }[status]
+  const { t } = useI18n()
+  const text = {
+    saved: t('note.statusSaved'),
+    dirty: t('note.statusDirty'),
+    saving: t('note.statusSaving'),
+    conflict: t('note.statusConflictShort'),
+    error: t('note.statusErrorShort'),
+  }[status]
   return <span className={`save-state ${status}`}>{text}</span>
 }
 

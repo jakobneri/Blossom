@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   api,
   formatSymbolLocation,
-  SYMBOL_LABELS,
+  getSymbolLabel,
   type CodeConfidence,
   type CodeGraphEdge,
   type CodeGraphNode,
@@ -11,8 +11,12 @@ import {
   type CodeSymbolHit,
 } from '../api.ts'
 import CodeSymbolSearch from '../components/CodeSymbolSearch.tsx'
+import GraphConfigSidebar from '../components/GraphConfigSidebar.tsx'
+import { ChevronLeftIcon, CloseIcon, SlidersIcon } from '../components/Icons.tsx'
+import { embedded } from '../embed.ts'
 import { GraphCenterButton, GraphControls, Scene, type Highlight, type SceneNode } from '../graph/Scene.tsx'
 import { edgeKey, nodeStyleForHighlight, type NodeStyle } from '../graph/nebula.ts'
+import { useI18n } from '../i18n.tsx'
 import { navigate, type NavState } from '../router.ts'
 import { useSettings } from '../settings.tsx'
 
@@ -36,6 +40,7 @@ function computeCodeHighlight(data: CodeGraphData, startId: string, depth: numbe
 
 export default function CodeGraphView({ id, symbol }: { id: string; symbol?: string }) {
   const { values } = useSettings()
+  const { locale, t } = useI18n()
   const [reloadSeq, setReloadSeq] = useState(0)
   const [fetchFocus, setFetchFocus] = useState<string | undefined>(symbol)
   const [prevSymbol, setPrevSymbol] = useState<string | undefined>(symbol)
@@ -45,6 +50,8 @@ export default function CodeGraphView({ id, symbol }: { id: string; symbol?: str
   const [result, setResult] = useState<{ id: string; seq: number; data?: CodeGraphData; error?: string } | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [settling, setSettling] = useState(false)
+  const [configOpen, setConfigOpen] = useState(false)
+  const [wasdEnabled, setWasdEnabled] = useState(false)
   const centerRef = useRef(() => {})
   const focusRef = useRef((_nodeId: string) => {})
   const lastFlownSeqRef = useRef(0)
@@ -194,99 +201,134 @@ export default function CodeGraphView({ id, symbol }: { id: string; symbol?: str
   const shortCommit = data?.graph.built_at_commit ? data.graph.built_at_commit.slice(0, 7) : ''
   const fromCodes = (history.state as NavState)?.from === 'codes'
   const backRoute = fromCodes ? ({ page: 'codes' } as const) : ({ page: 'graph' } as const)
-  const backLabel = fromCodes ? 'Code-Graphen' : 'Hauptgraph'
-  const backTitle = fromCodes ? 'Zurück zu Code-Graphen' : 'Zurück zum Hauptgraph'
+  const backLabel = fromCodes ? t('codeGraph.allGraphs') : t('codeGraph.mainGraph')
+  const backTitle = fromCodes ? t('codeGraph.backCodes') : t('codeGraph.backMain')
 
   return (
-    <div className="graph-page">
-      <div className="graph-topbar">
-        <div className="graph-topbar-main">
-          <button
-            type="button"
-            className="graph-back"
-            onClick={() => navigate(backRoute)}
-            aria-label={backTitle}
-            title={backTitle}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-            <span>{backLabel}</span>
-          </button>
-          {data && (
-            <small
-              className="graph-pill graph-title"
-              title={data.graph.built_at_commit ? `${data.graph.name} @ ${data.graph.built_at_commit}` : data.graph.name}
+    <div className="graph-page has-config-sidebar">
+      <div className="graph-stage">
+        <div className="graph-topbar">
+          <div className="graph-topbar-main">
+            <button
+              type="button"
+              className="graph-back"
+              onClick={() => navigate(backRoute)}
+              aria-label={backTitle}
+              title={backTitle}
             >
-              <strong>{data.graph.name}</strong>
-              {shortCommit && <span className="muted"> · {shortCommit}</span>}
-            </small>
+              <ChevronLeftIcon size={15} />
+              <span>{backLabel}</span>
+            </button>
+            {data && (
+              <small
+                className="graph-pill graph-title"
+                title={data.graph.built_at_commit ? `${data.graph.name} @ ${data.graph.built_at_commit}` : data.graph.name}
+              >
+                <strong>{data.graph.name}</strong>
+                {shortCommit && <span className="muted"> · {shortCommit}</span>}
+              </small>
+            )}
+          </div>
+          {data && sceneNodes.length > 0 && (
+            <CodeSymbolSearch
+              className="graph-symbol-search"
+              graphId={id}
+              localNodes={data.nodes}
+              queryServer={data.truncated}
+              onSelect={handleSearchSelect}
+            />
           )}
         </div>
+        <GraphControls settling={settling} truncated={data?.truncated} loading={loading} onReload={reload}>
+          {!embedded && (
+            <button
+              type="button"
+              className={`graph-icon-btn${configOpen ? ' active' : ''}`}
+              onClick={() => setConfigOpen((o) => !o)}
+              aria-label={configOpen ? t('graphConfig.closeTip') : t('graphConfig.openTip')}
+              aria-expanded={configOpen}
+              data-tip={configOpen ? t('graphConfig.closeTip') : t('graphConfig.openTip')}
+              data-tip-pos="bottom-end"
+            >
+              <SlidersIcon size={16} />
+            </button>
+          )}
+        </GraphControls>
+        {error && <p className="error pad graph-msg">{error}</p>}
+        {!data && !error && <p className="muted pad graph-msg">{t('common.loading')}</p>}
+        {data && sceneNodes.length === 0 && <p className="muted pad graph-msg">{t('codeGraph.emptySymbols')}</p>}
         {data && sceneNodes.length > 0 && (
-          <CodeSymbolSearch
-            className="graph-symbol-search"
-            graphId={id}
-            localNodes={data.nodes}
-            queryServer={data.truncated}
-            onSelect={handleSearchSelect}
+          <Scene
+            nodes={sceneNodes}
+            edges={data.edges}
+            clusters={data.clusters}
+            style={style}
+            highlight={highlight}
+            linkColor={linkColor}
+            onSelect={handleSelect}
+            onSettling={setSettling}
+            centerRef={centerRef}
+            focusRef={focusRef}
+            wasdEnabled={wasdEnabled}
           />
         )}
-      </div>
-      <GraphControls settling={settling} truncated={data?.truncated} loading={loading} onReload={reload} />
-      {error && <p className="error pad graph-msg">{error}</p>}
-      {!data && !error && <p className="muted pad graph-msg">Lädt …</p>}
-      {data && sceneNodes.length === 0 && <p className="muted pad graph-msg">Dieser Code-Graph enthält keine Symbole.</p>}
-      {data && sceneNodes.length > 0 && (
-        <Scene
-          nodes={sceneNodes}
-          edges={data.edges}
-          clusters={data.clusters}
-          style={style}
-          highlight={highlight}
-          linkColor={linkColor}
-          onSelect={handleSelect}
-          onSettling={setSettling}
-          centerRef={centerRef}
-          focusRef={focusRef}
-        />
-      )}
-      {data && sceneNodes.length > 0 && <GraphCenterButton onCenter={centerView} />}
-      {selected && (
-        <div className="graph-card">
-          <span className={`kind kind-${selected.kind}`}>{SYMBOL_LABELS[selected.kind] ?? 'Symbol'}</span>
-          <strong>{selected.label}</strong>
-          {location && <code className="graph-loc">{location}</code>}
-          {clusterLabel && <small className="muted">Bereich: {clusterLabel}</small>}
-          <small className="muted">
-            {selected.degree === 1 ? '1 Verbindung' : `${selected.degree} Verbindungen`}
-            {highlight && highlight.nodes.size > 1 ? ` · ${highlight.nodes.size - 1} direkt verbunden` : ''}
-          </small>
-          {incidentEdges.length > 0 && (
-            <ul className="graph-edges">
-              {incidentEdges.map((item, idx) => (
-                <li key={idx}>
-                  <button
-                    type="button"
-                    className="graph-edge-btn"
-                    onClick={() => item.target && focusNode(item.target.id)}
-                  >
-                    <span className="graph-edge-rel muted">
-                      {item.dir} {item.relation}
-                    </span>
-                    <span className="graph-edge-label">{item.label}</span>
-                    <span className={`conf conf-${item.confidence.toLowerCase()}`}>{item.confidence}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="actions">
-            <button className="button small ghost" onClick={() => setSelectedId(null)}>
-              Schließen
-            </button>
+        {data && sceneNodes.length > 0 && (
+          <GraphCenterButton
+            onCenter={centerView}
+            wasdEnabled={wasdEnabled}
+            onToggleWasd={!embedded ? () => setWasdEnabled((v) => !v) : undefined}
+          />
+        )}
+        {selected && (
+          <div className="graph-card">
+            <div className="graph-card-head">
+              <span className={`kind kind-${selected.kind}`}>{getSymbolLabel(selected.kind, locale)}</span>
+              <button
+                type="button"
+                className="icon-btn small ghost"
+                onClick={() => setSelectedId(null)}
+                aria-label={t('common.close')}
+                data-tip={t('common.close')}
+                data-tip-pos="top-end"
+              >
+                <CloseIcon size={14} />
+              </button>
+            </div>
+            <strong>{selected.label}</strong>
+            {location && <code className="graph-loc">{location}</code>}
+            {clusterLabel && <small className="muted">{t('codeGraph.area', { label: clusterLabel })}</small>}
+            <small className="muted">
+              {selected.degree === 1 ? t('graph.oneConn') : t('graph.manyConns', { count: selected.degree })}
+              {highlight && highlight.nodes.size > 1 ? t('codeGraph.directConns', { count: highlight.nodes.size - 1 }) : ''}
+            </small>
+            {incidentEdges.length > 0 && (
+              <ul className="graph-edges">
+                {incidentEdges.map((item, idx) => (
+                  <li key={idx}>
+                    <button
+                      type="button"
+                      className="graph-edge-btn"
+                      onClick={() => item.target && focusNode(item.target.id)}
+                    >
+                      <span className="graph-edge-rel muted">
+                        {item.dir} {item.relation}
+                      </span>
+                      <span className="graph-edge-label">{item.label}</span>
+                      <span className={`conf conf-${item.confidence.toLowerCase()}`}>{item.confidence}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-        </div>
+        )}
+      </div>
+      {!embedded && (
+        <GraphConfigSidebar
+          open={configOpen}
+          onClose={() => setConfigOpen(false)}
+          defaultOpenSections={{ 'code.shapes': true, 'graph.nodes': true }}
+        />
       )}
     </div>
   )

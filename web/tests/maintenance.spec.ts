@@ -487,9 +487,9 @@ test('maintenance badge, collapsible groups, duplicate/conflict/expired/orphan/m
   await mock.install(page)
   await page.goto('/maintenance')
 
-  const navLink = page.locator('.topbar nav a', { hasText: 'Pflege' })
+  const navLink = page.locator('.rail-nav a', { hasText: 'PFLEGE' })
   await expect(navLink).toBeVisible()
-  await expect(navLink.locator('.nav-badge')).toHaveText('4')
+  await expect(navLink.locator('.nav-badge')).toHaveText('!4')
 
   await expect(page.getByRole('heading', { name: 'Pflege' })).toBeVisible()
   // Alle Gruppen sichtbar und einklappbar.

@@ -100,12 +100,24 @@ export function useRoute(): Route {
   return route
 }
 
-/** Link-Handler: normale Klicks im SPA, Strg/Cmd-Klick im neuen Tab. */
+export function openInNewWindow(r: Route | string) {
+  const target = typeof r === 'string' ? r : href(r)
+  const url = new URL(target, location.origin)
+  url.searchParams.set('win', '1')
+  window.open(url.toString(), '_blank', 'noopener,width=1280,height=860')
+}
+
+/** Link-Handler: normale Klicks im SPA, Strg/Cmd-Klick im neuen Tab, Shift-Klick im neuen Fenster. */
 export function linkProps(r: Route, state: NavState = null) {
   const target = href(r)
   return {
     href: target,
     onClick: (e: React.MouseEvent) => {
+      if (e.shiftKey && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault()
+        openInNewWindow(target)
+        return
+      }
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
       e.preventDefault()
       navigate(target, state)

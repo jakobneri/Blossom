@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, formatTime, type FolderListing } from '../api.ts'
+import { FilePlusIcon, FolderIcon, FolderPlusIcon } from '../components/Icons.tsx'
+import { useI18n } from '../i18n.tsx'
 import { linkProps, navigate } from '../router.ts'
 
 export default function FolderView({
@@ -11,6 +13,7 @@ export default function FolderView({
   version?: number
   onChanged: () => void
 }) {
+  const { locale, t } = useI18n()
   const [listing, setListing] = useState<FolderListing | null>(null)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -25,7 +28,7 @@ export default function FolderView({
   const crumbs = path ? path.split('/') : []
 
   const newFolder = async () => {
-    const name = prompt('Name des neuen Ordners')?.trim()
+    const name = prompt(t('folder.promptName'))?.trim()
     if (!name) return
     try {
       await api.createFolder(path ? `${path}/${name}` : name)
@@ -37,13 +40,13 @@ export default function FolderView({
   }
 
   const newNote = async () => {
-    const n = await api.createNote({ title: 'Neue Notiz', path: path ? `${path}/` : 'Inbox/' })
+    const n = await api.createNote({ title: t('common.newNoteTitle'), path: path ? `${path}/` : 'Inbox/' })
     onChanged()
     navigate({ page: 'note', id: n.id })
   }
 
   const removeFolder = async () => {
-    if (!confirm(`Leeren Ordner „${path}“ löschen?`)) return
+    if (!confirm(t('folder.confirmDelete', { path }))) return
     try {
       await api.deleteFolder(path)
       onChanged()
@@ -57,7 +60,7 @@ export default function FolderView({
     <section className="page">
       <header className="page-head">
         <nav className="crumbs">
-          <a {...linkProps({ page: 'folder', path: '' })}>Alle Ordner</a>
+          <a {...linkProps({ page: 'folder', path: '' })}>{t('nav.allFolders')}</a>
           {crumbs.map((c, i) => (
             <span key={i}>
               {' / '}
@@ -66,11 +69,23 @@ export default function FolderView({
           ))}
         </nav>
         <div className="actions">
-          <button className="button" onClick={newFolder}>
-            Neuer Ordner
+          <button
+            className="button"
+            onClick={newFolder}
+            data-tip={t('folder.newFolderTip')}
+            data-tip-pos="bottom"
+          >
+            <FolderPlusIcon size={14} />
+            <span>{t('folder.newFolder')}</span>
           </button>
-          <button className="button primary" onClick={newNote}>
-            Neue Notiz
+          <button
+            className="button primary"
+            onClick={newNote}
+            data-tip={t('folder.newNoteTip')}
+            data-tip-pos="bottom-end"
+          >
+            <FilePlusIcon size={14} />
+            <span>{t('folder.newNote')}</span>
           </button>
         </div>
       </header>
@@ -82,9 +97,9 @@ export default function FolderView({
               {listing.folders.map((f) => (
                 <li key={f.path}>
                   <a {...linkProps({ page: 'folder', path: f.path })}>
-                    <span className="folder-icon">📁</span>
+                    <span className="folder-icon"><FolderIcon size={16} /></span>
                     <strong>{f.path.split('/').pop()}</strong>
-                    <small className="muted">{f.notes_total} Notizen</small>
+                    <small className="muted">{t('folder.notesCount', { count: f.notes_total })}</small>
                   </a>
                 </li>
               ))}
@@ -96,23 +111,23 @@ export default function FolderView({
                 <a {...linkProps({ page: 'note', id: n.id })}>
                   <strong>{n.title}</strong>
                   <span className="tags">
-                    {n.tags.map((t) => (
-                      <span key={t} className="tag">
-                        #{t}
+                    {n.tags.map((tag) => (
+                      <span key={tag} className="tag">
+                        #{tag}
                       </span>
                     ))}
                   </span>
-                  <small className="muted">{formatTime(n.updated_at)}</small>
+                  <small className="muted">{formatTime(n.updated_at, locale)}</small>
                 </a>
               </li>
             ))}
           </ul>
           {listing.notes.length === 0 && listing.folders.length === 0 && (
             <div className="empty">
-              <p className="muted">Dieser Ordner ist leer.</p>
+              <p className="muted">{t('folder.empty')}</p>
               {path && (
                 <button className="button danger" onClick={removeFolder}>
-                  Ordner löschen
+                  {t('folder.delete')}
                 </button>
               )}
             </div>

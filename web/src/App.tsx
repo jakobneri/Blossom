@@ -4,15 +4,20 @@ import {
   api,
   onUnauthorized,
   setCsrf,
+  type Health,
   type MaintenanceReport,
   type Note,
   type Session,
 } from './api.ts'
 import { computeMaintenanceBadgeCount } from './maintenanceStorage.ts'
-import { SettingsProvider } from './settings.tsx'
-import { linkProps, useRoute, type Route } from './router.ts'
+import { SettingsProvider, useSettings } from './settings.tsx'
+import { linkProps, navigate, openInNewWindow, useRoute, type Route } from './router.ts'
 import { embedded } from './embed.ts'
 import { restoreDeletedNote } from './trash.ts'
+import { nextThemePreset } from './theme.ts'
+import { useI18n, type TranslationKey } from './i18n.tsx'
+import CommandPalette from './components/CommandPalette.tsx'
+import { AlertIcon, ExternalLinkIcon, MenuIcon, PaletteIcon, SearchIcon, UserIcon } from './components/Icons.tsx'
 import Sidebar from './components/Sidebar.tsx'
 import Toast, { type ToastItem } from './components/Toast.tsx'
 import FolderView from './views/FolderView.tsx'
@@ -40,6 +45,7 @@ export default function App() {
 /** Android-App: nur Graph oder Statistik, ohne Kopfzeile und Seitenleiste (ADR 0007). */
 function Embedded() {
   const route = useRoute()
+  const { t } = useI18n()
   return (
     <SettingsProvider>
       <div className="embedded">
@@ -47,7 +53,7 @@ function Embedded() {
           <StatsView />
         ) : route.page === 'settings' ? (
           // Android „Darstellung“: nur die Einstellungs-Datei, nicht Clients/Tokens (ADR 0012).
-          <Suspense fallback={<p className="muted pad">Lädt …</p>}>
+          <Suspense fallback={<p className="muted pad">{t('common.loading')}</p>}>
             <div className="page settings">
               <AppearanceSettings />
             </div>
@@ -55,11 +61,11 @@ function Embedded() {
         ) : route.page === 'codes' ? (
           <CodesView />
         ) : route.page === 'code' ? (
-          <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
+          <Suspense fallback={<p className="muted pad">{t('app.graphLoading')}</p>}>
             <CodeGraphView key={route.id} id={route.id} symbol={route.symbol} />
           </Suspense>
         ) : (
-          <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
+          <Suspense fallback={<p className="muted pad">{t('app.graphLoading')}</p>}>
             <GraphView />
           </Suspense>
         )}
@@ -69,6 +75,7 @@ function Embedded() {
 }
 
 function WebApp() {
+  const { t } = useI18n()
   const [state, setState] = useState<State>({ status: 'loading' })
   const [error, setError] = useState('')
 
@@ -88,9 +95,17 @@ function WebApp() {
     return () => onUnauthorized.removeEventListener('401', expired)
   }, [])
 
-  if (error) return <Splash text={`Server nicht erreichbar: ${error}`} />
-  if (state.status === 'loading') return <Splash text="Lädt …" />
-  if (state.status === 'anon') return <Login />
+  if (error) return <Splash text={t('app.serverUnreachable', { error })} />
+  if (state.status === 'loading') return <Splash text={t('common.loading')} />
+  if (state.status === 'anon')
+    return (
+      <Login
+        onLoggedIn={(session) => {
+          setCsrf(session.csrf_token)
+          setState({ status: 'ok', session })
+        }}
+      />
+    )
   return (
     <SettingsProvider>
       <Shell session={state.session} />
@@ -101,37 +116,151 @@ function WebApp() {
 function Splash({ text, children }: { text: string; children?: React.ReactNode }) {
   return (
     <main className="splash">
-      <img src="/blossom-logo.svg" alt="" width={140} height={140} />
-      <h1>Blossom</h1>
-      <p>{text}</p>
-      {children}
+      <div className="splash-box">
+        <img src="/blossom-logo.svg" alt="" width={104} height={104} />
+        <h1>BLOSSOM</h1>
+        <p className="muted">{text}</p>
+        {children}
+      </div>
     </main>
   )
 }
 
-function Login() {
+function Login({ onLoggedIn }: { onLoggedIn: (session: Session) => void }) {
+  const { locale, setLocale, t } = useI18n()
   const next = encodeURIComponent(location.pathname + location.search)
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [loginError, setLoginError] = useState('')
+
+  const submitToken = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = token.trim()
+    if (!trimmed || busy) return
+    setBusy(true)
+    setLoginError('')
+    try {
+      const session = await api.loginWithToken(trimmed)
+      onLoggedIn(session)
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
-    <Splash text="Dein persönliches Gedächtnis.">
-      <a className="button primary" href={`/oauth/google/login?next=${next}`}>
-        Mit Google anmelden
+    <Splash text={t('app.splashTagline')}>
+      <a className="button primary" href={`/oauth/google/login?next=${next}`} data-tip={t('app.loginGoogleTip')}>
+        {t('app.loginGoogle')}
       </a>
+      <form
+        onSubmit={submitToken}
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
+          width: '100%',
+          marginTop: '6px',
+        }}
+      >
+        <input
+          type="password"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+          placeholder={t('app.loginTokenPlaceholder')}
+          aria-label={t('app.loginTokenLabel')}
+          autoComplete="off"
+        />
+        <button type="submit" className="button" disabled={busy || !token.trim()}>
+          {busy ? t('app.loginChecking') : t('app.loginTokenBtn')}
+        </button>
+        {loginError && (
+          <p className="error" style={{ margin: 0, fontSize: '0.85rem' }}>
+            {loginError}
+          </p>
+        )}
+      </form>
+      <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
+        <button
+          type="button"
+          className={`button small${locale === 'de' ? ' primary' : ''}`}
+          onClick={() => setLocale('de')}
+        >
+          DE
+        </button>
+        <button
+          type="button"
+          className={`button small${locale === 'en' ? ' primary' : ''}`}
+          onClick={() => setLocale('en')}
+        >
+          EN
+        </button>
+      </div>
     </Splash>
   )
 }
 
-const NAV: { route: Route; label: string; page: Route['page'] }[] = [
-  { route: { page: 'folder', path: '' }, label: 'Notizen', page: 'folder' },
-  { route: { page: 'graph' }, label: 'Graph', page: 'graph' },
-  { route: { page: 'codes' }, label: 'Code', page: 'codes' },
-  { route: { page: 'knowledge' }, label: 'Agent-Wissen', page: 'knowledge' },
-  { route: { page: 'maintenance' }, label: 'Pflege', page: 'maintenance' },
-  { route: { page: 'stats' }, label: 'Statistik', page: 'stats' },
-  { route: { page: 'settings' }, label: 'Einstellungen', page: 'settings' },
-]
+function routeBreadcrumb(route: Route, t: (key: TranslationKey, vars?: Record<string, string | number>) => string): string {
+  switch (route.page) {
+    case 'folder':
+      return route.path ? t('crumb.notesPath', { path: route.path.toUpperCase() }) : t('crumb.notesRoot')
+    case 'note':
+      return t('crumb.noteEditor')
+    case 'entity':
+      return t('crumb.entity')
+    case 'graph':
+      return t('crumb.graph')
+    case 'codes':
+      return t('crumb.codes')
+    case 'code':
+      return route.symbol ? t('crumb.codeSymbol', { symbol: route.symbol.toUpperCase() }) : t('crumb.codeGraph')
+    case 'knowledge':
+      return t('crumb.knowledge')
+    case 'maintenance':
+      return t('crumb.maintenance')
+    case 'stats':
+      return t('crumb.stats')
+    case 'settings':
+      return t('crumb.settings')
+    case 'trash':
+      return t('crumb.trash')
+  }
+}
+
+function routeContext(route: Route, t: (key: TranslationKey, vars?: Record<string, string | number>) => string): string {
+  switch (route.page) {
+    case 'folder':
+      return t('ctx.folder', { path: route.path || t('ctx.allFolders') })
+    case 'note':
+      return t('ctx.note', { id: route.id })
+    case 'entity':
+      return t('ctx.entity', { id: route.id })
+    case 'graph':
+      return t('ctx.graph')
+    case 'codes':
+      return t('ctx.codes')
+    case 'code':
+      return `${t('ctx.code', { id: route.id })}${route.symbol ? ` · ${route.symbol}` : ''}`
+    case 'knowledge':
+      return t('ctx.knowledge')
+    case 'maintenance':
+      return t('ctx.maintenance')
+    case 'stats':
+      return t('ctx.stats')
+    case 'settings':
+      return t('ctx.settings')
+    case 'trash':
+      return t('ctx.trash')
+  }
+}
 
 function Shell({ session }: { session: Session }) {
   const route = useRoute()
+  const { palette, themePreset, setThemePreset } = useSettings()
+  const { t } = useI18n()
+  const [cmdOpen, setCmdOpen] = useState(false)
+  const [health, setHealth] = useState<Health | null>(null)
   // Ordnerbaum nach Änderungen (neue Notiz, verschoben, gelöscht) neu laden.
   const [treeVersion, setTreeVersion] = useState(0)
   const refreshTree = useCallback(() => setTreeVersion((v) => v + 1), [])
@@ -145,7 +274,21 @@ function Shell({ session }: { session: Session }) {
   }, [])
   useEffect(() => {
     refreshMaintenance()
+    api
+      .health()
+      .then(setHealth)
+      .catch(() => undefined)
   }, [refreshMaintenance])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCmdOpen((o) => !o)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const handleDismissChanged = useCallback(() => setDismissSeq((s) => s + 1), [])
   void dismissSeq
   const maintenanceBadge = computeMaintenanceBadgeCount(maintenanceReport)
@@ -161,28 +304,28 @@ function Shell({ session }: { session: Session }) {
   const handleNoteDeleted = useCallback(
     (deleted: Note) => {
       pushToast({
-        text: 'Notiz gelöscht',
-        actionLabel: 'Rückgängig',
+        text: t('app.noteDeleted'),
+        actionLabel: t('app.undo'),
         durationMs: 8000,
         onAction: async () => {
           try {
             const restored = await restoreDeletedNote(deleted.id, deleted.version)
             refreshTree()
             pushToast({
-              text: `Wiederhergestellt: ${restored.path}`,
+              text: t('app.restoredPath', { path: restored.path }),
               tone: 'ok',
               durationMs: 4000,
             })
           } catch (e) {
             if (e instanceof ApiError && e.status === 409) {
               pushToast({
-                text: 'Konflikt: Die Notiz wurde inzwischen geändert.',
+                text: t('app.restoreConflict'),
                 tone: 'warn',
                 durationMs: 6000,
               })
             } else {
               pushToast({
-                text: `Wiederherstellen fehlgeschlagen: ${(e as Error).message}`,
+                text: t('app.restoreFailed', { error: (e as Error).message }),
                 tone: 'error',
                 durationMs: 6000,
               })
@@ -191,46 +334,103 @@ function Shell({ session }: { session: Session }) {
         },
       })
     },
-    [pushToast, refreshTree],
+    [pushToast, refreshTree, t],
   )
+  const createNewNote = useCallback(async () => {
+    const folder = route.page === 'folder' && route.path ? route.path : 'Inbox'
+    const n = await api.createNote({ title: t('common.newNoteTitle'), path: `${folder}/` })
+    refreshTree()
+    navigate({ page: 'note', id: n.id })
+  }, [route, refreshTree, t])
+
   // Menü (schmale Ansicht) gilt nur für die Route, auf der es geöffnet wurde.
   const [menuRoute, setMenuRoute] = useState<Route | null>(null)
+  const [sidebarHidden, setSidebarHidden] = useState(() => new URLSearchParams(location.search).get('win') === '1')
   const menuOpen = menuRoute === route
   const setMenuOpen = (f: (open: boolean) => boolean) => setMenuRoute(f(menuOpen) ? route : null)
+  const toggleSidebar = () => {
+    if (window.innerWidth <= 820) setMenuOpen((o) => !o)
+    else setSidebarHidden((h) => !h)
+  }
 
-  const active =
-    route.page === 'note' || route.page === 'entity'
-      ? 'folder'
-      : route.page === 'code' || route.page === 'codes'
-        ? 'codes'
-        : route.page
+  const latestToast = toasts[toasts.length - 1]
+  const serverDegraded = health != null && health.status !== 'ok'
+  const embedFailed = health?.embed_model === 'failed'
+
   return (
-    <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
+    <div className={`shell${menuOpen ? ' menu-open' : ''}${sidebarHidden ? ' sidebar-collapsed' : ''}`}>
       <header className="topbar">
-        <button className="icon menu-toggle" onClick={() => setMenuOpen((o) => !o)} aria-label="Menü">
-          ☰
-        </button>
-        <a className="brand" {...linkProps({ page: 'folder', path: '' })}>
-          <img src="/blossom-logo.svg" alt="" width={28} height={28} />
-          Blossom
-        </a>
-        <nav>
-          {NAV.map((n) => (
-            <a key={n.label} className={active === n.page ? 'active' : ''} {...linkProps(n.route)}>
-              {n.label}
-              {n.page === 'maintenance' && maintenanceBadge > 0 && (
-                <span className="nav-badge" aria-label={`${maintenanceBadge} offene Pflege-Hinweise`}>
-                  {maintenanceBadge}
-                </span>
-              )}
-            </a>
-          ))}
-        </nav>
-        <span className="user" title={session.email}>
-          {session.name ?? session.email}
-        </span>
+        <div className="topbar-left">
+          <button
+            className="icon-btn menu-toggle"
+            onClick={toggleSidebar}
+            aria-label={t('app.menu')}
+            data-tip={t('app.menuTip')}
+            data-tip-pos="bottom"
+          >
+            <MenuIcon size={16} />
+          </button>
+          <a
+            className="brand"
+            {...linkProps({ page: 'folder', path: '' })}
+            data-tip={t('app.brandTip')}
+            data-tip-pos="bottom"
+          >
+            <img src="/blossom-logo.svg" alt="" width={20} height={20} />
+            BLOSSOM
+          </a>
+          <span className="topbar-sep" aria-hidden="true">
+            |
+          </span>
+          <span className="topbar-crumb">{routeBreadcrumb(route, t)}</span>
+        </div>
+
+        <div className="topbar-right">
+          {serverDegraded && (
+            <span
+              className="topbar-alert"
+              aria-label={t('app.serverStatusWarn')}
+              data-tip={t('app.serverStatusTip', { status: t('app.serverStatusWarn') })}
+              data-tip-pos="bottom"
+            >
+              <AlertIcon size={15} />
+            </span>
+          )}
+          <button
+            type="button"
+            className="icon-btn small"
+            onClick={() => openInNewWindow(route)}
+            aria-label={t('app.newWindowTip')}
+            data-tip={t('app.newWindowTip')}
+            data-tip-pos="bottom"
+          >
+            <ExternalLinkIcon size={14} />
+          </button>
+          <button
+            type="button"
+            className="button small topbar-cmd-btn"
+            onClick={() => setCmdOpen(true)}
+            aria-label={t('app.cmdTip')}
+            data-tip={t('app.cmdTip')}
+            data-tip-pos="bottom-end"
+          >
+            <SearchIcon size={13} />
+            <kbd className="kbd-hint">Ctrl+K</kbd>
+          </button>
+          <span className="user" data-tip={t('app.loggedInAs', { email: session.email })} data-tip-pos="bottom-end">
+            <UserIcon size={13} />
+            <span>{session.name ?? session.email}</span>
+          </span>
+        </div>
       </header>
-      <Sidebar route={route} version={treeVersion} onChanged={refreshTree} />
+
+      <Sidebar
+        route={route}
+        version={treeVersion}
+        maintenanceBadge={maintenanceBadge}
+        onChanged={refreshTree}
+      />
+
       <main className="content">
         <Page
           route={route}
@@ -242,7 +442,49 @@ function Shell({ session }: { session: Session }) {
           onMaintenanceChanged={refreshMaintenance}
         />
       </main>
+
+      <footer className="statusbar">
+        <div className="statusbar-left">
+          <span className="status-context">{routeContext(route, t)}</span>
+        </div>
+        <div className="statusbar-right">
+          {latestToast ? (
+            <span className={`status-toast ${latestToast.tone ?? 'info'}`}>» {latestToast.text}</span>
+          ) : (
+            <span className="muted">{t('app.readyHint')}</span>
+          )}
+          {embedFailed && (
+            <>
+              <span className="topbar-sep" aria-hidden="true">
+                |
+              </span>
+              <span className="error status-embed-err" data-tip={t('app.embedTip')} data-tip-pos="top">
+                <AlertIcon size={12} />
+                <span>{t('app.embedError')}</span>
+              </span>
+            </>
+          )}
+          <span className="topbar-sep" aria-hidden="true">
+            |
+          </span>
+          <button
+            type="button"
+            className="icon-btn small ghost"
+            onClick={() => {
+              const next = nextThemePreset(themePreset)
+              setThemePreset(next)
+            }}
+            aria-label={t('app.presetTip')}
+            data-tip={`${palette.name} · ${t('app.presetTip')}`}
+            data-tip-pos="top-end"
+          >
+            <PaletteIcon size={14} />
+          </button>
+        </div>
+      </footer>
+
       <Toast items={toasts} onDismiss={dismissToast} />
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} onNewNote={createNewNote} />
     </div>
   )
 }
@@ -264,6 +506,7 @@ function Page({
   onMaintenanceDismissChanged: () => void
   onMaintenanceChanged: () => void
 }) {
+  const { t } = useI18n()
   switch (route.page) {
     case 'folder':
       return <FolderView key={route.path} path={route.path} version={treeVersion} onChanged={onChanged} />
@@ -275,7 +518,7 @@ function Page({
       return <EntityView key={route.id} id={route.id} />
     case 'graph':
       return (
-        <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
+        <Suspense fallback={<p className="muted pad">{t('app.graphLoading')}</p>}>
           <GraphView />
         </Suspense>
       )
@@ -283,7 +526,7 @@ function Page({
       return <CodesView />
     case 'code':
       return (
-        <Suspense fallback={<p className="muted pad">Graph lädt …</p>}>
+        <Suspense fallback={<p className="muted pad">{t('app.graphLoading')}</p>}>
           <CodeGraphView key={route.id} id={route.id} symbol={route.symbol} />
         </Suspense>
       )

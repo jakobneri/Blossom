@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react'
 import { api, type Graph, type Note, type NoteSuggestions } from '../api.ts'
 import Versions from '../components/Versions.tsx'
+import { useI18n, type TranslationKey } from '../i18n.tsx'
 import { linkProps, type Route } from '../router.ts'
 
 type Group = { title: string; items: { id: string; label: string; route: Route; detail?: string | null }[] }
 
 /** Nachbarn aus `/graph/node/note/{id}/neighbors` nach Beziehung gruppieren. */
-function group(note: Note, g: Graph): Group[] {
+function group(note: Note, g: Graph, t: (k: TranslationKey) => string): Group[] {
   const byId = new Map(g.nodes.map((n) => [n.id, n]))
   const groups: Record<string, Group> = {
-    out: { title: 'Verlinkt', items: [] },
-    in: { title: 'Rückverweise', items: [] },
-    mentions: { title: 'Entitäten', items: [] },
-    similar: { title: 'Ähnlich', items: [] },
-    other: { title: 'Weitere Beziehungen', items: [] },
+    out: { title: t('details.out'), items: [] },
+    in: { title: t('details.in'), items: [] },
+    mentions: { title: t('details.mentions'), items: [] },
+    similar: { title: t('details.similar'), items: [] },
+    other: { title: t('details.other'), items: [] },
   }
   const seen = new Set<string>()
   for (const e of g.edges) {
@@ -65,15 +66,16 @@ export default function NoteDetails({
   initialRestoreError?: string
   apply?: Apply
 }) {
+  const { t } = useI18n()
   const [tab, setTab] = useState<'links' | 'versions'>(initialTab)
   return (
     <aside className="details">
       <div className="tabs">
         <button className={tab === 'links' ? 'active' : ''} onClick={() => setTab('links')}>
-          Verbindungen
+          {t('details.linksTab')}
         </button>
         <button className={tab === 'versions' ? 'active' : ''} onClick={() => setTab('versions')}>
-          Versionen
+          {t('details.versionsTab')}
         </button>
       </div>
       {tab === 'links' ? (
@@ -93,16 +95,16 @@ export default function NoteDetails({
           getDiffSource={(r) => ({
             text: r.snapshot.body_md,
             meta: [
-              { label: 'Titel', value: r.snapshot.title },
-              { label: 'Pfad', value: r.snapshot.path },
-              { label: 'Tags', value: (r.snapshot.tags ?? []).map((t) => `#${t}`).join(', ') },
-              { label: 'Status', value: r.snapshot.deleted_at ? 'gelöscht' : '' },
+              { label: t('details.metaTitle'), value: r.snapshot.title },
+              { label: t('details.metaPath'), value: r.snapshot.path },
+              { label: t('details.metaTags'), value: (r.snapshot.tags ?? []).map((tag) => `#${tag}`).join(', ') },
+              { label: t('details.metaStatus'), value: r.snapshot.deleted_at ? t('details.deleted') : '' },
             ],
           })}
           renderPreview={(r) => (
             <>
               <strong>{r.snapshot.title}</strong>
-              {r.snapshot.deleted_at ? ' (gelöscht)' : ''}
+              {r.snapshot.deleted_at ? ` (${t('details.deleted')})` : ''}
               {'\n'}
               {r.snapshot.body_md}
             </>
@@ -115,6 +117,7 @@ export default function NoteDetails({
 
 /** Vorschläge aus ähnlichen Notizen (nur mit Embeddings). */
 function Suggestions({ note, apply }: { note: Note; apply: Apply }) {
+  const { t } = useI18n()
   const [s, setS] = useState<NoteSuggestions | null>(null)
   useEffect(() => {
     let stale = false
@@ -129,20 +132,22 @@ function Suggestions({ note, apply }: { note: Note; apply: Apply }) {
   if (!s || (!s.tags.length && !s.folder && !s.links.length)) return null
   return (
     <section className="detail-group suggest">
-      <h4>Vorschläge</h4>
-      <p className="muted small">Aus {s.based_on === 1 ? 'einer ähnlichen Notiz' : `${s.based_on} ähnlichen Notizen`}</p>
+      <h4>{t('details.suggestions')}</h4>
+      <p className="muted small">
+        {s.based_on === 1 ? t('details.basedOnOne') : t('details.basedOnMany', { count: s.based_on })}
+      </p>
       {s.tags.length > 0 && (
         <div className="chips">
-          {s.tags.map((t) => (
-            <button key={t.tag} className="chip" title={`in ${t.notes} ähnlichen Notizen`} onClick={() => apply.tag(t.tag)}>
-              + #{t.tag}
+          {s.tags.map((tag) => (
+            <button key={tag.tag} className="chip" title={t('details.tagInSimilar', { count: tag.notes })} onClick={() => apply.tag(tag.tag)}>
+              + #{tag.tag}
             </button>
           ))}
         </div>
       )}
       {s.folder && (
-        <button className="chip" title={`${s.folder.notes} ähnliche Notizen liegen dort`} onClick={() => apply.folder(s.folder!.path)}>
-          → nach {s.folder.path || 'oberste Ebene'} verschieben
+        <button className="chip" title={t('details.folderSimilarTip', { count: s.folder.notes })} onClick={() => apply.folder(s.folder!.path)}>
+          {t('details.moveToFolder', { path: s.folder.path || t('details.topLevel') })}
         </button>
       )}
       {s.links.length > 0 && (
@@ -151,8 +156,8 @@ function Suggestions({ note, apply }: { note: Note; apply: Apply }) {
             <li key={l.id}>
               <a {...linkProps({ page: 'note', id: l.id })}>{l.title}</a>
               <small className="muted"> {Math.round(l.similarity * 100)} %</small>{' '}
-              <button className="button small" title={`[[${l.title}]] am Ende einfügen`} onClick={() => apply.link(l.title)}>
-                verlinken
+              <button className="button small" title={t('details.insertLinkTip', { title: l.title })} onClick={() => apply.link(l.title)}>
+                {t('details.linkBtn')}
               </button>
             </li>
           ))}
@@ -163,20 +168,21 @@ function Suggestions({ note, apply }: { note: Note; apply: Apply }) {
 }
 
 function Links({ note }: { note: Note }) {
+  const { t } = useI18n()
   const [groups, setGroups] = useState<Group[] | null>(null)
   // Nach jedem Speichern neu laden (Links und Entitäten ändern sich mit dem Text).
   useEffect(() => {
     let stale = false
     api
       .neighbors('note', note.id, 1)
-      .then((g) => !stale && setGroups(group(note, g)))
+      .then((g) => !stale && setGroups(group(note, g, t)))
       .catch(() => !stale && setGroups([]))
     return () => {
       stale = true
     }
-  }, [note])
-  if (!groups) return <p className="muted">Lädt …</p>
-  if (!groups.length) return <p className="muted">Noch keine Verbindungen. Mit [[ verlinkst du andere Notizen.</p>
+  }, [note, t])
+  if (!groups) return <p className="muted">{t('common.loading')}</p>
+  if (!groups.length) return <p className="muted">{t('details.noLinks')}</p>
   return (
     <>
       {groups.map((g) => (

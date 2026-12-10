@@ -1,6 +1,7 @@
 // REST-Client für /api/v1 (Spec §10). Auth per Session-Cookie, CSRF-Token bei Schreibzugriffen;
 // in der Android-App per Bearer-Token (embed.ts).
 import { appBridge } from './embed.ts'
+import { getDateLocale, t, translate, type Locale } from './i18n.tsx'
 
 export type Id = string
 export type Ts = number
@@ -184,6 +185,11 @@ export interface CodeSymbolHit {
   source_file?: string | null
   source_location?: string | null
   degree: number
+}
+
+export function getSymbolLabel(kind: CodeSymbolKind, locale?: Locale): string {
+  const key = `symbol.${kind}` as const
+  return locale ? translate(locale, key) : t(key)
 }
 
 export const SYMBOL_LABELS: Record<CodeSymbolKind, string> = {
@@ -585,6 +591,7 @@ const enc = encodeURIComponent
 
 export const api = {
   session: () => request<Session>('GET', '/session'),
+  loginWithToken: (token: string) => request<Session>('POST', '/session/token', { token }),
   logout: () => request<void>('POST', '/session/logout'),
   health: () => request<Health>('GET', '/health'),
 
@@ -656,23 +663,25 @@ export const api = {
   patchSettings: (patch: SettingsPatch) => request<SettingsResponse>('PATCH', '/settings', patch),
 }
 
-export function formatTime(ts: Ts | null | undefined) {
+export function formatTime(ts: Ts | null | undefined, locale?: Locale) {
   if (!ts) return ''
-  return new Date(ts).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
+  return new Date(ts).toLocaleString(getDateLocale(locale), { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-export function formatRelativeTime(ts: Ts | null | undefined, nowMs = Date.now()): string {
+export function formatRelativeTime(ts: Ts | null | undefined, nowMs = Date.now(), locale?: Locale): string {
   if (!ts) return ''
+  const tr = (key: Parameters<typeof t>[0], vars?: Record<string, string | number>) =>
+    locale ? translate(locale, key, vars) : t(key, vars)
   const secs = Math.max(0, Math.floor((nowMs - ts) / 1000))
-  if (secs < 60) return 'vor wenigen Sekunden'
+  if (secs < 60) return tr('time.justNow')
   const mins = Math.floor(secs / 60)
-  if (mins < 60) return mins === 1 ? 'vor 1 Minute' : `vor ${mins} Minuten`
+  if (mins < 60) return mins === 1 ? tr('time.minuteAgo') : tr('time.minutesAgo', { n: mins })
   const hours = Math.floor(mins / 60)
-  if (hours < 24) return hours === 1 ? 'vor 1 Stunde' : `vor ${hours} Stunden`
+  if (hours < 24) return hours === 1 ? tr('time.hourAgo') : tr('time.hoursAgo', { n: hours })
   const days = Math.floor(hours / 24)
-  if (days < 30) return days === 1 ? 'vor 1 Tag' : `vor ${days} Tagen`
+  if (days < 30) return days === 1 ? tr('time.dayAgo') : tr('time.daysAgo', { n: days })
   const months = Math.floor(days / 30)
-  if (months < 12) return months === 1 ? 'vor 1 Monat' : `vor ${months} Monaten`
+  if (months < 12) return months === 1 ? tr('time.monthAgo') : tr('time.monthsAgo', { n: months })
   const years = Math.floor(days / 365)
-  return years === 1 ? 'vor 1 Jahr' : `vor ${years} Jahren`
+  return years === 1 ? tr('time.yearAgo') : tr('time.yearsAgo', { n: years })
 }

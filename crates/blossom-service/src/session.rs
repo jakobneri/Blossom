@@ -108,6 +108,40 @@ impl Service {
         Ok(NewSession { token, expires_at })
     }
 
+    /// Meldet einen lokalen Nutzer über ein gültiges API-Token an und erzeugt eine Web-Session.
+    pub fn login_api_token(&self, api_token: &str) -> Result<(NewSession, SessionInfo)> {
+        let actor = self.authenticate(api_token.trim())?;
+        let token = random_token()?;
+        let hash = hash_token(&token);
+        let csrf = random_token()?;
+        let ts = now();
+        let expires_at = ts + SESSION_TTL_MS;
+        let user = self.store.write(|repo| {
+            let user = repo.user_by_id(actor.owner_id)?.ok_or(Error::Unauthorized)?;
+            repo.insert_session(&hash, user.id, &csrf, ts, expires_at)?;
+            repo.insert_audit(
+                user.id,
+                actor.client_id,
+                "session.create_token",
+                &format!("user:{}", user.id),
+                ts,
+            )?;
+            Ok::<_, Error>(user)
+        })?;
+        tracing::info!(email = %user.email, "api token web login");
+        Ok((
+            NewSession { token, expires_at },
+            SessionInfo {
+                user_id: user.id,
+                email: user.email,
+                name: user.name,
+                role: user.role,
+                csrf_token: csrf,
+                expires_at,
+            },
+        ))
+    }
+
     /// Prüft ein Session-Cookie.
     pub fn authenticate_session(&self, token: &str) -> Result<SessionAuth> {
         let hash = hash_token(token);

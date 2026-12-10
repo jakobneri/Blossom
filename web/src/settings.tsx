@@ -8,6 +8,14 @@ import {
   type SettingsValues,
 } from './api.ts'
 import { DEFAULT_VALUES } from './settingsDefaults.ts'
+import {
+  TERMINAL_MONO_STACK,
+  getPalette,
+  loadStoredThemePreset,
+  storeThemePreset,
+  type ThemePalette,
+  type ThemePresetId,
+} from './theme.ts'
 
 // oxlint-disable-next-line react/only-export-components
 export { DEFAULT_VALUES }
@@ -25,6 +33,9 @@ interface SettingsContextValue {
   errors: Record<string, string>
   saving: boolean
   loaded: boolean
+  themePreset: ThemePresetId
+  palette: ThemePalette
+  setThemePreset: (id: ThemePresetId) => void
   preview: (key: string, value: unknown) => void
   save: () => Promise<void>
   reset: (keys: string[]) => Promise<void>
@@ -42,6 +53,9 @@ const DEFAULT_CTX: SettingsContextValue = {
   errors: {},
   saving: false,
   loaded: false,
+  themePreset: 'synth_terminal',
+  palette: getPalette('synth_terminal'),
+  setThemePreset: () => {},
   preview: () => {},
   save: async () => {},
   reset: async () => {},
@@ -115,6 +129,13 @@ export function SettingsProvider({
   const [pending, setPending] = useState<Record<string, unknown>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
+  const [themePreset, setThemePresetState] = useState<ThemePresetId>(loadStoredThemePreset)
+
+  const setThemePreset = useCallback((id: ThemePresetId) => {
+    storeThemePreset(id)
+    setThemePresetState(id)
+  }, [])
+  const palette = useMemo(() => getPalette(themePreset), [themePreset])
 
   const pendingRef = useRef<Record<string, unknown>>({})
   const versionRef = useRef(0)
@@ -171,28 +192,94 @@ export function SettingsProvider({
 
   const values = useMemo(() => applyOverlay(server.values, pending), [server.values, pending])
 
-  // ui.colors.* und ui.font.* auf CSS-Variablen und Body anwenden.
+  // Theme-Preset + optionale ui.colors.* und ui.font.* Überschreibungen anwenden.
   useEffect(() => {
-    const root = document.documentElement.style
+    const docEl = document.documentElement
+    const root = docEl.style
+    const p = palette
     const c = values.ui.colors
-    root.setProperty('--pink', c.accent)
-    root.setProperty('--pink-soft', c.accent_soft)
-    root.setProperty('--bg', c.background)
-    root.setProperty('--bg-2', c.surface)
-    root.setProperty('--bg-3', c.surface_2)
-    root.setProperty('--line', c.line)
-    root.setProperty('--text', c.text)
-    root.setProperty('--muted', c.muted)
-    root.setProperty('--danger', c.danger)
-    root.setProperty('--warn', c.warn)
-    root.setProperty('--ok', c.ok)
+    const overridden = new Set([...server.changed, ...Object.keys(pending)])
+    const pickColor = (key: string, fallback: string, custom: string) => (overridden.has(key) ? custom : fallback)
 
-    root.setProperty('--font-sans', values.ui.font.family)
-    root.setProperty('--font-mono', values.ui.font.mono)
-    root.fontSize = `${values.ui.font.size}px`
-    document.body.style.fontFamily = values.ui.font.family
-    document.body.style.fontSize = `${values.ui.font.size}px`
-  }, [values.ui])
+    const bg = pickColor('ui.colors.background', p.bg, c.background)
+    const surface = pickColor('ui.colors.surface', p.surface, c.surface)
+    const raised = pickColor('ui.colors.surface_2', p.raised, c.surface_2)
+    const border = pickColor('ui.colors.line', p.border, c.line)
+    const ink = pickColor('ui.colors.text', p.ink, c.text)
+    const inkMuted = pickColor('ui.colors.muted', p.inkMuted, c.muted)
+    const focus = pickColor('ui.colors.accent', p.focus, c.accent)
+    const accentSoft = pickColor('ui.colors.accent_soft', p.meta, c.accent_soft)
+    const danger = pickColor('ui.colors.danger', p.danger, c.danger)
+    const warn = pickColor('ui.colors.warn', p.warn, c.warn)
+    const ok = pickColor('ui.colors.ok', p.ok, c.ok)
+
+    docEl.dataset.theme = p.id
+    docEl.dataset.mode = p.isLight ? 'light' : 'dark'
+    root.colorScheme = p.isLight ? 'light' : 'dark'
+
+    // Mods und Bots terminal tokens
+    root.setProperty('--bg', bg)
+    root.setProperty('--panel', p.panel)
+    root.setProperty('--surface', surface)
+    root.setProperty('--raised', raised)
+    root.setProperty('--hover', p.hover)
+    root.setProperty('--border', border)
+    root.setProperty('--border-hi', p.borderHi)
+    root.setProperty('--dot', p.dot)
+    root.setProperty('--ink', ink)
+    root.setProperty('--ink-dim', p.inkDim)
+    root.setProperty('--ink-muted', inkMuted)
+    root.setProperty('--focus', focus)
+    root.setProperty('--focus-bg', overridden.has('ui.colors.accent') ? `color-mix(in srgb, ${focus} 14%, transparent)` : p.focusBg)
+    root.setProperty('--on-focus', p.onFocus)
+    root.setProperty('--on-solid', p.onSolid)
+    root.setProperty('--cta-bg', p.ctaBg)
+    root.setProperty('--cta-fg', p.ctaFg)
+    root.setProperty('--accent-knowledge', p.knowledge)
+    root.setProperty('--accent-knowledge-bg', p.knowledgeBg)
+    root.setProperty('--accent-note', p.note)
+    root.setProperty('--accent-note-bg', p.noteBg)
+    root.setProperty('--accent-ok', ok)
+    root.setProperty('--accent-ok-bg', p.okBg)
+    root.setProperty('--accent-code', p.code)
+    root.setProperty('--accent-code-bg', p.codeBg)
+    root.setProperty('--accent-warn', warn)
+    root.setProperty('--accent-warn-bg', p.warnBg)
+    root.setProperty('--accent-meta', p.meta)
+    root.setProperty('--accent-meta-bg', p.metaBg)
+    root.setProperty('--accent-danger', danger)
+    root.setProperty('--accent-danger-bg', p.dangerBg)
+
+    // Legacy Blossom CSS variables mapped to active preset + overrides
+    root.setProperty('--pink', focus)
+    root.setProperty('--pink-soft', accentSoft)
+    root.setProperty('--bg-2', surface)
+    root.setProperty('--bg-3', raised)
+    root.setProperty('--line', border)
+    root.setProperty('--text', ink)
+    root.setProperty('--muted', inkMuted)
+    root.setProperty('--danger', danger)
+    root.setProperty('--warn', warn)
+    root.setProperty('--ok', ok)
+
+    // Chart series synced with active preset's multi-hue semantic palette
+    root.setProperty('--series-1', focus)
+    root.setProperty('--series-2', p.note)
+    root.setProperty('--series-3', ok)
+    root.setProperty('--series-4', p.knowledge)
+    root.setProperty('--series-5', p.code)
+    root.setProperty('--series-6', p.meta)
+
+    const monoFont = overridden.has('ui.font.mono') ? values.ui.font.mono : TERMINAL_MONO_STACK
+    const uiFont = overridden.has('ui.font.family') ? values.ui.font.family : monoFont
+    const fontSize = overridden.has('ui.font.size') ? values.ui.font.size : 13
+
+    root.setProperty('--font-mono', monoFont)
+    root.setProperty('--font-sans', uiFont)
+    root.fontSize = `${fontSize}px`
+    document.body.style.fontFamily = uiFont
+    document.body.style.fontSize = `${fontSize}px`
+  }, [values.ui, palette, server.changed, pending])
 
   useEffect(() => () => clearTimeout(timerRef.current), [])
 
@@ -357,12 +444,15 @@ export function SettingsProvider({
       errors,
       saving,
       loaded,
+      themePreset,
+      palette,
+      setThemePreset,
       preview,
       save,
       reset,
       replaceToml,
     }),
-    [values, schema, server, pendingKeys, errors, saving, loaded, preview, save, reset, replaceToml],
+    [values, schema, server, pendingKeys, errors, saving, loaded, themePreset, palette, setThemePreset, preview, save, reset, replaceToml],
   )
 
   return <SettingsContext.Provider value={ctx}>{children}</SettingsContext.Provider>
