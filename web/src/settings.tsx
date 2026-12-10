@@ -462,3 +462,12 @@ export function SettingsProvider({
 export function useSettings() {
   return useContext(SettingsContext)
 }
+
+/** Konfigurierte Knotengrenze: Handy-Wert bei Touch oder schmalem Viewport. */
+export function graphMaxNodes(interaction: { max_nodes: number; max_nodes_mobile: number }): number {
+  const mobile =
+    typeof window !== 'undefined' &&
+    (window.innerWidth <= 820 ||
+      (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches))
+  return mobile ? interaction.max_nodes_mobile : interaction.max_nodes
+}

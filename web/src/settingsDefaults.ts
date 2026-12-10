@@ -100,6 +100,8 @@ export const DEFAULT_VALUES: SettingsValues = {
       highlight_depth: 2,
       highlight_similar: 2,
       hub_limit: 6,
+      max_nodes: 50000,
+      max_nodes_mobile: 20000,
     },
   },
   code: {
