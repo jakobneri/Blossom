@@ -87,6 +87,11 @@ interface NodeSlot {
   billboard: boolean
 }
 
+/** Ab so vielen Knoten wird Antialiasing abgeschaltet (Füllrate, siehe docs/perf-graph.md). */
+const AA_MAX_NODES = 2000
+/** Ab so vielen Knoten (oder auf Touch-Geräten) wird die Pixeldichte auf 1,5 begrenzt. */
+const LOW_RES_NODES = 3000
+
 interface PerfSample {
   frameDeltaMs: number
   totalMs: number
@@ -355,9 +360,13 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
     dirLight.position.set(120, 200, 160)
     scene.add(ambientLight, dirLight)
 
-    const renderer = new WebGPURenderer({ antialias: true, alpha: true })
+    // Render-Budget (docs/perf-graph.md): MSAA ist bei großen Graphen und hoher Pixeldichte der größte
+    // Füllraten-Posten und fällt dort kaum auf; Handys und große Graphen bekommen eine kleinere Auflösung.
+    const dpr = window.devicePixelRatio || 1
+    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+    const renderer = new WebGPURenderer({ antialias: nodes.length <= AA_MAX_NODES && dpr < 2, alpha: true })
     renderer.info.autoReset = false
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setPixelRatio(Math.min(dpr, nodes.length > LOW_RES_NODES || coarse ? 1.5 : 2))
     renderer.setSize(width0, height0)
     renderer.domElement.style.display = 'block'
     renderer.domElement.style.width = '100%'
@@ -652,6 +661,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
     let accWorkerMs = 0
     let lastRenderTimestamp = 0
     let lastUiPush = 0
+    let renderCount = 0
     let camAnim: {
       fromPos: THREE.Vector3
       toPos: THREE.Vector3
@@ -800,6 +810,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
           const tRender0 = performance.now()
           renderer.info.reset()
           renderer.render(scene, camera)
+          renderCount++
           const renderMs = performance.now() - tRender0
           dirty = false
 
@@ -975,7 +986,14 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
 
     const canvasHost = el as HTMLDivElement & {
       __nodeScreenPos?: (id: string) => { x: number; y: number } | null
+      __perf?: () => { renders: number; samples: PerfSample[]; meta: typeof perfMetaRef.current }
     }
+    // Test-/Messhaken (Playwright, docs/perf-graph.md): Render-Zähler und letzte Profiler-Samples.
+    canvasHost.__perf = () => ({
+      renders: renderCount,
+      samples: [...liveSamplesRef.current],
+      meta: { ...perfMetaRef.current },
+    })
     canvasHost.__nodeScreenPos = (id: string) => {
       const node = byId.get(id)
       if (!node) return null
@@ -1383,6 +1401,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
       activeWorker = null
       resize.disconnect()
       delete canvasHost.__nodeScreenPos
+      delete canvasHost.__perf
       centerRef.current = () => {}
       if (focusRef) focusRef.current = () => {}
       refresh.current = () => {}
