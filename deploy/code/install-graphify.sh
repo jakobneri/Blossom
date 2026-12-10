@@ -11,6 +11,7 @@ DIR="${GRAPHIFY_DIR:-/opt/blossom/graphify}"
 if [[ -t 0 ]]; then S=(sudo); else S=(sudo -n); fi
 [[ "$(id -u)" == 0 ]] && S=()
 
+echo "Installiere Graphify nach $DIR ..."
 command -v python3 >/dev/null || { echo "python3 fehlt" >&2; exit 1; }
 command -v git >/dev/null || { echo "git fehlt" >&2; exit 1; }
 
@@ -19,9 +20,13 @@ if [[ -x "$DIR/bin/graphify" ]]; then
     exit 0
 fi
 
+echo "[1/4] Verzeichnis $DIR anlegen"
 "${S[@]}" install -d -m 0755 "$(dirname "$DIR")"
+echo "[2/4] Python-venv erstellen"
 "${S[@]}" python3 -m venv "$DIR"
-"${S[@]}" "$DIR/bin/pip" install --quiet --no-cache-dir graphifyy
+echo "[3/4] graphifyy per pip installieren (auf dem Pi 2 bis 5 Minuten, Ausgabe folgt)"
+"${S[@]}" "$DIR/bin/pip" install --no-cache-dir --progress-bar off graphifyy
+echo "[4/4] Rechte setzen und testen"
 "${S[@]}" chmod -R a+rX "$DIR"
 "$DIR/bin/graphify" --help >/dev/null
 echo "graphify installed: $DIR/bin/graphify"
