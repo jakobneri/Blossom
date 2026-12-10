@@ -91,7 +91,7 @@ export default function CodeGraphView({ id, symbol }: { id: string; symbol?: str
   useEffect(() => {
     let cancelled = false
     api
-      .codeGraph(id, 5000, fetchFocus)
+      .codeGraph(id, 20_000, fetchFocus)
       .then((loaded) => {
         if (cancelled) return
         setResult({ id, seq: reloadSeq, data: loaded })

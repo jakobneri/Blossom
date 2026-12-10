@@ -658,7 +658,7 @@ export const api = {
   graph: (q: { layers?: string; path?: string; tags?: string; since?: number; limit?: number }) =>
     request<Graph>('GET', '/graph', undefined, q),
   codeGraphs: () => request<CodeGraphSummary[]>('GET', '/code-graphs'),
-  codeGraph: (id: Id, limit = 5000, focus?: string) =>
+  codeGraph: (id: Id, limit = 20_000, focus?: string) =>
     request<CodeGraphView>('GET', `/code-graphs/${enc(id)}/graph`, undefined, { limit, focus }),
   deleteCodeGraph: (id: Id, version?: number) =>
     request<CodeGraphSummary>('DELETE', `/code-graphs/${enc(id)}`, undefined, { version }),

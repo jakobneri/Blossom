@@ -23,7 +23,7 @@ use crate::{
     require,
 };
 
-pub const MAX_CODE_VIEW_NODES: u32 = 5000;
+pub const MAX_CODE_VIEW_NODES: u32 = 50_000;
 pub const DEFAULT_CODE_SYMBOL_LIMIT: u32 = 20;
 pub const MAX_CODE_SYMBOL_LIMIT: u32 = 50;
 pub const MIN_CODE_SYMBOL_QUERY_LEN: usize = 2;
@@ -32,7 +32,7 @@ pub const MAX_CODE_SYMBOL_QUERY_LEN: usize = 100;
 #[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct CodeGraphViewQuery {
-    /// Höchstzahl Symbol-Knoten (Standard und Maximum 5000, nach Grad gefiltert).
+    /// Höchstzahl Symbol-Knoten (Standard und Maximum 50000, nach Grad gefiltert).
     pub limit: Option<u32>,
     /// Optionaler Symbol-Key: bleibt samt direkten Nachbarn auch bei Kürzung enthalten.
     pub focus: Option<String>,
@@ -413,7 +413,7 @@ impl Service {
     }
 
     /// Liefert Knoten, Kanten und Community-Cluster eines Code-Graphen für `/code/{id}`.
-    /// Bei mehr als `limit` Knoten (max. 5000) bleiben die Knoten mit dem höchsten Grad
+    /// Bei mehr als `limit` Knoten (max. 50000) bleiben die Knoten mit dem höchsten Grad
     /// stehen (`truncated = true`); ein angegebener `focus`-Key bleibt samt direkten Nachbarn
     /// immer enthalten.
     pub fn code_graph_view(

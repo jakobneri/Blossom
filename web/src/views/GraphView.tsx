@@ -175,7 +175,7 @@ export default function GraphView() {
   useEffect(() => {
     let cancelled = false
     api
-      .graph({ layers: FIXED_LAYERS, limit: 5000 })
+      .graph({ layers: FIXED_LAYERS, limit: 20_000 })
       .then((graph) => {
         if (!cancelled) setResult({ seq: reloadSeq, graph })
       })
