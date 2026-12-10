@@ -19,7 +19,7 @@ pub use code_graph::{
 };
 pub use entity::{
     DEFAULT_ENTITY_TYPE, Edge, EdgeOrigin, Entity, EntityRef, MAX_ENTITIES, NodeKind, REL_ABOUT,
-    REL_LINKS_TO, REL_MENTIONS, REL_SIMILAR, REL_SUPERSEDES, normalize_entity_name,
+    REL_LINKS_TO, REL_MENTIONS, REL_PART_OF, REL_SIMILAR, REL_SUPERSEDES, normalize_entity_name,
     normalize_entity_type, validate_entity_name, validate_relation,
 };
 pub use error::ValidationError;

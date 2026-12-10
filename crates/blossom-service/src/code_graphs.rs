@@ -1011,6 +1011,9 @@ fn build_community_clusters(nodes: &[&CodeNode]) -> (HashMap<i64, u32>, Vec<Grap
             size: members.len() as u32,
             label: community_label(community, &members, &prefix),
             center: false,
+            parent: None,
+            level: 0,
+            children_count: 0,
         });
     }
     (id_map, clusters)

@@ -440,7 +440,9 @@ dry_run=true (nur auflisten); dry_run=false löscht sie.",
 
     #[tool(
         description = "Beziehung setzen, z. B. Jakob works_on Blossom. Quelle und Ziel: ID, \
-Notizpfad oder Entitätsname (unbekannte Entitäten werden angelegt)."
+Notizpfad oder Entitätsname (unbekannte Entitäten werden angelegt). Oberthemen im Graph: \
+`part_of` zwischen zwei Themen-Entitäten (Minecraft part_of Gaming); nur Themen, nie Personen \
+oder Jakob selbst; je Entität ein Oberthema, Zyklen werden abgelehnt."
     )]
     async fn link(
         &self,
