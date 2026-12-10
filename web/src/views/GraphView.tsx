@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Graph, type GraphNode, type NodeKind, type SettingsValues } from '../api.ts'
 import { GraphCenterButton, GraphControls, Scene, type Highlight } from '../graph/Scene.tsx'
 import GraphConfigSidebar from '../components/GraphConfigSidebar.tsx'
-import { CloseIcon, SlidersIcon } from '../components/Icons.tsx'
+import GraphNodeSheet from '../components/GraphNodeSheet.tsx'
+import { SlidersIcon } from '../components/Icons.tsx'
 import { edgeKey, nodeStyleForHighlight, type NodeStyle } from '../graph/nebula.ts'
 import { useI18n, type TranslationKey } from '../i18n.tsx'
 import { navigate, type Route } from '../router.ts'
@@ -256,38 +257,40 @@ export default function GraphView() {
             onToggleWasd={() => setWasdEnabled((v) => !v)}
           />
         )}
-        {selected && (
-          <div className="graph-card">
-            <div className="graph-card-head">
-              <span className={`kind kind-${selected.kind}`}>{t(KIND_KEYS[selected.kind])}</span>
-              <button
-                type="button"
-                className="icon-btn small ghost"
-                onClick={() => setSelected(null)}
-                aria-label={t('common.close')}
-                data-tip={t('common.close')}
-                data-tip-pos="top-end"
-              >
-                <CloseIcon size={14} />
-              </button>
-            </div>
-            <strong>{selected.label}</strong>
-            {selected.detail && <small className="muted">{selected.detail}</small>}
-            {selected.expired && <small className="muted">{t('graph.expired')}</small>}
-            {clusterLabel && <small className="muted">{t('graph.topic', { label: clusterLabel })}</small>}
-            <small className="muted">
-              {selected.degree === 1 ? t('graph.oneConn') : t('graph.manyConns', { count: selected.degree })}
-              {highlight && highlight.nodes.size > 1 ? t('graph.inCluster', { count: highlight.nodes.size - 1 }) : ''}
-            </small>
-            {selectedRoute && (
-              <div className="actions">
-                <button className="button primary small" onClick={() => navigate(selectedRoute)}>
-                  {selected.kind === 'code' ? t('graph.openCodeGraph') : t('graph.openPage')}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+        {selected && (() => {
+          const connText = `${
+            selected.degree === 1 ? t('graph.oneConn') : t('graph.manyConns', { count: selected.degree })
+          }${highlight && highlight.nodes.size > 1 ? t('graph.inCluster', { count: highlight.nodes.size - 1 }) : ''}`
+          const compactMeta = selected.detail ? `${selected.detail} · ${connText}` : connText
+          const hasDetails = Boolean(selected.detail || selected.expired || clusterLabel)
+          return (
+            <GraphNodeSheet
+              nodeKey={selected.id}
+              kindClass={`kind-${selected.kind}`}
+              kindLabel={t(KIND_KEYS[selected.kind])}
+              title={selected.label}
+              metaLine={connText}
+              compactMeta={compactMeta}
+              action={
+                selectedRoute
+                  ? {
+                      label: selected.kind === 'code' ? t('graph.openCodeGraph') : t('graph.openPage'),
+                      onClick: () => navigate(selectedRoute),
+                    }
+                  : null
+              }
+              onClose={() => setSelected(null)}
+            >
+              {hasDetails ? (
+                <>
+                  {selected.detail && <small className="muted">{selected.detail}</small>}
+                  {selected.expired && <small className="muted">{t('graph.expired')}</small>}
+                  {clusterLabel && <small className="muted">{t('graph.topic', { label: clusterLabel })}</small>}
+                </>
+              ) : null}
+            </GraphNodeSheet>
+          )
+        })()}
       </div>
       <GraphConfigSidebar open={configOpen} onClose={() => setConfigOpen(false)} />
     </div>
