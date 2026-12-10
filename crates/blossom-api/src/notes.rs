@@ -92,6 +92,27 @@ pub async fn update(
     ))
 }
 
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+pub struct RenameBody {
+    pub title: String,
+    pub version: Option<i64>,
+}
+
+/// Titel ändern und Dateinamen im Pfad mitziehen.
+#[utoipa::path(post, path = "/notes/{id}/rename", tag = "notes", params(("id" = String, Path)), request_body = RenameBody,
+    responses((status = 200, body = Note), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn rename(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+    Json(b): Json<RenameBody>,
+) -> ApiResult<Json<Note>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.rename_note(&a, id, &b.title, b.version)).await?,
+    ))
+}
+
 /// Soft-Delete; über die Revisionen wiederherstellbar.
 #[utoipa::path(delete, path = "/notes/{id}", tag = "notes", params(("id" = String, Path), VersionQuery),
     responses((status = 200, body = Note), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)),

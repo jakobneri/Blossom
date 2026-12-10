@@ -175,6 +175,7 @@ Endpoint `https://<domain>/mcp`, Transport Streamable HTTP, Auth OAuth 2.1. Tool
 | `update_note(id, patch)` | Inhalt, Pfad, Tags, Entitäten ändern (mit Version-Check) |
 | `move_note(id, path)` / `delete_note(id)` | Soft-Delete |
 | `list_folder(path)` | Ordnerinhalt |
+| `create_folder(path)` / `move_folder(from, to)` / `delete_folder(path)` | Leeren Ordner anlegen / umbenennen oder verschieben / samt Inhalt löschen (Papierkorb) |
 | `add_knowledge(content, kind?, entities?, confidence?, source_ref?, allow_duplicate?, valid_from?, valid_to?, supersedes?)` | Agent-Wissen schreiben; bei Dublette Rückgabe mit `duplicate` (ADR 0005), optional atomare Ablösung per `supersedes` und Meldung bis zu 3 verwandter gültiger Fakten in `related` samt `hint` (ADR 0013) |
 | `update_knowledge(id, patch)` / `forget_knowledge(id)` | Pflege (`valid_to` beendet einen Fakt ohne Löschen) |
 | `get_entity(name or id)` | Entität mit Fakten (inkl. `supersedes`/`superseded_by`), Notizen, Nachbarn |
@@ -211,7 +212,10 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET/POST | `/notes` | Liste (Filter: path, tag, q) / anlegen |
 | GET/PATCH/DELETE | `/notes/{id}` | Notiz |
 | GET | `/notes/{id}/revisions` | Versionen, Restore |
-| GET/POST | `/folders` | Baum / leeren Ordner anlegen |
+| GET/POST/DELETE | `/folders` | Baum / leeren Ordner anlegen / Ordner löschen (`?recursive=true` samt Inhalt, Notizen in den Papierkorb; sonst 409 bei Inhalt) |
+| POST | `/folders/move` | `{from, to}`: Ordner umbenennen/verschieben, Inhalte mit bestehendem Ziel zusammenführen, Kollisionen bekommen `Name (2).md`; eine Revision je Notiz |
+| POST | `/notes/move` | `{ids, folder}`: mehrere Notizen verschieben |
+| POST | `/notes/{id}/rename` | `{title, version?}`: Titel ändern und Dateinamen im Pfad mitziehen |
 | GET/POST | `/knowledge` | Agent-Wissen; GET liefert `KnowledgeDetail` (inkl. `supersedes`/`superseded_by`); POST mit Dubletten-Schutz (201 neu, 200 mit `duplicate`, ADR 0005), optional `supersedes` (404/409) sowie `related` + `hint` (ADR 0013) |
 | GET/PATCH/DELETE | `/knowledge/{id}` | Pflege; GET liefert `supersedes` und `superseded_by` (ID + Vorschau) |
 | GET | `/maintenance` | Pflegebericht auf Abruf (`possible_duplicates`, `possible_conflicts`, `expired` ≤ 90 Tage, `orphan_entities`, `merge_suggestions`), jeweils `{ items, total }` bis max. 50 Einträge (Scope `knowledge:read`) |

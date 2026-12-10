@@ -281,6 +281,43 @@ erwähnte Entitäten und Links zu verwandten Notizen mitgeben."
             .await
     }
 
+    #[tool(description = "Leeren Ordner anlegen (Ordner entstehen sonst durch Notizpfade).")]
+    async fn create_folder(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::FolderPathParam>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| svc.create_folder(a, &p.path))
+            .await
+    }
+
+    #[tool(
+        description = "Ordner umbenennen oder verschieben, samt Notizen und Unterordnern. \
+Nur auf Jakobs Wunsch."
+    )]
+    async fn move_folder(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::MoveFolder>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| svc.move_folder(a, &p.from, &p.to))
+            .await
+    }
+
+    #[tool(
+        description = "Ordner samt Inhalt löschen (Notizen landen im Papierkorb, \
+wiederherstellbar). Nur auf Jakobs Wunsch.",
+        annotations(destructive_hint = true)
+    )]
+    async fn delete_folder(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::FolderPathParam>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| svc.delete_folder_tree(a, &p.path))
+            .await
+    }
+
     #[tool(
         description = "Agent-Wissen speichern: ein eigenständig verständlicher Fakt, eine \
 Vorliebe, Referenz oder Zusammenfassung. Betroffene Entitäten mitgeben. Gibt es schon \
