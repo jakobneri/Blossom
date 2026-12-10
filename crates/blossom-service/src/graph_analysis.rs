@@ -218,13 +218,17 @@ struct GraphContext {
 }
 
 impl GraphContext {
-    fn load(repo: &Repo<'_>, actor: &Actor) -> Result<Self> {
+    fn load(
+        repo: &Repo<'_>,
+        actor: &Actor,
+        assign: Option<crate::graphview::Assigner<'_>>,
+    ) -> Result<Self> {
         let query = GraphQuery {
             layers: Some("notes,knowledge,entities,tags".into()),
             limit: Some(MAX_GRAPH_NODES),
             ..GraphQuery::default()
         };
-        let loaded = load_graph(repo, actor, &query)?;
+        let loaded = load_graph(repo, actor, &query, assign)?;
         let index: HashMap<Id, usize> = loaded
             .graph
             .nodes
@@ -756,7 +760,7 @@ impl Service {
             .unwrap_or(DEFAULT_PATH_DEPTH)
             .clamp(1, MAX_PATH_DEPTH);
         self.store.read(|repo| {
-            let ctx = GraphContext::load(repo, actor)?;
+            let ctx = GraphContext::load(repo, actor, Some(&|l, w| self.assign_groups(l, w)))?;
             let src_idx = ctx.resolve_node(repo, actor, src, "src")?;
             let dst_idx = ctx.resolve_node(repo, actor, dst, "dst")?;
             let src_node = ctx.to_analysis_node(src_idx);
@@ -837,7 +841,7 @@ impl Service {
     /// gruppiert nach `relation` und `confidence`.
     pub fn explain_node(&self, actor: &Actor, id_or_name: &str) -> Result<NodeExplanation> {
         self.store.read(|repo| {
-            let ctx = GraphContext::load(repo, actor)?;
+            let ctx = GraphContext::load(repo, actor, Some(&|l, w| self.assign_groups(l, w)))?;
             let idx = ctx.resolve_node(repo, actor, id_or_name, "id_or_name")?;
             let node = ctx.to_analysis_node(idx);
             let target_id = node.id;
@@ -905,7 +909,7 @@ impl Service {
             .unwrap_or(DEFAULT_AFFECTED_DEPTH)
             .clamp(1, MAX_AFFECTED_DEPTH);
         self.store.read(|repo| {
-            let ctx = GraphContext::load(repo, actor)?;
+            let ctx = GraphContext::load(repo, actor, Some(&|l, w| self.assign_groups(l, w)))?;
             let seed_idx = ctx.resolve_node(repo, actor, seed, "seed")?;
             let seed_node = ctx.to_analysis_node(seed_idx);
 
@@ -955,7 +959,7 @@ impl Service {
     /// Louvain-Clustern.
     pub fn graph_insights(&self, actor: &Actor) -> Result<GraphInsights> {
         self.store.read(|repo| {
-            let ctx = GraphContext::load(repo, actor)?;
+            let ctx = GraphContext::load(repo, actor, Some(&|l, w| self.assign_groups(l, w)))?;
             let owner_ids = owner_entity_ids(repo, actor, &ctx)?;
 
             let mut explicit_deg = vec![0u32; ctx.nodes().len()];

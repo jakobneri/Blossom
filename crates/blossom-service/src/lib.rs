@@ -63,7 +63,11 @@ pub use stats::{
 pub use suggestions::{FolderSuggestion, LinkSuggestion, NoteSuggestions, TagSuggestion};
 pub use tokens::{Client, ClientKind};
 
-use std::{sync::Arc, time::Instant};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 use blossom_embed::EmbedModel;
 
@@ -83,6 +87,8 @@ pub struct Service {
     on_change: Option<Arc<dyn Fn() + Send + Sync>>,
     similar: SimilarSettings,
     metrics: Option<Arc<metrics::Recorder>>,
+    /// Zuordnung Themenname → Hauptgruppe (ADR 0017), je (Name, Wortliste) einmal berechnet.
+    group_cache: Mutex<HashMap<(String, String), Option<String>>>,
 }
 
 impl std::fmt::Debug for Service {
@@ -123,6 +129,7 @@ impl Service {
             on_change: None,
             similar: SimilarSettings::default(),
             metrics: None,
+            group_cache: Mutex::new(HashMap::new()),
         }
     }
 
