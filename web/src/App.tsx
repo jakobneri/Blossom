@@ -288,6 +288,7 @@ function Shell({ session }: { session: Session }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (e.target instanceof HTMLElement && e.target.closest('.cm-editor')) return
         e.preventDefault()
         setCmdOpen((o) => !o)
       }
@@ -601,7 +602,16 @@ function Page({
     case 'folder':
       return <FolderView key={route.path} path={route.path} version={treeVersion} fsUi={fsUi} />
     case 'note':
-      return <NoteView key={route.id} id={route.id} onChanged={onChanged} onDeleted={onDeleted} />
+      return (
+        <NoteView
+          key={route.id}
+          id={route.id}
+          treeVersion={treeVersion}
+          fsUi={fsUi}
+          onChanged={onChanged}
+          onDeleted={onDeleted}
+        />
+      )
     case 'trash':
       return <TrashView onChanged={onChanged} />
     case 'entity':

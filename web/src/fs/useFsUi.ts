@@ -434,6 +434,7 @@ export function useFsUi({
     selectRange,
     clearSelection,
     menu,
+    openCustomMenu: setMenu,
     closeMenu: useCallback(() => setMenu(null), []),
     openItemMenu,
     openRootMenu,

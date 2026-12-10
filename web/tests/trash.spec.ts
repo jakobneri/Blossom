@@ -323,7 +323,8 @@ test('delete shows undo toast for 8s and undo restores note with version + 2', a
   await expect(page.locator('.meta-row')).toContainText('v1')
 
   const foldersBeforeDelete = mock.getFolderCalls()
-  await page.getByRole('button', { name: 'Löschen' }).click()
+  await page.getByRole('button', { name: 'Aktionen für Notiz' }).click()
+  await page.getByRole('menuitem', { name: 'Löschen' }).click()
 
   await expect(page).toHaveURL(/\/f\/Inbox$/)
   const toast = page.locator('.toast')
@@ -358,7 +359,8 @@ test('undo toast fits 390px mobile without overflow', async ({ page }) => {
 
   await page.goto('/n/note-active')
   await expect(page.locator('.title-input')).toHaveValue('Projektplan', { timeout: 15_000 })
-  await page.getByRole('button', { name: 'Löschen' }).click()
+  await page.getByRole('button', { name: 'Aktionen für Notiz' }).click()
+  await page.getByRole('menuitem', { name: 'Löschen' }).click()
 
   const toast = page.locator('.toast', { hasText: 'Notiz gelöscht' })
   await expect(toast).toBeVisible()
@@ -378,7 +380,8 @@ test('undo toast auto-dismisses after 8 seconds', async ({ page }) => {
 
   await page.goto('/n/note-active')
   await expect(page.locator('.title-input')).toHaveValue('Projektplan', { timeout: 15_000 })
-  await page.getByRole('button', { name: 'Löschen' }).click()
+  await page.getByRole('button', { name: 'Aktionen für Notiz' }).click()
+  await page.getByRole('menuitem', { name: 'Löschen' }).click()
 
   const toast = page.locator('.toast', { hasText: 'Notiz gelöscht' })
   await expect(toast).toBeVisible()

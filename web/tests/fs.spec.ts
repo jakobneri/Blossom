@@ -546,8 +546,13 @@ for (const vp of [
       const noteToastClose = page.locator('.toast', { hasText: 'Notiz „Roadmap“ erstellt' }).locator('.toast-close')
       if ((await noteToastClose.count()) > 0) await noteToastClose.click()
 
-      // Zurück zur Wurzel über Breadcrumb
-      await page.locator('.note-head .crumbs a', { hasText: 'Alle Ordner' }).click()
+      // Zurück zur Wurzel über Navigation
+      if (isMobile) {
+        await page.locator('.menu-toggle').click()
+        await page.locator('.rail-nav a', { hasText: 'NOTIZEN' }).click()
+      } else {
+        await page.locator('.rail-nav a', { hasText: 'NOTIZEN' }).click()
+      }
       await expect(page).toHaveURL(/\/$/)
 
       // 3. Umbenennen (Notiz über ⋯-Knopf -> Umbenennen -> inline)

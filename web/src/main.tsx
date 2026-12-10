@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import './terminal.css'
 import './fs/fs.css'
+import './editor/editor.css'
 import App from './App.tsx'
 import { I18nProvider } from './i18n.tsx'
 
