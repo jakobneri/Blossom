@@ -370,6 +370,38 @@ Notizen und Beziehungen.",
     }
 
     #[tool(
+        description = "Entität löschen (z. B. verwaiste oder falsche). Mit Verknüpfungen nur mit \
+force=true; dann werden auch diese entfernt.",
+        annotations(destructive_hint = true)
+    )]
+    async fn delete_entity(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::DeleteEntity>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            svc.delete_entity(a, &p.name_or_id, p.force)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Entitäten ohne jede Verknüpfung finden und löschen. Standardmäßig \
+dry_run=true (nur auflisten); dry_run=false löscht sie.",
+        annotations(destructive_hint = true)
+    )]
+    async fn cleanup_orphan_entities(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::CleanupOrphans>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            svc.cleanup_orphan_entities(a, p.dry_run)
+        })
+        .await
+    }
+
+    #[tool(
         description = "Beziehung setzen, z. B. Jakob works_on Blossom. Quelle und Ziel: ID, \
 Notizpfad oder Entitätsname (unbekannte Entitäten werden angelegt)."
     )]
