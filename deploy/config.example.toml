@@ -33,6 +33,12 @@ enabled = false
 provider = "claude"
 monthly_budget_usd = 5
 
+[code]
+# Code-Graphen direkt aus GitHub bauen (ADR 0019): braucht git und graphify
+# (deploy/code/install-graphify.sh). Private Repos: github_token in secrets.toml.
+enabled = true
+# graphify_bin = "/opt/blossom/graphify/bin/graphify"   # Standard, siehe install-graphify.sh
+
 [backup]
 snapshot_dir = "/var/lib/blossom/snapshots"
 

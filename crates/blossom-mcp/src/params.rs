@@ -243,6 +243,16 @@ pub struct Affected {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ImportCodeRepo {
+    /// GitHub-Repo: `owner/repo` oder `https://github.com/owner/repo`
+    pub repo: String,
+    /// Name des Graphen (Standard: Repo-Name)
+    pub name: Option<String>,
+    /// Optionale Projekt-Entität für die about-Kante
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CodeExplain {
     /// Name oder ID des importierten Code-Graphen (aus list_code_graphs)
     pub graph: String,

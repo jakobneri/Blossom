@@ -72,6 +72,46 @@ pub async fn import(
     Ok((status, Json(graph)))
 }
 
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct ImportRepoBody {
+    /// `https://github.com/<owner>/<repo>` oder `<owner>/<repo>`.
+    pub repo: String,
+    /// Name des Graphen (Standard: Repo-Name).
+    pub name: Option<String>,
+    pub project: Option<String>,
+}
+
+/// Klont das Repository auf dem Server und baut den Code-Graph selbst (ADR 0019).
+#[utoipa::path(
+    post,
+    path = "/code-graphs/import-repo",
+    tag = "code-graphs",
+    request_body = ImportRepoBody,
+    responses(
+        (status = 201, body = CodeGraph),
+        (status = 200, body = CodeGraph, description = "Vorhandener Code-Graph gleichen Namens ersetzt"),
+        (status = 409, body = ErrorBody, description = "Ein anderer Import läuft"),
+        (status = 422, body = ErrorBody)
+    ),
+    security(("bearer" = []))
+)]
+pub async fn import_repo(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Json(b): Json<ImportRepoBody>,
+) -> ApiResult<(StatusCode, Json<CodeGraph>)> {
+    let graph = blocking(&s, move |svc| {
+        svc.import_code_repo(&a, &b.repo, b.name.as_deref(), b.project.as_deref())
+    })
+    .await?;
+    let status = if graph.version == 1 {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(graph)))
+}
+
 #[utoipa::path(
     get,
     path = "/code-graphs",

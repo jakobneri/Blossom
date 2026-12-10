@@ -322,6 +322,48 @@ impl Service {
         })
     }
 
+    /// Klont ein GitHub-Repository, baut den Code-Graph (Graphify) und importiert ihn
+    /// (ADR 0019). Läuft synchron und dauert je nach Repo Sekunden bis Minuten.
+    pub fn import_code_repo(
+        &self,
+        actor: &Actor,
+        repo: &str,
+        name: Option<&str>,
+        project: Option<&str>,
+    ) -> Result<CodeGraph> {
+        require(actor, Scope::NotesWrite)?;
+        let importer = self.repo_importer.as_ref().ok_or_else(|| {
+            ValidationError::new(
+                "code",
+                "repo import is disabled (set [code] enabled = true)",
+            )
+        })?;
+        let _guard = self
+            .repo_import_lock
+            .try_lock()
+            .map_err(|_| Error::Conflict {
+                message: "another repo import is already running".into(),
+                current_version: None,
+            })?;
+        let built = importer
+            .build(repo)
+            .map_err(|e| ValidationError::new("repo", e.to_string()))?;
+        let name = name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&built.repo_name);
+        self.import_code_graph(
+            actor,
+            ImportCodeGraph {
+                name,
+                repo_url: Some(&built.url),
+                project,
+                built_at_commit: built.commit.as_deref(),
+                json: &built.json,
+            },
+        )
+    }
+
     pub fn list_code_graphs(&self, actor: &Actor) -> Result<Vec<CodeGraph>> {
         require(actor, Scope::NotesRead)?;
         Ok(self

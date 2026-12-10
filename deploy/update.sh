@@ -132,6 +132,9 @@ deploy() {
         sudo cp -p "$BIN" "$BIN.prev"
     fi
 
+    # Graphify für den Code-Import (ADR 0019); ein Fehler hier bricht den Deploy nicht ab.
+    "$REPO/deploy/code/install-graphify.sh" || log "graphify install skipped (see deploy/README.md, Code-Graphen)"
+
     log "Installing and restarting"
     sudo install -m 0755 "$new" "$BIN"
     sudo systemctl restart blossomd

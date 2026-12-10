@@ -16,6 +16,7 @@ pub struct Config {
     pub auth: Auth,
     pub embed: Embed,
     pub llm: Llm,
+    pub code: Code,
     pub backup: Backup,
     pub limits: Limits,
     pub metrics: Metrics,
@@ -136,6 +137,29 @@ impl Default for Llm {
     }
 }
 
+/// Code-Graphen direkt aus GitHub-Repositories bauen (ADR 0019). Ohne `git` oder Graphify
+/// meldet der Import einen klaren Fehler; im Leerlauf kostet die Funktion nichts.
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Code {
+    pub enabled: bool,
+    pub git_bin: String,
+    pub graphify_bin: String,
+    /// Höchstdauer je Programm (Klon, Graphify).
+    pub timeout_secs: u64,
+}
+
+impl Default for Code {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            git_bin: "git".into(),
+            graphify_bin: "/opt/blossom/graphify/bin/graphify".into(),
+            timeout_secs: 900,
+        }
+    }
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Backup {
@@ -190,6 +214,8 @@ pub struct Secrets {
     pub google_client_secret: String,
     pub signing_key: String,
     pub llm_api_key: String,
+    /// GitHub-Token (nur Lesezugriff auf Inhalte) für private Repos beim Code-Import.
+    pub github_token: String,
 }
 
 impl std::fmt::Debug for Secrets {

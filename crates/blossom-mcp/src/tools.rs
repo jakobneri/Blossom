@@ -525,6 +525,22 @@ Cross-Topic-Brücken zwischen Themen-Clustern.",
     }
 
     #[tool(
+        description = "GitHub-Repo auf dem Server klonen und als Code-Graph importieren oder \
+aktualisieren (dauert Sekunden bis Minuten). Private Repos brauchen das GitHub-Token der Server-Konfiguration.",
+        annotations(read_only_hint = false)
+    )]
+    async fn import_code_repo(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::ImportCodeRepo>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            svc.import_code_repo(a, &p.repo, p.name.as_deref(), p.project.as_deref())
+        })
+        .await
+    }
+
+    #[tool(
         description = "Code-Symbol kompakt erklären: Art, Datei/Zeilen, Grad und Kanten \
 gruppiert nach Relation und Konfidenz (EXTRACTED/INFERRED/AMBIGUOUS).",
         annotations(read_only_hint = true)
