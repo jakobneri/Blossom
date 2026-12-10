@@ -20,6 +20,12 @@ import CommandPalette from './components/CommandPalette.tsx'
 import { AlertIcon, ExternalLinkIcon, MenuIcon, PaletteIcon, SearchIcon, UserIcon } from './components/Icons.tsx'
 import Sidebar from './components/Sidebar.tsx'
 import Toast, { type ToastItem } from './components/Toast.tsx'
+import ContextMenu, { ConfirmDeleteDialog } from './fs/ContextMenu.tsx'
+import MovePicker from './fs/MovePicker.tsx'
+import QuickSwitcher from './fs/QuickSwitcher.tsx'
+import SelectionBar from './fs/SelectionBar.tsx'
+import { registerFsShortcuts } from './fs/shortcuts.ts'
+import { useFsUi, type FsUi } from './fs/useFsUi.ts'
 import FolderView from './views/FolderView.tsx'
 import NoteView from './views/NoteView.tsx'
 import EntityView from './views/EntityView.tsx'
@@ -301,6 +307,8 @@ function Shell({ session }: { session: Session }) {
     const id = ++toastSeq.current
     setToasts((cur) => [...cur, { ...toast, id }])
   }, [])
+  const fsUi = useFsUi({ route, treeVersion, pushToast, refreshTree })
+
   const handleNoteDeleted = useCallback(
     (deleted: Note) => {
       pushToast({
@@ -345,12 +353,59 @@ function Shell({ session }: { session: Session }) {
 
   // Menü (schmale Ansicht) gilt nur für die Route, auf der es geöffnet wurde.
   const [menuRoute, setMenuRoute] = useState<Route | null>(null)
-  const [sidebarHidden, setSidebarHidden] = useState(() => new URLSearchParams(location.search).get('win') === '1')
   const menuOpen = menuRoute === route
-  const setMenuOpen = (f: (open: boolean) => boolean) => setMenuRoute(f(menuOpen) ? route : null)
-  const toggleSidebar = () => {
+  const setMenuOpen = useCallback(
+    (f: (open: boolean) => boolean) => setMenuRoute((prev) => (f(prev === route) ? route : null)),
+    [route],
+  )
+  const toggleSidebar = useCallback(() => {
     if (window.innerWidth <= 820) setMenuOpen((o) => !o)
-    else setSidebarHidden((h) => !h)
+    else fsUi.toggleSidebarCollapsed()
+  }, [fsUi, setMenuOpen])
+
+  const fsUiRef = useRef(fsUi)
+  const routeRef = useRef(route)
+  const toggleSidebarRef = useRef(toggleSidebar)
+
+  useEffect(() => {
+    fsUiRef.current = fsUi
+  }, [fsUi])
+
+  useEffect(() => {
+    routeRef.current = route
+  }, [route])
+
+  useEffect(() => {
+    toggleSidebarRef.current = toggleSidebar
+  }, [toggleSidebar])
+
+  useEffect(
+    () =>
+      registerFsShortcuts({
+        getFsUi: () => fsUiRef.current,
+        getRoute: () => routeRef.current,
+        onToggleSidebar: () => toggleSidebarRef.current(),
+      }),
+    [],
+  )
+
+  const swipeStart = useRef<{ x: number; y: number } | null>(null)
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (window.innerWidth > 820 || e.touches.length !== 1) return
+    const touch = e.touches[0]
+    if (!menuOpen && touch.clientX > 28) return
+    swipeStart.current = { x: touch.clientX, y: touch.clientY }
+  }
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const start = swipeStart.current
+    swipeStart.current = null
+    if (!start || e.changedTouches.length !== 1) return
+    const touch = e.changedTouches[0]
+    const dx = touch.clientX - start.x
+    const dy = touch.clientY - start.y
+    if (Math.abs(dy) > 45) return
+    if (!menuOpen && dx > 55) setMenuOpen(() => true)
+    else if (menuOpen && dx < -55) setMenuOpen(() => false)
   }
 
   const latestToast = toasts[toasts.length - 1]
@@ -358,7 +413,11 @@ function Shell({ session }: { session: Session }) {
   const embedFailed = health?.embed_model === 'failed'
 
   return (
-    <div className={`shell${menuOpen ? ' menu-open' : ''}${sidebarHidden ? ' sidebar-collapsed' : ''}`}>
+    <div
+      className={`shell${menuOpen ? ' menu-open' : ''}${fsUi.sidebarCollapsed ? ' sidebar-collapsed' : ''}`}
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
+    >
       <header className="topbar">
         <div className="topbar-left">
           <button
@@ -408,6 +467,15 @@ function Shell({ session }: { session: Session }) {
           </button>
           <button
             type="button"
+            className="icon-btn small quick-open-btn"
+            onClick={() => fsUi.setQuickOpen(true)}
+            aria-label="Schnellwechsler öffnen"
+            title="Schnellwechsler (Strg+P)"
+          >
+            <SearchIcon size={14} />
+          </button>
+          <button
+            type="button"
             className="button small topbar-cmd-btn"
             onClick={() => setCmdOpen(true)}
             aria-label={t('app.cmdTip')}
@@ -424,17 +492,25 @@ function Shell({ session }: { session: Session }) {
         </div>
       </header>
 
+      {menuOpen && (
+        <div
+          className="sidebar-backdrop"
+          aria-hidden="true"
+          onClick={() => setMenuOpen(() => false)}
+        />
+      )}
       <Sidebar
         route={route}
         version={treeVersion}
         maintenanceBadge={maintenanceBadge}
-        onChanged={refreshTree}
+        fsUi={fsUi}
       />
 
       <main className="content">
         <Page
           route={route}
           treeVersion={treeVersion}
+          fsUi={fsUi}
           onChanged={refreshTree}
           onDeleted={handleNoteDeleted}
           onMaintenanceReport={setMaintenanceReport}
@@ -483,6 +559,18 @@ function Shell({ session }: { session: Session }) {
         </div>
       </footer>
 
+      <SelectionBar fsUi={fsUi} />
+      <ContextMenu menu={fsUi.menu} onClose={fsUi.closeMenu} />
+      <MovePicker
+        open={fsUi.movePickerItems !== null}
+        items={fsUi.movePickerItems ?? []}
+        folders={fsUi.folders}
+        onSelect={(target) => fsUi.moveItemsTo(fsUi.movePickerItems ?? [], target)}
+        onCreateFolder={fsUi.createFolderInPicker}
+        onClose={fsUi.closeMovePicker}
+      />
+      <ConfirmDeleteDialog state={fsUi.deleteConfirm} onClose={fsUi.closeDeleteConfirm} />
+      <QuickSwitcher open={fsUi.quickOpen} onClose={() => fsUi.setQuickOpen(false)} />
       <Toast items={toasts} onDismiss={dismissToast} />
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} onNewNote={createNewNote} />
     </div>
@@ -492,6 +580,7 @@ function Shell({ session }: { session: Session }) {
 function Page({
   route,
   treeVersion,
+  fsUi,
   onChanged,
   onDeleted,
   onMaintenanceReport,
@@ -500,6 +589,7 @@ function Page({
 }: {
   route: Route
   treeVersion: number
+  fsUi: FsUi
   onChanged: () => void
   onDeleted: (note: Note) => void
   onMaintenanceReport: (report: MaintenanceReport) => void
@@ -509,7 +599,7 @@ function Page({
   const { t } = useI18n()
   switch (route.page) {
     case 'folder':
-      return <FolderView key={route.path} path={route.path} version={treeVersion} onChanged={onChanged} />
+      return <FolderView key={route.path} path={route.path} version={treeVersion} fsUi={fsUi} />
     case 'note':
       return <NoteView key={route.id} id={route.id} onChanged={onChanged} onDeleted={onDeleted} />
     case 'trash':
