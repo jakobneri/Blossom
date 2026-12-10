@@ -19,7 +19,7 @@ import { GraphCenterButton, GraphControls, Scene, type Highlight, type SceneNode
 import { edgeKey, nodeStyleForHighlight, type NodeStyle } from '../graph/nebula.ts'
 import { useI18n } from '../i18n.tsx'
 import { navigate, type NavState } from '../router.ts'
-import { useSettings } from '../settings.tsx'
+import { graphMaxNodes, useSettings } from '../settings.tsx'
 
 type CodeSceneNode = CodeGraphNode & SceneNode
 
@@ -41,6 +41,7 @@ function computeCodeHighlight(data: CodeGraphData, startId: string, depth: numbe
 
 export default function CodeGraphView({ id, symbol }: { id: string; symbol?: string }) {
   const { values } = useSettings()
+  const maxNodes = graphMaxNodes(values.graph.interaction)
   const { locale, t } = useI18n()
   const [reloadSeq, setReloadSeq] = useState(0)
   const [fetchFocus, setFetchFocus] = useState<string | undefined>(symbol)
@@ -91,7 +92,7 @@ export default function CodeGraphView({ id, symbol }: { id: string; symbol?: str
   useEffect(() => {
     let cancelled = false
     api
-      .codeGraph(id, 20_000, fetchFocus)
+      .codeGraph(id, maxNodes, fetchFocus)
       .then((loaded) => {
         if (cancelled) return
         setResult({ id, seq: reloadSeq, data: loaded })
@@ -105,7 +106,7 @@ export default function CodeGraphView({ id, symbol }: { id: string; symbol?: str
     return () => {
       cancelled = true
     }
-  }, [id, reloadSeq, fetchFocus])
+  }, [id, reloadSeq, fetchFocus, maxNodes])
 
   // Nach Laden oder Deep-Link-Wechsel imperativ die Kamera zum Ziel-Knoten fliegen lassen.
   useEffect(() => {
