@@ -647,6 +647,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
     let controlsDirty = false
     let isOrbitDragging = false
     let rafId = 0
+    let inTick = false
     let accRaycastMs = 0
     let accWorkerMs = 0
     let lastRenderTimestamp = 0
@@ -722,132 +723,137 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
       rafId = 0
       if (disposed) return
 
-      const tFrame0 = performance.now()
+      inTick = true
       let moved = false
       let keepLoop = false
+      try {
+        const tFrame0 = performance.now()
 
-      const tCtrl0 = performance.now()
-      if (camAnim) {
-        const t = camAnim.duration <= 0 ? 1 : Math.min(1, (now - camAnim.start) / camAnim.duration)
-        const ease = 1 - Math.pow(1 - t, 3)
-        camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, ease)
-        controls.target.lerpVectors(camAnim.fromTarget, camAnim.toTarget, ease)
-        moved = true
-        if (t >= 1) {
-          camAnim = null
-          syncLookFromCamera()
-        } else {
-          keepLoop = true
-        }
-      }
-
-      if (hasActiveMoveKey()) {
-        const fwdAxis =
-          (pressed.has('KeyW') || pressed.has('ArrowUp') ? 1 : 0) -
-          (pressed.has('KeyS') || pressed.has('ArrowDown') ? 1 : 0)
-        const rightAxis =
-          (pressed.has('KeyD') || pressed.has('ArrowRight') ? 1 : 0) -
-          (pressed.has('KeyA') || pressed.has('ArrowLeft') ? 1 : 0)
-        const upAxis =
-          (pressed.has('KeyE') || pressed.has('Space') ? 1 : 0) - (pressed.has('KeyQ') ? 1 : 0)
-
-        if (fwdAxis !== 0 || rightAxis !== 0 || upAxis !== 0) {
-          const dt = Math.min(0.05, Math.max(0.001, (now - lastFlyTime) / 1000))
-          lastFlyTime = now
-
-          camera.getWorldDirection(fwdVec)
-          upVec.copy(camera.up).normalize()
-          rightVec.crossVectors(fwdVec, upVec)
-          if (rightVec.lengthSq() > 1e-6) rightVec.normalize()
-
-          const dist = camera.position.distanceTo(controls.target)
-          const boost = pressed.has('ShiftLeft') || pressed.has('ShiftRight') ? 2.8 : 1.0
-          const speed = Math.max(40, dist * 0.85) * boost
-
-          deltaVec
-            .set(0, 0, 0)
-            .addScaledVector(fwdVec, fwdAxis)
-            .addScaledVector(rightVec, rightAxis)
-            .addScaledVector(upVec, upAxis)
-          if (deltaVec.lengthSq() > 1e-6) {
-            deltaVec.normalize().multiplyScalar(speed * dt)
-            camera.position.add(deltaVec)
-            controls.target.add(deltaVec)
-            moved = true
-          }
-          keepLoop = true
-        }
-      }
-
-      if (controls.enabled) {
-        if (controls.update()) moved = true
-        if (isOrbitDragging || moved) keepLoop = true
-      }
-      const controlsMs = performance.now() - tCtrl0
-
-      let billboardsMs = 0
-      if (moved || controlsDirty) {
-        const tBb0 = performance.now()
-        updateLabels()
-        billboardsMs = performance.now() - tBb0
-        controlsDirty = false
-      }
-
-      if (ready && (dirty || moved)) {
-        const tRender0 = performance.now()
-        renderer.info.reset()
-        renderer.render(scene, camera)
-        const renderMs = performance.now() - tRender0
-        dirty = false
-
-        const rInfo = renderer.info.render as { drawCalls?: number; calls: number; triangles: number; lines: number }
-        perfMetaRef.current.drawCalls = rInfo.drawCalls ?? rInfo.calls
-        perfMetaRef.current.triangles = rInfo.triangles
-        perfMetaRef.current.lines = rInfo.lines
-
-        const frameDeltaMs = lastRenderTimestamp > 0 ? now - lastRenderTimestamp : 0
-        lastRenderTimestamp = now
-        const raycastMs = accRaycastMs
-        const workerMs = accWorkerMs
-        accRaycastMs = 0
-        accWorkerMs = 0
-        const totalMs = performance.now() - tFrame0 + raycastMs + workerMs
-        const sample: PerfSample = {
-          frameDeltaMs,
-          totalMs,
-          renderMs,
-          billboardsMs,
-          controlsMs,
-          raycastMs,
-          workerMs,
-        }
-
-        const live = liveSamplesRef.current
-        live.push(sample)
-        if (live.length > 60) live.shift()
-
-        if (recordingRef.current) {
-          recordSamplesRef.current.push(sample)
-          if (recordSamplesRef.current.length >= 600) {
-            recordingRef.current = false
-            setRecording(false)
+        const tCtrl0 = performance.now()
+        if (camAnim) {
+          const t = camAnim.duration <= 0 ? 1 : Math.min(1, (now - camAnim.start) / camAnim.duration)
+          const ease = 1 - Math.pow(1 - t, 3)
+          camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, ease)
+          controls.target.lerpVectors(camAnim.fromTarget, camAnim.toTarget, ease)
+          moved = true
+          if (t >= 1) {
+            camAnim = null
+            syncLookFromCamera()
+          } else {
+            keepLoop = true
           }
         }
 
-        if ((debugOpenRef.current || recordingRef.current) && now - lastUiPush >= 120) {
-          lastUiPush = now
-          pushPerfUiRef.current()
+        if (hasActiveMoveKey()) {
+          const fwdAxis =
+            (pressed.has('KeyW') || pressed.has('ArrowUp') ? 1 : 0) -
+            (pressed.has('KeyS') || pressed.has('ArrowDown') ? 1 : 0)
+          const rightAxis =
+            (pressed.has('KeyD') || pressed.has('ArrowRight') ? 1 : 0) -
+            (pressed.has('KeyA') || pressed.has('ArrowLeft') ? 1 : 0)
+          const upAxis =
+            (pressed.has('KeyE') || pressed.has('Space') ? 1 : 0) - (pressed.has('KeyQ') ? 1 : 0)
+
+          if (fwdAxis !== 0 || rightAxis !== 0 || upAxis !== 0) {
+            const dt = Math.min(0.05, Math.max(0.001, (now - lastFlyTime) / 1000))
+            lastFlyTime = now
+
+            camera.getWorldDirection(fwdVec)
+            upVec.copy(camera.up).normalize()
+            rightVec.crossVectors(fwdVec, upVec)
+            if (rightVec.lengthSq() > 1e-6) rightVec.normalize()
+
+            const dist = camera.position.distanceTo(controls.target)
+            const boost = pressed.has('ShiftLeft') || pressed.has('ShiftRight') ? 2.8 : 1.0
+            const speed = Math.max(40, dist * 0.85) * boost
+
+            deltaVec
+              .set(0, 0, 0)
+              .addScaledVector(fwdVec, fwdAxis)
+              .addScaledVector(rightVec, rightAxis)
+              .addScaledVector(upVec, upAxis)
+            if (deltaVec.lengthSq() > 1e-6) {
+              deltaVec.normalize().multiplyScalar(speed * dt)
+              camera.position.add(deltaVec)
+              controls.target.add(deltaVec)
+              moved = true
+            }
+            keepLoop = true
+          }
         }
+
+        if (controls.enabled) {
+          if (controls.update()) moved = true
+          if (isOrbitDragging || moved) keepLoop = true
+        }
+        const controlsMs = performance.now() - tCtrl0
+
+        let billboardsMs = 0
+        if (moved || controlsDirty) {
+          const tBb0 = performance.now()
+          updateLabels()
+          billboardsMs = performance.now() - tBb0
+          controlsDirty = false
+        }
+
+        if (ready && (dirty || moved)) {
+          const tRender0 = performance.now()
+          renderer.info.reset()
+          renderer.render(scene, camera)
+          const renderMs = performance.now() - tRender0
+          dirty = false
+
+          const rInfo = renderer.info.render as { drawCalls?: number; calls: number; triangles: number; lines: number }
+          perfMetaRef.current.drawCalls = rInfo.drawCalls ?? rInfo.calls
+          perfMetaRef.current.triangles = rInfo.triangles
+          perfMetaRef.current.lines = rInfo.lines
+
+          const frameDeltaMs = lastRenderTimestamp > 0 ? now - lastRenderTimestamp : 0
+          lastRenderTimestamp = now
+          const raycastMs = accRaycastMs
+          const workerMs = accWorkerMs
+          accRaycastMs = 0
+          accWorkerMs = 0
+          const totalMs = performance.now() - tFrame0 + raycastMs + workerMs
+          const sample: PerfSample = {
+            frameDeltaMs,
+            totalMs,
+            renderMs,
+            billboardsMs,
+            controlsMs,
+            raycastMs,
+            workerMs,
+          }
+
+          const live = liveSamplesRef.current
+          live.push(sample)
+          if (live.length > 60) live.shift()
+
+          if (recordingRef.current) {
+            recordSamplesRef.current.push(sample)
+            if (recordSamplesRef.current.length >= 600) {
+              recordingRef.current = false
+              setRecording(false)
+            }
+          }
+
+          if ((debugOpenRef.current || recordingRef.current) && now - lastUiPush >= 120) {
+            lastUiPush = now
+            pushPerfUiRef.current()
+          }
+        }
+      } finally {
+        inTick = false
       }
 
-      if (keepLoop || dirty) {
+      if ((keepLoop || dirty) && !rafId && !disposed) {
         rafId = requestAnimationFrame(tick)
       }
     }
 
     const requestRender = () => {
       dirty = true
-      if (!rafId && !disposed) {
+      if (!inTick && !rafId && !disposed) {
         rafId = requestAnimationFrame(tick)
       }
     }
