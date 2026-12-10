@@ -1280,6 +1280,10 @@ tr:hover td {
   gap: 8px;
 }
 
+.graph-sheet-pill {
+  background: var(--border-hi);
+}
+
 .graph-hover-tip {
   position: absolute;
   z-index: 8;

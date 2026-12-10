@@ -12,7 +12,8 @@ import {
 } from '../api.ts'
 import CodeSymbolSearch from '../components/CodeSymbolSearch.tsx'
 import GraphConfigSidebar from '../components/GraphConfigSidebar.tsx'
-import { ChevronLeftIcon, CloseIcon, SlidersIcon } from '../components/Icons.tsx'
+import GraphNodeSheet from '../components/GraphNodeSheet.tsx'
+import { ChevronLeftIcon, SlidersIcon } from '../components/Icons.tsx'
 import { embedded } from '../embed.ts'
 import { GraphCenterButton, GraphControls, Scene, type Highlight, type SceneNode } from '../graph/Scene.tsx'
 import { edgeKey, nodeStyleForHighlight, type NodeStyle } from '../graph/nebula.ts'
@@ -279,49 +280,50 @@ export default function CodeGraphView({ id, symbol }: { id: string; symbol?: str
             onToggleWasd={!embedded ? () => setWasdEnabled((v) => !v) : undefined}
           />
         )}
-        {selected && (
-          <div className="graph-card">
-            <div className="graph-card-head">
-              <span className={`kind kind-${selected.kind}`}>{getSymbolLabel(selected.kind, locale)}</span>
-              <button
-                type="button"
-                className="icon-btn small ghost"
-                onClick={() => setSelectedId(null)}
-                aria-label={t('common.close')}
-                data-tip={t('common.close')}
-                data-tip-pos="top-end"
-              >
-                <CloseIcon size={14} />
-              </button>
-            </div>
-            <strong>{selected.label}</strong>
-            {location && <code className="graph-loc">{location}</code>}
-            {clusterLabel && <small className="muted">{t('codeGraph.area', { label: clusterLabel })}</small>}
-            <small className="muted">
-              {selected.degree === 1 ? t('graph.oneConn') : t('graph.manyConns', { count: selected.degree })}
-              {highlight && highlight.nodes.size > 1 ? t('codeGraph.directConns', { count: highlight.nodes.size - 1 }) : ''}
-            </small>
-            {incidentEdges.length > 0 && (
-              <ul className="graph-edges">
-                {incidentEdges.map((item, idx) => (
-                  <li key={idx}>
-                    <button
-                      type="button"
-                      className="graph-edge-btn"
-                      onClick={() => item.target && focusNode(item.target.id)}
-                    >
-                      <span className="graph-edge-rel muted">
-                        {item.dir} {item.relation}
-                      </span>
-                      <span className="graph-edge-label">{item.label}</span>
-                      <span className={`conf conf-${item.confidence.toLowerCase()}`}>{item.confidence}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+        {selected && (() => {
+          const connText = `${
+            selected.degree === 1 ? t('graph.oneConn') : t('graph.manyConns', { count: selected.degree })
+          }${highlight && highlight.nodes.size > 1 ? t('codeGraph.directConns', { count: highlight.nodes.size - 1 }) : ''}`
+          const compactMeta = location ? `${location} · ${connText}` : connText
+          const hasDetails = Boolean(location || clusterLabel || incidentEdges.length > 0)
+          return (
+            <GraphNodeSheet
+              nodeKey={selected.id}
+              kindClass={`kind-${selected.kind}`}
+              kindLabel={getSymbolLabel(selected.kind, locale)}
+              title={selected.label}
+              metaLine={connText}
+              compactMeta={compactMeta}
+              onClose={() => setSelectedId(null)}
+            >
+              {hasDetails ? (
+                <>
+                  {location && <code className="graph-loc">{location}</code>}
+                  {clusterLabel && <small className="muted">{t('codeGraph.area', { label: clusterLabel })}</small>}
+                  {incidentEdges.length > 0 && (
+                    <ul className="graph-edges">
+                      {incidentEdges.map((item, idx) => (
+                        <li key={idx}>
+                          <button
+                            type="button"
+                            className="graph-edge-btn"
+                            onClick={() => item.target && focusNode(item.target.id)}
+                          >
+                            <span className="graph-edge-rel muted">
+                              {item.dir} {item.relation}
+                            </span>
+                            <span className="graph-edge-label">{item.label}</span>
+                            <span className={`conf conf-${item.confidence.toLowerCase()}`}>{item.confidence}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              ) : null}
+            </GraphNodeSheet>
+          )
+        })()}
       </div>
       {!embedded && (
         <GraphConfigSidebar

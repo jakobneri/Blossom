@@ -937,9 +937,25 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
       const maxD = Math.max(minD, inter.focus_distance_max)
       const dist = cur <= minD ? cur : Math.max(minD, Math.min(maxD, cur * 0.65))
       const s = dist / cur
+      let shiftX = 0
+      let shiftY = 0
+      let shiftZ = 0
+      if (window.innerWidth < 700) {
+        // Auf schmalen Viewports Platz für das Bottom-Sheet (~28–60 vh) lassen: Knoten ins obere Drittel setzen.
+        const fwd = new THREE.Vector3(-dx / cur, -dy / cur, -dz / cur)
+        const right = new THREE.Vector3().crossVectors(fwd, camera.up)
+        if (right.lengthSq() < 1e-6) right.set(1, 0, 0)
+        else right.normalize()
+        const camUp = new THREE.Vector3().crossVectors(right, fwd).normalize()
+        const halfH = dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
+        const offset = -0.32 * halfH
+        shiftX = camUp.x * offset
+        shiftY = camUp.y * offset
+        shiftZ = camUp.z * offset
+      }
       animateCamera(
-        new THREE.Vector3(nx + dx * s, ny + dy * s, nz + dz * s),
-        new THREE.Vector3(nx, ny, nz),
+        new THREE.Vector3(nx + dx * s + shiftX, ny + dy * s + shiftY, nz + dz * s + shiftZ),
+        new THREE.Vector3(nx + shiftX, ny + shiftY, nz + shiftZ),
         inter.focus_ms,
       )
     }
