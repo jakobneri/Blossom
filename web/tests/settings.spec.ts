@@ -296,6 +296,9 @@ function createSettingsMock() {
         const path = new URL(req.url()).pathname
         if (path === '/api/v1/session') return route.fulfill({ json: MOCK_SESSION })
         if (path === '/api/v1/folders') return route.fulfill({ json: [] })
+        if (path === '/api/v1/folders/list') {
+          return route.fulfill({ json: { path: '', folders: [], notes: [] } })
+        }
         if (path === '/api/v1/health') {
           return route.fulfill({
             json: { status: 'ok', version: '0.1.0', uptime_secs: 120, embed_model: 'disabled', database: { ok: true } },

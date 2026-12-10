@@ -1,18 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, getSymbolLabel, type CodeSymbolHit, type FolderEntry, type SearchHit } from '../api.ts'
+import { api, getSymbolLabel, type CodeSymbolHit, type SearchHit } from '../api.ts'
 import { linkProps, navigate, openInNewWindow, type Route } from '../router.ts'
 import { useDebounced } from '../hooks.ts'
 import { useI18n, type TranslationKey } from '../i18n.tsx'
-import { ChevronDownIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, PlusIcon, SearchIcon } from './Icons.tsx'
+import Tree from '../fs/Tree.tsx'
+import { folderOf } from '../fs/types.ts'
+import type { FsUi } from '../fs/useFsUi.ts'
+import { CloseIcon, ExternalLinkIcon, FolderPlusIcon, PlusIcon, SearchIcon } from './Icons.tsx'
 import { PixelIcon, type PixelIconName } from './PixelIcons.tsx'
 import Snippet from './Snippet.tsx'
-
-interface TreeNode {
-  name: string
-  path: string
-  count: number
-  children: TreeNode[]
-}
 
 interface RailNavItem {
   num: string
@@ -82,49 +78,34 @@ const RAIL_NAV: RailNavItem[] = [
   },
 ]
 
-function buildTree(entries: FolderEntry[], locale: string): TreeNode {
-  const root: TreeNode = { name: '', path: '', count: 0, children: [] }
-  const byPath = new Map<string, TreeNode>([['', root]])
-  for (const e of [...entries].sort((a, b) => a.path.localeCompare(b.path, locale))) {
-    if (!e.path) {
-      root.count = e.notes_total
-      continue
-    }
-    const parts = e.path.split('/')
-    let parent = root
-    for (let i = 0; i < parts.length; i++) {
-      const p = parts.slice(0, i + 1).join('/')
-      let node = byPath.get(p)
-      if (!node) {
-        node = { name: parts[i], path: p, count: 0, children: [] }
-        byPath.set(p, node)
-        parent.children.push(node)
-      }
-      parent = node
-    }
-    parent.count = e.notes_total
-  }
-  return root
-}
-
 export default function Sidebar({
   route,
   version,
   maintenanceBadge = 0,
-  onChanged,
+  fsUi,
 }: {
   route: Route
   version: number
   maintenanceBadge?: number
-  onChanged: () => void
+  fsUi: FsUi
 }) {
-  const { locale, t } = useI18n()
-  const [folders, setFolders] = useState<FolderEntry[]>([])
-  useEffect(() => {
-    api.folders().then(setFolders).catch(() => setFolders([]))
-  }, [version])
-  const tree = useMemo(() => buildTree(folders, locale), [folders, locale])
+  const { t } = useI18n()
+  const totalCount = useMemo(() => {
+    const root = fsUi.folders.find((f) => f.path === '')
+    if (root) return root.notes_total
+    return fsUi.folders
+      .filter((f) => !f.path.includes('/'))
+      .reduce((sum, f) => sum + f.notes_total, 0)
+  }, [fsUi.folders])
+
   const current = route.page === 'folder' ? route.path : null
+  const targetFolder =
+    current !== null
+      ? current
+      : route.page === 'note' && fsUi.activeNotePath
+        ? folderOf(fsUi.activeNotePath)
+        : 'Inbox'
+  const targetParentForFolder = current ?? ''
 
   const activeNav =
     route.page === 'note' || route.page === 'entity'
@@ -132,13 +113,6 @@ export default function Sidebar({
       : route.page === 'code' || route.page === 'codes'
         ? 'codes'
         : route.page
-
-  const newNote = async () => {
-    const folder = current ?? 'Inbox'
-    const n = await api.createNote({ title: t('common.newNoteTitle'), path: folder ? `${folder}/` : '' })
-    onChanged()
-    navigate({ page: 'note', id: n.id })
-  }
 
   return (
     <aside className="sidebar">
@@ -149,8 +123,8 @@ export default function Sidebar({
         {RAIL_NAV.map((item) => {
           const isActive = activeNav === item.page
           const badge =
-            item.page === 'folder' && tree.count > 0
-              ? `[${String(tree.count).padStart(2, '0')}]`
+            item.page === 'folder' && totalCount > 0
+              ? `[${String(totalCount).padStart(2, '0')}]`
               : item.page === 'graph'
                 ? '3D'
                 : item.page === 'maintenance' && maintenanceBadge > 0
@@ -197,36 +171,45 @@ export default function Sidebar({
 
       <div className="rail-controls">
         <Search />
-        <button
-          className="button primary block"
-          onClick={newNote}
-          data-tip={t('nav.newNoteTip', { folder: current || 'Inbox' })}
-          data-tip-pos="right"
-        >
-          <PlusIcon size={13} />
-          <span>{t('nav.newNoteBtn')}</span>
-        </button>
+        <div className="sidebar-actions">
+          <button
+            type="button"
+            className="button primary sidebar-new-note"
+            onClick={() => fsUi.startCreate('note', targetFolder, 'tree')}
+            data-tip={t('nav.newNoteTip', { folder: targetFolder || 'Inbox' })}
+            data-tip-pos="right"
+          >
+            <PlusIcon size={13} />
+            <span>{t('nav.newNoteBtn')}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => fsUi.startCreate('folder', targetParentForFolder, 'tree')}
+            aria-label={t('folder.newFolder')}
+            title="Neuer Ordner (Strg+Umschalt+N)"
+          >
+            <FolderPlusIcon size={14} />
+          </button>
+          <button
+            type="button"
+            className={`icon-btn sidebar-select-btn${fsUi.selectionMode ? ' active' : ''}`}
+            aria-label={fsUi.selectionMode ? 'Auswahl beenden' : 'Mehrere auswählen'}
+            aria-pressed={fsUi.selectionMode}
+            title="Mehrere auswählen"
+            onClick={fsUi.toggleSelectionMode}
+          >
+            ✓
+          </button>
+        </div>
       </div>
 
       <div className="rail-section">
         <span className="term-section-head">{t('nav.folders')}</span>
-        {tree.count > 0 && <span className="rail-count">[{String(tree.count).padStart(2, '0')}]</span>}
+        {totalCount > 0 && <span className="rail-count">[{String(totalCount).padStart(2, '0')}]</span>}
       </div>
 
-      <div className="tree">
-        <a
-          className={`tree-row${current === '' ? ' active' : ''}`}
-          data-tip={t('nav.allFoldersTip')}
-          data-tip-pos="right"
-          {...linkProps({ page: 'folder', path: '' })}
-        >
-          <span>{t('nav.allFolders')}</span>
-          <span className="count">{tree.count ? `[${tree.count}]` : ''}</span>
-        </a>
-        {tree.children.map((c) => (
-          <Folder key={c.path} node={c} current={current} depth={0} />
-        ))}
-      </div>
+      <Tree route={route} version={version} fsUi={fsUi} />
 
       <div className="rail-footer sidebar-footer">
         <div className="rail-item-wrap">
@@ -253,39 +236,6 @@ export default function Sidebar({
         </div>
       </div>
     </aside>
-  )
-}
-
-function Folder({ node, current, depth }: { node: TreeNode; current: string | null; depth: number }) {
-  const { t } = useI18n()
-  const inside = current !== null && (current === node.path || current.startsWith(`${node.path}/`))
-  // Ohne Klick offen, solange der aktuelle Ordner darin liegt.
-  const [toggled, setToggled] = useState<boolean | null>(null)
-  const open = toggled ?? inside
-  const setOpen = (f: (o: boolean) => boolean) => setToggled(f(open))
-  return (
-    <>
-      <div className={`tree-row${current === node.path ? ' active' : ''}`} style={{ paddingLeft: `${0.6 + depth * 0.85}rem` }}>
-        {node.children.length > 0 ? (
-          <button
-            className="twisty"
-            onClick={() => setOpen((o) => !o)}
-            aria-label={open ? t('nav.collapse') : t('nav.expand')}
-            data-tip={open ? t('nav.collapseTip') : t('nav.expandTip')}
-            data-tip-pos="right"
-          >
-            {open ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
-          </button>
-        ) : (
-          <span className="twisty" />
-        )}
-        <a {...linkProps({ page: 'folder', path: node.path })} title={node.path}>
-          {node.name}
-        </a>
-        <span className="count">{node.count ? `[${node.count}]` : ''}</span>
-      </div>
-      {open && node.children.map((c) => <Folder key={c.path} node={c} current={current} depth={depth + 1} />)}
-    </>
   )
 }
 

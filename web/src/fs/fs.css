@@ -1,0 +1,730 @@
+/* Dateisystem-UI (Baum, Aktionsmenü, Picker, Schnellwechsler, Auswahl, Mobil-Bedienung) */
+
+.sidebar-backdrop {
+  display: none;
+}
+
+.sidebar-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.sidebar-new-note {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar-select-btn.active {
+  background: var(--focus-bg);
+  border-color: var(--focus);
+  color: var(--focus);
+}
+
+.sidebar .tree {
+  scrollbar-gutter: stable;
+}
+
+.sidebar .tree-row {
+  cursor: pointer;
+  user-select: none;
+}
+
+.sidebar .tree-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.sidebar .tree-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar .tree-row.selected {
+  background: var(--focus-bg);
+  color: var(--ink);
+}
+
+.sidebar .tree-row.drop-valid,
+.sidebar .tree.drop-valid,
+.folder-card-item.drop-valid .folder-card-box,
+.crumb-drop.drop-valid {
+  outline: 2px dashed var(--focus);
+  outline-offset: -2px;
+  background: var(--focus-bg);
+}
+
+.twisty {
+  all: unset;
+  width: 18px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  cursor: pointer;
+  flex: none;
+}
+
+.twisty:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.twisty.empty {
+  opacity: 0.35;
+}
+
+.twisty.note-dot {
+  cursor: default;
+  font-size: 12px;
+  opacity: 0.55;
+}
+
+.twisty.note-dot:hover {
+  background: none;
+}
+
+.tree-more,
+.row-more {
+  all: unset;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: var(--ink-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 80ms ease, background 80ms ease, color 80ms ease;
+}
+
+.tree-row:hover .tree-more,
+.tree-row:focus-within .tree-more,
+.tree-more:focus-visible,
+.folder-card-item:hover .row-more,
+.folder-card-item:focus-within .row-more,
+.folder-note-item:hover .row-more,
+.folder-note-item:focus-within .row-more,
+.row-more:focus-visible {
+  opacity: 1;
+}
+
+.tree-more:hover,
+.row-more:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.tree-more:focus-visible,
+.row-more:focus-visible {
+  outline: 2px solid var(--focus);
+}
+
+.tree-check,
+.fs-item-check {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--focus);
+  cursor: pointer;
+}
+
+/* Inline-Bearbeitung */
+.inline-edit-wrap {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.inline-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.inline-edit-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 3px 6px;
+}
+
+.inline-edit-ok {
+  flex: none;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  color: var(--accent-ok);
+  border-color: var(--accent-ok);
+}
+
+.inline-edit-error {
+  margin: 0;
+  font-size: 11px;
+  color: var(--accent-danger);
+}
+
+/* FolderView: Karten, Zeilen, FAB */
+.folder-inline-create {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  border: 1px solid var(--focus);
+  background: var(--surface);
+}
+
+.folder-card-item {
+  min-width: 0;
+}
+
+.folder-card-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  min-width: 0;
+  transition: background 80ms ease, border-color 80ms ease;
+}
+
+.folder-card-box:hover {
+  background: var(--raised);
+  border-color: var(--border-hi);
+}
+
+.folder-card-item.selected .folder-card-box {
+  border-color: var(--focus);
+  background: var(--focus-bg);
+}
+
+.folder-card-link {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 0 !important;
+  border: none !important;
+  background: none !important;
+  color: var(--ink);
+}
+
+.folder-card-link strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-card-edit {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.folder-note-item {
+  border-bottom: 1px solid var(--border);
+}
+
+.folder-note-item.selected .folder-note-row {
+  background: var(--focus-bg);
+}
+
+.folder-note-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.folder-note-row:hover {
+  background: var(--surface);
+}
+
+.folder-note-row a {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
+}
+
+.folder-note-row a:hover {
+  background: transparent;
+}
+
+.folder-note-edit {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+}
+
+.crumb-drop {
+  padding: 2px 4px;
+}
+
+.folder-fab-wrap {
+  display: none;
+}
+
+/* Aktionsmenü: Popover am Desktop, Bottom Sheet am Handy */
+.fs-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+
+.fs-menu {
+  position: fixed;
+  min-width: 210px;
+  max-width: 280px;
+  background: var(--panel);
+  border: 1px solid var(--border-hi);
+  padding: 4px;
+  display: grid;
+  gap: 2px;
+}
+
+.fs-menu-handle {
+  display: none;
+}
+
+.fs-menu-title {
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fs-menu-items {
+  display: grid;
+  gap: 2px;
+}
+
+.fs-menu-item {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  padding: 6px 10px;
+  color: var(--ink);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.fs-menu-item:hover:not(:disabled),
+.fs-menu-item:focus-visible:not(:disabled) {
+  background: var(--focus-bg);
+  color: var(--focus);
+  outline: none;
+}
+
+.fs-menu-item.danger {
+  color: var(--accent-danger);
+}
+
+.fs-menu-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.menu-shortcut {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.fs-menu-cancel {
+  display: none;
+}
+
+/* Picker & Schnellwechsler */
+.fs-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--bg) 76%, transparent);
+}
+
+.fs-picker,
+.fs-quick {
+  width: min(460px, calc(100vw - 24px));
+  max-height: min(580px, 84dvh);
+  background: var(--panel);
+  border: 1px solid var(--border-hi);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fs-picker-head,
+.fs-quick-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.fs-picker-head h3 {
+  margin: 0;
+  font-size: 13px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-quick-head input,
+.fs-picker-search input {
+  width: 100%;
+  flex: 1;
+}
+
+.fs-picker-search {
+  padding: 8px 12px 6px;
+}
+
+.fs-picker-error {
+  margin: 4px 12px;
+}
+
+.fs-picker-list,
+.fs-quick-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 8px;
+  overflow-y: auto;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  align-content: start;
+}
+
+.fs-picker-row,
+.fs-quick-item {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  cursor: pointer;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.fs-quick-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.fs-picker-row:hover:not(:disabled),
+.fs-picker-row:focus-visible:not(:disabled),
+.fs-quick-item:hover,
+.fs-quick-item.active,
+.fs-quick-item:focus-visible {
+  background: var(--raised);
+  outline: none;
+}
+
+.fs-picker-row.selected {
+  background: var(--focus-bg);
+  outline: 1px solid var(--focus);
+}
+
+.fs-picker-row:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.fs-picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-picker-empty,
+.fs-quick-empty {
+  padding: 14px;
+  text-align: center;
+}
+
+.fs-picker-new {
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.fs-picker-new-btn {
+  width: 100%;
+  justify-content: flex-start;
+  color: var(--focus);
+}
+
+.fs-picker-new-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.fs-picker-new-form input {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+
+.fs-picker-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* Mehrfachauswahl-Leiste */
+.selection-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 36px;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--focus);
+}
+
+.selection-count {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.selection-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* Mobile Schublade & Touch >= 44 px */
+@media (max-width: 820px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .topbar {
+    min-width: 0;
+  }
+
+  .topbar .user {
+    display: none;
+  }
+
+  .sidebar {
+    width: min(296px, 86vw);
+    z-index: 25;
+  }
+
+  .menu-open .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 38px 0 28px 0;
+    z-index: 22;
+    background: color-mix(in srgb, var(--bg) 62%, transparent);
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .sidebar .tree-row {
+    min-height: 44px;
+    padding: 2px 6px;
+  }
+
+  .twisty {
+    width: 40px;
+    height: 44px;
+    font-size: 15px;
+  }
+
+  .tree-more,
+  .row-more {
+    opacity: 1;
+    width: 44px;
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .tree-check,
+  .fs-item-check {
+    width: 22px;
+    height: 22px;
+  }
+
+  .inline-edit-ok {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .fs-menu-backdrop {
+    background: color-mix(in srgb, var(--bg) 68%, transparent);
+  }
+
+  .fs-menu {
+    left: 0 !important;
+    right: 0 !important;
+    top: auto !important;
+    bottom: 0 !important;
+    width: 100%;
+    max-width: none;
+    padding: 8px 12px max(12px, env(safe-area-inset-bottom));
+  }
+
+  .fs-menu-handle {
+    display: block;
+    width: 40px;
+    height: 4px;
+    background: var(--border-hi);
+    margin: 2px auto 6px;
+  }
+
+  .fs-menu-item {
+    min-height: 48px;
+    font-size: 14px;
+    padding: 8px 12px;
+  }
+
+  .menu-shortcut {
+    display: none;
+  }
+
+  .fs-menu-cancel {
+    display: block;
+    width: 100%;
+    min-height: 46px;
+    margin-top: 6px;
+    border: 1px solid var(--border-hi);
+    background: var(--raised);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .fs-picker-row,
+  .fs-quick-item {
+    min-height: 46px;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar-left {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .topbar-right {
+    flex-shrink: 0;
+    gap: 6px;
+  }
+
+  .topbar-cmd-btn .kbd-hint {
+    display: none;
+  }
+
+  .statusbar-right > .muted {
+    display: none;
+  }
+
+  .folder-desktop-action {
+    display: none;
+  }
+
+  .folder-fab-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    position: fixed;
+    right: 12px;
+    bottom: max(38px, env(safe-area-inset-bottom));
+    z-index: 18;
+  }
+
+  .folder-fab-wrap.above-selection {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+
+  .folder-fab {
+    min-height: 44px;
+    height: 44px;
+    padding: 0 18px;
+    font-size: 14px;
+  }
+
+  .folder-fab-menu {
+    background: var(--panel);
+    border: 1px solid var(--border-hi);
+    padding: 4px;
+    min-width: 180px;
+    display: grid;
+    gap: 2px;
+  }
+
+  .fs-picker-backdrop {
+    align-items: end;
+    padding: 0;
+  }
+
+  .fs-picker,
+  .fs-quick {
+    width: 100%;
+    max-height: 85dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .selection-bar {
+    left: 0;
+    right: 0;
+    bottom: 28px;
+    transform: none;
+    padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+    justify-content: space-between;
+  }
+
+  .folder-page {
+    padding-bottom: 84px;
+  }
+}

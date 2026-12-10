@@ -49,6 +49,11 @@ export interface FolderListing {
   notes: NoteSummary[]
 }
 
+export interface FolderOpResult {
+  path: string
+  notes: number
+}
+
 export interface KnowledgeRef {
   id: Id
   preview: string
@@ -598,10 +603,19 @@ export const api = {
   folders: () => request<FolderEntry[]>('GET', '/folders'),
   folder: (path: string) => request<FolderListing>('GET', '/folders/list', undefined, { path }),
   createFolder: (path: string) => request<string>('POST', '/folders', { path }),
-  deleteFolder: (path: string) => request<void>('DELETE', '/folders', undefined, { path }),
+  moveFolder: (from: string, to: string) =>
+    request<FolderOpResult>('POST', '/folders/move', { from, to }),
+  deleteFolder: (path: string, recursive?: boolean) =>
+    request<void>('DELETE', '/folders', undefined, recursive ? { path, recursive: true } : { path }),
 
-  notes: (q: { folder?: string; tag?: string; include_deleted?: boolean; limit?: number; offset?: number }) =>
-    request<NoteSummary[]>('GET', '/notes', undefined, q),
+  notes: (q: {
+    folder?: string
+    recursive?: boolean
+    tag?: string
+    include_deleted?: boolean
+    limit?: number
+    offset?: number
+  }) => request<NoteSummary[]>('GET', '/notes', undefined, q),
   note: (id: Id) => request<Note>('GET', `/notes/${enc(id)}`),
   createNote: (n: { title: string; path?: string; body_md?: string; tags?: string[] }) =>
     request<Note>('POST', '/notes', n),
@@ -609,6 +623,10 @@ export const api = {
     id: Id,
     p: { title?: string; body_md?: string; path?: string; tags?: string[]; version?: number },
   ) => request<Note>('PATCH', `/notes/${enc(id)}`, p),
+  moveNotes: (ids: Id[], folder: string) =>
+    request<Note[]>('POST', '/notes/move', { ids, folder }),
+  renameNote: (id: Id, title: string, version?: number) =>
+    request<Note>('POST', `/notes/${enc(id)}/rename`, version !== undefined ? { title, version } : { title }),
   deleteNote: (id: Id, version?: number) =>
     request<Note>('DELETE', `/notes/${enc(id)}`, undefined, { version }),
   noteSuggestions: (id: Id) => request<NoteSuggestions>('GET', `/notes/${enc(id)}/suggestions`),
