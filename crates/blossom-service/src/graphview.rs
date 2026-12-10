@@ -668,6 +668,9 @@ fn nest_topics(
             }
         }
     }
+    // 2b. Ähnliche Wurzel-Themen unter eine Überschrift (zweiter Louvain-Lauf über den
+    // Themen-Graph, ADR 0017). Explizite Zuordnungen bleiben unangetastet.
+    group_similar_topics(edges, clusters, &top_of_node, index, root_cluster);
     // 3. Ebenen, Kinderzahl, Pfade, Wurzel-Cluster je Knoten.
     for c in 0..clusters.len() as u32 {
         clusters[c as usize].level = depth_of(clusters, c);
@@ -688,6 +691,119 @@ fn nest_topics(
         n.cluster = Some(path[0]);
         if path.len() > 1 {
             n.topic_path = path;
+        }
+    }
+}
+
+/// Gewicht der `similar`-Kanten zwischen Themen im Themen-Graph (explizite Kanten zählen 1).
+const SIMILAR_TOPIC_WEIGHT: f64 = 0.15;
+
+fn root_of(clusters: &[GraphCluster], mut c: u32) -> u32 {
+    while let Some(p) = clusters[c as usize].parent {
+        c = p;
+    }
+    c
+}
+
+/// Fasst Wurzel-Themen, die stark miteinander verbunden sind, unter einem neuen Oberthema
+/// zusammen. Die Stärke ist die Kantensumme zwischen zwei Themen, geteilt durch √(Größe·Größe).
+/// Das Oberthema heißt wie sein zentralstes Kind. Der Root-Cluster, Themen mit Unterbau
+/// tiefer als eine Ebene und Gruppen, die fast alles schlucken würden, bleiben außen vor.
+fn group_similar_topics(
+    edges: &[GraphEdge],
+    clusters: &mut Vec<GraphCluster>,
+    top_of_node: &[Option<u32>],
+    index: &HashMap<Id, usize>,
+    root_cluster: Option<u32>,
+) {
+    let height = |clusters: &[GraphCluster], c: u32| -> u32 {
+        (0..clusters.len() as u32)
+            .filter(|&x| root_of(clusters, x) == c)
+            .map(|x| depth_of(clusters, x))
+            .max()
+            .unwrap_or(0)
+    };
+    let cands: Vec<u32> = (0..clusters.len() as u32)
+        .filter(|&c| {
+            clusters[c as usize].parent.is_none()
+                && Some(c) != root_cluster
+                && !clusters[c as usize].center
+                && height(clusters, c) <= 1
+        })
+        .collect();
+    if cands.len() < 3 {
+        return;
+    }
+    let pos: HashMap<u32, usize> = cands.iter().enumerate().map(|(i, &c)| (c, i)).collect();
+    let mut sum: HashMap<(usize, usize), f64> = HashMap::new();
+    for e in edges {
+        let (Some(&a), Some(&b)) = (index.get(&e.src), index.get(&e.dst)) else {
+            continue;
+        };
+        let (Some(ca), Some(cb)) = (top_of_node[a], top_of_node[b]) else {
+            continue;
+        };
+        let (Some(&pa), Some(&pb)) = (
+            pos.get(&root_of(clusters, ca)),
+            pos.get(&root_of(clusters, cb)),
+        ) else {
+            continue;
+        };
+        if pa == pb {
+            continue;
+        }
+        let w = if e.relation == REL_SIMILAR {
+            SIMILAR_TOPIC_WEIGHT * e.weight
+        } else {
+            1.0
+        };
+        *sum.entry((pa.min(pb), pa.max(pb))).or_default() += w;
+    }
+    let mut adj: Vec<Vec<(usize, f64)>> = vec![Vec::new(); cands.len()];
+    for (&(a, b), &w) in &sum {
+        let norm = (clusters[cands[a] as usize].size.max(1) as f64
+            * clusters[cands[b] as usize].size.max(1) as f64)
+            .sqrt();
+        adj[a].push((b, w / norm));
+        adj[b].push((a, w / norm));
+    }
+    for nb in &mut adj {
+        nb.sort_by(|x, y| x.0.cmp(&y.0).then(x.1.total_cmp(&y.1)));
+    }
+    let Some(comm) = louvain_levels(&adj).pop() else {
+        return;
+    };
+    let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (i, &g) in comm.iter().enumerate() {
+        groups.entry(g).or_default().push(i);
+    }
+    let mut groups: Vec<Vec<usize>> = groups.into_values().filter(|g| g.len() >= 2).collect();
+    groups.sort_by_key(|g| g[0]);
+    let max_group = (cands.len() / 2).max(2);
+    for g in groups.into_iter().filter(|g| g.len() <= max_group) {
+        let central = g
+            .iter()
+            .copied()
+            .max_by(|&a, &b| {
+                let wa: f64 = adj[a].iter().map(|x| x.1).sum();
+                let wb: f64 = adj[b].iter().map(|x| x.1).sum();
+                wa.total_cmp(&wb).then(cands[b].cmp(&cands[a]))
+            })
+            .unwrap_or(g[0]);
+        let id = clusters.len() as u32;
+        let size: u32 = g.iter().map(|&i| clusters[cands[i] as usize].size).sum();
+        let label = clusters[cands[central] as usize].label.clone();
+        clusters.push(GraphCluster {
+            id,
+            size,
+            label,
+            center: false,
+            parent: None,
+            level: 0,
+            children_count: 0,
+        });
+        for &i in &g {
+            clusters[cands[i] as usize].parent = Some(id);
         }
     }
 }
@@ -1394,6 +1510,47 @@ mod tests {
         assert_eq!(clusters[gaming as usize].children_count, 2);
         assert_eq!(nodes[0].cluster, Some(gaming));
         assert_eq!(nodes[4].topic_path.len(), 2);
+    }
+
+    /// Stark verbundene Themen werden automatisch unter ein Oberthema gestellt.
+    #[test]
+    fn similar_topics_are_grouped() {
+        let mut nodes: Vec<GraphNode> = (0..16)
+            .map(|i| gnode(NodeKind::Note, &format!("N{i}")))
+            .collect();
+        let mut edges: Vec<GraphEdge> = Vec::new();
+        for g in [0usize, 4, 8, 12] {
+            for i in g..g + 4 {
+                for j in (i + 1)..g + 4 {
+                    edges.push(edge(&nodes[i], &nodes[j], REL_SIMILAR, 0.9));
+                }
+            }
+        }
+        // Gruppen 0+1 und 2+3 sind untereinander verlinkt, sonst nichts.
+        for (a, b) in [(0usize, 4usize), (1, 5), (2, 6), (8, 12), (9, 13), (10, 14)] {
+            edges.push(edge(&nodes[a], &nodes[b], "links_to", 1.0));
+        }
+        let ents: Vec<GraphNode> = ["A", "B", "C", "D"]
+            .iter()
+            .map(|n| gnode(NodeKind::Entity, n))
+            .collect();
+        for (k, g) in [0usize, 4, 8, 12].into_iter().enumerate() {
+            for n in &nodes[g..g + 4] {
+                edges.push(edge(n, &ents[k], REL_MENTIONS, 1.0));
+            }
+        }
+        nodes.extend(ents);
+        let clusters = cluster(&mut nodes, &edges, None);
+        let parents: Vec<_> = clusters.iter().filter(|c| c.children_count > 0).collect();
+        assert_eq!(parents.len(), 2, "{clusters:?}");
+        assert!(
+            parents
+                .iter()
+                .all(|c| c.children_count == 2 && c.level == 0)
+        );
+        assert_eq!(nodes[0].topic_path.len(), 2);
+        assert_eq!(nodes[0].cluster, nodes[4].cluster);
+        assert_ne!(nodes[0].cluster, nodes[8].cluster);
     }
 
     /// Ein Zyklus in `part_of` wird ignoriert, nichts hängt sich selbst auf.
