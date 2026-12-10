@@ -21,7 +21,7 @@ use crate::{
     graphview::{LoadedGraph, load_graph},
 };
 
-const MAX_GRAPH_NODES: u32 = 5000;
+const MAX_GRAPH_NODES: u32 = 50_000;
 pub(crate) const DEFAULT_PATH_DEPTH: u8 = 6;
 pub(crate) const MAX_PATH_DEPTH: u8 = 10;
 pub(crate) const DEFAULT_AFFECTED_DEPTH: u8 = 2;

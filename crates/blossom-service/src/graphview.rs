@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Error, Result, Service, require, settings};
 
 const DEFAULT_NODES: u32 = 2000;
-const MAX_NODES: u32 = 5000;
+const MAX_NODES: u32 = 50_000;
 const MAX_NEIGHBORS: usize = 500;
 /// Mehr Entitäten werden für Vorschläge nicht paarweise verglichen (O(n²)).
 const MAX_SUGGEST_ENTITIES: usize = 2000;
