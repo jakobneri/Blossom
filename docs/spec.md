@@ -4,7 +4,7 @@ Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted sta
 
 ## 1. Vision
 
-Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebiger eigener Linux-Hardware; Referenz und Effizienz-Maßstab ist ein Raspberry Pi 5. Es hat zwei gleichrangige Nutzer: Jakob und seine LLM-Agenten (Claude, Gemini). Agenten lesen und schreiben von überall über MCP. Jakob sieht und bearbeitet alles in einer Webapp (Ordner, Editor, 3D-Graph) und einer Android-App. Der Server braucht kein LLM: Struktur kommt von den Agenten, Suche und Ähnlichkeit von lokalen Embeddings.
+Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebiger eigener Linux-Hardware; Referenz und Effizienz-Maßstab ist ein Raspberry Pi 5. Es hat zwei gleichrangige Nutzer: Jakob und seine LLM-Agenten (Claude, Gemini). Agenten lesen und schreiben von überall über MCP. Jakob sieht und bearbeitet alles in einer Webapp (Ordner, Editor, 3D-Graph), einer Android-App und einer macOS-App. Der Server braucht kein LLM: Struktur kommt von den Agenten, Suche und Ähnlichkeit von lokalen Embeddings.
 
 ## 2. Leitentscheidungen
 
@@ -22,7 +22,7 @@ Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebi
 | D10 | Login: Google OAuth als Identität; Blossom ist eigener OAuth 2.1 Server für Agenten |
 | D11 | Datenquellen: eigene Notizen + externe Quellen (Import) |
 | D12 | Web: TypeScript + React + three.js, statisch gebaut, Node nur zur Build-Zeit |
-| D13 | Android: online-first, nur Offline-Warteschlange für neue Notizen |
+| D13 | Android und macOS: online-first, nur Offline-Warteschlange für neue Notizen (ADR 0016) |
 | D14 | Keine Disk-Verschlüsselung auf dem Server vorausgesetzt; verschlüsselte Backups; Datenmodell multi-user-fähig |
 | D15 | Backup: restic → Synology-NAS (spiegelt auf externes NAS), optional rclone → Google Drive |
 
@@ -92,6 +92,7 @@ blossom/
 ├─ crates/        Rust-Workspace
 ├─ web/           React + TS + Vite
 ├─ android/       Kotlin + Compose
+├─ macos/         SwiftUI (Swift Package)
 ├─ deploy/        systemd-Unit, cloudflared-Config-Beispiel, Backup-Skripte
 └─ docs/          Spec, ADRs
 ```
@@ -299,6 +300,18 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 - **3D-Graph und Statistik:** WebView auf die Webapp im Einbettungsmodus (Token über JS-Schnittstelle), Rückfall auf Custom Tab mit Browser-Anmeldung (ADR 0007).
 - **Einstellungen:** native Screens übernehmen `ui.colors` aus `/settings` (beim Start und bei Rückkehr in die App); Graph und Statistik folgen über die WebView der Webapp (ADR 0012).
 - **Aufbau:** ein Modul, keine Navigations-/DI-/Markdown-Bibliothek, Ktor-Android-Engine; Release-APK per R8, lokal gebaut (ADR 0007).
+
+## 15a. macOS-App
+
+SwiftUI, macOS 14+, Swift Package ohne Fremd-Abhängigkeiten. Vorlage ist die iOS-App von Julian Rabl; Aussehen und Funktionen wie dort (ADR 0016).
+
+- **Fenster:** Seitenleiste mit Notizen, Suche, Graph, Wissen, Mehr (die Tabs der iOS-App); jeder Bereich hat einen eigenen Navigationsstapel.
+- **Screens:** Ordner, Notiz (lesen, bearbeiten, löschen, teilen, Markdown kopieren), Suche (Alle, Notizen, Wissen, Code, `#tag`), Agent-Wissen (aufklappen, vergessen), Code-Graphen, Schnellnotiz, Outbox, Server- und Anmeldeinfo.
+- **Menüleiste:** ⌘N neue Notiz, ⇧⌘N Schnellnotiz, ⌘1–⌘5 Bereiche, ⌘F Suche, ⌘R neu laden, ⌘[ zurück; im Editor ⌘S sichern, in der Notiz ⌘E bearbeiten.
+- **Anmeldung:** OAuth 2.1 + PKCE über `ASWebAuthenticationSession` (`software_id = com.n3ri.blossom.macos`) oder API-Token für lokale Tests; Tokens im Schlüsselbund.
+- **Offline-Warteschlange:** neue Notizen mit UUIDv7 lokal, gesendet sobald Netz da ist. Lesen und Bearbeiten nur online.
+- **3D-Graph, Statistik, Darstellung, Code-Graphen:** `WKWebView` auf die Webapp im Einbettungsmodus (ADR 0007), Rückfall Standardbrowser. Native Screens übernehmen `ui.colors` aus `/settings` (ADR 0012).
+- **Bauen:** `macos/scripts/build-app.sh` → `Blossom.app` (universal), läuft mit den Command Line Tools ohne Xcode; Tests mit `macos/scripts/test.sh`. Kein CI-Job.
 
 ## 16. Betrieb
 

@@ -38,3 +38,9 @@ models/
 
 # Graphify-Ausgabe (deploy/code/push-graph.sh)
 graphify-out/
+
+# macOS app (SwiftPM)
+macos/.build/
+macos/build/
+macos/.swiftpm/
+.blossom-local/
