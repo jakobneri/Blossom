@@ -1403,10 +1403,10 @@ button,
   border-radius: 12px;
 }
 
-.graph-sheet-handle,
-.graph-sheet-toggle,
-.graph-sheet-open,
-.graph-card-compact-meta {
+.graph-card .graph-sheet-handle,
+.graph-card .graph-sheet-toggle,
+.graph-card .graph-sheet-open,
+.graph-card .graph-card-compact-meta {
   display: none;
 }
 
@@ -1447,7 +1447,7 @@ button,
     overflow-y: auto;
   }
 
-  .graph-sheet-handle {
+  .graph-card .graph-sheet-handle {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1471,8 +1471,8 @@ button,
     min-width: 0;
   }
 
-  .graph-sheet-toggle,
-  .graph-sheet-open {
+  .graph-card .graph-sheet-toggle,
+  .graph-card .graph-sheet-open {
     display: inline-flex;
   }
 
@@ -1487,7 +1487,7 @@ button,
     white-space: normal;
   }
 
-  .graph-card-compact-meta {
+  .graph-card .graph-card-compact-meta {
     display: block;
     min-width: 0;
     overflow: hidden;
