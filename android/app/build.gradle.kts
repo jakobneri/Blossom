@@ -19,8 +19,8 @@ android {
         applicationId = "com.n3ri.blossom"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.6.1"
+        versionCode = 11
+        versionName = "0.7.0"
         // Vorbelegung des Server-Felds beim ersten Start; in den Einstellungen änderbar.
         buildConfigField(
             "String",

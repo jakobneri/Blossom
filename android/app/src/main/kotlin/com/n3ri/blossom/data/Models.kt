@@ -146,3 +146,15 @@ class ApiException(
 }
 
 class NotLoggedInException : Exception("Nicht angemeldet")
+
+@Serializable
+data class PathReq(val path: String)
+
+@Serializable
+data class FolderMoveReq(val from: String, val to: String)
+
+@Serializable
+data class NotesMoveReq(val ids: List<String>, val folder: String)
+
+@Serializable
+data class RenameReq(val title: String, val version: Long? = null)

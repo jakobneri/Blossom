@@ -157,7 +157,7 @@ private fun MainScreen() {
     ) { pad ->
         Box(Modifier.padding(bottom = pad.calculateBottomPadding())) {
             when (current) {
-                is Screen.Folder -> FolderScreen(current.path, nav)
+                is Screen.Folder -> FolderScreen(current.path, nav, toast)
                 is Screen.Note -> NoteScreen(current.id, nav, openWiki, toast)
                 is Screen.NewNote -> NoteEditorNew(current.folder, current.body, nav, toast)
                 is Screen.Search -> SearchScreen(current.query, nav)

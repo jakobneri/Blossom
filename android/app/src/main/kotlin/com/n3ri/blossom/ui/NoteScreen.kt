@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
@@ -62,6 +63,8 @@ fun NoteScreen(id: String, nav: Nav, openWiki: (String) -> Unit, toast: (String)
     var editing by rememberSaveable(id) { mutableStateOf(false) }
     var menu by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    var moving by rememberSaveable { mutableStateOf(false) }
 
     val note = loader.data
     if (editing && note != null) {
@@ -92,6 +95,16 @@ fun NoteScreen(id: String, nav: Nav, openWiki: (String) -> Unit, toast: (String)
                         },
                     )
                     DropdownMenuItem(
+                        text = { Text("Umbenennen") },
+                        leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        onClick = { menu = false; renaming = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Verschieben nach …") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, null) },
+                        onClick = { menu = false; moving = true },
+                    )
+                    DropdownMenuItem(
                         text = { Text("Löschen") },
                         leadingIcon = { Icon(Icons.Default.Delete, null) },
                         onClick = { menu = false; confirmDelete = true },
@@ -118,6 +131,27 @@ fun NoteScreen(id: String, nav: Nav, openWiki: (String) -> Unit, toast: (String)
                 Spacer(Modifier.height(48.dp))
             }
         }
+    }
+
+    if (renaming && note != null) {
+        NameDialog("Notiz umbenennen", note.title, "Umbenennen", onDismiss = { renaming = false }, onConfirm = { name ->
+            renaming = false
+            scope.launch {
+                runCatching { c.api.renameNote(note.id, name, note.version) }
+                    .onSuccess { loader.data = it; toast("Umbenannt") }
+                    .onFailure { toast(it.userMessage()) }
+            }
+        })
+    }
+    if (moving && note != null) {
+        FolderPickerDialog("Verschieben nach …", null, note.path.substringBeforeLast('/', ""), onDismiss = { moving = false }, onPick = { target ->
+            moving = false
+            scope.launch {
+                runCatching { c.api.moveNotes(listOf(note.id), target) }
+                    .onSuccess { toast("Verschoben"); loader.reload() }
+                    .onFailure { toast(it.userMessage()) }
+            }
+        })
     }
 
     if (confirmDelete && note != null) {

@@ -31,6 +31,23 @@ class BlossomApi(
     private val auth: AuthManager,
 ) {
     suspend fun folder(path: String): FolderListing = get("/folders/list", "path" to path)
+    suspend fun folders(): List<FolderEntry> = get("/folders")
+    suspend fun createFolder(path: String) {
+        call(HttpMethod.Post, "/folders", BlossomJson.encodeToString(PathReq(path)), emptyList())
+    }
+    suspend fun moveFolder(from: String, to: String) {
+        call(HttpMethod.Post, "/folders/move", BlossomJson.encodeToString(FolderMoveReq(from, to)), emptyList())
+    }
+    /** Löscht den Ordner samt Inhalt; Notizen landen im Papierkorb. */
+    suspend fun deleteFolder(path: String) {
+        call(HttpMethod.Delete, "/folders", null, listOf("path" to path, "recursive" to "true"))
+    }
+    suspend fun moveNotes(ids: List<String>, folder: String) {
+        call(HttpMethod.Post, "/notes/move", BlossomJson.encodeToString(NotesMoveReq(ids, folder)), emptyList())
+    }
+    /** Titel ändern; der Dateiname im Pfad zieht mit. */
+    suspend fun renameNote(id: String, title: String, version: Long?): Note =
+        send(HttpMethod.Post, "/notes/$id/rename", BlossomJson.encodeToString(RenameReq(title, version)))
     suspend fun note(id: String): Note = get("/notes/$id")
     suspend fun createNote(n: NewNote): Note = send(HttpMethod.Post, "/notes", BlossomJson.encodeToString(n))
     suspend fun updateNote(id: String, p: NotePatch): Note =
