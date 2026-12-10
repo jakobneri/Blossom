@@ -474,3 +474,62 @@ fn api_token_web_login_only_for_web_tokens() {
         Err(Error::Unauthorized)
     ));
 }
+
+#[test]
+fn folder_move_delete_and_rename() {
+    let (svc, a) = setup();
+    let n1 = svc
+        .create_note(&a, note("a", Some("Projekte/Blossom/")))
+        .unwrap();
+    svc.create_note(&a, note("b", Some("Projekte/"))).unwrap();
+    svc.create_note(&a, note("a", Some("Archiv/"))).unwrap();
+    svc.create_folder(&a, "Projekte/Leer").unwrap();
+
+    // Umbenennen inkl. Unterordner und leerem Ordner
+    let r = svc.move_folder(&a, "Projekte", "Work").unwrap();
+    assert_eq!(r.notes, 2);
+    let paths: Vec<_> = svc
+        .folder_tree(&a)
+        .unwrap()
+        .iter()
+        .map(|f| f.path.to_string())
+        .collect();
+    assert_eq!(paths, ["Archiv", "Work", "Work/Blossom", "Work/Leer"]);
+    assert_eq!(
+        svc.get_note(&a, n1.id).unwrap().path.as_str(),
+        "Work/Blossom/a.md"
+    );
+    assert!(svc.note_revisions(&a, n1.id).unwrap().len() >= 2);
+
+    // Zusammenführen mit Kollision → Suffix
+    svc.move_folder(&a, "Work/Blossom", "Archiv").unwrap();
+    assert_eq!(
+        svc.get_note(&a, n1.id).unwrap().path.as_str(),
+        "Archiv/a (2).md"
+    );
+
+    // Ziel im eigenen Unterbaum und unbekannte Quelle
+    assert!(svc.move_folder(&a, "Work", "Work/x").is_err());
+    assert!(matches!(
+        svc.move_folder(&a, "Nix", "Y"),
+        Err(Error::NotFound)
+    ));
+
+    // Bulk-Move, Umbenennen mit Slug
+    let moved = svc.move_notes(&a, &[n1.id], "Work").unwrap();
+    assert_eq!(moved[0].path.as_str(), "Work/a (2).md");
+    let r = svc.rename_note(&a, n1.id, "Neuer Titel", None).unwrap();
+    assert_eq!(r.path.as_str(), "Work/Neuer Titel.md");
+    assert_eq!(r.title, "Neuer Titel");
+
+    // Rekursives Löschen → Papierkorb
+    let d = svc.delete_folder_tree(&a, "Work").unwrap();
+    assert_eq!(d.notes, 2);
+    assert!(
+        svc.folder_tree(&a)
+            .unwrap()
+            .iter()
+            .all(|f| f.path.as_str() != "Work")
+    );
+    assert!(svc.get_note(&a, n1.id).unwrap().deleted_at.is_some());
+}

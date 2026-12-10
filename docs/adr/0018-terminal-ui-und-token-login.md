@@ -1,4 +1,4 @@
-# 0017: Terminal-UI, WebGPU-Graph und Token-Login für lokale Web-Sessions
+# 0018: Terminal-UI, WebGPU-Graph und Token-Login für lokale Web-Sessions
 
 - Status: angenommen
 - Datum: 2026-12-10

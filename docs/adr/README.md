@@ -21,4 +21,5 @@ Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue ode
 | 0014 | [Root-Knoten im Graph einstellbar](0014-root-knoten.md) | angenommen |
 | 0015 | [Wolken-Physik für Themen-Anordnung](0015-wolken-physik.md) | angenommen |
 | 0016 | [macOS-App als eigener nativer Client](0016-macos-app.md) | vorgeschlagen |
-| 0017 | [Terminal-UI, WebGPU-Graph und Token-Login](0017-terminal-ui-und-token-login.md) | angenommen |
+| 0017 | [Verschachtelte Themen](0017-verschachtelte-themen.md) | angenommen |
+| 0018 | [Terminal-UI, WebGPU-Graph und Token-Login](0018-terminal-ui-und-token-login.md) | angenommen |

@@ -7,9 +7,10 @@ use std::collections::HashMap;
 
 use blossom_domain::{
     Actor, Duplicate, Edge, EdgeOrigin, Entity, EntityRef, Id, Knowledge, KnowledgeDetail,
-    KnowledgeRef, MAX_ENTITIES, NodeKind, Note, NotePath, REL_LINKS_TO, REL_MENTIONS, REL_SIMILAR,
-    RelatedKnowledge, Scope, Source, Timestamp, ValidationError, normalize_entity_name,
-    normalize_entity_type, normalize_tags, now, validate_entity_name, validate_relation,
+    KnowledgeRef, MAX_ENTITIES, NodeKind, Note, NotePath, REL_LINKS_TO, REL_MENTIONS, REL_PART_OF,
+    REL_SIMILAR, RelatedKnowledge, Scope, Source, Timestamp, ValidationError,
+    normalize_entity_name, normalize_entity_type, normalize_tags, now, validate_entity_name,
+    validate_relation,
 };
 use blossom_embed::{Kind, quantize, similarity_from_l2};
 use blossom_store::{ChunkHit, Repo, VecHit};
@@ -357,6 +358,33 @@ impl Service {
             require(actor, read_scope(dst_kind))?;
             if src_kind == dst_kind && src_id == dst_id {
                 return Err(ValidationError::new("dst", "must differ from src").into());
+            }
+            if relation == REL_PART_OF {
+                // Oberthema (ADR 0017): nur Entität → Entität, ein Elternteil, keine Zyklen.
+                if src_kind != NodeKind::Entity || dst_kind != NodeKind::Entity {
+                    return Err(
+                        ValidationError::new("relation", "part_of only links entities").into(),
+                    );
+                }
+                let parents: HashMap<Id, Id> = repo
+                    .all_edges(actor.owner_id)?
+                    .into_iter()
+                    .filter(|e| e.relation == REL_PART_OF)
+                    .map(|e| (e.src_id, e.dst_id))
+                    .collect();
+                let mut cur = dst_id;
+                for _ in 0..=parents.len() {
+                    if cur == src_id {
+                        return Err(
+                            ValidationError::new("dst", "part_of must not form a cycle").into()
+                        );
+                    }
+                    match parents.get(&cur) {
+                        Some(&p) => cur = p,
+                        None => break,
+                    }
+                }
+                repo.delete_edges_from(actor.owner_id, src_kind, src_id, REL_PART_OF)?;
             }
             let edge = Edge {
                 id: Id::new(),

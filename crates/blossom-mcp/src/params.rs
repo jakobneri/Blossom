@@ -290,3 +290,18 @@ pub struct UpdateSettings {
     /// Ganze TOML-Datei ersetzen (nur wenn ausdrücklich gewünscht; nicht zusammen mit set/reset)
     pub toml: Option<String>,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FolderPathParam {
+    /// Ordnerpfad, z. B. "Projekte/Blossom"
+    pub path: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct MoveFolder {
+    /// Bisheriger Ordnerpfad
+    pub from: String,
+    /// Neuer Ordnerpfad (Umbenennen oder Verschieben); Inhalte werden mit einem
+    /// bestehenden Ziel zusammengeführt
+    pub to: String,
+}
