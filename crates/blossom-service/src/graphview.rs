@@ -459,7 +459,10 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge], root: Option<Id>) -> Ve
     // Übrige Knoten: häufigstes Thema der direkten Nachbarn (eine Runde, keine Ketten).
     let before: Vec<Option<u32>> = nodes.iter().map(|n| n.cluster).collect();
     let mut votes: Vec<HashMap<u32, u32>> = vec![HashMap::new(); nodes.len()];
-    for e in edges.iter().filter(|e| e.relation != REL_SIMILAR) {
+    for e in edges
+        .iter()
+        .filter(|e| e.relation != REL_SIMILAR && e.relation != REL_PART_OF)
+    {
         if let (Some(&a), Some(&b)) = (index.get(&e.src), index.get(&e.dst)) {
             if let (None, Some(c)) = (before[a], before[b]) {
                 *votes[a].entry(c).or_default() += 1;
@@ -525,6 +528,38 @@ fn nest_topics(
     let top_of_node: Vec<Option<u32>> = nodes.iter().map(|n| n.cluster).collect();
     // Der „eigene“ (tiefste) Cluster je Knoten; startet als Wurzel-Cluster.
     let mut own: Vec<Option<u32>> = top_of_node.clone();
+    // 0. Ein Oberthema ohne eigene Einträge (z. B. „Gaming“, nur als Entität angelegt) hat
+    // noch keine Wolke: es bekommt eine, sobald mindestens ein Kind-Thema darunter hängt.
+    let mut top_of_node = top_of_node;
+    let mut ordered: Vec<(Id, Id)> = edges
+        .iter()
+        .filter(|e| e.relation == REL_PART_OF)
+        .map(|e| (e.src, e.dst))
+        .collect();
+    ordered.sort();
+    for (a, b) in &ordered {
+        let (Some(&ia), Some(&ib)) = (index.get(a), index.get(b)) else {
+            continue;
+        };
+        if top_of_node[ib].is_none()
+            && nodes[ib].kind == NodeKind::Entity
+            && top_of_node[ia].is_some_and(|c| Some(c) != root_cluster)
+        {
+            let id = clusters.len() as u32;
+            clusters.push(GraphCluster {
+                id,
+                size: 1,
+                label: nodes[ib].label.clone(),
+                center: false,
+                parent: None,
+                level: 0,
+                children_count: 0,
+            });
+            nodes[ib].cluster = Some(id);
+            top_of_node[ib] = Some(id);
+            own[ib] = Some(id);
+        }
+    }
     // 1. Explizit.
     let mut links: Vec<(Id, Id)> = edges
         .iter()
@@ -1329,6 +1364,36 @@ mod tests {
         assert_eq!(g.clusters.len(), 1);
         assert!(g.nodes[0].topic_path.is_empty());
         assert_eq!(g.nodes[0].cluster, Some(0));
+    }
+
+    /// Ein Oberthema, das nur als Entität existiert (ohne Einträge), bekommt eine Wolke.
+    #[test]
+    fn part_of_parent_without_notes_gets_cloud() {
+        let mut nodes: Vec<GraphNode> = (0..8)
+            .map(|i| gnode(NodeKind::Note, &format!("N{i}")))
+            .collect();
+        let ents: Vec<GraphNode> = ["Minecraft", "Star Citizen", "Gaming"]
+            .iter()
+            .map(|n| gnode(NodeKind::Entity, n))
+            .collect();
+        let mut edges: Vec<GraphEdge> = Vec::new();
+        for (k, g) in [0usize, 4].into_iter().enumerate() {
+            for i in g..g + 4 {
+                for j in (i + 1)..g + 4 {
+                    edges.push(edge(&nodes[i], &nodes[j], REL_SIMILAR, 0.9));
+                }
+                edges.push(edge(&nodes[i], &ents[k], REL_MENTIONS, 1.0));
+            }
+        }
+        edges.push(edge(&ents[0], &ents[2], REL_PART_OF, 1.0));
+        edges.push(edge(&ents[1], &ents[2], REL_PART_OF, 1.0));
+        nodes.extend(ents);
+        let clusters = cluster(&mut nodes, &edges, None);
+        let gaming = nodes[10].cluster.unwrap();
+        assert_eq!(clusters[gaming as usize].label, "Gaming");
+        assert_eq!(clusters[gaming as usize].children_count, 2);
+        assert_eq!(nodes[0].cluster, Some(gaming));
+        assert_eq!(nodes[4].topic_path.len(), 2);
     }
 
     /// Ein Zyklus in `part_of` wird ignoriert, nichts hängt sich selbst auf.
