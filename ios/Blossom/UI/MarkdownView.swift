@@ -16,7 +16,6 @@ enum MarkdownParser {
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map(String.init)
 
-        // Skip YAML frontmatter
         if lines.first?.trimmingCharacters(in: .whitespaces) == "---",
            let endIndex = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) {
             lines = Array(lines.dropFirst(endIndex + 1))
@@ -135,7 +134,6 @@ enum MarkdownParser {
 
     @MainActor
     static func attributedInline(_ text: String, theme: BlossomTheme) -> AttributedString {
-        // Convert [[target|alias]] and [[target]] into custom blossom-wiki:// links before AttributedString parsing.
         let transformed = replaceWikilinks(in: text)
         var attributed = (try? AttributedString(
             markdown: transformed,
@@ -145,16 +143,17 @@ enum MarkdownParser {
         for run in attributed.runs {
             if let url = run.link {
                 if url.scheme == "blossom-wiki" {
-                    attributed[run.range].foregroundColor = theme.blush
-                    attributed[run.range].font = .body.weight(.medium)
+                    attributed[run.range].foregroundColor = theme.note
+                    attributed[run.range].font = .system(.body, design: .monospaced).weight(.medium)
                 } else {
-                    attributed[run.range].foregroundColor = theme.rose
+                    attributed[run.range].foregroundColor = theme.focus
                     attributed[run.range].underlineStyle = .single
                 }
             }
             if run.inlinePresentationIntent?.contains(.code) == true {
                 attributed[run.range].font = .system(.callout, design: .monospaced)
-                attributed[run.range].backgroundColor = theme.slate
+                attributed[run.range].foregroundColor = theme.meta
+                attributed[run.range].backgroundColor = theme.surface
             }
         }
         return attributed
@@ -212,22 +211,24 @@ struct MarkdownView: View {
     private func blockView(_ block: MarkdownBlock) -> some View {
         switch block {
         case .heading(let level, let text):
-            Text(MarkdownParser.attributedInline(text, theme: theme))
+            Text(MarkdownParser.attributedInline(level <= 2 ? text.uppercased() : text, theme: theme))
                 .font(headingFont(level))
-                .foregroundStyle(level <= 2 ? theme.blush : theme.ink)
-                .padding(.top, 4)
+                .foregroundStyle(level == 3 ? theme.focus : theme.ink)
+                .padding(.top, 6)
 
         case .paragraph(let text):
             Text(MarkdownParser.attributedInline(text, theme: theme))
-                .font(.body)
+                .font(.system(size: 13.5, design: .monospaced))
                 .foregroundStyle(theme.ink)
 
         case .item(let indent, let marker, let text):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(marker)
-                    .foregroundStyle(theme.rose)
+                    .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(theme.focus)
                     .frame(minWidth: 20, alignment: .leading)
                 Text(MarkdownParser.attributedInline(text, theme: theme))
+                    .font(.system(size: 13.5, design: .monospaced))
                     .foregroundStyle(theme.ink)
             }
             .padding(.leading, CGFloat(indent) * 16)
@@ -235,34 +236,39 @@ struct MarkdownView: View {
         case .quote(let text):
             HStack(spacing: 10) {
                 Rectangle()
-                    .fill(theme.rose)
+                    .fill(theme.focus)
                     .frame(width: 3)
                 Text(MarkdownParser.attributedInline(text, theme: theme))
+                    .font(.system(size: 13.5, design: .monospaced))
                     .italic()
-                    .foregroundStyle(theme.muted)
+                    .foregroundStyle(theme.inkDim)
             }
 
         case .code(let text):
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(text)
-                    .font(.system(.callout, design: .monospaced))
+                    .font(.system(size: 12.5, design: .monospaced))
                     .foregroundStyle(theme.ink)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(theme.slate, in: RoundedRectangle(cornerRadius: 8))
+            .background(theme.surface)
+            .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
 
         case .rule:
-            Divider().overlay(theme.line).padding(.vertical, 4)
+            Rectangle()
+                .fill(theme.border)
+                .frame(height: 1)
+                .padding(.vertical, 4)
         }
     }
 
     private func headingFont(_ level: Int) -> Font {
         switch level {
-        case 1: return .title2.weight(.semibold)
-        case 2: return .title3.weight(.semibold)
-        case 3: return .headline
-        default: return .subheadline.weight(.semibold)
+        case 1: return .system(size: 18, weight: .bold, design: .monospaced)
+        case 2: return .system(size: 15.5, weight: .bold, design: .monospaced)
+        case 3: return .system(size: 14, weight: .bold, design: .monospaced)
+        default: return .system(size: 13, weight: .bold, design: .monospaced)
         }
     }
 }

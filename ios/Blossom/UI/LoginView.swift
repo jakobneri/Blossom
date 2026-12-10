@@ -18,118 +18,169 @@ struct LoginView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                Spacer(minLength: 36)
+            VStack(spacing: 18) {
+                Spacer(minLength: 24)
 
-                Image("BlossomLogo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 128, height: 128)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    .shadow(color: theme.rose.opacity(0.25), radius: 18, y: 6)
-
-                VStack(spacing: 4) {
-                    Text(L10n.string("app.name"))
-                        .font(.system(size: 38, weight: .light))
-                        .tracking(2)
-                        .foregroundStyle(theme.roseGradient)
-                    Text(L10n.string("app.tagline"))
-                        .font(.subheadline)
-                        .foregroundStyle(theme.muted)
-                }
-
-                Picker("", selection: $mode) {
-                    Text(L10n.string("login.mode.token")).tag(LoginMode.localToken)
-                    Text(L10n.string("login.mode.oauth")).tag(LoginMode.oauth)
-                }
-                .pickerStyle(.segmented)
-                .padding(.top, 8)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(L10n.string("login.server.label"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(theme.muted)
-                            Spacer()
-                            Button(L10n.string("login.localhost.preset")) {
-                                serverURL = "http://127.0.0.1:8081"
-                            }
-                            .font(.caption)
-                            .foregroundStyle(theme.rose)
+                VStack(spacing: 14) {
+                    Group {
+                        if theme.isLight {
+                            Image("BlossomLogo")
+                                .renderingMode(.template)
+                                .resizable()
+                                .scaledToFit()
+                                .foregroundStyle(theme.focus)
+                        } else {
+                            Image("BlossomLogo")
+                                .resizable()
+                                .scaledToFit()
                         }
+                    }
+                    .frame(width: 100, height: 100)
 
-                        TextField(L10n.string("login.server.placeholder"), text: $serverURL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .padding(12)
-                            .background(theme.slate, in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.line, lineWidth: 1))
+                    VStack(spacing: 4) {
+                        Text("BLOSSOM")
+                            .font(.system(size: 26, weight: .bold, design: .monospaced))
+                            .tracking(4)
                             .foregroundStyle(theme.ink)
+                        Text(L10n.string("app.tagline"))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(theme.inkMuted)
                     }
 
-                    if mode == .localToken {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(L10n.string("login.token.label"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(theme.muted)
+                    HStack(spacing: 0) {
+                        modeTab(title: L10n.string("login.mode.token"), target: .localToken)
+                        modeTab(title: L10n.string("login.mode.oauth"), target: .oauth)
+                    }
+                    .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
 
-                            SecureField(L10n.string("login.token.placeholder"), text: $token)
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(L10n.string("login.server.label").uppercased())
+                                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(theme.inkMuted)
+                                Spacer()
+                                Button(L10n.string("login.localhost.preset")) {
+                                    serverURL = "http://127.0.0.1:8081"
+                                }
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(theme.focus)
+                                .buttonStyle(.plain)
+                            }
+
+                            TextField(L10n.string("login.server.placeholder"), text: $serverURL)
+                                .font(.system(size: 12.5, design: .monospaced))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                                .padding(12)
-                                .background(theme.slate, in: RoundedRectangle(cornerRadius: 10))
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.line, lineWidth: 1))
+                                .keyboardType(.URL)
+                                .padding(10)
+                                .background(theme.bg)
+                                .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
                                 .foregroundStyle(theme.ink)
-
-                            Text(L10n.string("login.token.hint"))
-                                .font(.caption2)
-                                .foregroundStyle(theme.muted)
                         }
-                    } else {
-                        Text(L10n.string("login.oauth.hint"))
-                            .font(.caption)
-                            .foregroundStyle(theme.muted)
-                    }
-                }
 
-                Button {
-                    submit()
-                } label: {
-                    HStack {
+                        if mode == .localToken {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(L10n.string("login.token.label").uppercased())
+                                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(theme.inkMuted)
+
+                                SecureField(L10n.string("login.token.placeholder"), text: $token)
+                                    .font(.system(size: 12.5, design: .monospaced))
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .padding(10)
+                                    .background(theme.bg)
+                                    .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
+                                    .foregroundStyle(theme.ink)
+
+                                Text(L10n.string("login.token.hint"))
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(theme.inkMuted)
+                            }
+                        } else {
+                            Text(L10n.string("login.oauth.hint"))
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(theme.inkDim)
+                        }
+                    }
+
+                    Button {
+                        submit()
+                    } label: {
                         if isBusy {
-                            ProgressView().tint(theme.night)
+                            ProgressView()
+                                .tint(theme.ctaFg)
                         } else {
                             Text(mode == .localToken ? L10n.string("login.button.connect") : L10n.string("login.button.oauth"))
-                                .fontWeight(.semibold)
                         }
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.rose)
-                .foregroundStyle(theme.night)
-                .disabled(isBusy || !canSubmit)
+                    .buttonStyle(TerminalButtonStyle(variant: .primary, fullWidth: true))
+                    .disabled(isBusy || !canSubmit)
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(theme.danger)
-                        .multilineTextAlignment(.center)
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(theme.danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .background(theme.dangerBg)
+                            .overlay(Rectangle().stroke(theme.danger, lineWidth: 1))
+                    }
                 }
+                .padding(20)
+                .background(theme.raised)
+                .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
 
-                Spacer(minLength: 24)
+                Button {
+                    theme.cyclePreset()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "paintpalette")
+                        Text(theme.palette.name)
+                        HStack(spacing: 3) {
+                            ForEach(Array(theme.palette.swatchColors.enumerated()), id: \.offset) { _, color in
+                                Rectangle()
+                                    .fill(color)
+                                    .frame(width: 8, height: 8)
+                                    .overlay(Rectangle().stroke(theme.border, lineWidth: 0.5))
+                            }
+                        }
+                    }
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(theme.inkDim)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(theme.surface)
+                    .overlay(Rectangle().stroke(theme.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 20)
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 20)
         }
-        .background(theme.backgroundGradient.ignoresSafeArea())
+        .background(TerminalDotGridBackground())
         .onAppear {
             if serverURL.isEmpty {
                 serverURL = auth.savedServerURL
             }
         }
+    }
+
+    private func modeTab(title: String, target: LoginMode) -> some View {
+        let selected = mode == target
+        return Button {
+            mode = target
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(selected ? theme.focus : theme.inkDim)
+                .frame(maxWidth: .infinity)
+                .frame(height: 34)
+                .background(selected ? theme.focusBg : theme.surface)
+        }
+        .buttonStyle(.plain)
     }
 
     private var canSubmit: Bool {

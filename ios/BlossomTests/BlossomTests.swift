@@ -18,7 +18,6 @@ final class BlossomTests: XCTestCase {
     }
 
     func testPKCEChallengeMatchesRFC7636Vector() {
-        // RFC 7636 Appendix B test vector
         let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
         let expected = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         XCTAssertEqual(PKCE.challenge(for: verifier), expected)
@@ -99,6 +98,31 @@ final class BlossomTests: XCTestCase {
         XCTAssertNil(Color(hexString: "invalid"))
     }
 
+    @MainActor
+    func testTerminalThemePresetsAndPersistence() {
+        let suiteName = "blossom.theme.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let theme = BlossomTheme(defaults: defaults)
+        XCTAssertEqual(theme.preset, .synth_terminal)
+        XCTAssertFalse(theme.isLight)
+        XCTAssertEqual(theme.palette.swatchColors.count, 6)
+
+        theme.selectPreset(.drafting_paper)
+        XCTAssertTrue(theme.isLight)
+
+        let reloaded = BlossomTheme(defaults: defaults)
+        XCTAssertEqual(reloaded.preset, .drafting_paper)
+        reloaded.cyclePreset()
+        XCTAssertEqual(reloaded.preset, .synth_terminal)
+
+        for preset in ThemePresetID.allCases {
+            XCTAssertEqual(preset.palette.swatchColors.count, 6)
+            XCTAssertEqual(preset.palette.isLight, preset == .drafting_paper)
+        }
+    }
+
     func testTagAndTitleHelpers() {
         XCTAssertEqual(BlossomFormatters.parseTags("#ios, swiftui  #ios\nblossom"), ["ios", "swiftui", "blossom"])
         XCTAssertEqual(BlossomFormatters.titleFromBody("# My Heading\nBody"), "My Heading")
@@ -159,13 +183,21 @@ final class BlossomTests: XCTestCase {
         guard let token = ProcessInfo.processInfo.environment["BLOSSOM_LOCAL_TOKEN"], !token.isEmpty else {
             return
         }
-        let auth = AuthManager()
+        let suiteName = "blossom.integration.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let testKeychain = KeychainStore(service: "com.n3ri.blossom.ios.tests", account: "integration_session")
+        defer {
+            testKeychain.deleteSession()
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+        let auth = AuthManager(keychain: testKeychain, defaults: defaults)
         let api = BlossomAPI(auth: auth)
         try await auth.loginWithToken(server: "http://127.0.0.1:8081", token: token)
 
         let root = try await api.folder(path: "")
         let folderPaths = Set(root.folders.map(\.path))
         XCTAssertTrue(folderPaths.contains("Inbox"))
+        XCTAssertTrue(folderPaths.contains("Projects"))
 
         let created = try await api.createNote(
             NewNote(title: "iOS Integration Test", bodyMd: "Hello from XCTest", path: "Inbox/", tags: ["xctest"])
@@ -190,7 +222,140 @@ final class BlossomTests: XCTestCase {
 
         _ = try await api.settingsRawData()
 
+        let mainGraph = try await api.graph()
+        XCTAssertFalse(mainGraph.nodes.isEmpty)
+
+        let codeGraphs = try await api.codeGraphs()
+        let vitruvius = try XCTUnwrap(codeGraphs.first(where: { $0.name == "Vitruvius" }))
+        let codeView = try await api.codeGraphView(id: vitruvius.id, limit: 3000)
+        XCTAssertGreaterThan(codeView.nodes.count, 500)
+        XCTAssertGreaterThan(codeView.edges.count, 500)
+
+        let renderer = MetalGraphRenderer()
+        XCTAssertTrue(renderer.isSupported, "Metal pipeline should compile and initialize on Simulator")
+        let scene = GraphSceneData.from(codeGraph: codeView)
+        let computed = GraphLayoutEngine.computeLayout(scene: scene, config: .defaultValue)
+        XCTAssertEqual(computed.positions.count, scene.nodes.count)
+        renderer.configure(
+            scene: scene,
+            layout: computed,
+            highlight: nil,
+            config: .defaultValue,
+            palette: .gruvboxPixel,
+            fitCamera: true
+        )
+        renderer.orbit(deltaX: 12, deltaY: -8)
+        renderer.zoom(scale: 1.15)
+        renderer.pan(deltaX: 5, deltaY: 5)
+        if let firstNode = scene.nodes.first {
+            renderer.focusNode(id: firstNode.id)
+        }
+
         try await api.deleteNote(id: updated.id, version: updated.version)
         await auth.logout(revoke: false)
+    }
+
+    func testGraphLayoutEngineConvergenceAndHighlight() {
+        let nodes = (0..<12).map { idx in
+            GraphSceneNode(
+                id: "n\(idx)",
+                kind: idx % 3 == 0 ? "note" : (idx % 3 == 1 ? "knowledge" : "code"),
+                label: "Node \(idx)",
+                detail: nil,
+                degree: 2,
+                cluster: idx % 3,
+                expired: false,
+                codeGraphId: nil,
+                symbolKey: nil
+            )
+        }
+        let edges = [
+            GraphSceneEdge(src: "n0", dst: "n1", relation: "links_to", confidence: nil, weight: 1.0),
+            GraphSceneEdge(src: "n1", dst: "n2", relation: "mentions", confidence: nil, weight: 1.0),
+            GraphSceneEdge(src: "n2", dst: "n3", relation: "about", confidence: nil, weight: 1.0),
+        ]
+        let clusters = [
+            GraphSceneCluster(id: 0, size: 4, label: "Cluster 0", center: true),
+            GraphSceneCluster(id: 1, size: 4, label: "Cluster 1", center: false),
+            GraphSceneCluster(id: 2, size: 4, label: "Cluster 2", center: false),
+        ]
+        let scene = GraphSceneData(nodes: nodes, edges: edges, clusters: clusters, rootId: "n0", truncated: false)
+        XCTAssertEqual(GraphVisualConfig.defaultValue.preset, .blossom_nebula)
+        XCTAssertEqual(GraphLayoutEngine.shortenClusterLabel("main/java/dev/vitruvius/editor/workbench"), "editor/workbench")
+
+        let initial = GraphLayoutEngine.computeInitialLayout(scene: scene, config: .defaultValue)
+        XCTAssertEqual(initial.positions.count, 12)
+        XCTAssertFalse(initial.puffs.isEmpty)
+
+        let layout = GraphLayoutEngine.computeLayout(scene: scene, config: .defaultValue)
+
+        XCTAssertEqual(layout.positions.count, 12)
+        XCTAssertEqual(layout.positions["n0"], .zero)
+        for (_, pos) in layout.positions {
+            XCTAssertFalse(pos.x.isNaN || pos.y.isNaN || pos.z.isNaN)
+        }
+        XCTAssertEqual(layout.clouds.count, 3)
+        XCTAssertFalse(layout.puffs.isEmpty)
+
+        let hl = GraphLayoutEngine.computeHighlight(scene: scene, selectedId: "n0")
+        XCTAssertTrue(hl.nodes.contains("n0"))
+        XCTAssertTrue(hl.nodes.contains("n1"))
+        XCTAssertTrue(hl.nodes.contains("n2"))
+        XCTAssertFalse(hl.nodes.contains("n11"))
+    }
+
+    @MainActor
+    func testBlossomCacheStoresAndInvalidates() {
+        let cache = BlossomCache()
+        let folder = FolderListing(
+            path: "Inbox/",
+            folders: [FolderEntry(path: "Inbox/Sub", notes: 1, notesTotal: 1)],
+            notes: [NoteSummary(id: "n1", path: "Inbox/a.md", title: "A", tags: [], source: nil, updatedAt: 100, version: 1)]
+        )
+        cache.setFolder(folder, path: "Inbox/")
+        XCTAssertEqual(cache.folder(path: "Inbox/")?.notes.first?.id, "n1")
+
+        let note = Note(id: "n1", path: "Inbox/a.md", title: "A", bodyMd: "Hi", tags: [], source: nil, createdAt: 90, updatedAt: 100, version: 1)
+        cache.setNote(note)
+        XCTAssertEqual(cache.note(id: "n1")?.bodyMd, "Hi")
+
+        let scene = GraphSceneData(nodes: [], edges: [], clusters: [], rootId: nil, truncated: false)
+        cache.setMainGraph(scene)
+        let layout = ComputedGraphLayout(positions: [:], clouds: [], puffs: [], boundingRadius: 50)
+        cache.setLayout(layout, key: "main:false:100")
+        XCTAssertNotNil(cache.layout(key: "main:false:100"))
+
+        cache.invalidateAllFolders()
+        XCTAssertNil(cache.folder(path: "Inbox/"))
+        XCTAssertNil(cache.mainGraph)
+        XCTAssertNotNil(cache.note(id: "n1"))
+
+        cache.removeNote(id: "n1")
+        XCTAssertNil(cache.note(id: "n1"))
+
+        cache.clear()
+        XCTAssertNil(cache.layout(key: "main:false:100"))
+    }
+
+    func testGraphModelsDecodeSnakeCase() throws {
+        let json = """
+        {
+          "nodes": [
+            {"id": "1", "kind": "note", "label": "Welcome", "detail": "Inbox/", "updated_at": 1733760000000, "degree": 3, "cluster": 0, "expired": false}
+          ],
+          "edges": [
+            {"src": "1", "dst": "2", "relation": "links_to", "weight": 0.9}
+          ],
+          "truncated": false,
+          "clusters": [
+            {"id": 0, "size": 1, "label": "Inbox", "center": true}
+          ],
+          "root": "1"
+        }
+        """
+        let decoded = try BlossomJSON.decoder.decode(BlossomGraphData.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.nodes.first?.updatedAt, 1_733_760_000_000)
+        XCTAssertEqual(decoded.clusters.first?.center, true)
+        XCTAssertEqual(decoded.root, "1")
     }
 }

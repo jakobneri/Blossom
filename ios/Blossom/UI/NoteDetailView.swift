@@ -15,122 +15,136 @@ struct NoteDetailView: View {
     @State private var resolvedRoute: BlossomRoute?
     @State private var pushResolvedRoute = false
 
+    private var displayedNote: Note? {
+        note ?? container.cache.note(id: noteId)
+    }
+
     var body: some View {
-        Group {
-            if let note {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(note.path)
-                            .font(.caption)
-                            .foregroundStyle(theme.muted)
-
-                        let meta = [
-                            BlossomFormatters.relativeTime(fromMs: note.updatedAt),
-                            note.source.map { L10n.format("note.source", $0) },
-                        ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
-                        if !meta.isEmpty {
-                            Text(meta)
-                                .font(.caption2)
-                                .foregroundStyle(theme.muted)
-                        }
-
-                        if !note.tags.isEmpty {
-                            FlowLayout(spacing: 6) {
-                                ForEach(note.tags, id: \.self) { tag in
-                                    NavigationLink(value: BlossomRoute.search("#\(tag)")) {
-                                        Text("#\(tag)")
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(theme.blush)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 5)
-                                            .background(theme.slate, in: Capsule())
-                                            .overlay(Capsule().stroke(theme.line, lineWidth: 1))
-                                    }
-                                }
+        VStack(spacing: 0) {
+            TerminalTopBar(
+                title: displayedNote?.title ?? "",
+                showBack: true,
+                onBack: { dismiss() },
+                trailing: {
+                    if let note = displayedNote {
+                        HStack(spacing: 6) {
+                            TerminalIconButton(systemName: "pencil", role: .focus) {
+                                isEditing = true
                             }
-                            .padding(.top, 2)
-                        }
 
-                        Divider().overlay(theme.line).padding(.vertical, 4)
+                            ShareLink(
+                                item: "# \(note.title)\n\n\(note.bodyMd)",
+                                subject: Text(note.title)
+                            ) {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(theme.ink)
+                                    .frame(width: 30, height: 30)
+                                    .background(theme.raised)
+                                    .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
+                            }
 
-                        if note.bodyMd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(L10n.string("note.empty_body"))
-                                .font(.body)
-                                .foregroundStyle(theme.muted)
-                        } else {
-                            MarkdownView(source: note.bodyMd) { target in
-                                openWikiLink(target: target)
+                            TerminalIconButton(systemName: "trash", role: .danger) {
+                                confirmDelete = true
                             }
                         }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
                 }
-                .background(theme.backgroundGradient.ignoresSafeArea())
-                .refreshable {
-                    await reload()
+            )
+
+            Group {
+                if let note = displayedNote {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 8) {
+                                    TerminalBadge(text: "NOTE", role: .note)
+                                    Text(note.path)
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundStyle(theme.inkDim)
+                                        .lineLimit(1)
+                                }
+
+                                let meta = [
+                                    BlossomFormatters.relativeTime(fromMs: note.updatedAt),
+                                    note.source.map { L10n.format("note.source", $0) },
+                                    "v\(note.version)",
+                                ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+                                if !meta.isEmpty {
+                                    Text(meta)
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundStyle(theme.inkMuted)
+                                }
+
+                                if !note.tags.isEmpty {
+                                    FlowLayout(spacing: 6) {
+                                        ForEach(note.tags, id: \.self) { tag in
+                                            NavigationLink(value: BlossomRoute.search("#\(tag)")) {
+                                                TerminalBadge(text: "#\(tag)", role: .meta)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .terminalCard(background: theme.panel, border: theme.border, padding: 12)
+
+                            if note.bodyMd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text(L10n.string("note.empty_body"))
+                                    .font(.system(size: 13, design: .monospaced))
+                                    .foregroundStyle(theme.inkMuted)
+                                    .terminalCard()
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                MarkdownView(source: note.bodyMd) { target in
+                                    openWikiLink(target: target)
+                                }
+                                .padding(.top, 4)
+                            }
+                        }
+                        .padding(14)
+                    }
+                    .background(TerminalDotGridBackground())
+                    .refreshable {
+                        await reload()
+                    }
+                } else if let errorMessage {
+                    ErrorRetryView(message: errorMessage) {
+                        Task { await reload() }
+                    }
+                    .background(TerminalDotGridBackground())
+                } else {
+                    ProgressView(L10n.string("common.loading"))
+                        .font(.system(size: 12, design: .monospaced))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(TerminalDotGridBackground())
                 }
-            } else if let errorMessage {
-                ErrorRetryView(message: errorMessage) {
-                    Task { await reload() }
-                }
-                .background(theme.backgroundGradient.ignoresSafeArea())
-            } else {
-                ProgressView(L10n.string("common.loading"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(theme.backgroundGradient.ignoresSafeArea())
             }
         }
-        .navigationTitle(note?.title ?? "")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $pushResolvedRoute) {
             if let resolvedRoute {
                 switch resolvedRoute {
                 case .note(let id):
                     NoteDetailView(noteId: id, toastMessage: $toastMessage)
                 case .search(let query):
-                    SearchView(initialQuery: query, toastMessage: $toastMessage)
+                    SearchView(initialQuery: query, showBack: true, toastMessage: $toastMessage)
                 default:
                     EmptyView()
                 }
             }
         }
-        .toolbar {
-            if let note {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button {
-                        isEditing = true
-                    } label: {
-                        Image(systemName: "pencil")
-                    }
-
-                    Menu {
-                        ShareLink(
-                            item: "# \(note.title)\n\n\(note.bodyMd)",
-                            subject: Text(note.title)
-                        ) {
-                            Label(L10n.string("common.share"), systemImage: "square.and.arrow.up")
-                        }
-
-                        Button(role: .destructive) {
-                            confirmDelete = true
-                        } label: {
-                            Label(L10n.string("common.delete"), systemImage: "trash")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                }
-            }
-        }
         .sheet(isPresented: $isEditing) {
-            if let note {
+            if let note = displayedNote {
                 NavigationStack {
                     NoteEditorView(
                         mode: .edit(note: note),
                         toastMessage: $toastMessage,
                         onSaved: { updated in
                             self.note = updated
+                            container.cache.setNote(updated)
+                            container.cache.invalidateAllFolders()
                         },
                         onReloadRequested: {
                             Task { await reload() }
@@ -153,19 +167,28 @@ struct NoteDetailView: View {
     }
 
     private func reload() async {
+        if let cached = container.cache.note(id: noteId), note == nil {
+            note = cached
+        }
         do {
-            note = try await container.api.note(id: noteId)
+            let fresh = try await container.api.note(id: noteId)
+            container.cache.setNote(fresh)
+            note = fresh
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if displayedNote == nil {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
     private func deleteNote() {
-        guard let note else { return }
+        guard let note = displayedNote else { return }
         Task {
             do {
                 try await container.api.deleteNote(id: note.id, version: note.version)
+                container.cache.removeNote(id: note.id)
+                container.cache.invalidateAllFolders()
                 toastMessage = L10n.string("note.toast.deleted")
                 dismiss()
             } catch {
