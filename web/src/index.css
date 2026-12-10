@@ -23,6 +23,10 @@
   box-sizing: border-box;
 }
 
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -1320,10 +1324,67 @@ td.target {
   }
 }
 
+button:focus:not(:focus-visible),
+.button:focus:not(:focus-visible),
+.icon:focus:not(:focus-visible),
+.icon-btn:focus:not(:focus-visible),
+.graph-icon-btn:focus:not(:focus-visible),
+.graph-edge-btn:focus:not(:focus-visible),
+.graph-back:focus:not(:focus-visible),
+.graph-ctx-item:focus:not(:focus-visible),
+.graph-canvas:focus:not(:focus-visible),
+.graph-canvas canvas:focus:not(:focus-visible),
+a:focus:not(:focus-visible) {
+  outline: none;
+}
+
+button:focus-visible,
+.button:focus-visible,
+.icon:focus-visible,
+.icon-btn:focus-visible,
+.graph-icon-btn:focus-visible,
+.graph-edge-btn:focus-visible,
+.graph-back:focus-visible,
+.graph-ctx-item:focus-visible {
+  outline: 2px solid var(--focus, var(--pink));
+  outline-offset: 2px;
+}
+
+button,
+.button,
+.icon,
+.icon-btn,
+.graph-icon-btn,
+.graph-card,
+.graph-pill,
+.graph-back,
+.graph-ctx-menu,
+.graph-ctx-item,
+.graph-edge-btn,
+.graph-hover-tip,
+.graph-page,
+.graph-stage,
+.graph-scene-wrap,
+.embedded {
+  -webkit-tap-highlight-color: transparent;
+}
+
 .graph-canvas {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.graph-canvas canvas {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   touch-action: none;
 }
 
