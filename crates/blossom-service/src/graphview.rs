@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use blossom_domain::{
-    Actor, Edge, Entity, Id, NodeKind, REL_MENTIONS, REL_SIMILAR, Scope, Timestamp,
+    Actor, Edge, Entity, Id, NodeKind, REL_MENTIONS, REL_PART_OF, REL_SIMILAR, Scope, Timestamp,
     ValidationError, normalize_entity_name, normalize_tags, now,
 };
 use blossom_embed::Kind;
@@ -33,6 +33,8 @@ pub struct GraphQuery {
     pub since: Option<Timestamp>,
     /// Höchstzahl Knoten (Standard 2000, max. 5000)
     pub limit: Option<u32>,
+    /// Tiefe der Themen-Hierarchie (1 = flach wie bisher, 2 oder 3 mit Unterthemen; ADR 0016)
+    pub topic_depth: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -50,6 +52,9 @@ pub struct GraphNode {
     /// übrige Knoten über das häufigste Thema ihrer Nachbarn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cluster: Option<u32>,
+    /// Themen-Pfad von oben nach unten (Indizes in `Graph::clusters`); nur bei Unterthemen.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub topic_path: Vec<u32>,
     /// `true`, wenn der Wissenseintrag abgelaufen ist (`valid_to <= now`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expired: Option<bool>,
@@ -85,6 +90,12 @@ pub struct GraphCluster {
     pub label: String,
     /// Thema des Besitzers (benannt nach ihm): liegt im Layout in der Mitte.
     pub center: bool,
+    /// Oberthema (Index in `Graph::clusters`), `None` bei Wurzel-Themen (ADR 0016).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u32>,
+    /// 0 = Wurzel-Thema.
+    pub level: u32,
+    pub children_count: u32,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -105,6 +116,7 @@ fn node(r: GraphNodeRow) -> GraphNode {
         updated_at: Some(r.updated_at),
         degree: 0,
         cluster: None,
+        topic_path: Vec::new(),
         expired: r.expired.then_some(true),
     }
 }
@@ -185,8 +197,10 @@ fn sharpen(weights: &[f64]) -> impl Fn(f64) -> f64 + use<> {
 }
 
 /// Louvain (Modularität, gewichtet), deterministisch: Knoten in fester Reihenfolge,
-/// Gleichstand → kleinere Gemeinschaft. Liefert je Knoten eine Gemeinschafts-Nummer.
-fn louvain(adj: &[Vec<(usize, f64)>]) -> Vec<usize> {
+/// Gleichstand → kleinere Gemeinschaft. Liefert die Zuordnung je Knoten nach jeder Ebene
+/// (fein → grob: der letzte Eintrag ist die gröbste). Leer, wenn nichts zusammenrückt.
+fn louvain_levels(adj: &[Vec<(usize, f64)>]) -> Vec<Vec<usize>> {
+    let mut levels: Vec<Vec<usize>> = Vec::new();
     let n = adj.len();
     let mut assignment: Vec<usize> = (0..n).collect();
     // Aktuelle Ebene: Gewichte zwischen Superknoten (inkl. Schleifen).
@@ -260,9 +274,10 @@ fn louvain(adj: &[Vec<(usize, f64)>]) -> Vec<usize> {
         for a in &mut assignment {
             *a = renum[&comm[*a]];
         }
+        levels.push(assignment.clone());
         graph = next;
     }
-    assignment
+    levels
 }
 
 /// Themen-Cluster per Louvain über die (gespreizten) `similar`-Kanten und die
@@ -332,7 +347,10 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge], root: Option<Id>) -> Ve
             nb
         })
         .collect();
-    let comm = louvain(&local);
+    let mut levels = louvain_levels(&local);
+    let comm = levels.pop().unwrap_or_else(|| (0..local.len()).collect());
+    // Feinere Ebene (eine unter der gröbsten) für abgeleitete Unterthemen.
+    let fine = levels.pop();
     let mut label: Vec<usize> = (0..nodes.len()).collect();
     for (p, &i) in order.iter().enumerate() {
         label[i] = comm[p];
@@ -357,6 +375,7 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge], root: Option<Id>) -> Ve
             mentions.entry(a).or_default().push(b);
         }
     }
+    let group_members: Vec<Vec<usize>> = groups.clone();
     let mut clusters: Vec<GraphCluster> = groups
         .into_iter()
         .enumerate()
@@ -404,6 +423,9 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge], root: Option<Id>) -> Ve
                 size: m.len() as u32,
                 label,
                 center: false,
+                parent: None,
+                level: 0,
+                children_count: 0,
             }
         })
         .collect();
@@ -427,8 +449,13 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge], root: Option<Id>) -> Ve
             size,
             label,
             center: true,
+            parent: None,
+            level: 0,
+            children_count: 0,
         });
     }
+    let root_cluster = (clusters.last().is_some_and(|c| c.center) && root.is_some())
+        .then(|| clusters.len() as u32 - 1);
     // Übrige Knoten: häufigstes Thema der direkten Nachbarn (eine Runde, keine Ketten).
     let before: Vec<Option<u32>> = nodes.iter().map(|n| n.cluster).collect();
     let mut votes: Vec<HashMap<u32, u32>> = vec![HashMap::new(); nodes.len()];
@@ -451,7 +478,219 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge], root: Option<Id>) -> Ve
             clusters[c as usize].size += 1;
         }
     }
+    nest_topics(
+        nodes,
+        edges,
+        &mut clusters,
+        &group_members,
+        fine.as_deref(),
+        &order,
+        root_cluster,
+        &adj,
+        &index,
+    );
     clusters
+}
+
+const MAX_TOPIC_LEVEL: u32 = 2;
+
+fn depth_of(clusters: &[GraphCluster], mut c: u32) -> u32 {
+    let mut d = 0;
+    while let Some(p) = clusters[c as usize].parent {
+        d += 1;
+        c = p;
+        if d > 8 {
+            break;
+        }
+    }
+    d
+}
+
+/// Themen-Hierarchie (ADR 0016): erst explizite `part_of`-Kanten zwischen Entitäten
+/// (Thema der Kind-Entität wird Unterthema des Themas der Eltern-Entität), dann
+/// abgeleitete Unterthemen aus der feineren Louvain-Ebene für Themen ohne explizite Kinder.
+/// `node.cluster` bleibt das Wurzel-Thema; `topic_path` hält den ganzen Pfad.
+#[allow(clippy::too_many_arguments)]
+fn nest_topics(
+    nodes: &mut [GraphNode],
+    edges: &[GraphEdge],
+    clusters: &mut Vec<GraphCluster>,
+    groups: &[Vec<usize>],
+    fine: Option<&[usize]>,
+    order: &[usize],
+    root_cluster: Option<u32>,
+    adj: &[Vec<(usize, f64)>],
+    index: &HashMap<Id, usize>,
+) {
+    let top_of_node: Vec<Option<u32>> = nodes.iter().map(|n| n.cluster).collect();
+    // Der „eigene“ (tiefste) Cluster je Knoten; startet als Wurzel-Cluster.
+    let mut own: Vec<Option<u32>> = top_of_node.clone();
+    // 1. Explizit.
+    let mut links: Vec<(Id, Id)> = edges
+        .iter()
+        .filter(|e| e.relation == REL_PART_OF)
+        .map(|e| (e.src, e.dst))
+        .collect();
+    links.sort();
+    let mut has_explicit = HashSet::new();
+    for (a, b) in links {
+        let (Some(&ia), Some(&ib)) = (index.get(&a), index.get(&b)) else {
+            continue;
+        };
+        let (Some(ca), Some(cb)) = (top_of_node[ia], top_of_node[ib]) else {
+            continue;
+        };
+        if ca == cb || Some(ca) == root_cluster || Some(cb) == root_cluster {
+            continue;
+        }
+        if clusters[ca as usize].parent.is_some() {
+            continue;
+        }
+        // Zyklus: ca darf kein Vorfahre von cb sein.
+        let mut up = Some(cb);
+        let mut cyc = false;
+        while let Some(c) = up {
+            if c == ca {
+                cyc = true;
+                break;
+            }
+            up = clusters[c as usize].parent;
+        }
+        let height = (0..clusters.len() as u32)
+            .filter(|&x| {
+                let mut u = Some(x);
+                while let Some(c) = u {
+                    if c == ca {
+                        return true;
+                    }
+                    u = clusters[c as usize].parent;
+                }
+                false
+            })
+            .map(|x| depth_of(clusters, x) - depth_of(clusters, ca))
+            .max()
+            .unwrap_or(0);
+        if cyc || depth_of(clusters, cb) + 1 + height > MAX_TOPIC_LEVEL {
+            continue;
+        }
+        clusters[ca as usize].parent = Some(cb);
+        let add = clusters[ca as usize].size;
+        let mut up = Some(cb);
+        while let Some(c) = up {
+            clusters[c as usize].size += add;
+            up = clusters[c as usize].parent;
+        }
+        has_explicit.insert(cb);
+    }
+    // 2. Abgeleitet: Unterthemen aus der feineren Ebene.
+    if let Some(fine) = fine {
+        let pos: HashMap<usize, usize> = order.iter().enumerate().map(|(p, &i)| (i, p)).collect();
+        for (top, members) in groups.iter().enumerate() {
+            let top = top as u32;
+            if has_explicit.contains(&top) || depth_of(clusters, top) + 1 > MAX_TOPIC_LEVEL {
+                continue;
+            }
+            let mut sub: HashMap<usize, Vec<usize>> = HashMap::new();
+            for &i in members {
+                sub.entry(fine[pos[&i]]).or_default().push(i);
+            }
+            let mut subs: Vec<Vec<usize>> = sub
+                .into_values()
+                .filter(|m| m.len() >= MIN_CLUSTER)
+                .collect();
+            if subs.len() < 2 {
+                continue;
+            }
+            subs.sort_by(|a, b| {
+                b.len()
+                    .cmp(&a.len())
+                    .then_with(|| nodes[a[0]].id.cmp(&nodes[b[0]].id))
+            });
+            let level = depth_of(clusters, top) + 1;
+            for m in subs {
+                let id = clusters.len() as u32;
+                let central = m
+                    .iter()
+                    .copied()
+                    .max_by(|&a, &b| {
+                        let wa: f64 = adj[a].iter().map(|x| x.1).sum();
+                        let wb: f64 = adj[b].iter().map(|x| x.1).sum();
+                        wa.total_cmp(&wb).then(nodes[b].id.cmp(&nodes[a].id))
+                    })
+                    .unwrap_or(m[0]);
+                for &i in &m {
+                    own[i] = Some(id);
+                }
+                clusters.push(GraphCluster {
+                    id,
+                    size: m.len() as u32,
+                    label: nodes[central].label.clone(),
+                    center: false,
+                    parent: Some(top),
+                    level,
+                    children_count: 0,
+                });
+            }
+        }
+    }
+    // 3. Ebenen, Kinderzahl, Pfade, Wurzel-Cluster je Knoten.
+    for c in 0..clusters.len() as u32 {
+        clusters[c as usize].level = depth_of(clusters, c);
+    }
+    for c in 0..clusters.len() {
+        if let Some(p) = clusters[c].parent {
+            clusters[p as usize].children_count += 1;
+        }
+    }
+    for (i, n) in nodes.iter_mut().enumerate() {
+        let Some(mut c) = own[i] else { continue };
+        let mut path = vec![c];
+        while let Some(p) = clusters[c as usize].parent {
+            path.push(p);
+            c = p;
+        }
+        path.reverse();
+        n.cluster = Some(path[0]);
+        if path.len() > 1 {
+            n.topic_path = path;
+        }
+    }
+}
+
+/// Kürzt die Hierarchie auf `depth` Ebenen (≥ 1) und nummeriert die Cluster neu.
+fn limit_depth(graph: &mut Graph, depth: u32) {
+    if graph.clusters.iter().all(|c| c.level < depth) {
+        return;
+    }
+    let mut remap: HashMap<u32, u32> = HashMap::new();
+    let mut kept: Vec<GraphCluster> = Vec::new();
+    for c in &graph.clusters {
+        if c.level < depth {
+            remap.insert(c.id, kept.len() as u32);
+            kept.push(c.clone());
+        }
+    }
+    for c in &mut kept {
+        c.id = remap[&c.id];
+        c.parent = c.parent.and_then(|p| remap.get(&p).copied());
+        c.children_count = 0;
+    }
+    let parents: Vec<u32> = kept.iter().filter_map(|c| c.parent).collect();
+    for p in parents {
+        kept[p as usize].children_count += 1;
+    }
+    for n in &mut graph.nodes {
+        n.cluster = n.cluster.and_then(|c| remap.get(&c).copied());
+        n.topic_path = n
+            .topic_path
+            .iter()
+            .filter_map(|c| remap.get(c).copied())
+            .collect();
+        if n.topic_path.len() < 2 {
+            n.topic_path.clear();
+        }
+    }
+    graph.clusters = kept;
 }
 
 /// Markiert das Thema, das nach dem Besitzer heißt: voller Name, Vorname oder
@@ -631,6 +870,7 @@ pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Resu
                     updated_at: None,
                     degree: 0,
                     cluster: None,
+                    topic_path: Vec::new(),
                     expired: None,
                 });
             }
@@ -655,6 +895,7 @@ pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Resu
     };
     let root = find_root(&nodes, &root_names);
     let (mut graph, edges) = finish(nodes, all_edges, truncated, root);
+    limit_depth(&mut graph, q.topic_depth.unwrap_or(1).clamp(1, 3));
     // Ohne Root-Knoten wie bisher: das Thema des Besitzers in die Mitte (ADR 0008).
     if root.is_none()
         && let Some(u) = &user
@@ -833,6 +1074,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
                 updated_at: Some(n.updated_at),
                 degree: 0,
                 cluster: None,
+                topic_path: Vec::new(),
                 expired: None,
             }),
         NodeKind::Knowledge => repo
@@ -846,6 +1088,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
                 updated_at: Some(k.updated_at),
                 degree: 0,
                 cluster: None,
+                topic_path: Vec::new(),
                 expired: k.is_expired_at(ts).then_some(true),
             }),
         NodeKind::Entity => repo.get_entity(actor.owner_id, id)?.map(|e| GraphNode {
@@ -856,6 +1099,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
             updated_at: Some(e.updated_at),
             degree: 0,
             cluster: None,
+            topic_path: Vec::new(),
             expired: None,
         }),
         NodeKind::Code => repo.get_code_graph(actor.owner_id, id)?.map(|g| GraphNode {
@@ -866,6 +1110,7 @@ fn load_node(repo: &Repo<'_>, actor: &Actor, kind: NodeKind, id: Id) -> Result<O
             updated_at: Some(g.updated_at),
             degree: 0,
             cluster: None,
+            topic_path: Vec::new(),
             expired: None,
         }),
         NodeKind::Tag => None,
@@ -896,6 +1141,7 @@ mod tests {
             updated_at: None,
             degree: 0,
             cluster: None,
+            topic_path: Vec::new(),
             expired: None,
         }
     }
@@ -983,6 +1229,78 @@ mod tests {
         assert_eq!(clusters[own as usize].label, "Star Citizen");
     }
 
+    /// Explizite `part_of`-Kanten machen aus Themen Unterthemen (ADR 0016).
+    #[test]
+    fn part_of_nests_topics() {
+        let mut nodes: Vec<GraphNode> = (0..12)
+            .map(|i| gnode(NodeKind::Note, &format!("N{i}")))
+            .collect();
+        let ents: Vec<GraphNode> = ["Minecraft", "Star Citizen", "Gaming"]
+            .iter()
+            .map(|n| gnode(NodeKind::Entity, n))
+            .collect();
+        let mut edges: Vec<GraphEdge> = Vec::new();
+        for (k, g) in [0usize, 4, 8].into_iter().enumerate() {
+            for i in g..g + 4 {
+                for j in (i + 1)..g + 4 {
+                    edges.push(edge(&nodes[i], &nodes[j], REL_SIMILAR, 0.9));
+                }
+                edges.push(edge(&nodes[i], &ents[k], REL_MENTIONS, 1.0));
+            }
+        }
+        edges.push(edge(&ents[0], &ents[2], REL_PART_OF, 1.0));
+        edges.push(edge(&ents[1], &ents[2], REL_PART_OF, 1.0));
+        nodes.extend(ents);
+        let clusters = &mut cluster(&mut nodes, &edges, None);
+        let gaming = nodes[14].cluster.unwrap();
+        assert_eq!(clusters[gaming as usize].label, "Gaming");
+        assert_eq!(clusters[gaming as usize].level, 0);
+        assert_eq!(clusters[gaming as usize].children_count, 2);
+        assert_eq!(nodes[0].cluster, Some(gaming));
+        assert_eq!(nodes[0].topic_path.len(), 2);
+        assert_eq!(nodes[0].topic_path[0], gaming);
+        let mc = nodes[0].topic_path[1];
+        assert_eq!(clusters[mc as usize].label, "Minecraft");
+        assert_eq!(clusters[mc as usize].parent, Some(gaming));
+        // Flache Ansicht: nur noch das Wurzel-Thema.
+        let mut g = Graph {
+            nodes: nodes.clone(),
+            clusters: clusters.clone(),
+            ..Graph::default()
+        };
+        limit_depth(&mut g, 1);
+        assert_eq!(g.clusters.len(), 1);
+        assert!(g.nodes[0].topic_path.is_empty());
+        assert_eq!(g.nodes[0].cluster, Some(0));
+    }
+
+    /// Ein Zyklus in `part_of` wird ignoriert, nichts hängt sich selbst auf.
+    #[test]
+    fn part_of_cycle_is_ignored() {
+        let mut nodes: Vec<GraphNode> = (0..8)
+            .map(|i| gnode(NodeKind::Note, &format!("N{i}")))
+            .collect();
+        let ents: Vec<GraphNode> = ["A", "B"]
+            .iter()
+            .map(|n| gnode(NodeKind::Entity, n))
+            .collect();
+        let mut edges: Vec<GraphEdge> = Vec::new();
+        for (k, g) in [0usize, 4].into_iter().enumerate() {
+            for i in g..g + 4 {
+                for j in (i + 1)..g + 4 {
+                    edges.push(edge(&nodes[i], &nodes[j], REL_SIMILAR, 0.9));
+                }
+                edges.push(edge(&nodes[i], &ents[k], REL_MENTIONS, 1.0));
+            }
+        }
+        edges.push(edge(&ents[0], &ents[1], REL_PART_OF, 1.0));
+        edges.push(edge(&ents[1], &ents[0], REL_PART_OF, 1.0));
+        nodes.extend(ents);
+        let clusters = cluster(&mut nodes, &edges, None);
+        assert_eq!(clusters.iter().filter(|c| c.parent.is_none()).count(), 1);
+        assert_eq!(clusters.iter().map(|c| c.children_count).sum::<u32>(), 1);
+    }
+
     /// Der Root-Knoten bleibt außerhalb der Themen; Einträge, die ihn erwähnen, bilden
     /// eine eigene Wolke in der Mitte (ADR 0014).
     #[test]
@@ -1028,6 +1346,9 @@ mod tests {
             size: 3,
             label: label.into(),
             center: false,
+            parent: None,
+            level: 0,
+            children_count: 0,
         };
         let mut clusters = vec![c(0, "Blossom"), c(1, "Jakob"), c(2, "Netzwerk")];
         mark_center(&mut clusters, Some("Jakob Neri"), "x@example.org");

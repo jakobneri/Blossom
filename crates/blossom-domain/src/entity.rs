@@ -112,6 +112,8 @@ pub struct Edge {
 
 /// Kantentypen mit fester Bedeutung (Spec §8).
 pub const REL_MENTIONS: &str = "mentions";
+/// Oberthema: Entität `part_of` Entität (ADR 0016).
+pub const REL_PART_OF: &str = "part_of";
 pub const REL_LINKS_TO: &str = "links_to";
 pub const REL_SIMILAR: &str = "similar";
 pub const REL_ABOUT: &str = "about";

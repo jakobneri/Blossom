@@ -1,6 +1,6 @@
 # 0016: Verschachtelte Themen (Oberthemen und Unterthemen)
 
-- Status: Entwurf
+- Status: angenommen
 - Datum: 2026-12-10
 
 ## Kontext
@@ -17,9 +17,9 @@ Der Graph zeigt eine flache Ebene von Themen-Wolken (ADR 0006, 0008, 0014). Jako
 4. **Benennung:** wie ADR 0008. Ein Oberthema heißt nach seiner `part_of`-Ziel-Entität, sonst nach der häufigsten Entität über alle Mitglieder aller Unterthemen.
 5. **Root:** unverändert nicht Teil der Hierarchie (ADR 0014).
 
-**API (`GET /graph`):** `topics[]` bekommt `parent` (Themen-ID oder `null`), `level` (0 = Wurzel) und `children_count`. Jeder Knoten behält `topic` (jetzt das tiefste Thema) und bekommt `topic_path` (IDs von oben nach unten). Ohne Hierarchie sind `parent = null`, `level = 0`, das heutige Verhalten bleibt. Der Parameter `topic_depth` (Standard: alle) begrenzt die Tiefe für kleine Clients.
+**API (`GET /graph`):** `topics[]` bekommt `parent` (Themen-ID oder `null`), `level` (0 = Wurzel) und `children_count`. Jeder Knoten behält `cluster` (das Wurzel-Thema, kompatibel zu heute) und bekommt `topic_path` (Indizes von oben nach unten, nur bei Unterthemen). Der Parameter `topic_depth` (1 bis 3) begrenzt die Tiefe; **Standard 1 = flach wie bisher**, bis die Zoom-UI fertig ist, die `topic_depth=3` anfordert. Die explizite Hierarchie fasst Wolken dann schon bei Tiefe 1 zum Oberthema zusammen. Der Server filtert und nummeriert `clusters` für die gewählte Tiefe neu.
 
-**MCP:** `link(src, dst, "part_of")` genügt; die Tool-Beschreibung nennt `part_of` als Weg für Oberthemen („Minecraft part_of Gaming“) und rät, nur Themen-Entitäten zu verbinden, nie Personen oder den Root. `get_entity` zeigt `parent` und `children`. `graph_insights` und `explain_node` melden Themen mit Pfad („Gaming › Minecraft“). Keine weiteren Tools; die Agent-Löschwerkzeuge (Entitäten löschen) sind ein eigener Punkt.
+**MCP:** `link(src, dst, "part_of")` genügt; die Tool-Beschreibung nennt `part_of` als Weg für Oberthemen („Minecraft part_of Gaming“) und rät, nur Themen-Entitäten zu verbinden, nie Personen oder den Root. `get_entity` zeigt `part_of` in `relations` (Richtung `out` = Oberthema, `in` = Unterthemen). `graph_insights` und `explain_node` melden Themen mit Pfad („Gaming › Minecraft“). Keine weiteren Tools; die Agent-Löschwerkzeuge (Entitäten löschen) sind ein eigener Punkt.
 
 **Semantic Zoom (Webapp/Android-WebView):**
 - Die Kamera-Distanz zum Schwerpunkt der Wolke entscheidet über die sichtbare Ebene. Weit weg: nur Level-0-Wolken mit Pill-Label und die Hubs der Knoten; Knoten kleiner Unterthemen sind gebündelt (ein halbtransparenter Platzhalter je Unterthema, keine Einzelknoten).
@@ -33,5 +33,6 @@ Der Graph zeigt eine flache Ebene von Themen-Wolken (ADR 0006, 0008, 0014). Jako
 
 - Keine Migration: `part_of` ist eine normale Kante (`relation:part_of`, `origin=agent|user`). Es werden keine Themen gespeichert, also gibt es keinen Pflegeaufwand und nichts, was verwaisen kann.
 - Abgeleitete Hierarchie schwankt wie die Themen selbst (ADR 0006); wer Stabilität will, setzt `part_of`.
-- Zum Entwurf offen für Jakob: Soll auch die Webapp `part_of` setzen können (Drag einer Wolke auf eine andere), oder zunächst nur Agenten?
+- Entschieden (Jakob, 2026-12-10): `part_of` setzen zunächst nur Agenten, nicht die Webapp.
+- `link` mit `part_of` ersetzt ein vorhandenes Oberthema derselben Entität und lehnt Zyklen sowie Nicht-Entitäten ab.
 - Umsetzung: Backend (`graphview.rs`, Validierung in `link`, MCP-Texte, Tests), danach Zoom-UI per Gemini-Prompt. Spec §14, §9, §10 beim Umsetzen anpassen.

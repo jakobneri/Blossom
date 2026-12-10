@@ -249,3 +249,37 @@ fn backfill_indexes_missing() {
     .unwrap();
     assert_eq!(svc.reindex_missing().unwrap(), 0);
 }
+
+#[test]
+fn part_of_links_entities_without_cycles_and_replaces_parent() {
+    let (svc, a) = setup();
+    svc.link(&a, "Minecraft", "Gaming", "part_of").unwrap();
+    // Zyklus und Selbstbezug abgelehnt.
+    assert!(matches!(
+        svc.link(&a, "Gaming", "Minecraft", "part_of"),
+        Err(Error::Validation(_))
+    ));
+    // Nur Entitäten.
+    let n = svc
+        .create_note(
+            &a,
+            NewNote {
+                title: "X".into(),
+                ..NewNote::default()
+            },
+        )
+        .unwrap();
+    assert!(matches!(
+        svc.link(&a, &n.id.to_string(), "Gaming", "part_of"),
+        Err(Error::Validation(_))
+    ));
+    // Ein Elternteil: neuer ersetzt alten.
+    svc.link(&a, "Minecraft", "Spiele", "part_of").unwrap();
+    let d = svc.get_entity(&a, "Minecraft").unwrap();
+    let parents = d
+        .relations
+        .iter()
+        .filter(|n| n.relation == "part_of" && n.direction == "out")
+        .count();
+    assert_eq!(parents, 1);
+}
