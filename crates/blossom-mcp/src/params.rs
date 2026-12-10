@@ -189,6 +189,26 @@ pub struct GetEntity {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct DeleteEntity {
+    /// Name (auch Alias) oder ID
+    pub name_or_id: String,
+    /// Auch löschen, wenn die Entität noch Verknüpfungen hat (diese werden entfernt)
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CleanupOrphans {
+    /// Nur auflisten statt löschen (Standard: true)
+    #[serde(default = "yes")]
+    pub dry_run: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct Link {
     /// Quelle: ID (Notiz, Wissen, Entität), Notizpfad ("….md") oder Entitätsname
     pub src: String,
