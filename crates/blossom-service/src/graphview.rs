@@ -133,11 +133,21 @@ fn comma_list(s: Option<&str>) -> Vec<String> {
 }
 
 /// Kanten auf die Knotenmenge beschränken und Grade zählen.
+/// Ordnet Themennamen den Hauptgruppen-Wörtern zu (Name-Liste, Wort-Liste → Wort je Name).
+pub(crate) type Assigner<'a> = &'a dyn Fn(&[String], &[String]) -> Vec<Option<String>>;
+
+/// Hauptgruppen aus der Einstellung `graph.topics.groups` samt Zuordnung (ADR 0017).
+struct Grouping<'a> {
+    words: Vec<String>,
+    assign: Assigner<'a>,
+}
+
 fn finish(
     mut nodes: Vec<GraphNode>,
     edges: Vec<Edge>,
     truncated: bool,
     root: Option<Id>,
+    grouping: Option<&Grouping<'_>>,
 ) -> (Graph, Vec<Edge>) {
     let index: HashMap<Id, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
     let mut out = Vec::new();
@@ -156,7 +166,7 @@ fn finish(
         });
         raw.push(e);
     }
-    let clusters = cluster(&mut nodes, &out, root);
+    let clusters = cluster_with(&mut nodes, &out, root, grouping);
     (
         Graph {
             nodes,
@@ -287,7 +297,17 @@ fn louvain_levels(adj: &[Vec<(usize, f64)>]) -> Vec<Vec<usize>> {
 ///
 /// Der Root-Knoten bleibt außen vor: Als Hub würde er sonst die Themen zusammenziehen
 /// und das größte Thema nach sich benennen (ADR 0014).
+#[cfg(test)]
 fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge], root: Option<Id>) -> Vec<GraphCluster> {
+    cluster_with(nodes, edges, root, None)
+}
+
+fn cluster_with(
+    nodes: &mut [GraphNode],
+    edges: &[GraphEdge],
+    root: Option<Id>,
+    grouping: Option<&Grouping<'_>>,
+) -> Vec<GraphCluster> {
     let mut index: HashMap<Id, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
     // Einträge, die den Root-Knoten erwähnen (Persönliches), bilden eine eigene Wolke
     // um ihn und nehmen nicht am Clustering der Themen teil.
@@ -491,6 +511,7 @@ fn cluster(nodes: &mut [GraphNode], edges: &[GraphEdge], root: Option<Id>) -> Ve
         root_cluster,
         &adj,
         &index,
+        grouping,
     );
     clusters
 }
@@ -524,6 +545,7 @@ fn nest_topics(
     root_cluster: Option<u32>,
     adj: &[Vec<(usize, f64)>],
     index: &HashMap<Id, usize>,
+    grouping: Option<&Grouping<'_>>,
 ) {
     let top_of_node: Vec<Option<u32>> = nodes.iter().map(|n| n.cluster).collect();
     // Der „eigene“ (tiefste) Cluster je Knoten; startet als Wurzel-Cluster.
@@ -671,7 +693,10 @@ fn nest_topics(
     // 2b. Ähnliche Wurzel-Themen unter eine Überschrift (zweiter Louvain-Lauf über den
     // Themen-Graph, ADR 0017). Explizite Zuordnungen bleiben unangetastet.
     let degs: Vec<u32> = nodes.iter().map(|n| n.degree).collect();
-    group_similar_topics(edges, clusters, &top_of_node, &degs, index, root_cluster);
+    match grouping {
+        Some(g) if !g.words.is_empty() => group_by_words(clusters, g, root_cluster),
+        _ => group_similar_topics(edges, clusters, &top_of_node, &degs, index, root_cluster),
+    }
     // 3. Ebenen, Kinderzahl, Pfade, Wurzel-Cluster je Knoten.
     for c in 0..clusters.len() as u32 {
         clusters[c as usize].level = depth_of(clusters, c);
@@ -836,6 +861,72 @@ fn group_similar_topics(
     }
 }
 
+/// Hauptgruppen nach Wortliste: Jedes Wurzel-Thema kommt unter das semantisch nächste Wort.
+/// Gibt es schon ein Wurzel-Thema mit diesem Namen (z. B. per `part_of` vom Agenten), wird es
+/// zum Oberthema, sonst entsteht eins. Themen ohne passendes Wort bleiben einzeln.
+fn group_by_words(clusters: &mut Vec<GraphCluster>, g: &Grouping<'_>, root_cluster: Option<u32>) {
+    let height = |clusters: &[GraphCluster], c: u32| -> u32 {
+        (0..clusters.len() as u32)
+            .filter(|&x| root_of(clusters, x) == c)
+            .map(|x| depth_of(clusters, x))
+            .max()
+            .unwrap_or(0)
+    };
+    let cands: Vec<u32> = (0..clusters.len() as u32)
+        .filter(|&c| {
+            clusters[c as usize].parent.is_none()
+                && Some(c) != root_cluster
+                && !clusters[c as usize].center
+                && height(clusters, c) <= 1
+        })
+        .collect();
+    let labels: Vec<String> = cands
+        .iter()
+        .map(|&c| clusters[c as usize].label.clone())
+        .collect();
+    let assigned = (g.assign)(&labels, &g.words);
+    for word in &g.words {
+        let members: Vec<u32> = cands
+            .iter()
+            .zip(&assigned)
+            .filter(|(_, a)| a.as_deref() == Some(word.as_str()))
+            .map(|(&c, _)| c)
+            .collect();
+        let existing = cands
+            .iter()
+            .copied()
+            .find(|&c| clusters[c as usize].label.eq_ignore_ascii_case(word));
+        let parent = match existing {
+            Some(p) => p,
+            None if members.len() >= 2 => {
+                let id = clusters.len() as u32;
+                clusters.push(GraphCluster {
+                    id,
+                    size: 0,
+                    label: word.clone(),
+                    center: false,
+                    parent: None,
+                    level: 0,
+                    children_count: 0,
+                });
+                id
+            }
+            None => continue,
+        };
+        for c in members {
+            if c == parent || clusters[c as usize].parent.is_some() {
+                continue;
+            }
+            // Wurzel-Thema mit tieferem Unterbau passt nicht mehr unter das Wort.
+            if height(clusters, c) + 1 + depth_of(clusters, parent) > MAX_TOPIC_LEVEL {
+                continue;
+            }
+            clusters[c as usize].parent = Some(parent);
+            clusters[parent as usize].size += clusters[c as usize].size;
+        }
+    }
+}
+
 /// Kürzt die Hierarchie auf `depth` Ebenen (≥ 1) und nummeriert die Cluster neu.
 fn limit_depth(graph: &mut Graph, depth: u32) {
     if graph.clusters.iter().all(|c| c.level < depth) {
@@ -887,6 +978,7 @@ fn mark_center(clusters: &mut [GraphCluster], name: Option<&str>, email: &str) {
 
 /// Einstellung für den Root-Knoten (Katalog, ADR 0014).
 const ROOT_SETTING: &str = "graph.topics.root";
+const GROUPS_SETTING: &str = "graph.topics.groups";
 
 /// Namen des Besitzers in Kleinbuchstaben, wichtigster zuerst: voller Name,
 /// Vorname, erster Teil der E-Mail-Adresse vor `.`, `_`, `-` oder `+`.
@@ -944,7 +1036,12 @@ pub(crate) struct LoadedGraph {
     pub edges: Vec<Edge>,
 }
 
-pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Result<LoadedGraph> {
+pub(crate) fn load_graph(
+    repo: &Repo<'_>,
+    actor: &Actor,
+    q: &GraphQuery,
+    assign: Option<Assigner<'_>>,
+) -> Result<LoadedGraph> {
     let mut layers: HashSet<String> = comma_list(q.layers.as_deref()).into_iter().collect();
     if layers.is_empty() {
         layers = ["notes", "knowledge", "entities", "code"]
@@ -1073,7 +1170,16 @@ pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Resu
             .unwrap_or_default(),
     };
     let root = find_root(&nodes, &root_names);
-    let (mut graph, edges) = finish(nodes, all_edges, truncated, root);
+    let words: Vec<String> = settings::effective(
+        repo.get_settings(actor.owner_id)?
+            .as_ref()
+            .map(|(t, _, _)| t.as_str()),
+        GROUPS_SETTING,
+    )
+    .and_then(|v| v.as_str().map(|s| comma_list(Some(s))))
+    .unwrap_or_default();
+    let grouping = assign.map(|assign| Grouping { words, assign });
+    let (mut graph, edges) = finish(nodes, all_edges, truncated, root, grouping.as_ref());
     limit_depth(&mut graph, q.topic_depth.unwrap_or(1).clamp(1, 3));
     // Ohne Root-Knoten wie bisher: das Thema des Besitzers in die Mitte (ADR 0008).
     if root.is_none()
@@ -1084,10 +1190,59 @@ pub(crate) fn load_graph(repo: &Repo<'_>, actor: &Actor, q: &GraphQuery) -> Resu
     Ok(LoadedGraph { graph, edges })
 }
 
+/// Mindest-Ähnlichkeit und Abstand zum zweitbesten Wort für eine Zuordnung.
+const GROUP_MIN_SIMILARITY: f32 = 0.8;
+const GROUP_MIN_MARGIN: f32 = 0.015;
+
 impl Service {
+    /// Themenname → semantisch nächstes Hauptgruppen-Wort (oder `None`). Ergebnisse werden
+    /// je (Name, Wortliste) gemerkt, das Embedding-Modell lädt also nur für neue Namen.
+    pub(crate) fn assign_groups(&self, labels: &[String], words: &[String]) -> Vec<Option<String>> {
+        let key_words = words.join(",");
+        let mut out: Vec<Option<String>> = vec![None; labels.len()];
+        let mut missing: Vec<usize> = Vec::new();
+        {
+            let cache = self.group_cache.lock().unwrap_or_else(|e| e.into_inner());
+            for (i, l) in labels.iter().enumerate() {
+                match cache.get(&(l.clone(), key_words.clone())) {
+                    Some(v) => out[i] = v.clone(),
+                    None => missing.push(i),
+                }
+            }
+        }
+        if missing.is_empty() || words.is_empty() {
+            return out;
+        }
+        let Some(model) = self.embed.as_ref() else {
+            return out;
+        };
+        let mut texts: Vec<&str> = words.iter().map(String::as_str).collect();
+        texts.extend(missing.iter().map(|&i| labels[i].as_str()));
+        let Ok(vecs) = model.embed(&texts, Kind::Query) else {
+            return out;
+        };
+        let (wv, lv) = vecs.split_at(words.len());
+        let mut cache = self.group_cache.lock().unwrap_or_else(|e| e.into_inner());
+        for (k, &i) in missing.iter().enumerate() {
+            let mut scores: Vec<(usize, f32)> = wv
+                .iter()
+                .enumerate()
+                .map(|(j, w)| (j, w.iter().zip(&lv[k]).map(|(a, b)| a * b).sum()))
+                .collect();
+            scores.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let best = scores[0];
+            let second = scores.get(1).map_or(0.0, |s| s.1);
+            let pick = (best.1 >= GROUP_MIN_SIMILARITY && best.1 - second >= GROUP_MIN_MARGIN)
+                .then(|| words[best.0].clone());
+            cache.insert((labels[i].clone(), key_words.clone()), pick.clone());
+            out[i] = pick;
+        }
+        out
+    }
+
     pub fn graph(&self, actor: &Actor, q: &GraphQuery) -> Result<Graph> {
         self.store
-            .read(|repo| load_graph(repo, actor, q))
+            .read(|repo| load_graph(repo, actor, q, Some(&|l, w| self.assign_groups(l, w))))
             .map(|l| l.graph)
     }
 
@@ -1136,7 +1291,7 @@ impl Service {
                     nodes.push(n);
                 }
             }
-            let (graph, _) = finish(nodes, edges, truncated, None);
+            let (graph, _) = finish(nodes, edges, truncated, None, None);
             Ok(graph)
         })
     }
@@ -1579,6 +1734,51 @@ mod tests {
         assert_eq!(nodes[0].topic_path.len(), 2);
         assert_eq!(nodes[0].cluster, nodes[4].cluster);
         assert_ne!(nodes[0].cluster, nodes[8].cluster);
+    }
+
+    /// Hauptgruppen aus der Wortliste: zugeordnete Themen kommen unter ein Oberthema mit dem Wort.
+    #[test]
+    fn groups_topics_by_words() {
+        let mut nodes: Vec<GraphNode> = (0..12)
+            .map(|i| gnode(NodeKind::Note, &format!("N{i}")))
+            .collect();
+        let ents: Vec<GraphNode> = ["A", "B", "C"]
+            .iter()
+            .map(|n| gnode(NodeKind::Entity, n))
+            .collect();
+        let mut edges: Vec<GraphEdge> = Vec::new();
+        for (k, g) in [0usize, 4, 8].into_iter().enumerate() {
+            for i in g..g + 4 {
+                for j in (i + 1)..g + 4 {
+                    edges.push(edge(&nodes[i], &nodes[j], REL_SIMILAR, 0.9));
+                }
+            }
+            for n in &nodes[g..g + 4] {
+                edges.push(edge(n, &ents[k], REL_MENTIONS, 1.0));
+            }
+        }
+        nodes.extend(ents);
+        let assign = |labels: &[String], _: &[String]| -> Vec<Option<String>> {
+            labels
+                .iter()
+                .map(|l| match l.as_str() {
+                    "A" | "B" => Some("Arbeit".to_string()),
+                    "C" => Some("Projekte".to_string()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let g = Grouping {
+            words: vec!["Arbeit".into(), "Projekte".into()],
+            assign: &assign,
+        };
+        let clusters = cluster_with(&mut nodes, &edges, None, Some(&g));
+        let arbeit = clusters.iter().find(|c| c.label == "Arbeit").unwrap();
+        assert_eq!(arbeit.children_count, 2);
+        assert_eq!(nodes[0].cluster, nodes[4].cluster);
+        assert_ne!(nodes[0].cluster, nodes[8].cluster);
+        // Ein einzelnes Thema bekommt kein eigenes Oberthema.
+        assert!(clusters.iter().all(|c| c.label != "Projekte"));
     }
 
     /// Ein Zyklus in `part_of` wird ignoriert, nichts hängt sich selbst auf.

@@ -344,6 +344,15 @@ pub const FIELDS: &[Field] = &[
             max_len: 200,
         },
     ),
+    f(
+        "graph.topics.groups",
+        "Hauptgruppen",
+        "Kommagetrennte Wörter (z. B. Arbeit, Projekte, Gaming, Privat). Jedes Thema wird dem semantisch nächsten Wort zugeordnet und unter ihm gruppiert; was zu keinem passt, bleibt einzeln. part_of vom Agenten hat Vorrang. Leer = automatische Gruppierung nach Verbindungen.",
+        Kind::Text {
+            default: "",
+            max_len: 400,
+        },
+    ),
     // ---- graph.nodes --------------------------------------------------------
     f(
         "graph.nodes.size_base",
