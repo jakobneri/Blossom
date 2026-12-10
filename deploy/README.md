@@ -160,3 +160,12 @@ deploy/code/push-graph.sh /pfad/zum/repo --name blossom --project Blossom
 ```
 
 Ist `graphify` installiert, führt das Skript `GRAPHIFY_BACKEND=none graphify .` im Repo aus; ansonsten lädt es eine vorhandene `graphify-out/graph.json` nach `POST /api/v1/code-graphs` hoch (Scope `notes:write`, Limit 16 MB).
+
+### Server baut Code-Graphen selbst (ADR 0019)
+
+`blossomd` klont ein GitHub-Repo flach (`git`), lässt Graphify darüber laufen und importiert das Ergebnis, ohne Upload und ohne Token-Handarbeit:
+
+- MCP-Tool `import_code_repo` (`repo: "owner/repo"`), REST `POST /api/v1/code-graphs/import-repo` mit `{"repo": "owner/repo", "name": "…", "project": "…"}`. Ein erneuter Aufruf aktualisiert den Graphen.
+- Voraussetzung auf dem Server: `git` und Graphify. `deploy/update.sh` ruft `deploy/code/install-graphify.sh` auf (venv in `/opt/blossom/graphify`); schlägt das mangels `sudo` fehl, einmal von Hand: `sudo deploy/code/install-graphify.sh`.
+- Private Repos: ein fine-grained GitHub-Token (nur „Contents: read“ auf die Repos) als `github_token` in `/etc/blossom/secrets.toml`, danach `sudo systemctl restart blossomd`. Das Token geht nur per Umgebung an `git`, nie in Argumente, Logs oder die DB.
+- `[code]` in der Config: `enabled`, `git_bin`, `graphify_bin`, `timeout_secs`. Es läuft höchstens ein Import gleichzeitig; Klon und Graphify teilen sich das `MemoryMax` des Dienstes.

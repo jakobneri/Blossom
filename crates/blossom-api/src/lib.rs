@@ -56,7 +56,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         maintenance::report,
         graph::search, graph::entity,
         graph::graph, graph::neighbors, graph::suggestions, graph::merge,
-        code_graphs::import, code_graphs::list, code_graphs::symbols, code_graphs::get,
+        code_graphs::import, code_graphs::import_repo, code_graphs::list, code_graphs::symbols, code_graphs::get,
         code_graphs::delete, code_graphs::graph,
         metrics::stats, admin::audit, admin::clients, admin::revoke_client,
         session::info, session::login_token, session::logout,
@@ -149,6 +149,7 @@ pub fn router(service: AppState) -> Router {
             get(code_graphs::list)
                 .post(code_graphs::import.layer(DefaultBodyLimit::max(CODE_GRAPH_BODY_LIMIT))),
         )
+        .route("/code-graphs/import-repo", post(code_graphs::import_repo))
         .route("/code-graphs/symbols", get(code_graphs::symbols))
         .route(
             "/code-graphs/{id}",

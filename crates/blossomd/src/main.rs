@@ -62,6 +62,7 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
     // Der Service entsteht nach dem Modell; Modell-Ereignisse finden ihn hierüber.
     let service_ref: Arc<OnceLock<Weak<Service>>> = Arc::new(OnceLock::new());
     let flush = Arc::new(MetricsWake::default());
+    let secrets = config::Secrets::load(config.auth.secrets_file.as_deref())?;
     let mut service = open_service(&config)?.with_metrics(
         MetricsConfig {
             enabled: config.metrics.enabled,
@@ -73,6 +74,14 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
             move |full| flush.wake(full)
         },
     );
+    if config.code.enabled {
+        service = service.with_repo_importer(blossom_service::RepoImporter {
+            git_bin: config.code.git_bin.clone(),
+            graphify_bin: config.code.graphify_bin.clone(),
+            github_token: Some(secrets.github_token.trim().to_owned()).filter(|t| !t.is_empty()),
+            timeout: std::time::Duration::from_secs(config.code.timeout_secs.max(10)),
+        });
+    }
     if let Some(model) = embed_model(&config, Arc::clone(&service_ref), Arc::clone(&notify)) {
         service = service
             .with_embedder(
@@ -122,7 +131,6 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
         .into_iter()
         .collect();
     app = app.merge(blossom_mcp::router(Arc::clone(&service), &mcp_hosts));
-    let secrets = config::Secrets::load(config.auth.secrets_file.as_deref())?;
     let public_url = config
         .server
         .public_url

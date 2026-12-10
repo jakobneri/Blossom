@@ -29,6 +29,7 @@ pub use audit::AuditEntry;
 pub use blossom_domain as domain;
 pub use blossom_domain::{KnowledgeDetail, KnowledgeRef, RelatedKnowledge};
 pub use blossom_embed as embed;
+pub use blossom_ingest::RepoImporter;
 pub use blossom_store::{Store, StoreError};
 pub use code_graphs::{
     CodeAffectedLayer, CodeAffectedResult, CodeAffectedSymbol, CodeEdgeGroup, CodeExplainResult,
@@ -89,6 +90,10 @@ pub struct Service {
     metrics: Option<Arc<metrics::Recorder>>,
     /// Zuordnung Themenname → Hauptgruppe (ADR 0017), je (Name, Wortliste) einmal berechnet.
     group_cache: Mutex<HashMap<(String, String), Option<String>>>,
+    /// Repo-Import für Code-Graphen (ADR 0019); `None` = aus.
+    repo_importer: Option<blossom_ingest::RepoImporter>,
+    /// Höchstens ein Repo-Import gleichzeitig (Pi-RAM).
+    repo_import_lock: Mutex<()>,
 }
 
 impl std::fmt::Debug for Service {
@@ -130,7 +135,14 @@ impl Service {
             similar: SimilarSettings::default(),
             metrics: None,
             group_cache: Mutex::new(HashMap::new()),
+            repo_importer: None,
+            repo_import_lock: Mutex::new(()),
         }
+    }
+
+    pub fn with_repo_importer(mut self, importer: blossom_ingest::RepoImporter) -> Self {
+        self.repo_importer = Some(importer);
+        self
     }
 
     pub fn with_embedder(mut self, model: Arc<EmbedModel>, similar: SimilarSettings) -> Self {

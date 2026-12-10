@@ -757,3 +757,62 @@ fn code_graph_view_focus_keeps_node_and_neighbors_under_limit() {
         Err(Error::NotFound)
     ));
 }
+
+#[cfg(unix)]
+#[test]
+fn import_code_repo_runs_git_and_graphify() {
+    use std::{os::unix::fs::PermissionsExt, time::Duration};
+
+    let dir = std::env::temp_dir().join(format!("blossom-fake-tools-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = |name: &str, body: &str| {
+        let p = dir.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p.to_string_lossy().into_owned()
+    };
+    // clone: letztes Argument ist das Zielverzeichnis; rev-parse liefert einen Hash.
+    let git = script(
+        "git",
+        r#"if [ "$1" = clone ]; then for a; do d="$a"; done; mkdir -p "$d"; else echo abc1234; fi"#,
+    );
+    let graphify = script(
+        "graphify",
+        &format!(
+            "mkdir -p graphify-out; cat > graphify-out/graph.json <<'EOF'\n{}\nEOF",
+            std::str::from_utf8(FIXTURE_LINKS).unwrap()
+        ),
+    );
+
+    let svc = Service::new(Store::open_in_memory().unwrap()).with_repo_importer(
+        blossom_service::RepoImporter {
+            git_bin: git,
+            graphify_bin: graphify,
+            github_token: Some("secret".into()),
+            timeout: Duration::from_secs(20),
+        },
+    );
+    let a = actor(&svc, "o@example.com", vec![Scope::NotesWrite]);
+    let g = svc
+        .import_code_repo(&a, "jakobneri/50Hz", None, Some("50 Hz"))
+        .unwrap();
+    assert_eq!(g.name, "50Hz");
+    assert_eq!(
+        g.repo_url.as_deref(),
+        Some("https://github.com/jakobneri/50Hz")
+    );
+    assert_eq!(g.built_at_commit.as_deref(), Some("abc1234"));
+    assert_eq!(g.node_count, 2);
+    assert!(
+        svc.import_code_repo(&a, "https://evil.com/a/b", None, None)
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn import_code_repo_is_off_without_importer() {
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let a = actor(&svc, "o@example.com", vec![Scope::NotesWrite]);
+    assert!(svc.import_code_repo(&a, "a/b", None, None).is_err());
+}
