@@ -1305,6 +1305,33 @@ tr:hover td {
   flex: 1;
   min-height: 0;
   display: flex;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.graph-canvas,
+.graph-canvas canvas {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.graph-canvas:focus:not(:focus-visible),
+.graph-canvas canvas:focus:not(:focus-visible),
+.graph-icon-btn:focus:not(:focus-visible),
+.graph-card button:focus:not(:focus-visible),
+.graph-back:focus:not(:focus-visible),
+.graph-ctx-item:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.graph-icon-btn:focus-visible,
+.graph-back:focus-visible,
+.graph-ctx-item:focus-visible,
+.graph-edge-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .graph-ctx-menu {
