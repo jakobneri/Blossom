@@ -371,6 +371,8 @@ export class TopicOverlay {
   readonly group = new THREE.Group()
   private labels: LabelItem[] = []
   private clusterSpreads = new Map<number, ClusterSpread>()
+  /** Themen mit Unterthemen: Übergang Ober- zu Unterthemen beginnt deutlich früher. */
+  private parentIds = new Set<number>()
   private puffBatches: PuffBatch[] = []
   private threadBatches: ThreadBatch[] = []
   private billboardGeom = new THREE.PlaneGeometry(1, 1)
@@ -384,6 +386,7 @@ export class TopicOverlay {
     this.group.clear()
     this.labels = []
     this.clusterSpreads.clear()
+    this.parentIds.clear()
     this.puffBatches = []
     this.threadBatches = []
   }
@@ -438,6 +441,7 @@ export class TopicOverlay {
         sum.set(id, s)
       }
     }
+    for (const p of parents?.values() ?? []) if (p != null) this.parentIds.add(p)
     const rootOf = (c: number) => {
       let cur = c
       for (let i = 0; i < 4; i++) {
@@ -611,8 +615,10 @@ export class TopicOverlay {
     const clusterFade = new Map<number, number>()
     for (const [cid, cs] of this.clusterSpreads) {
       const dist = camera.position.distanceTo(cs.center)
-      const inner = Math.max(25, cs.spread * 1.1)
-      const outer = Math.max(70, cs.spread * 2.5)
+      // Themen mit Unterthemen blenden früh um (Handy-Pinch: nicht erst bei Knoten-Nähe).
+      const wide = this.parentIds.has(cid)
+      const inner = wide ? Math.max(130, cs.spread * 4) : Math.max(25, cs.spread * 1.1)
+      const outer = wide ? Math.max(300, cs.spread * 8) : Math.max(70, cs.spread * 2.5)
       const fade = dist >= outer ? 1 : dist <= inner ? 0 : (dist - inner) / (outer - inner)
       clusterFade.set(cid, fade)
     }
@@ -663,8 +669,9 @@ export class TopicOverlay {
         continue
       }
       const dist = camera.position.distanceTo(item.center)
-      const inner = Math.max(30, item.spread * 1.2)
-      const outer = Math.max(60, item.spread * 2.2)
+      const wide = this.parentIds.has(item.cluster)
+      const inner = wide ? Math.max(130, item.spread * 4) : Math.max(30, item.spread * 1.2)
+      const outer = wide ? Math.max(300, item.spread * 8) : Math.max(60, item.spread * 2.2)
       if (dist <= inner) {
         item.sprite.visible = false
         continue
