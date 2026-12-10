@@ -707,7 +707,7 @@ fn root_of(clusters: &[GraphCluster], mut c: u32) -> u32 {
 
 /// Fasst Wurzel-Themen, die stark miteinander verbunden sind, unter einem neuen Oberthema
 /// zusammen. Die Stärke ist die Kantensumme zwischen zwei Themen, geteilt durch √(Größe·Größe).
-/// Das Oberthema heißt wie sein zentralstes Kind. Der Root-Cluster, Themen mit Unterbau
+/// Das Oberthema heißt vorläufig nach seinen zwei größten Kindern („A · B“). Der Root-Cluster, Themen mit Unterbau
 /// tiefer als eine Ebene und Gruppen, die fast alles schlucken würden, bleiben außen vor.
 fn group_similar_topics(
     edges: &[GraphEdge],
@@ -781,18 +781,19 @@ fn group_similar_topics(
     groups.sort_by_key(|g| g[0]);
     let max_group = (cands.len() / 2).max(2);
     for g in groups.into_iter().filter(|g| g.len() <= max_group) {
-        let central = g
-            .iter()
-            .copied()
-            .max_by(|&a, &b| {
-                let wa: f64 = adj[a].iter().map(|x| x.1).sum();
-                let wb: f64 = adj[b].iter().map(|x| x.1).sum();
-                wa.total_cmp(&wb).then(cands[b].cmp(&cands[a]))
-            })
-            .unwrap_or(g[0]);
         let id = clusters.len() as u32;
         let size: u32 = g.iter().map(|&i| clusters[cands[i] as usize].size).sum();
-        let label = clusters[cands[central] as usize].label.clone();
+        // Platzhalter-Name aus den zwei größten Kindern; ein Agent kann per `part_of`
+        // ein benanntes Oberthema darüber setzen (ADR 0017).
+        let mut kids: Vec<&GraphCluster> =
+            g.iter().map(|&i| &clusters[cands[i] as usize]).collect();
+        kids.sort_by(|a, b| b.size.cmp(&a.size).then(a.id.cmp(&b.id)));
+        let label = kids
+            .iter()
+            .take(2)
+            .map(|c| c.label.as_str())
+            .collect::<Vec<_>>()
+            .join(" · ");
         clusters.push(GraphCluster {
             id,
             size,
