@@ -2,16 +2,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Graph, type GraphNode, type NodeKind, type SettingsValues } from '../api.ts'
 import { GraphCenterButton, GraphControls, Scene, type Highlight } from '../graph/Scene.tsx'
+import GraphConfigSidebar from '../components/GraphConfigSidebar.tsx'
+import { CloseIcon, SlidersIcon } from '../components/Icons.tsx'
 import { edgeKey, nodeStyleForHighlight, type NodeStyle } from '../graph/nebula.ts'
+import { useI18n, type TranslationKey } from '../i18n.tsx'
 import { navigate, type Route } from '../router.ts'
 import { useSettings } from '../settings.tsx'
 
-const KIND_LABELS: Record<NodeKind, string> = {
-  note: 'Notiz',
-  knowledge: 'Agent-Wissen',
-  entity: 'Entität',
-  tag: 'Tag',
-  code: 'Code-Graph',
+const KIND_KEYS: Record<NodeKind, TranslationKey> = {
+  note: 'graph.kindNote',
+  knowledge: 'graph.kindKnowledge',
+  entity: 'graph.kindEntity',
+  tag: 'graph.kindTag',
+  code: 'graph.kindCode',
 }
 const FIXED_LAYERS = 'notes,knowledge,entities,code'
 
@@ -157,10 +160,13 @@ function computeHighlight(
 
 export default function GraphView() {
   const { values } = useSettings()
+  const { t } = useI18n()
   const [reloadSeq, setReloadSeq] = useState(0)
   const [result, setResult] = useState<{ seq: number; graph?: Graph; error?: string } | null>(null)
   const [selected, setSelected] = useState<GraphNode | null>(null)
   const [settling, setSettling] = useState(false)
+  const [configOpen, setConfigOpen] = useState(false)
+  const [wasdEnabled, setWasdEnabled] = useState(false)
   const centerRef = useRef(() => {})
   // Der Root-Knoten wird im Server bestimmt: bei Änderung neu laden.
   const rootSetting = values.graph.topics.root
@@ -211,48 +217,79 @@ export default function GraphView() {
   const selectedRoute = selected ? routeOf(selected) : null
 
   return (
-    <div className="graph-page">
-      <GraphControls settling={settling} truncated={data?.truncated} loading={loading} onReload={reload} />
-      {error && <p className="error pad">{error}</p>}
-      {!data && !error && <p className="muted pad">Lädt …</p>}
-      {data && data.nodes.length === 0 && <p className="muted pad">Noch keine Knoten vorhanden.</p>}
-      {data && data.nodes.length > 0 && (
-        <Scene
-          nodes={data.nodes}
-          edges={data.edges}
-          clusters={data.clusters}
-          style={style}
-          highlight={highlight}
-          onSelect={setSelected}
-          onSettling={setSettling}
-          centerRef={centerRef}
-          root={data.root ?? null}
-        />
-      )}
-      {data && data.nodes.length > 0 && <GraphCenterButton onCenter={centerView} />}
-      {selected && (
-        <div className="graph-card">
-          <span className={`kind kind-${selected.kind}`}>{KIND_LABELS[selected.kind]}</span>
-          <strong>{selected.label}</strong>
-          {selected.detail && <small className="muted">{selected.detail}</small>}
-          {selected.expired && <small className="muted">Abgelaufen</small>}
-          {clusterLabel && <small className="muted">Thema: {clusterLabel}</small>}
-          <small className="muted">
-            {selected.degree === 1 ? '1 Verbindung' : `${selected.degree} Verbindungen`}
-            {highlight && highlight.nodes.size > 1 ? ` · ${highlight.nodes.size - 1} im Verbund` : ''}
-          </small>
-          <div className="actions">
-            {selectedRoute && (
-              <button className="button primary small" onClick={() => navigate(selectedRoute)}>
-                {selected.kind === 'code' ? 'Code-Graph öffnen' : 'Öffnen'}
+    <div className="graph-page has-config-sidebar">
+      <div className="graph-stage">
+        <GraphControls settling={settling} truncated={data?.truncated} loading={loading} onReload={reload}>
+          <button
+            type="button"
+            className={`graph-icon-btn${configOpen ? ' active' : ''}`}
+            onClick={() => setConfigOpen((o) => !o)}
+            aria-label={configOpen ? t('graphConfig.closeTip') : t('graphConfig.openTip')}
+            aria-expanded={configOpen}
+            data-tip={configOpen ? t('graphConfig.closeTip') : t('graphConfig.openTip')}
+            data-tip-pos="bottom-end"
+          >
+            <SlidersIcon size={16} />
+          </button>
+        </GraphControls>
+        {error && <p className="error pad">{error}</p>}
+        {!data && !error && <p className="muted pad">{t('common.loading')}</p>}
+        {data && data.nodes.length === 0 && <p className="muted pad">{t('graph.noNodes')}</p>}
+        {data && data.nodes.length > 0 && (
+          <Scene
+            nodes={data.nodes}
+            edges={data.edges}
+            clusters={data.clusters}
+            style={style}
+            highlight={highlight}
+            onSelect={setSelected}
+            onSettling={setSettling}
+            centerRef={centerRef}
+            root={data.root ?? null}
+            wasdEnabled={wasdEnabled}
+          />
+        )}
+        {data && data.nodes.length > 0 && (
+          <GraphCenterButton
+            onCenter={centerView}
+            wasdEnabled={wasdEnabled}
+            onToggleWasd={() => setWasdEnabled((v) => !v)}
+          />
+        )}
+        {selected && (
+          <div className="graph-card">
+            <div className="graph-card-head">
+              <span className={`kind kind-${selected.kind}`}>{t(KIND_KEYS[selected.kind])}</span>
+              <button
+                type="button"
+                className="icon-btn small ghost"
+                onClick={() => setSelected(null)}
+                aria-label={t('common.close')}
+                data-tip={t('common.close')}
+                data-tip-pos="top-end"
+              >
+                <CloseIcon size={14} />
               </button>
+            </div>
+            <strong>{selected.label}</strong>
+            {selected.detail && <small className="muted">{selected.detail}</small>}
+            {selected.expired && <small className="muted">{t('graph.expired')}</small>}
+            {clusterLabel && <small className="muted">{t('graph.topic', { label: clusterLabel })}</small>}
+            <small className="muted">
+              {selected.degree === 1 ? t('graph.oneConn') : t('graph.manyConns', { count: selected.degree })}
+              {highlight && highlight.nodes.size > 1 ? t('graph.inCluster', { count: highlight.nodes.size - 1 }) : ''}
+            </small>
+            {selectedRoute && (
+              <div className="actions">
+                <button className="button primary small" onClick={() => navigate(selectedRoute)}>
+                  {selected.kind === 'code' ? t('graph.openCodeGraph') : t('graph.openPage')}
+                </button>
+              </div>
             )}
-            <button className="button small ghost" onClick={() => setSelected(null)}>
-              Schließen
-            </button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
+      <GraphConfigSidebar open={configOpen} onClose={() => setConfigOpen(false)} />
     </div>
   )
 }

@@ -614,9 +614,7 @@ test('editor settings and android embed visibilitychange live-reload', async ({ 
   await expect(page.locator('.embedded')).toBeVisible()
   await waitForGraphSettled(page)
 
-  mock.setValues((v) => {
-    v.ui.colors.accent = '#11ee99'
-  })
+  mock.bumpRemoteAccent('#11ee99')
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await expect
     .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--pink').trim()))

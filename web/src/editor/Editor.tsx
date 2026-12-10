@@ -22,43 +22,54 @@ import {
 import { tags as t } from '@lezer/highlight'
 import { api } from '../api.ts'
 import { useSettings } from '../settings.tsx'
+import { t as tr } from '../i18n.tsx'
 
 const highlight = HighlightStyle.define([
-  { tag: t.heading1, fontSize: '1.5em', fontWeight: '700', color: 'var(--pink)' },
-  { tag: t.heading2, fontSize: '1.3em', fontWeight: '650', color: 'var(--pink)' },
-  { tag: [t.heading3, t.heading4, t.heading5, t.heading6], fontWeight: '600', color: 'color-mix(in srgb, var(--pink) 65%, var(--pink-soft))' },
+  { tag: t.heading1, fontSize: '1.4em', fontWeight: '700', color: 'var(--focus)' },
+  { tag: t.heading2, fontSize: '1.22em', fontWeight: '700', color: 'var(--focus)' },
+  { tag: [t.heading3, t.heading4, t.heading5, t.heading6], fontWeight: '600', color: 'var(--accent-meta)' },
   { tag: t.strong, fontWeight: '700' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.strikethrough, textDecoration: 'line-through' },
-  { tag: [t.link, t.url], color: '#8fc8ff' },
-  { tag: t.monospace, fontFamily: 'var(--font-mono, ui-monospace, monospace)', color: '#ffd9a8' },
-  { tag: t.quote, color: 'var(--muted)', fontStyle: 'italic' },
-  { tag: [t.processingInstruction, t.meta, t.contentSeparator], color: 'var(--muted)' },
-  { tag: t.list, color: 'var(--pink-soft)' },
+  { tag: [t.link, t.url], color: 'var(--accent-note)' },
+  { tag: t.monospace, fontFamily: 'var(--font-mono, ui-monospace, monospace)', color: 'var(--accent-meta)' },
+  { tag: t.quote, color: 'var(--ink-muted)', fontStyle: 'italic' },
+  { tag: [t.processingInstruction, t.meta, t.contentSeparator], color: 'var(--ink-muted)' },
+  { tag: t.list, color: 'var(--focus)' },
 ])
 
-const theme = EditorView.theme(
-  {
-    '&': { height: '100%', backgroundColor: 'transparent' },
-    '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.6' },
-    '.cm-content': { padding: '1rem 0', caretColor: 'var(--pink)', maxWidth: '52rem' },
-    '&.cm-focused': { outline: 'none' },
-    '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--text) 4%, transparent)' },
-    '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
-      backgroundColor: 'color-mix(in srgb, var(--pink) 27%, transparent) !important',
+function makeTheme(dark: boolean) {
+  return EditorView.theme(
+    {
+      '&': { height: '100%', backgroundColor: 'transparent' },
+      '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.6' },
+      '.cm-content': { padding: '1rem 0', caretColor: 'var(--focus)', maxWidth: '52rem' },
+      '&.cm-focused': { outline: 'none' },
+      '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--ink) 4%, transparent)' },
+      '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
+        backgroundColor: 'color-mix(in srgb, var(--focus) 27%, transparent) !important',
+      },
+      '.cm-cursor': { borderLeftColor: 'var(--focus)' },
+      '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'inherit' },
+      '.cm-tooltip': {
+        backgroundColor: 'var(--raised)',
+        border: '1px solid var(--border-hi)',
+        color: 'var(--ink)',
+        borderRadius: '0',
+      },
+      '.cm-tooltip-autocomplete ul li[aria-selected]': {
+        backgroundColor: 'var(--focus-bg)',
+        color: 'var(--ink)',
+      },
+      '.cm-completionDetail': { color: 'var(--ink-muted)', marginLeft: '0.6em', fontStyle: 'normal' },
+      '.cm-placeholder': { color: 'var(--ink-muted)' },
     },
-    '.cm-cursor': { borderLeftColor: 'var(--pink)' },
-    '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'inherit' },
-    '.cm-tooltip': { backgroundColor: 'var(--bg-2)', border: '1px solid var(--line)', color: 'var(--text)' },
-    '.cm-tooltip-autocomplete ul li[aria-selected]': {
-      backgroundColor: 'color-mix(in srgb, var(--pink) 33%, transparent)',
-      color: 'var(--text)',
-    },
-    '.cm-completionDetail': { color: 'var(--muted)', marginLeft: '0.6em', fontStyle: 'normal' },
-    '.cm-placeholder': { color: 'var(--muted)' },
-  },
-  { dark: true },
-)
+    { dark },
+  )
+}
+
+const darkTheme = makeTheme(true)
+const lightTheme = makeTheme(false)
 
 /** `[[` + Suchbegriff → Notizen aus der Suche, eingefügt als `[[Ordner/Titel]]`. */
 async function linkCompletions(ctx: CompletionContext): Promise<CompletionResult | null> {
@@ -100,11 +111,12 @@ export default function Editor({
   readOnly?: boolean
   handleRef?: React.RefObject<EditorHandle | null>
 }) {
-  const { values } = useSettings()
+  const { values, palette } = useSettings()
   const host = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const wrapComp = useRef(new Compartment())
   const sizeComp = useRef(new Compartment())
+  const themeComp = useRef(new Compartment())
   const changeRef = useRef(onChange)
   useEffect(() => {
     changeRef.current = onChange
@@ -125,9 +137,9 @@ export default function Editor({
           syntaxHighlighting(highlight),
           closeBrackets(),
           autocompletion({ override: [linkCompletions], activateOnTyping: true }),
-          placeholder('Schreib los … [[ verlinkt andere Notizen'),
+          placeholder(tr('editor.placeholder')),
           keymap.of([...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
-          theme,
+          themeComp.current.of(palette.isLight ? lightTheme : darkTheme),
           EditorState.readOnly.of(readOnly),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) changeRef.current(u.state.doc.toString())
@@ -159,9 +171,10 @@ export default function Editor({
       effects: [
         wrapComp.current.reconfigure(values.editor.line_wrap ? EditorView.lineWrapping : []),
         sizeComp.current.reconfigure(EditorView.theme({ '&': { fontSize: `${values.editor.font_size}px` } })),
+        themeComp.current.reconfigure(palette.isLight ? lightTheme : darkTheme),
       ],
     })
-  }, [values.editor.line_wrap, values.editor.font_size])
+  }, [values.editor.line_wrap, values.editor.font_size, palette.isLight])
 
   return <div className="editor" ref={host} />
 }

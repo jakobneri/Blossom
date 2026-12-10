@@ -19,6 +19,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
     "@lezer/highlight": "^1.2.5",
+    "@tabler/icons-react": "^3.56.0",
     "3d-force-graph": "^1.80.3",
     "d3-force-3d": "^3.0.8",
     "react": "^19.3.1",

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useI18n } from '../i18n.tsx'
+import { CloseIcon } from './Icons.tsx'
 
 export interface ToastItem {
   id: number
@@ -33,6 +35,7 @@ function ToastEntry({
   item: ToastItem
   onDismiss: (id: number) => void
 }) {
+  const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   const duration = item.durationMs ?? 8000
 
@@ -64,8 +67,8 @@ function ToastEntry({
           {busy ? '…' : item.actionLabel}
         </button>
       )}
-      <button className="toast-close" onClick={() => onDismiss(item.id)} aria-label="Schließen">
-        ×
+      <button className="toast-close" onClick={() => onDismiss(item.id)} aria-label={t('common.close')}>
+        <CloseIcon size={13} />
       </button>
     </div>
   )

@@ -1,4 +1,5 @@
 import { api, type Id, type Knowledge, type Note, type Revision, type Ts } from './api.ts'
+import { t } from './i18n.tsx'
 
 async function restoreLatestActive<T extends { deleted_at?: Ts | null }>(
   id: Id,
@@ -11,7 +12,7 @@ async function restoreLatestActive<T extends { deleted_at?: Ts | null }>(
     .filter((r) => r.snapshot.deleted_at == null)
     .sort((a, b) => b.version - a.version)[0]
   if (!target) {
-    throw new Error('Keine wiederherstellbare Version gefunden.')
+    throw new Error(t('trash.noRestorableVersion'))
   }
   return restore(id, target.version, currentVersion)
 }

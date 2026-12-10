@@ -9,6 +9,8 @@ import {
   type CodeSymbolHit,
 } from '../api.ts'
 import CodeSymbolSearch from '../components/CodeSymbolSearch.tsx'
+import { TrashIcon } from '../components/Icons.tsx'
+import { useI18n } from '../i18n.tsx'
 import { linkProps, navigate } from '../router.ts'
 
 function safeExternalUrl(url: string | null | undefined): string | null {
@@ -22,6 +24,7 @@ function safeExternalUrl(url: string | null | undefined): string | null {
 }
 
 export default function CodesView() {
+  const { locale, t } = useI18n()
   const [graphs, setGraphs] = useState<CodeGraphSummary[] | null>(null)
   const [error, setError] = useState('')
   const [conflictError, setConflictError] = useState('')
@@ -69,9 +72,7 @@ export default function CodesView() {
     } catch (e) {
       setConfirmGraph(null)
       if (e instanceof ApiError && e.status === 409) {
-        setConflictError(
-          `Der Code-Graph „${target.name}“ wurde inzwischen geändert. Die Liste wurde neu geladen – bitte erneut prüfen.`,
-        )
+        setConflictError(t('codes.conflict', { name: target.name }))
         try {
           const fresh = await api.codeGraphs()
           setGraphs(fresh)
@@ -90,14 +91,14 @@ export default function CodesView() {
     <section className="page">
       <header className="page-head">
         <div>
-          <h2>Code-Graphen</h2>
-          <p className="muted">Hochgeladene Repositories und durchsuchbare Symbole.</p>
+          <h2>{t('codes.title')}</h2>
+          <p className="muted">{t('codes.subtitle')}</p>
         </div>
         <div className="codes-search-wrap">
           <CodeSymbolSearch
             queryServer
             showGraphName
-            placeholder="Symbol in allen Graphen suchen …"
+            placeholder={t('codes.searchPlaceholder')}
             onSelect={openSymbol}
           />
         </div>
@@ -113,12 +114,11 @@ export default function CodesView() {
           {error}
         </p>
       )}
-      {!graphs && !error && <p className="muted">Lädt …</p>}
+      {!graphs && !error && <p className="muted">{t('common.loading')}</p>}
       {graphs && graphs.length === 0 && (
         <div className="empty">
           <p className="muted">
-            Noch keine Code-Graphen hochgeladen. Mit <code>deploy/code/push-graph.sh</code> kannst du ein
-            Repository importieren.
+            {t('codes.emptyBefore')} <code>deploy/code/push-graph.sh</code> {t('codes.emptyAfter')}
           </p>
         </div>
       )}
@@ -146,38 +146,25 @@ export default function CodesView() {
                   <button
                     type="button"
                     className="code-graph-delete"
-                    aria-label="Code-Graph löschen"
-                    title="Code-Graph löschen"
+                    aria-label={t('codes.deleteLabel')}
+                    data-tip={t('codes.deleteLabel')}
+                    data-tip-pos="top-end"
                     onClick={(e) => {
                       e.stopPropagation()
                       setConfirmGraph(g)
                     }}
                   >
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <polyline points="3 6 5 6 21 6" />
-                      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                      <path d="M10 11v6" />
-                      <path d="M14 11v6" />
-                      <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-                    </svg>
+                    <TrashIcon size={15} />
                   </button>
                 </div>
                 <div className="code-graph-meta muted">
                   <span>
-                    {g.node_count === 1 ? '1 Symbol' : `${g.node_count} Symbole`} ·{' '}
-                    {g.edge_count === 1 ? '1 Kante' : `${g.edge_count} Kanten`}
+                    {g.node_count === 1 ? t('codes.oneSymbol') : t('codes.manySymbols', { count: g.node_count })} ·{' '}
+                    {g.edge_count === 1 ? t('codes.oneEdge') : t('codes.manyEdges', { count: g.edge_count })}
                   </span>
-                  <span title={formatTime(g.updated_at)}>aktualisiert {formatRelativeTime(g.updated_at)}</span>
+                  <span title={formatTime(g.updated_at, locale)}>
+                    {t('codes.updatedRel', { rel: formatRelativeTime(g.updated_at, undefined, locale) })}
+                  </span>
                 </div>
                 {safeUrl && (
                   <a className="code-graph-repo" href={safeUrl} target="_blank" rel="noreferrer noopener">
@@ -205,13 +192,14 @@ export default function CodesView() {
             aria-labelledby="code-graph-delete-title"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 id="code-graph-delete-title">Code-Graph löschen?</h3>
+            <h3 id="code-graph-delete-title">{t('codes.deleteTitle')}</h3>
             <p>
-              Möchtest du den Code-Graph{' '}
-              <strong className="code-graph-dialog-name">{confirmGraph.name}</strong> wirklich löschen?
+              {t('codes.deleteConfirm')}{' '}
+              <strong className="code-graph-dialog-name">{confirmGraph.name}</strong>
+              {t('codes.deleteConfirmSuffix')}
             </p>
             <p className="muted">
-              Du kannst ihn jederzeit mit <code>deploy/code/push-graph.sh</code> erneut hochladen.
+              {t('codes.deleteHintBefore')} <code>deploy/code/push-graph.sh</code> {t('codes.deleteHintAfter')}
             </p>
             <div className="actions code-graph-dialog-actions">
               <button
@@ -220,7 +208,7 @@ export default function CodesView() {
                 disabled={deleting}
                 onClick={() => setConfirmGraph(null)}
               >
-                Abbrechen
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -228,7 +216,7 @@ export default function CodesView() {
                 disabled={deleting}
                 onClick={confirmDelete}
               >
-                {deleting ? 'Löscht …' : 'Löschen'}
+                {deleting ? t('common.deleting') : t('common.delete')}
               </button>
             </div>
           </div>

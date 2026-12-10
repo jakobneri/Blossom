@@ -16,22 +16,25 @@ import {
   dismissPair,
   loadDismissedPairs,
 } from '../maintenanceStorage.ts'
+import { translate, useI18n, type Locale, type TranslationKey } from '../i18n.tsx'
+import { RefreshIcon } from '../components/Icons.tsx'
 import { linkProps } from '../router.ts'
 
-const KIND_LABELS: Record<KnowledgeKind, string> = {
-  fact: 'Fakt',
-  preference: 'Vorliebe',
-  reference: 'Referenz',
-  summary: 'Zusammenfassung',
+const KIND_KEYS: Record<KnowledgeKind, TranslationKey> = {
+  fact: 'knowledge.fact',
+  preference: 'knowledge.preference',
+  reference: 'knowledge.reference',
+  summary: 'knowledge.summary',
 }
 
-function kindLabel(k: KnowledgeKind): string {
-  return KIND_LABELS[k] ?? k
+function kindLabel(k: KnowledgeKind, locale: Locale): string {
+  const key = KIND_KEYS[k]
+  return key ? translate(locale, key) : k
 }
 
-function clientLabel(createdBy: Id | null | undefined, clientNames: ReadonlyMap<Id, string>): string {
-  if (!createdBy) return 'Web'
-  return clientNames.get(createdBy) ?? 'Unbekannter Client'
+function clientLabel(createdBy: Id | null | undefined, clientNames: ReadonlyMap<Id, string>, locale: Locale): string {
+  if (!createdBy) return translate(locale, 'knowledge.web')
+  return clientNames.get(createdBy) ?? translate(locale, 'knowledge.unknownClient')
 }
 
 function isFirstOlder(a: Knowledge, b: Knowledge): boolean {
@@ -39,8 +42,8 @@ function isFirstOlder(a: Knowledge, b: Knowledge): boolean {
   return a.id <= b.id
 }
 
-function sectionCount(shown: number, remainingTotal: number): string {
-  return remainingTotal > shown ? `${shown} von ${remainingTotal}` : String(remainingTotal)
+function sectionCount(shown: number, remainingTotal: number, locale: Locale): string {
+  return remainingTotal > shown ? translate(locale, 'maint.countOf', { shown, total: remainingTotal }) : String(remainingTotal)
 }
 
 export default function MaintenanceView({
@@ -50,6 +53,7 @@ export default function MaintenanceView({
   onReport?: (report: MaintenanceReport) => void
   onDismissChanged?: () => void
 }) {
+  const { locale, t } = useI18n()
   const [reloadSeq, setReloadSeq] = useState(0)
   const [fetched, setFetched] = useState<{
     seq: number
@@ -109,7 +113,7 @@ export default function MaintenanceView({
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         await refreshReport().catch(() => undefined)
-        setActionError('Konflikt: Ein Eintrag wurde inzwischen geändert. Der Bericht wurde neu geladen.')
+        setActionError(t('maint.conflictReload'))
       } else {
         setActionError((e as Error).message)
       }
@@ -158,19 +162,22 @@ export default function MaintenanceView({
     <section className="page maintenance">
       <header className="page-head">
         <div>
-          <h2>Pflege</h2>
-          <p className="muted">Dubletten, Konflikte, kürzlich abgelaufenes Wissen und verwaiste Entitäten prüfen.</p>
+          <h2>{t('maint.title')}</h2>
+          <p className="muted">{t('maint.subtitleLong')}</p>
         </div>
         <button
           type="button"
-          className="button"
+          className="icon-btn"
           onClick={() => {
             setActionError('')
             setReloadSeq((s) => s + 1)
           }}
           disabled={loading}
+          aria-label={t('maint.refresh')}
+          data-tip={t('maint.refresh')}
+          data-tip-pos="bottom-end"
         >
-          {loading ? 'Lädt …' : 'Aktualisieren'}
+          <RefreshIcon size={15} className={loading ? 'spin' : undefined} />
         </button>
       </header>
 
@@ -180,18 +187,18 @@ export default function MaintenanceView({
         </p>
       )}
 
-      {!report && loading && <p className="muted">Lädt …</p>}
+      {!report && loading && <p className="muted">{t('common.loading')}</p>}
 
       {report && (
         <div className="maint-sections">
           <details className="maint-section" open>
             <summary className="maint-section-head">
-              <span>Mögliche Duplikate</span>
-              <span className="maint-count">{sectionCount(visibleDups.length, dupsRemainingTotal)}</span>
+              <span>{t('maint.dupsHeading')}</span>
+              <span className="maint-count">{sectionCount(visibleDups.length, dupsRemainingTotal, locale)}</span>
             </summary>
             <div className="maint-section-body">
               {visibleDups.length === 0 ? (
-                <p className="muted">Keine möglichen Duplikate.</p>
+                <p className="muted">{t('maint.noDups')}</p>
               ) : (
                 <ul className="maint-list">
                   {visibleDups.map((pair) => {
@@ -200,11 +207,11 @@ export default function MaintenanceView({
                     return (
                       <li key={key} className="maint-card">
                         <div className="maint-card-meta">
-                          <span className="tag">{Math.round(pair.similarity * 100)} % Ähnlichkeit</span>
+                          <span className="tag">{t('maint.similarityTag', { pct: Math.round(pair.similarity * 100) })}</span>
                         </div>
                         <div className="maint-pair-grid">
-                          <PairSide k={pair.a} label="Links" clientNames={clientNames} />
-                          <PairSide k={pair.b} label="Rechts" clientNames={clientNames} />
+                          <PairSide k={pair.a} label={t('maint.left')} clientNames={clientNames} />
+                          <PairSide k={pair.b} label={t('maint.right')} clientNames={clientNames} />
                         </div>
                         <div className="actions">
                           <button
@@ -217,7 +224,7 @@ export default function MaintenanceView({
                               )
                             }
                           >
-                            Behalten: links
+                            {t('maint.keepLeft')}
                           </button>
                           <button
                             type="button"
@@ -229,7 +236,7 @@ export default function MaintenanceView({
                               )
                             }
                           >
-                            Behalten: rechts
+                            {t('maint.keepRight')}
                           </button>
                           <button
                             type="button"
@@ -237,7 +244,7 @@ export default function MaintenanceView({
                             disabled={busyKey !== null}
                             onClick={() => ignoreDuplicate(pair.a.id, pair.b.id)}
                           >
-                            Kein Duplikat
+                            {t('maint.notDuplicate')}
                           </button>
                         </div>
                       </li>
@@ -250,14 +257,14 @@ export default function MaintenanceView({
 
           <details className="maint-section" open>
             <summary className="maint-section-head">
-              <span>Mögliche Konflikte</span>
+              <span>{t('maint.conflictsHeading')}</span>
               <span className="maint-count">
-                {sectionCount(visibleConflicts.length, conflictsRemainingTotal)}
+                {sectionCount(visibleConflicts.length, conflictsRemainingTotal, locale)}
               </span>
             </summary>
             <div className="maint-section-body">
               {visibleConflicts.length === 0 ? (
-                <p className="muted">Keine möglichen Konflikte.</p>
+                <p className="muted">{t('maint.noConflicts')}</p>
               ) : (
                 <ul className="maint-list">
                   {visibleConflicts.map((pair) => {
@@ -268,7 +275,7 @@ export default function MaintenanceView({
                     return (
                       <li key={key} className="maint-card">
                         <div className="maint-card-meta">
-                          <span className="tag">{Math.round(pair.similarity * 100)} % Ähnlichkeit</span>
+                          <span className="tag">{t('maint.similarityTag', { pct: Math.round(pair.similarity * 100) })}</span>
                           {pair.shared_entities.map((ent) => (
                             <span key={ent} className="tag">
                               {ent}
@@ -278,12 +285,12 @@ export default function MaintenanceView({
                         <div className="maint-pair-grid">
                           <PairSide
                             k={pair.a}
-                            label={aOlder ? 'Älter' : 'Neuer'}
+                            label={aOlder ? t('maint.older') : t('maint.newer')}
                             clientNames={clientNames}
                           />
                           <PairSide
                             k={pair.b}
-                            label={aOlder ? 'Neuer' : 'Älter'}
+                            label={aOlder ? t('maint.newer') : t('maint.older')}
                             clientNames={clientNames}
                           />
                         </div>
@@ -301,7 +308,7 @@ export default function MaintenanceView({
                               )
                             }
                           >
-                            Neuerer ersetzt älteren
+                            {t('maint.newerReplacesOlder')}
                           </button>
                           <button
                             type="button"
@@ -309,7 +316,7 @@ export default function MaintenanceView({
                             disabled={busyKey !== null}
                             onClick={() => ignoreConflict(pair.a.id, pair.b.id)}
                           >
-                            Beide gelten
+                            {t('maint.bothValid')}
                           </button>
                         </div>
                       </li>
@@ -322,14 +329,14 @@ export default function MaintenanceView({
 
           <details className="maint-section" open>
             <summary className="maint-section-head">
-              <span>Abgelaufen</span>
+              <span>{t('maint.expiredHeading')}</span>
               <span className="maint-count">
-                {sectionCount(report.expired.items.length, report.expired.total)}
+                {sectionCount(report.expired.items.length, report.expired.total, locale)}
               </span>
             </summary>
             <div className="maint-section-body">
               {report.expired.items.length === 0 ? (
-                <p className="muted">Keine abgelaufenen Einträge in den letzten 90 Tagen.</p>
+                <p className="muted">{t('maint.noExpired')}</p>
               ) : (
                 <ul className="maint-list">
                   {report.expired.items.map((k) => {
@@ -337,17 +344,17 @@ export default function MaintenanceView({
                     return (
                       <li key={k.id} className="maint-card">
                         <div className="k-meta">
-                          <span className={`kind kind-${k.kind}`}>{kindLabel(k.kind)}</span>
+                          <span className={`kind kind-${k.kind}`}>{kindLabel(k.kind, locale)}</span>
                           {k.scope && <span className="tag">{k.scope}</span>}
                           <small className="muted">
-                            {clientLabel(k.created_by, clientNames)} · abgelaufen am{' '}
-                            {formatTime(k.valid_to)} · v{k.version}
+                            {clientLabel(k.created_by, clientNames, locale)} ·{' '}
+                            {t('maint.expiredOn', { time: formatTime(k.valid_to, locale) })} · v{k.version}
                           </small>
                         </div>
                         <p className="k-content maint-expired-text">{k.content}</p>
                         {k.superseded_by && (
                           <small className="k-supersede">
-                            ersetzt durch{' '}
+                            {t('entity.supersededBy')}{' '}
                             <a {...linkProps({ page: 'knowledge', focus: k.superseded_by.id })}>
                               {k.superseded_by.preview}
                             </a>
@@ -364,7 +371,7 @@ export default function MaintenanceView({
                               )
                             }
                           >
-                            Wieder gültig
+                            {t('maint.makeValid')}
                           </button>
                         </div>
                       </li>
@@ -377,14 +384,14 @@ export default function MaintenanceView({
 
           <details className="maint-section" open>
             <summary className="maint-section-head">
-              <span>Verwaiste Entitäten</span>
+              <span>{t('maint.orphansHeading')}</span>
               <span className="maint-count">
-                {sectionCount(report.orphan_entities.items.length, report.orphan_entities.total)}
+                {sectionCount(report.orphan_entities.items.length, report.orphan_entities.total, locale)}
               </span>
             </summary>
             <div className="maint-section-body">
               {report.orphan_entities.items.length === 0 ? (
-                <p className="muted">Keine verwaisten Entitäten.</p>
+                <p className="muted">{t('maint.noOrphans')}</p>
               ) : (
                 <ul className="plain maint-entity-list">
                   {report.orphan_entities.items.map((e) => (
@@ -404,17 +411,18 @@ export default function MaintenanceView({
           {report.merge_suggestions && (
             <details className="maint-section" open>
               <summary className="maint-section-head">
-                <span>Merge-Vorschläge</span>
+                <span>{t('maint.mergesHeading')}</span>
                 <span className="maint-count">
                   {sectionCount(
                     report.merge_suggestions.items.length,
                     report.merge_suggestions.total,
+                    locale,
                   )}
                 </span>
               </summary>
               <div className="maint-section-body">
                 {report.merge_suggestions.items.length === 0 ? (
-                  <p className="muted">Keine Merge-Vorschläge.</p>
+                  <p className="muted">{t('maint.noMerges')}</p>
                 ) : (
                   <ul className="plain maint-entity-list">
                     {report.merge_suggestions.items.map((s) => (
@@ -424,7 +432,7 @@ export default function MaintenanceView({
                         <a {...linkProps({ page: 'entity', id: s.b.id })}>{s.b.name}</a>
                         <small className="muted">
                           {Math.round(s.score * 100)} % (
-                          {s.reason === 'name' ? 'Schreibweise' : 'Bedeutung'})
+                          {s.reason === 'name' ? t('settings.reasonSpelling') : t('settings.reasonMeaning')})
                         </small>
                       </li>
                     ))}
@@ -448,14 +456,15 @@ function PairSide({
   label: string
   clientNames: ReadonlyMap<Id, string>
 }) {
+  const { locale } = useI18n()
   return (
     <div className="maint-pair-side">
       <div className="k-meta">
         <span className="tag">{label}</span>
-        <span className={`kind kind-${k.kind}`}>{kindLabel(k.kind)}</span>
+        <span className={`kind kind-${k.kind}`}>{kindLabel(k.kind, locale)}</span>
         {k.scope && <span className="tag">{k.scope}</span>}
         <small className="muted">
-          {clientLabel(k.created_by, clientNames)} · {formatTime(k.created_at)} · v{k.version}
+          {clientLabel(k.created_by, clientNames, locale)} · {formatTime(k.created_at, locale)} · v{k.version}
         </small>
       </div>
       <p className="k-content">{k.content}</p>

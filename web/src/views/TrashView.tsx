@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { ApiError, api, formatRelativeTime, formatTime, type Note, type NoteSummary } from '../api.ts'
+import { useI18n } from '../i18n.tsx'
 import { linkProps } from '../router.ts'
 import { restoreDeletedNote } from '../trash.ts'
 
 export default function TrashView({ onChanged }: { onChanged: () => void }) {
+  const { locale, t } = useI18n()
   const [notes, setNotes] = useState<NoteSummary[] | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState<{ text: string; noteId?: string } | null>(null)
@@ -40,12 +42,12 @@ export default function TrashView({ onChanged }: { onChanged: () => void }) {
       setNotes((cur) => (cur ? cur.filter((x) => x.id !== note.id) : cur))
       onChanged()
       setNotice({
-        text: `„${restored.title}“ wiederhergestellt unter ${restored.path}`,
+        text: t('trash.restoredNotice', { title: restored.title, path: restored.path }),
         noteId: restored.id,
       })
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        setError('Konflikt: Diese Notiz wurde inzwischen geändert. Der Papierkorb wurde neu geladen.')
+        setError(t('trash.conflictError'))
         setReload((r) => r + 1)
       } else {
         setError((e as Error).message)
@@ -59,8 +61,8 @@ export default function TrashView({ onChanged }: { onChanged: () => void }) {
     <section className="page trash-page">
       <header className="page-head">
         <div>
-          <h2>Papierkorb</h2>
-          <p className="muted">Gelöschte Notizen werden hier aufbewahrt und lassen sich wiederherstellen.</p>
+          <h2>{t('trash.title')}</h2>
+          <p className="muted">{t('trash.subtitle')}</p>
         </div>
       </header>
       {error && (
@@ -73,15 +75,15 @@ export default function TrashView({ onChanged }: { onChanged: () => void }) {
           <span>{notice.text}</span>
           {notice.noteId && (
             <a className="button small" {...linkProps({ page: 'note', id: notice.noteId })}>
-              Öffnen
+              {t('common.open')}
             </a>
           )}
         </p>
       )}
-      {!notes && !error && <p className="muted">Lädt …</p>}
+      {!notes && !error && <p className="muted">{t('common.loading')}</p>}
       {notes && notes.length === 0 && (
         <div className="empty">
-          <p className="muted">Der Papierkorb ist leer.</p>
+          <p className="muted">{t('trash.empty')}</p>
         </div>
       )}
       {notes && notes.length > 0 && (
@@ -92,8 +94,8 @@ export default function TrashView({ onChanged }: { onChanged: () => void }) {
                 <strong className="trash-title">{n.title}</strong>
                 <div className="trash-meta">
                   <span className="trash-path">{n.path}</span>
-                  <small className="muted" title={formatTime(n.deleted_at)}>
-                    gelöscht {formatRelativeTime(n.deleted_at)}
+                  <small className="muted" title={formatTime(n.deleted_at, locale)}>
+                    {t('trash.deletedRel', { rel: formatRelativeTime(n.deleted_at, undefined, locale) })}
                   </small>
                 </div>
               </div>
@@ -102,7 +104,7 @@ export default function TrashView({ onChanged }: { onChanged: () => void }) {
                 disabled={restoringId === n.id}
                 onClick={() => restore(n)}
               >
-                {restoringId === n.id ? 'Wird wiederhergestellt …' : 'Wiederherstellen'}
+                {restoringId === n.id ? t('common.restoring') : t('common.restore')}
               </button>
             </li>
           ))}

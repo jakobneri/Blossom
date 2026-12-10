@@ -3,13 +3,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   api,
   formatSymbolLocation,
-  SYMBOL_LABELS,
+  getSymbolLabel,
   type CodeGraphNode,
   type CodeSymbolHit,
   type CodeSymbolKind,
   type Id,
 } from '../api.ts'
 import { useDebounced } from '../hooks.ts'
+import { useI18n } from '../i18n.tsx'
 
 const MAX_SUGGESTIONS = 8
 const DEBOUNCE_MS = 150
@@ -81,7 +82,7 @@ export default function CodeSymbolSearch({
   localNodes,
   queryServer = false,
   showGraphName = false,
-  placeholder = 'Symbol suchen …',
+  placeholder,
   className = '',
   onSelect,
 }: {
@@ -93,6 +94,8 @@ export default function CodeSymbolSearch({
   className?: string
   onSelect: (hit: CodeSymbolHit) => void
 }) {
+  const { locale, t } = useI18n()
+  const resolvedPlaceholder = placeholder ?? t('codeSearch.defaultPlaceholder')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
@@ -168,8 +171,8 @@ export default function CodeSymbolSearch({
       <input
         type="search"
         value={q}
-        placeholder={placeholder}
-        aria-label={placeholder}
+        placeholder={resolvedPlaceholder}
+        aria-label={resolvedPlaceholder}
         aria-expanded={showDropdown}
         aria-autocomplete="list"
         onFocus={() => setOpen(true)}
@@ -207,7 +210,7 @@ export default function CodeSymbolSearch({
       {showDropdown && (
         <ul className="hits code-symbol-hits" role="listbox">
           {hits.length === 0 ? (
-            <li className="muted">Keine Symbole gefunden</li>
+            <li className="muted">{t('codeSearch.noneFound')}</li>
           ) : (
             hits.map((hit, idx) => {
               const loc = formatSymbolLocation(hit)
@@ -222,7 +225,7 @@ export default function CodeSymbolSearch({
                   >
                     <span className="code-hit-head">
                       <ShapeIcon kind={hit.kind} />
-                      <span className={`kind kind-${hit.kind}`}>{SYMBOL_LABELS[hit.kind] ?? 'Symbol'}</span>
+                      <span className={`kind kind-${hit.kind}`}>{getSymbolLabel(hit.kind, locale)}</span>
                       {showGraphName && hit.graph_name && <small className="muted">{hit.graph_name}</small>}
                     </span>
                     <strong className="code-hit-label">{hit.label}</strong>

@@ -1,6 +1,8 @@
 // Nebula-Darstellung des Graphen (ADR 0012): alle Darstellungs-Konstanten kommen aus SettingsValues.
-// Geometrien und Materialien bleiben gecacht; nicht mehr genutzte Materialien werden per dispose() freigegeben.
+// Geometrien, Cloud-Instanzen und Materialien bleiben gecacht/gebatcht für minimale Draw-Calls (WebGPU + WebGL2).
 import * as THREE from 'three'
+import { MeshBasicNodeMaterial } from 'three/webgpu'
+import { Discard, Fn, color, dot, float, fwidth, max, smoothstep, sqrt, uv, vec3, vec4 } from 'three/tsl'
 import type { CodeSymbolKind, NodeKind, SettingsValues, ShapeOption } from '../api.ts'
 
 // Rein technische Textur- und Rastergrößen (keine Darstellungseinstellungen).
@@ -15,7 +17,7 @@ const DEFAULT_PUFF_BASE_SIZE = 80
 
 export type ShapeKind = NodeKind | CodeSymbolKind
 
-type Node = {
+export type NebulaNode = {
   id: string
   kind: ShapeKind
   degree: number
@@ -23,11 +25,46 @@ type Node = {
   x?: number
   y?: number
   z?: number
-  /** Von 3d-force-graph gesetzt: das Objekt aus nodeObject. */
-  __threeObj?: THREE.Object3D
 }
 
-const geometries: Record<ShapeOption, THREE.BufferGeometry> = {
+export const sphereQuadGeometry = new THREE.PlaneGeometry(2, 2)
+
+const _imposterLightDir = vec3(0.36, 0.6, 0.71)
+
+/**
+ * Analytischer 2-Dreieck-Imposter-Shader für mathematisch perfekte Kugeln
+ * (spart ~96 % der Dreiecke pro Sphere-Knoten, läuft nativ auf WebGPU & WebGL2).
+ */
+export function createSphereImposterMaterial(
+  hexColor: string,
+  opacity: number,
+  emissiveIntensity: number,
+): MeshBasicNodeMaterial {
+  const baseCol = color(new THREE.Color(hexColor))
+  const emissiveAmt = float(emissiveIntensity)
+  const alphaAmt = float(opacity)
+
+  const mat = new MeshBasicNodeMaterial({
+    transparent: opacity < 0.99,
+    alphaTest: opacity < 0.99 ? 0 : 0.01,
+    side: THREE.DoubleSide,
+  })
+  mat.colorNode = Fn(() => {
+    const p = uv().mul(2.0).sub(1.0)
+    const r2 = dot(p, p)
+    Discard(r2.greaterThan(1.0))
+    const z = sqrt(max(0.0, float(1.0).sub(r2)))
+    const n = vec3(p.x, p.y, z)
+    const diff = max(0.0, dot(n, _imposterLightDir))
+    const rim = float(1.0).sub(z).mul(0.18)
+    const shade = float(0.45).add(diff.mul(0.55)).add(emissiveAmt).add(rim)
+    const edge = float(1.0).sub(smoothstep(float(1.0).sub(fwidth(r2).mul(1.5)), 1.0, r2))
+    return vec4(baseCol.mul(shade), alphaAmt.mul(edge))
+  })()
+  return mat
+}
+
+export const geometries: Record<ShapeOption, THREE.BufferGeometry> = {
   sphere: new THREE.SphereGeometry(1, 12, 8),
   octahedron: new THREE.OctahedronGeometry(1.25),
   tetrahedron: new THREE.TetrahedronGeometry(1.4),
@@ -66,15 +103,16 @@ export function resolveShapeName(kind: ShapeKind, values: SettingsValues): Shape
 }
 
 let puffTexture: THREE.Texture | null = null
-function texture(): THREE.Texture {
+export function getPuffTexture(): THREE.Texture {
   if (puffTexture) return puffTexture
   const c = document.createElement('canvas')
   c.width = c.height = PUFF_TEXTURE_SIZE
   const g = c.getContext('2d')!
   const half = PUFF_TEXTURE_SIZE / 2
   const grad = g.createRadialGradient(half, half, 0, half, half, half)
-  grad.addColorStop(0, 'rgba(255,255,255,1)')
-  grad.addColorStop(0.35, 'rgba(255,255,255,0.45)')
+  grad.addColorStop(0, 'rgba(255,255,255,0.85)')
+  grad.addColorStop(0.3, 'rgba(255,255,255,0.35)')
+  grad.addColorStop(0.65, 'rgba(255,255,255,0.08)')
   grad.addColorStop(1, 'rgba(255,255,255,0)')
   g.fillStyle = grad
   g.fillRect(0, 0, PUFF_TEXTURE_SIZE, PUFF_TEXTURE_SIZE)
@@ -84,93 +122,22 @@ function texture(): THREE.Texture {
 
 const noRaycast = () => {}
 
-/** Gecachte Materialien und Label-Texturen je Scene; alte Einträge werden beim Einstellungswechsel entsorgt. */
+/** Gecachte Label-Texturen je Scene; alte Einträge werden beim Einstellungswechsel entsorgt. */
 export class NebulaResources {
-  private materials = new Map<string, THREE.MeshLambertMaterial>()
-  private usedMaterials = new Set<string>()
-  private puffMaterials = new Map<string, THREE.SpriteMaterial>()
-  private usedPuffs = new Set<string>()
   private labelTextures = new Map<string, { map: THREE.Texture; aspect: number }>()
   private usedLabels = new Set<string>()
-  private glowMat: { key: string; mat: THREE.MeshBasicMaterial } | null = null
 
   beginPass() {
-    this.usedMaterials.clear()
-    this.usedPuffs.clear()
     this.usedLabels.clear()
   }
 
   endPass() {
-    for (const [k, m] of this.materials) {
-      if (!this.usedMaterials.has(k)) {
-        m.dispose()
-        this.materials.delete(k)
-      }
-    }
-    for (const [k, m] of this.puffMaterials) {
-      if (!this.usedPuffs.has(k)) {
-        m.dispose()
-        this.puffMaterials.delete(k)
-      }
-    }
     for (const [k, t] of this.labelTextures) {
       if (!this.usedLabels.has(k)) {
         t.map.dispose()
         this.labelTextures.delete(k)
       }
     }
-  }
-
-  nodeMaterial(color: string, opacity: number, emissiveIntensity: number): THREE.MeshLambertMaterial {
-    const key = `${color}|${opacity}|${emissiveIntensity}`
-    this.usedMaterials.add(key)
-    let m = this.materials.get(key)
-    if (!m) {
-      m = new THREE.MeshLambertMaterial({
-        color,
-        emissive: color,
-        emissiveIntensity,
-        transparent: true,
-        opacity,
-      })
-      this.materials.set(key, m)
-    }
-    return m
-  }
-
-  puffMaterial(color: string, opacity: number): THREE.SpriteMaterial {
-    const key = `${color}|${opacity}`
-    this.usedPuffs.add(key)
-    let m = this.puffMaterials.get(key)
-    if (!m) {
-      m = new THREE.SpriteMaterial({
-        map: texture(),
-        color,
-        opacity,
-        transparent: true,
-        // Normal statt additiv: dichte Stellen werden satter, aber nicht weiß.
-        blending: THREE.NormalBlending,
-        depthWrite: false,
-      })
-      this.puffMaterials.set(key, m)
-    }
-    return m
-  }
-
-  glowLinkMaterial(color: string, opacity: number): THREE.MeshBasicMaterial {
-    const key = `${color}|${opacity}`
-    if (!this.glowMat || this.glowMat.key !== key) {
-      this.glowMat?.mat.dispose()
-      this.glowMat = {
-        key,
-        mat: new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity,
-        }),
-      }
-    }
-    return this.glowMat.mat
   }
 
   labelTexture(
@@ -229,14 +196,8 @@ export class NebulaResources {
   }
 
   disposeAll() {
-    for (const m of this.materials.values()) m.dispose()
-    this.materials.clear()
-    for (const m of this.puffMaterials.values()) m.dispose()
-    this.puffMaterials.clear()
     for (const t of this.labelTextures.values()) t.map.dispose()
     this.labelTextures.clear()
-    this.glowMat?.mat.dispose()
-    this.glowMat = null
   }
 }
 
@@ -261,6 +222,7 @@ export interface NodeStyle {
   color: string
   dim: boolean
   bright: boolean
+  selected: boolean
   opacity: number
   emissiveIntensity: number
   scale: number
@@ -281,6 +243,7 @@ export function nodeStyleForHighlight(
         color: nodesCfg.color,
         dim: true,
         bright: false,
+        selected: false,
         opacity: nodesCfg.opacity_dim,
         emissiveIntensity: nodesCfg.glow_dim,
         scale: nodesCfg.scale_dim,
@@ -291,6 +254,7 @@ export function nodeStyleForHighlight(
       color: nodesCfg.color,
       dim: false,
       bright: false,
+      selected: false,
       opacity: nodesCfg.opacity,
       emissiveIntensity: nodesCfg.glow,
       scale: 1,
@@ -302,6 +266,7 @@ export function nodeStyleForHighlight(
       color: nodesCfg.color_selected,
       dim: false,
       bright: true,
+      selected: true,
       opacity: nodesCfg.opacity_highlight,
       emissiveIntensity: nodesCfg.glow_highlight,
       scale: nodesCfg.scale_selected,
@@ -313,6 +278,7 @@ export function nodeStyleForHighlight(
       color: nodesCfg.color,
       dim: false,
       bright: true,
+      selected: false,
       opacity: nodesCfg.opacity_highlight,
       emissiveIntensity: nodesCfg.glow_highlight,
       scale: nodesCfg.scale_highlight,
@@ -323,6 +289,7 @@ export function nodeStyleForHighlight(
     color: nodesCfg.color,
     dim: true,
     bright: false,
+    selected: false,
     opacity: nodesCfg.opacity_dim,
     emissiveIntensity: nodesCfg.glow_dim,
     scale: nodesCfg.scale_dim,
@@ -334,91 +301,18 @@ export function nodeSize(degree: number, nodesCfg: SettingsValues['graph']['node
   return nodesCfg.size_base + Math.sqrt(degree) * nodesCfg.size_per_degree
 }
 
-export function puffStride(nodes: Node[], cloudsCfg: SettingsValues['graph']['clouds']) {
+export function puffStride(nodes: NebulaNode[], cloudsCfg: SettingsValues['graph']['clouds']) {
   if (!cloudsCfg.enabled || cloudsCfg.max_puffs <= 0) return 0
   const clustered = nodes.filter((n) => n.cluster != null).length
   return Math.max(1, Math.ceil(clustered / cloudsCfg.max_puffs))
 }
 
-function updateNodePuff(
-  group: THREE.Object3D,
-  n: Node,
-  s: NodeStyle,
-  values: SettingsValues,
-  res: NebulaResources,
-) {
-  const clouds = values.graph.clouds
-  const colors = values.graph.colors
-  const h = hash(n.id)
-  const wantPuff =
-    clouds.enabled &&
-    clouds.max_puffs > 0 &&
-    s.puffEvery > 0 &&
-    n.cluster != null &&
-    colors.topics.length > 0 &&
-    Math.floor(h * 1000) % s.puffEvery === 0
-
-  let sprite: THREE.Sprite | null = null
-  for (const child of group.children) {
-    if (child.userData.puff) {
-      sprite = child as THREE.Sprite
-      break
-    }
-  }
-
-  if (!wantPuff) {
-    if (sprite) sprite.visible = false
-    return
-  }
-
-  const baseOpacity = Math.round(clouds.puff_opacity * (0.7 + 0.6 * h) * 100) / 100
-  const mat = res.puffMaterial(topicColor(n.cluster, colors), s.dim ? clouds.puff_opacity_dim : baseOpacity)
-  if (!sprite) {
-    sprite = new THREE.Sprite(mat)
-    sprite.raycast = noRaycast // Wolken dürfen keine Taps abfangen
-    sprite.renderOrder = -1
-    group.add(sprite)
-  } else {
-    sprite.material = mat
-    sprite.visible = true
-  }
-  const factor = (0.75 + 0.6 * h) * Math.sqrt(s.puffEvery)
-  sprite.userData.puff = factor
-  sprite.userData.puffOpacity = baseOpacity
-  sprite.scale.setScalar(clouds.puff_size * factor)
-}
-
-/** Form je Typ, dazu ein Wolken-Sprite in der Themenfarbe als Kind (bewegt sich mit). */
-export function nodeObject(n: Node, s: NodeStyle, values: SettingsValues, res: NebulaResources) {
-  const group = new THREE.Group()
-  const geom = geometries[resolveShapeName(n.kind, values)] ?? geometries.tetrahedron
-  const mesh = new THREE.Mesh(geom, res.nodeMaterial(s.color, s.opacity, s.emissiveIntensity))
-  mesh.scale.setScalar(nodeSize(n.degree, values.graph.nodes) * s.scale)
-  mesh.userData.nodeMesh = true
-  group.add(mesh)
-  updateNodePuff(group, n, s, values, res)
-  return group
-}
-
-/** Passt bestehende Knoten-Meshes, Geometrien und Wolken ohne Neuaufbau der Szene an. */
-export function applyNodeStyle(n: Node, s: NodeStyle, values: SettingsValues, res: NebulaResources) {
-  const group = n.__threeObj
-  if (!group) return
-  const targetGeom = geometries[resolveShapeName(n.kind, values)] ?? geometries.tetrahedron
-  for (const child of group.children) {
-    if (child.userData.nodeMesh) {
-      const mesh = child as THREE.Mesh
-      if (mesh.geometry !== targetGeom) mesh.geometry = targetGeom
-      mesh.material = res.nodeMaterial(s.color, s.opacity, s.emissiveIntensity)
-      mesh.scale.setScalar(nodeSize(n.degree, values.graph.nodes) * s.scale)
-      break
-    }
-  }
-  updateNodePuff(group, n, s, values, res)
-}
-
 const _camDir = new THREE.Vector3()
 const _toLabel = new THREE.Vector3()
+const _billboardPos = new THREE.Vector3()
+const _billboardScale = new THREE.Vector3()
+const _billboardMat = new THREE.Matrix4()
+const _tmpColor = new THREE.Color()
 
 interface LabelItem {
   sprite: THREE.Sprite
@@ -428,25 +322,88 @@ interface LabelItem {
   aspect: number
 }
 
+interface PuffInstance {
+  index: number
+  cluster: number
+  position: THREE.Vector3
+  baseScale: number
+}
+
+interface PuffBatch {
+  mesh: THREE.InstancedMesh
+  material: THREE.MeshBasicMaterial
+  items: PuffInstance[]
+}
+
+interface ThreadInstance {
+  index: number
+  position: THREE.Vector3
+  baseScale: number
+}
+
+interface ThreadBatch {
+  mesh: THREE.InstancedMesh
+  material: THREE.MeshBasicMaterial
+  items: ThreadInstance[]
+}
+
+interface ClusterSpread {
+  center: THREE.Vector3
+  spread: number
+}
+
 /**
- * Überlagerung je Thema: Name mitten in der Wolke und Gasfäden zwischen
- * verlinkten Themen (Sprites entlang der Linie zwischen den Schwerpunkten,
- * dichter je mehr Kanten die Themen verbinden).
+ * Überlagerung je Thema: Name mitten in der Wolke, gebatchte Nebula-Wolken (1-2 InstancedMeshes)
+ * und gebatchte Gasfäden zwischen verlinkten Themen (1-2 InstancedMeshes).
  */
 export class TopicOverlay {
   readonly group = new THREE.Group()
   private labels: LabelItem[] = []
+  private clusterSpreads = new Map<number, ClusterSpread>()
+  private puffBatches: PuffBatch[] = []
+  private threadBatches: ThreadBatch[] = []
+  private billboardGeom = new THREE.PlaneGeometry(1, 1)
 
   clear() {
-    for (const c of this.group.children) if (c.userData.label) (c as THREE.Sprite).material.dispose()
+    for (const c of this.group.children) {
+      if (c.userData.label) (c as THREE.Sprite).material.dispose()
+    }
+    for (const b of this.puffBatches) b.material.dispose()
+    for (const b of this.threadBatches) b.material.dispose()
     this.group.clear()
     this.labels = []
+    this.clusterSpreads.clear()
+    this.puffBatches = []
+    this.threadBatches = []
+  }
+
+  dispose() {
+    this.clear()
+    this.billboardGeom.dispose()
+  }
+
+  private buildBillboardBatch(opacity: number, count: number): { mesh: THREE.InstancedMesh; material: THREE.MeshBasicMaterial } {
+    const material = new THREE.MeshBasicMaterial({
+      map: getPuffTexture(),
+      color: 0xffffff,
+      transparent: true,
+      opacity,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+    const mesh = new THREE.InstancedMesh(this.billboardGeom, material, count)
+    mesh.frustumCulled = false
+    mesh.raycast = noRaycast
+    mesh.renderOrder = -1
+    return { mesh, material }
   }
 
   update(
-    nodes: Node[],
+    nodes: NebulaNode[],
     edges: { src: string; dst: string }[],
     highlighted: Set<string> | null,
+    styles: readonly NodeStyle[],
     names: Map<number, string> | string[],
     values: SettingsValues,
     res: NebulaResources,
@@ -456,7 +413,7 @@ export class TopicOverlay {
     if (colors.topics.length === 0) return
 
     const sum = new Map<number, { x: number; y: number; z: number; n: number; active: boolean }>()
-    const byId = new Map<string, Node>()
+    const byId = new Map<string, NebulaNode>()
     for (const n of nodes) {
       byId.set(n.id, n)
       if (n.cluster == null) continue
@@ -470,25 +427,18 @@ export class TopicOverlay {
     }
 
     const puffSizeScale = clouds.puff_size / DEFAULT_PUFF_BASE_SIZE
+    const clusterBasePuff = new Map<number, number>()
     for (const [c, s] of sum) {
       const name = names instanceof Map ? names.get(c) : names[c]
       if (!name || s.n < 2) continue
       const center = new THREE.Vector3(s.x / s.n, s.y / s.n, s.z / s.n)
       let spread = 0
       for (const n of nodes) {
-        if (n.cluster === c) spread += center.distanceTo(new THREE.Vector3(n.x ?? 0, n.y ?? 0, n.z ?? 0))
+        if (n.cluster === c) spread += center.distanceTo(_billboardPos.set(n.x ?? 0, n.y ?? 0, n.z ?? 0))
       }
       spread /= s.n
-      // Wolke so groß wie das Thema: dicht in der Mitte, nur die Ränder überlappen.
-      if (clouds.enabled) {
-        const puff = Math.max(30, spread * 2.6) * puffSizeScale
-        for (const n of nodes) {
-          if (n.cluster !== c) continue
-          for (const child of n.__threeObj?.children ?? []) {
-            if (child.userData.puff) child.scale.setScalar(puff * child.userData.puff)
-          }
-        }
-      }
+      this.clusterSpreads.set(c, { center, spread })
+      clusterBasePuff.set(c, Math.min(160, Math.max(24, spread * 1.75)) * puffSizeScale)
 
       if (labelsCfg.enabled) {
         const accent = topicColor(c, colors)
@@ -521,7 +471,57 @@ export class TopicOverlay {
       }
     }
 
+    // Node-Wolken pro Cluster gedeckelt & in max. 2 InstancedMeshes gebatcht (verhindert Overdraw-Blobs).
+    if (clouds.enabled && clouds.max_puffs > 0) {
+      const perClusterMax = Math.max(6, Math.min(24, Math.floor(clouds.max_puffs / Math.max(1, sum.size))))
+      const clusterPuffCounts = new Map<number, number>()
+      type RawPuff = { cluster: number; pos: THREE.Vector3; baseScale: number; color: string; dim: boolean }
+      const activePuffs: RawPuff[] = []
+      const dimPuffs: RawPuff[] = []
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i]
+        if (n.cluster == null) continue
+        const count = clusterPuffCounts.get(n.cluster) ?? 0
+        if (count >= perClusterMax) continue
+        const clusterSize = sum.get(n.cluster)?.n ?? 1
+        const clusterStride = Math.max(1, Math.ceil(clusterSize / perClusterMax))
+        const h = hash(n.id)
+        if (Math.floor(h * 1000) % clusterStride !== 0) continue
+        clusterPuffCounts.set(n.cluster, count + 1)
+        const factor = 0.72 + 0.45 * h
+        const base = clusterBasePuff.get(n.cluster) ?? clouds.puff_size
+        const entry: RawPuff = {
+          cluster: n.cluster,
+          pos: new THREE.Vector3(n.x ?? 0, n.y ?? 0, n.z ?? 0),
+          baseScale: base * factor,
+          color: topicColor(n.cluster, colors),
+          dim: Boolean(styles[i]?.dim),
+        }
+        if (entry.dim) dimPuffs.push(entry)
+        else activePuffs.push(entry)
+      }
+
+      const pushBatch = (list: RawPuff[], opacity: number) => {
+        if (list.length === 0 || opacity <= 0) return
+        const { mesh, material } = this.buildBillboardBatch(opacity, list.length)
+        const items: PuffInstance[] = []
+        for (let idx = 0; idx < list.length; idx++) {
+          const p = list[idx]
+          mesh.setColorAt(idx, _tmpColor.set(p.color))
+          items.push({ index: idx, cluster: p.cluster, position: p.pos, baseScale: p.baseScale })
+        }
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+        this.group.add(mesh)
+        this.puffBatches.push({ mesh, material, items })
+      }
+
+      pushBatch(activePuffs, clouds.puff_opacity)
+      pushBatch(dimPuffs, clouds.puff_opacity_dim)
+    }
+
     if (!clouds.threads || clouds.thread_opacity <= 0) return
+
+    // Gasfäden zwischen verlinkten Themen ebenfalls in max. 2 InstancedMeshes batchen.
     const pairs = new Map<string, number>()
     for (const e of edges) {
       const a = byId.get(e.src)?.cluster
@@ -530,6 +530,11 @@ export class TopicOverlay {
       const k = a < b ? `${a}-${b}` : `${b}-${a}`
       pairs.set(k, (pairs.get(k) ?? 0) + 1)
     }
+
+    type RawThread = { pos: THREE.Vector3; baseScale: number; color: string }
+    const activeThreads: RawThread[] = []
+    const dimThreads: RawThread[] = []
+
     for (const [k, count] of pairs) {
       const [a, b] = k.split('-').map(Number)
       const pa = sum.get(a)!
@@ -542,28 +547,73 @@ export class TopicOverlay {
       const off = highlighted !== null && !pa.active && !pb.active
       const colorA = topicColor(a, colors)
       const colorB = topicColor(b, colors)
-      const op = off
-        ? Math.round(clouds.thread_opacity * 0.17 * 100) / 100
-        : Math.round(clouds.thread_opacity * strength * 100) / 100
+      const scale = (30 + 20 * strength) * puffSizeScale
       for (let i = 1; i < steps; i++) {
         const t = i / steps
-        const sprite = new THREE.Sprite(res.puffMaterial(t < 0.5 ? colorA : colorB, op))
-        sprite.position.lerpVectors(from, to, t)
-        sprite.scale.setScalar((30 + 20 * strength) * puffSizeScale)
-        sprite.raycast = noRaycast
-        sprite.renderOrder = -1
-        this.group.add(sprite)
+        const pos = new THREE.Vector3().lerpVectors(from, to, t)
+        const item: RawThread = { pos, baseScale: scale, color: t < 0.5 ? colorA : colorB }
+        if (off) dimThreads.push(item)
+        else activeThreads.push(item)
       }
     }
+
+    const pushThreadBatch = (list: RawThread[], opacity: number) => {
+      if (list.length === 0 || opacity <= 0) return
+      const { mesh, material } = this.buildBillboardBatch(opacity, list.length)
+      const items: ThreadInstance[] = []
+      for (let idx = 0; idx < list.length; idx++) {
+        const p = list[idx]
+        mesh.setColorAt(idx, _tmpColor.set(p.color))
+        items.push({ index: idx, position: p.pos, baseScale: p.baseScale })
+      }
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      this.group.add(mesh)
+      this.threadBatches.push({ mesh, material, items })
+    }
+
+    pushThreadBatch(activeThreads, clouds.thread_opacity)
+    pushThreadBatch(dimThreads, clouds.thread_opacity * 0.17)
   }
 
-  /** Begrenzt die Bildschirmgröße der Themen-Labels und blendet sie bei Auswahl oder im Inneren einer Wolke aus. */
+  /** Richtet Cloud-/Thread-Billboards zur Kamera aus und blendet Labels sowie dichte Wolken beim Heranzoomen aus. */
   updateLabels(
     camera: THREE.Camera,
     viewportHeight: number,
     hasHighlight: boolean,
     labelsCfg: SettingsValues['graph']['labels'],
   ) {
+    // 1. Cluster-Puff-Instanzen zur Kamera ausrichten & bei Zoom-In sanft ausblenden.
+    const clusterFade = new Map<number, number>()
+    for (const [cid, cs] of this.clusterSpreads) {
+      const dist = camera.position.distanceTo(cs.center)
+      const inner = Math.max(25, cs.spread * 1.1)
+      const outer = Math.max(70, cs.spread * 2.5)
+      const fade = dist >= outer ? 1 : dist <= inner ? 0 : (dist - inner) / (outer - inner)
+      clusterFade.set(cid, fade)
+    }
+
+    for (const batch of this.puffBatches) {
+      for (const item of batch.items) {
+        const fade = clusterFade.get(item.cluster) ?? 1
+        const s = fade <= 0.02 ? 0 : item.baseScale * fade
+        _billboardScale.set(s, s, s)
+        _billboardMat.compose(item.position, camera.quaternion, _billboardScale)
+        batch.mesh.setMatrixAt(item.index, _billboardMat)
+      }
+      batch.mesh.instanceMatrix.needsUpdate = true
+    }
+
+    // 2. Gasfäden-Billboards zur Kamera ausrichten.
+    for (const batch of this.threadBatches) {
+      for (const item of batch.items) {
+        _billboardScale.set(item.baseScale, item.baseScale, item.baseScale)
+        _billboardMat.compose(item.position, camera.quaternion, _billboardScale)
+        batch.mesh.setMatrixAt(item.index, _billboardMat)
+      }
+      batch.mesh.instanceMatrix.needsUpdate = true
+    }
+
+    // 3. Themen-Labels skalieren und ausblenden.
     if (!labelsCfg.enabled || hasHighlight || viewportHeight <= 0) {
       for (const item of this.labels) {
         item.sprite.visible = false

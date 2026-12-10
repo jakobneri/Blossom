@@ -4,7 +4,9 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use blossom_service::{Error, SESSION_COOKIE, SessionInfo};
+use blossom_service::{Error, SESSION_COOKIE, SESSION_TTL_MS, SessionInfo};
+use serde::Deserialize;
+use utoipa::ToSchema;
 
 use crate::{
     AppState,
@@ -12,6 +14,33 @@ use crate::{
     blocking,
     error::{ApiError, ApiResult, ErrorBody},
 };
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TokenLoginRequest {
+    pub token: String,
+}
+
+/// Lokale Anmeldung mit einem API-Token: setzt das HttpOnly-Session-Cookie.
+#[utoipa::path(post, path = "/session/token", tag = "system", request_body = TokenLoginRequest,
+    responses((status = 200, body = SessionInfo), (status = 401, body = ErrorBody)))]
+pub async fn login_token(
+    State(s): State<AppState>,
+    Json(req): Json<TokenLoginRequest>,
+) -> ApiResult<Response> {
+    let (session, info) = blocking(&s, move |svc| svc.login_api_token(&req.token)).await?;
+    let max_age = (SESSION_TTL_MS / 1000).max(0);
+    let mut res = Json(info).into_response();
+    res.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&format!(
+            "{SESSION_COOKIE}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}",
+            session.token
+        ))
+        .expect("static cookie"),
+    );
+    Ok(res)
+}
 
 /// Aktuelle Web-Session (nach Google-Login) inkl. CSRF-Token.
 #[utoipa::path(get, path = "/session", tag = "system",

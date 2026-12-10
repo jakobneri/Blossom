@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, isKnowledgeExpired, type EntityDetail, type NodeRef } from '../api.ts'
+import { useI18n } from '../i18n.tsx'
 import { linkProps, type Route } from '../router.ts'
 
 function routeOf(n: NodeRef): Route {
@@ -10,6 +11,7 @@ function routeOf(n: NodeRef): Route {
 }
 
 export default function EntityView({ id }: { id: string }) {
+  const { t } = useI18n()
   const [d, setD] = useState<EntityDetail | null>(null)
   const [error, setError] = useState('')
   const [showExpired, setShowExpired] = useState(false)
@@ -20,7 +22,7 @@ export default function EntityView({ id }: { id: string }) {
       .catch((e: Error) => setError(e.message))
   }, [id])
   if (error) return <p className="error pad">{error}</p>
-  if (!d) return <p className="muted pad">Lädt …</p>
+  if (!d) return <p className="muted pad">{t('common.loading')}</p>
   const { entity } = d
   const visibleKnowledge = d.knowledge.filter((k) => showExpired || !isKnowledgeExpired(k))
   return (
@@ -29,18 +31,18 @@ export default function EntityView({ id }: { id: string }) {
         <div>
           <span className="kind kind-entity">{entity.type}</span>
           <h2>{entity.name}</h2>
-          {entity.aliases.length > 0 && <p className="muted">Auch: {entity.aliases.join(', ')}</p>}
+          {entity.aliases.length > 0 && <p className="muted">{t('entity.also', { aliases: entity.aliases.join(', ') })}</p>}
           {entity.summary && <p>{entity.summary}</p>}
         </div>
         <label className="check">
-          <input type="checkbox" checked={showExpired} onChange={(e) => setShowExpired(e.target.checked)} /> Abgelaufene zeigen
+          <input type="checkbox" checked={showExpired} onChange={(e) => setShowExpired(e.target.checked)} /> {t('common.showExpired')}
         </label>
       </header>
       <div className="columns">
-        <RefList title="Notizen" items={d.notes} />
+        <RefList title={t('entity.notes')} items={d.notes} />
         <section>
-          <h4>Agent-Wissen</h4>
-          {visibleKnowledge.length === 0 && <p className="muted">Keine</p>}
+          <h4>{t('entity.knowledge')}</h4>
+          {visibleKnowledge.length === 0 && <p className="muted">{t('common.none')}</p>}
           <ul className="plain">
             {visibleKnowledge.map((k) => {
               const expired = isKnowledgeExpired(k)
@@ -54,7 +56,7 @@ export default function EntityView({ id }: { id: string }) {
                   </a>
                   {k.supersedes && (
                     <small className="k-supersede">
-                      ersetzt{' '}
+                      {t('entity.supersedes')}{' '}
                       <a {...linkProps({ page: 'knowledge', focus: k.supersedes.id })}>
                         {k.supersedes.preview}
                       </a>
@@ -62,7 +64,7 @@ export default function EntityView({ id }: { id: string }) {
                   )}
                   {k.superseded_by && (
                     <small className="k-supersede">
-                      ersetzt durch{' '}
+                      {t('entity.supersededBy')}{' '}
                       <a {...linkProps({ page: 'knowledge', focus: k.superseded_by.id })}>
                         {k.superseded_by.preview}
                       </a>
@@ -74,8 +76,8 @@ export default function EntityView({ id }: { id: string }) {
           </ul>
         </section>
         <section>
-          <h4>Beziehungen</h4>
-          {d.relations.length === 0 && <p className="muted">Keine</p>}
+          <h4>{t('entity.relations')}</h4>
+          {d.relations.length === 0 && <p className="muted">{t('common.none')}</p>}
           <ul className="plain">
             {d.relations.map((r, i) => (
               <li key={i}>
@@ -91,10 +93,11 @@ export default function EntityView({ id }: { id: string }) {
 }
 
 function RefList({ title, items }: { title: string; items: NodeRef[] }) {
+  const { t } = useI18n()
   return (
     <section>
       <h4>{title}</h4>
-      {items.length === 0 && <p className="muted">Keine</p>}
+      {items.length === 0 && <p className="muted">{t('common.none')}</p>}
       <ul className="plain">
         {items.map((n) => (
           <li key={n.id}>

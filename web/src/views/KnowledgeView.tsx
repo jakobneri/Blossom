@@ -11,16 +11,17 @@ import {
   type Ts,
 } from '../api.ts'
 import Versions from '../components/Versions.tsx'
+import { CloseIcon, EditIcon, HistoryIcon, TrashIcon } from '../components/Icons.tsx'
+import { useI18n, type TranslationKey } from '../i18n.tsx'
 import { linkProps } from '../router.ts'
 import { restoreDeletedKnowledge } from '../trash.ts'
 
-const KINDS: { value: KnowledgeKind; label: string }[] = [
-  { value: 'fact', label: 'Fakt' },
-  { value: 'preference', label: 'Vorliebe' },
-  { value: 'reference', label: 'Referenz' },
-  { value: 'summary', label: 'Zusammenfassung' },
+const KIND_KEYS: { value: KnowledgeKind; labelKey: TranslationKey }[] = [
+  { value: 'fact', labelKey: 'knowledge.fact' },
+  { value: 'preference', labelKey: 'knowledge.preference' },
+  { value: 'reference', labelKey: 'knowledge.reference' },
+  { value: 'summary', labelKey: 'knowledge.summary' },
 ]
-const kindLabel = (k: KnowledgeKind) => KINDS.find((x) => x.value === k)?.label ?? k
 const PAGE = 200
 
 function toDateInput(ts: Ts | null | undefined): string {
@@ -46,6 +47,11 @@ export default function KnowledgeView({
   focus?: string
   onMaintenanceChanged?: () => void
 }) {
+  const { t } = useI18n()
+  const kindLabel = useCallback((v: KnowledgeKind) => {
+    const found = KIND_KEYS.find((x) => x.value === v)
+    return found ? t(found.labelKey) : v
+  }, [t])
   const [loaded, setLoaded] = useState<{ key: string; items: Knowledge[] } | null>(null)
   const [clients, setClients] = useState<Client[]>([])
   const [kind, setKind] = useState('')
@@ -91,8 +97,8 @@ export default function KnowledgeView({
   const clientName = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients])
   const agents = useMemo(() => {
     const ids = new Set((items ?? []).map((k) => k.created_by ?? ''))
-    return [...ids].map((id) => ({ id, name: id ? (clientName.get(id) ?? 'Unbekannter Client') : 'Web / ohne Client' }))
-  }, [items, clientName])
+    return [...ids].map((id) => ({ id, name: id ? (clientName.get(id) ?? t('knowledge.unknownClient')) : t('knowledge.webNoClient') }))
+  }, [items, clientName, t])
 
   const visible = (items ?? []).filter(
     (k) =>
@@ -109,19 +115,19 @@ export default function KnowledgeView({
   return (
     <section className="page">
       <header className="page-head">
-        <h2>Agent-Wissen</h2>
+        <h2>{t('knowledge.title')}</h2>
         <div className="filters">
-          <input type="search" placeholder="Filtern …" value={text} onChange={(e) => setText(e.target.value)} aria-label="Text filtern" />
-          <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Art">
-            <option value="">Alle Arten</option>
-            {KINDS.map((k) => (
+          <input type="search" placeholder={t('common.filter')} value={text} onChange={(e) => setText(e.target.value)} aria-label={t('knowledge.filterAria')} />
+          <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label={t('knowledge.kindAria')}>
+            <option value="">{t('knowledge.allKinds')}</option>
+            {KIND_KEYS.map((k) => (
               <option key={k.value} value={k.value}>
-                {k.label}
+                {t(k.labelKey)}
               </option>
             ))}
           </select>
-          <select value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agent">
-            <option value="">Alle Agenten</option>
+          <select value={agent} onChange={(e) => setAgent(e.target.value)} aria-label={t('knowledge.agentAria')}>
+            <option value="">{t('knowledge.allAgents')}</option>
             {agents.map((a) => (
               <option key={a.id || '-'} value={a.id || '-'}>
                 {a.name}
@@ -129,15 +135,15 @@ export default function KnowledgeView({
             ))}
           </select>
           <label className="check">
-            <input type="checkbox" checked={showExpired} onChange={(e) => setShowExpired(e.target.checked)} /> Abgelaufene zeigen
+            <input type="checkbox" checked={showExpired} onChange={(e) => setShowExpired(e.target.checked)} /> {t('common.showExpired')}
           </label>
           <label className="check">
-            <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} /> Gelöschte zeigen
+            <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} /> {t('common.showDeleted')}
           </label>
         </div>
       </header>
-      {!items && <p className="muted">Lädt …</p>}
-      {items && visible.length === 0 && <p className="muted">Keine Einträge.</p>}
+      {!items && <p className="muted">{t('common.loading')}</p>}
+      {items && visible.length === 0 && <p className="muted">{t('knowledge.noEntries')}</p>}
       <ul className="knowledge">
         {visible.map((k) => (
           <Item
@@ -145,6 +151,7 @@ export default function KnowledgeView({
             k={k}
             focused={k.id === focus}
             clientNames={clientName}
+            kindLabel={kindLabel}
             onSaved={replace}
             onConflict={reloadList}
           />
@@ -152,7 +159,7 @@ export default function KnowledgeView({
       </ul>
       {more && (
         <button className="button" onClick={loadMore}>
-          Mehr laden
+          {t('knowledge.loadMore')}
         </button>
       )}
     </section>
@@ -163,15 +170,18 @@ function Item({
   k,
   focused,
   clientNames,
+  kindLabel,
   onSaved,
   onConflict,
 }: {
   k: Knowledge
   focused: boolean
   clientNames: ReadonlyMap<Id, string>
+  kindLabel: (v: KnowledgeKind) => string
   onSaved: (k: Knowledge) => void
   onConflict: () => void
 }) {
+  const { locale, t } = useI18n()
   const [editing, setEditing] = useState(false)
   const [content, setContent] = useState(k.content)
   const [kind, setKind] = useState(k.kind)
@@ -197,7 +207,7 @@ function Item({
   const handleError = (e: unknown, onConflictExtra?: () => void) => {
     if (e instanceof ApiError && e.status === 409) {
       onConflictExtra?.()
-      setError('Konflikt: Dieser Eintrag wurde inzwischen geändert und neu geladen.')
+      setError(t('knowledge.conflictInline'))
       onConflict()
     } else {
       setError((e as Error).message)
@@ -219,7 +229,7 @@ function Item({
     }
   }
   const remove = async () => {
-    if (!confirm('Eintrag löschen? Er bleibt in den Versionen erhalten.')) return
+    if (!confirm(t('knowledge.deleteConfirmFull'))) return
     setError('')
     try {
       onSaved(await api.deleteKnowledge(k.id, k.version))
@@ -250,10 +260,10 @@ function Item({
         <span className={`kind kind-${k.kind}`}>{kindLabel(k.kind)}</span>
         {k.scope && <span className="tag">{k.scope}</span>}
         <small className="muted">
-          {agent ?? (k.created_by ? 'Unbekannter Client' : 'Web')} · {formatTime(k.updated_at)} · v{k.version}
+          {agent ?? (k.created_by ? t('knowledge.unknownClient') : t('knowledge.web'))} · {formatTime(k.updated_at, locale)} · v{k.version}
           {k.valid_to != null &&
-            (expired ? ` · abgelaufen (${formatTime(k.valid_to)})` : ` · gültig bis ${formatTime(k.valid_to)}`)}
-          {k.deleted_at ? ' · gelöscht' : ''}
+            (expired ? t('knowledge.expiredAtMeta', { time: formatTime(k.valid_to, locale) }) : t('knowledge.validUntilMeta', { time: formatTime(k.valid_to, locale) }))}
+          {k.deleted_at ? ` · ${t('knowledge.deleted')}` : ''}
         </small>
       </div>
       {editing ? (
@@ -261,31 +271,37 @@ function Item({
           <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={4} />
           <div className="actions">
             <select value={kind} onChange={(e) => setKind(e.target.value as KnowledgeKind)}>
-              {KINDS.map((x) => (
+              {KIND_KEYS.map((x) => (
                 <option key={x.value} value={x.value}>
-                  {x.label}
+                  {t(x.labelKey)}
                 </option>
               ))}
             </select>
             <label className="k-valid-to">
-              <span>Gültig bis</span>
+              <span>{t('knowledge.validTo')}</span>
               <input
                 type="date"
-                aria-label="Gültig bis"
+                aria-label={t('knowledge.validTo')}
                 value={validToDate}
                 onChange={(e) => setValidToDate(e.target.value)}
               />
               {validToDate && (
-                <button type="button" className="button small ghost" onClick={() => setValidToDate('')}>
-                  Ablauf entfernen
+                <button
+                  type="button"
+                  className="icon-btn small ghost"
+                  onClick={() => setValidToDate('')}
+                  aria-label={t('knowledge.clearExpiry')}
+                  data-tip={t('knowledge.clearExpiry')}
+                >
+                  <CloseIcon size={13} />
                 </button>
               )}
             </label>
             <button className="button primary" onClick={save}>
-              Speichern
+              {t('common.save')}
             </button>
             <button className="button ghost" onClick={() => setEditing(false)}>
-              Abbrechen
+              {t('common.cancel')}
             </button>
           </div>
         </div>
@@ -294,17 +310,17 @@ function Item({
       )}
       {k.supersedes && (
         <small className="k-supersede">
-          ersetzt{' '}
+          {t('entity.supersedes')}{' '}
           <a {...linkProps({ page: 'knowledge', focus: k.supersedes.id })}>{k.supersedes.preview}</a>
         </small>
       )}
       {k.superseded_by && (
         <small className="k-supersede">
-          ersetzt durch{' '}
+          {t('entity.supersededBy')}{' '}
           <a {...linkProps({ page: 'knowledge', focus: k.superseded_by.id })}>{k.superseded_by.preview}</a>
         </small>
       )}
-      {k.source_ref && <small className="muted">Quelle: {k.source_ref}</small>}
+      {k.source_ref && <small className="muted">{t('knowledge.sourcePrefix', { source: k.source_ref })}</small>}
       {error && (
         <p className="banner warn" role="alert">
           {error}
@@ -314,25 +330,39 @@ function Item({
         <div className="actions">
           {!k.deleted_at ? (
             <>
-              <button className="button small ghost" onClick={startEdit}>
-                Bearbeiten
+              <button
+                type="button"
+                className="icon-btn small ghost"
+                onClick={startEdit}
+                aria-label={t('knowledge.edit')}
+                data-tip={t('knowledge.edit')}
+              >
+                <EditIcon size={14} />
               </button>
-              <button className="button small ghost danger" onClick={remove}>
-                Löschen
+              <button
+                type="button"
+                className="icon-btn small ghost danger"
+                onClick={remove}
+                aria-label={t('common.delete')}
+                data-tip={t('common.delete')}
+              >
+                <TrashIcon size={14} />
               </button>
             </>
           ) : (
             <button className="button small" disabled={restoring} onClick={restoreDeleted}>
-              {restoring ? 'Wird wiederhergestellt …' : 'Wiederherstellen'}
+              {restoring ? t('common.restoring') : t('common.restore')}
             </button>
           )}
           <button
             type="button"
-            className="button small ghost"
+            className={`icon-btn small ghost${showVersions ? ' active' : ''}`}
             aria-expanded={showVersions}
+            aria-label={t('knowledge.versions')}
+            data-tip={t('knowledge.versions')}
             onClick={() => setShowVersions((v) => !v)}
           >
-            Versionen
+            <HistoryIcon size={14} />
           </button>
         </div>
       )}
@@ -352,10 +382,10 @@ function Item({
             getDiffSource={(r) => ({
               text: r.snapshot.content,
               meta: [
-                { label: 'Art', value: kindLabel(r.snapshot.kind) },
-                { label: 'Bereich', value: r.snapshot.scope ?? '' },
-                { label: 'Quelle', value: r.snapshot.source_ref ?? '' },
-                { label: 'Status', value: r.snapshot.deleted_at ? 'gelöscht' : '' },
+                { label: t('knowledge.metaKind'), value: kindLabel(r.snapshot.kind) },
+                { label: t('knowledge.metaScope'), value: r.snapshot.scope ?? '' },
+                { label: t('knowledge.metaSource'), value: r.snapshot.source_ref ?? '' },
+                { label: t('knowledge.metaStatus'), value: r.snapshot.deleted_at ? t('knowledge.deleted') : '' },
               ],
             })}
             renderPreview={(r) => (
@@ -363,10 +393,10 @@ function Item({
                 <div className="k-meta">
                   <span className={`kind kind-${r.snapshot.kind}`}>{kindLabel(r.snapshot.kind)}</span>
                   {r.snapshot.scope && <span className="tag">{r.snapshot.scope}</span>}
-                  {r.snapshot.deleted_at && <span className="muted">gelöscht</span>}
+                  {r.snapshot.deleted_at && <span className="muted">{t('knowledge.deleted')}</span>}
                 </div>
                 <div>{r.snapshot.content}</div>
-                {r.snapshot.source_ref && <small className="muted">Quelle: {r.snapshot.source_ref}</small>}
+                {r.snapshot.source_ref && <small className="muted">{t('knowledge.sourcePrefix', { source: r.snapshot.source_ref })}</small>}
               </>
             )}
           />
