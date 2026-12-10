@@ -775,6 +775,14 @@ fn group_similar_topics(
         })
         .collect();
     pairs.sort_by(|x, y| y.2.total_cmp(&x.2).then(x.0.cmp(&y.0)).then(x.1.cmp(&y.1)));
+    // Zu schwache Verbindungen (unter der Hälfte des Medians) bleiben unberücksichtigt:
+    // Themen ohne echte Nähe (z. B. ein Auto) bleiben allein.
+    if !pairs.is_empty() {
+        let mut ws: Vec<f64> = pairs.iter().map(|p| p.2).collect();
+        ws.sort_by(f64::total_cmp);
+        let floor = ws[ws.len() / 2] * 0.5;
+        pairs.retain(|p| p.2 >= floor);
+    }
     let mut used = vec![0u8; cands.len()];
     let mut adj: Vec<Vec<(usize, f64)>> = vec![Vec::new(); cands.len()];
     for (a, b, w) in pairs {
