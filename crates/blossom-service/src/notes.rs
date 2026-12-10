@@ -1,6 +1,6 @@
 use blossom_domain::{
     Actor, FolderPath, Id, NewNote, NodeKind, Note, NotePatch, NotePath, NoteSummary, Scope,
-    Timestamp, normalize_tags, now, validate_body, validate_title,
+    Timestamp, normalize_tags, now, slugify, validate_body, validate_title,
 };
 use blossom_store::{EntityKind, NoteFilter, Repo};
 use serde::{Deserialize, Serialize};
@@ -184,6 +184,48 @@ impl Service {
         )
     }
 
+    /// Titel ändern und den Dateinamen im Pfad mitziehen (`Idee.md` → `Neuer Titel.md`).
+    /// Bei Namenskollision wird `Name (2).md` verwendet.
+    pub fn rename_note(
+        &self,
+        actor: &Actor,
+        id: Id,
+        title: &str,
+        version: Option<i64>,
+    ) -> Result<Note> {
+        require(actor, Scope::NotesWrite)?;
+        let title = validate_title(title)?;
+        self.mutate_note(actor, id, version, "rename", |repo, note| {
+            if note.deleted_at.is_some() {
+                return Err(Error::conflict(
+                    "note is deleted; restore it first",
+                    Some(note.version),
+                ));
+            }
+            let wanted = note
+                .path
+                .folder()
+                .join(&format!("{}.md", slugify(&title)))?;
+            if wanted != note.path {
+                note.path = free_path(repo, actor.owner_id, wanted, false, Some(note.id))?;
+            }
+            note.title = title;
+            Ok(())
+        })
+    }
+
+    /// Verschiebt eine Notiz an einen neuen vollen Pfad. Bei Namenskollision wird
+    /// `Name (2).md` verwendet (kein Fehler), damit Massenaktionen nicht abbrechen.
+    pub(crate) fn relocate_note(&self, actor: &Actor, id: Id, to: NotePath) -> Result<Note> {
+        self.mutate_note(actor, id, None, "move", |repo, note| {
+            if note.deleted_at.is_some() || note.path == to {
+                return Ok(());
+            }
+            note.path = free_path(repo, actor.owner_id, to, false, Some(note.id))?;
+            Ok(())
+        })
+    }
+
     /// Soft-Delete. Zweites Löschen ist ein No-op.
     pub fn delete_note(&self, actor: &Actor, id: Id, version: Option<i64>) -> Result<Note> {
         require(actor, Scope::NotesWrite)?;
@@ -246,7 +288,7 @@ impl Service {
     }
 
     /// Lädt, prüft Version, ändert, erhöht Version, schreibt Revision + Audit.
-    fn mutate_note(
+    pub(crate) fn mutate_note(
         &self,
         actor: &Actor,
         id: Id,

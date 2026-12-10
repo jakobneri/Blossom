@@ -48,8 +48,9 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
     paths(
         admin::health,
         notes::list, notes::create, notes::by_path, notes::get, notes::update, notes::delete,
-        notes::revisions, notes::suggestions, notes::restore,
+        notes::revisions, notes::suggestions, notes::restore, notes::rename,
         folders::tree, folders::list, folders::create, folders::delete,
+        folders::move_folder, folders::move_notes,
         knowledge::list, knowledge::create, knowledge::get, knowledge::update, knowledge::delete,
         knowledge::revisions, knowledge::restore,
         maintenance::report,
@@ -106,10 +107,12 @@ pub fn router(service: AppState) -> Router {
         .route("/openapi.json", get(openapi_json))
         .route("/notes", get(notes::list).post(notes::create))
         .route("/notes/by-path", get(notes::by_path))
+        .route("/notes/move", post(folders::move_notes))
         .route(
             "/notes/{id}",
             get(notes::get).patch(notes::update).delete(notes::delete),
         )
+        .route("/notes/{id}/rename", post(notes::rename))
         .route("/notes/{id}/revisions", get(notes::revisions))
         .route("/notes/{id}/suggestions", get(notes::suggestions))
         .route("/notes/{id}/revisions/{rev}/restore", post(notes::restore))
@@ -120,6 +123,7 @@ pub fn router(service: AppState) -> Router {
                 .delete(folders::delete),
         )
         .route("/folders/list", get(folders::list))
+        .route("/folders/move", post(folders::move_folder))
         .route("/knowledge", get(knowledge::list).post(knowledge::create))
         .route(
             "/knowledge/{id}",

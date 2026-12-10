@@ -3,7 +3,10 @@ use axum::{
     extract::{Query, State},
     http::StatusCode,
 };
-use blossom_service::{FolderEntry, FolderListing, domain::FolderPath};
+use blossom_service::{
+    FolderEntry, FolderListing, FolderOpResult,
+    domain::{FolderPath, Id, Note},
+};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 
@@ -20,6 +23,23 @@ pub struct FolderQuery {
     /// Ordnerpfad, leer für die Wurzel.
     #[serde(default)]
     pub path: String,
+    /// Nur bei DELETE: Ordner samt Inhalt löschen (Notizen in den Papierkorb).
+    #[serde(default)]
+    pub recursive: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct FolderMove {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NotesMove {
+    pub ids: Vec<Id>,
+    /// Zielordner, leer für die Wurzel.
+    #[serde(default)]
+    pub folder: String,
 }
 
 /// Ganzer Ordnerbaum als flache, sortierte Liste.
@@ -62,6 +82,38 @@ pub async fn delete(
     Auth(a): Auth,
     Query(q): Query<FolderQuery>,
 ) -> ApiResult<StatusCode> {
-    blocking(&s, move |svc| svc.delete_folder(&a, &q.path)).await?;
+    if q.recursive {
+        blocking(&s, move |svc| svc.delete_folder_tree(&a, &q.path)).await?;
+    } else {
+        blocking(&s, move |svc| svc.delete_folder(&a, &q.path)).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ordner umbenennen/verschieben; Inhalte werden mit dem Ziel zusammengeführt.
+#[utoipa::path(post, path = "/folders/move", tag = "folders", request_body = FolderMove,
+    responses((status = 200, body = FolderOpResult), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn move_folder(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Json(m): Json<FolderMove>,
+) -> ApiResult<Json<FolderOpResult>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.move_folder(&a, &m.from, &m.to)).await?,
+    ))
+}
+
+/// Mehrere Notizen in einen Ordner verschieben.
+#[utoipa::path(post, path = "/notes/move", tag = "notes", request_body = NotesMove,
+    responses((status = 200, body = Vec<Note>), (status = 404, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn move_notes(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Json(m): Json<NotesMove>,
+) -> ApiResult<Json<Vec<Note>>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.move_notes(&a, &m.ids, &m.folder)).await?,
+    ))
 }

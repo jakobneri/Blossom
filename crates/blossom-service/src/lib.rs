@@ -36,7 +36,7 @@ pub use code_graphs::{
     CodeGraphViewQuery, CodePathResult, CodePathStep, CodeSymbol, CodeSymbolHit, ImportCodeGraph,
 };
 pub use error::{Error, Result};
-pub use folders::{FolderEntry, FolderListing};
+pub use folders::{FolderEntry, FolderListing, FolderOpResult};
 pub use graph::{EntityDetail, NodeRef, Relation, SearchHit, SearchQuery, SearchScope};
 pub use graph_analysis::{
     AffectedLayer, AffectedNode, AffectedResult, AnalysisNode, CentralNode, ClusterRef,
