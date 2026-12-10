@@ -121,6 +121,8 @@ export interface GraphNode {
   updated_at?: Ts | null
   degree: number
   cluster?: number | null
+  /** Themen-Pfad von oben nach unten (nur bei Unterthemen, ADR 0017). */
+  topic_path?: number[]
   expired?: boolean
 }
 
@@ -135,7 +137,16 @@ export interface Graph {
   nodes: GraphNode[]
   edges: GraphEdge[]
   truncated: boolean
-  clusters: { id: number; size: number; label: string; center?: boolean }[]
+  clusters: {
+    id: number
+    size: number
+    label: string
+    center?: boolean
+    /** Oberthema (ADR 0017). */
+    parent?: number | null
+    level?: number
+    children_count?: number
+  }[]
   /** Root-Knoten: liegt fest in der Mitte (ADR 0014). */
   root?: Id | null
 }
@@ -348,6 +359,8 @@ export interface SettingsValues {
       highlight_depth: number
       highlight_similar: number
       hub_limit: number
+      max_nodes: number
+      max_nodes_mobile: number
     }
   }
   code: {
@@ -655,10 +668,17 @@ export const api = {
   mergeEntity: (from: Id, into: Id) =>
     request<Entity>('POST', `/entities/${enc(from)}/merge`, { into }),
 
-  graph: (q: { layers?: string; path?: string; tags?: string; since?: number; limit?: number }) =>
+  graph: (q: {
+    layers?: string
+    path?: string
+    tags?: string
+    since?: number
+    limit?: number
+    topic_depth?: number
+  }) =>
     request<Graph>('GET', '/graph', undefined, q),
   codeGraphs: () => request<CodeGraphSummary[]>('GET', '/code-graphs'),
-  codeGraph: (id: Id, limit = 20_000, focus?: string) =>
+  codeGraph: (id: Id, limit = 50_000, focus?: string) =>
     request<CodeGraphView>('GET', `/code-graphs/${enc(id)}/graph`, undefined, { limit, focus }),
   deleteCodeGraph: (id: Id, version?: number) =>
     request<CodeGraphSummary>('DELETE', `/code-graphs/${enc(id)}`, undefined, { version }),

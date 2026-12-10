@@ -674,6 +674,18 @@ pub const FIELDS: &[Field] = &[
         "Über Entitäten mit höchstens so vielen Kanten geht die Hervorhebung weiter.",
         int(6, 1, 1000),
     ),
+    f(
+        "graph.interaction.max_nodes",
+        "Max. Nodes (Desktop)",
+        "Höchstzahl Knoten, die der Graph auf Desktop lädt (nach Grad gefiltert).",
+        int(50_000, 100, 50_000),
+    ),
+    f(
+        "graph.interaction.max_nodes_mobile",
+        "Max. Nodes (Handy)",
+        "Höchstzahl Knoten auf schmalem Viewport oder Touch-Geräten.",
+        int(20_000, 100, 50_000),
+    ),
     // ---- code.shapes --------------------------------------------------------
     f(
         "code.shapes.file",

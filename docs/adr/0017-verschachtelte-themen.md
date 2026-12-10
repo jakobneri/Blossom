@@ -36,3 +36,7 @@ Der Graph zeigt eine flache Ebene von Themen-Wolken (ADR 0006, 0008, 0014). Jako
 - Entschieden (Jakob, 2026-12-10): `part_of` setzen zunächst nur Agenten, nicht die Webapp.
 - `link` mit `part_of` ersetzt ein vorhandenes Oberthema derselben Entität und lehnt Zyklen sowie Nicht-Entitäten ab.
 - Umsetzung: Backend (`graphview.rs`, Validierung in `link`, MCP-Texte, Tests), danach Zoom-UI per Gemini-Prompt. Spec §14, §9, §10 beim Umsetzen anpassen.
+
+## Nachtrag (2026-12-10): automatische Oberthemen
+
+Jakob will keine festen Listen: Ähnliche Themen sollen sich selbst unter ein Oberthema stellen. Nach den expliziten und den abgeleiteten Unterthemen läuft ein zweiter Louvain-Lauf über den Themen-Graph (Kantensumme zwischen zwei Wurzel-Themen, `similar` mit Faktor 0,15, normiert durch √(Größe·Größe)). Gruppen mit mindestens 2 Themen und höchstens der Hälfte aller Wurzel-Themen werden zu einem neuen Oberthema. Der Root-Cluster und Themen mit tieferem Unterbau bleiben außen vor. Name vorläufig nach den zwei größten Kindern („Netzwerk · Microsoft 365“); ein Agent vergibt einen schöneren Namen per `part_of` auf eine benannte Entität (Jakob, 2026-12-10).

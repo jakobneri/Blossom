@@ -22,6 +22,8 @@ export type NebulaNode = {
   kind: ShapeKind
   degree: number
   cluster?: number | null
+  /** Themen-Pfad von oben nach unten (Unterthemen, ADR 0017). */
+  topic_path?: number[]
   x?: number
   y?: number
   z?: number
@@ -320,6 +322,9 @@ interface LabelItem {
   spread: number
   baseH: number
   aspect: number
+  /** Oberthema: Unterthema-Labels erscheinen erst, wenn dessen Wolke nahe ist. */
+  parent: number | null
+  cluster: number
 }
 
 interface PuffInstance {
@@ -350,6 +355,12 @@ interface ThreadBatch {
 interface ClusterSpread {
   center: THREE.Vector3
   spread: number
+}
+
+/** Alle Themen eines Knotens: Pfad von oben nach unten, sonst nur sein Wurzel-Thema. */
+function topicIds(n: NebulaNode): readonly number[] {
+  if (n.topic_path?.length) return n.topic_path
+  return n.cluster == null ? [] : [n.cluster]
 }
 
 /**
@@ -407,6 +418,7 @@ export class TopicOverlay {
     names: Map<number, string> | string[],
     values: SettingsValues,
     res: NebulaResources,
+    parents?: Map<number, number | null>,
   ) {
     this.clear()
     const { clouds, labels: labelsCfg, colors } = values.graph
@@ -416,14 +428,24 @@ export class TopicOverlay {
     const byId = new Map<string, NebulaNode>()
     for (const n of nodes) {
       byId.set(n.id, n)
-      if (n.cluster == null) continue
-      const s = sum.get(n.cluster) ?? { x: 0, y: 0, z: 0, n: 0, active: false }
-      s.x += n.x ?? 0
-      s.y += n.y ?? 0
-      s.z += n.z ?? 0
-      s.n++
-      if (highlighted?.has(n.id)) s.active = true
-      sum.set(n.cluster, s)
+      for (const id of topicIds(n)) {
+        const s = sum.get(id) ?? { x: 0, y: 0, z: 0, n: 0, active: false }
+        s.x += n.x ?? 0
+        s.y += n.y ?? 0
+        s.z += n.z ?? 0
+        s.n++
+        if (highlighted?.has(n.id)) s.active = true
+        sum.set(id, s)
+      }
+    }
+    const rootOf = (c: number) => {
+      let cur = c
+      for (let i = 0; i < 4; i++) {
+        const p = parents?.get(cur)
+        if (p == null) break
+        cur = p
+      }
+      return cur
     }
 
     const puffSizeScale = clouds.puff_size / DEFAULT_PUFF_BASE_SIZE
@@ -434,14 +456,17 @@ export class TopicOverlay {
       const center = new THREE.Vector3(s.x / s.n, s.y / s.n, s.z / s.n)
       let spread = 0
       for (const n of nodes) {
-        if (n.cluster === c) spread += center.distanceTo(_billboardPos.set(n.x ?? 0, n.y ?? 0, n.z ?? 0))
+        if (topicIds(n).includes(c)) spread += center.distanceTo(_billboardPos.set(n.x ?? 0, n.y ?? 0, n.z ?? 0))
       }
       spread /= s.n
       this.clusterSpreads.set(c, { center, spread })
-      clusterBasePuff.set(c, Math.min(160, Math.max(24, spread * 1.75)) * puffSizeScale)
+      // Puffs gehören nur zu Wurzel-Themen; Unterthemen bekommen nur ein Label.
+      if (parents?.get(c) == null) {
+        clusterBasePuff.set(c, Math.min(160, Math.max(24, spread * 1.75)) * puffSizeScale)
+      }
 
       if (labelsCfg.enabled) {
-        const accent = topicColor(c, colors)
+        const accent = topicColor(rootOf(c), colors)
         const { map, aspect } = res.labelTexture(
           name,
           accent,
@@ -467,7 +492,7 @@ export class TopicOverlay {
         sprite.renderOrder = 10
         sprite.userData.label = true
         this.group.add(sprite)
-        this.labels.push({ sprite, center, spread, baseH, aspect })
+        this.labels.push({ sprite, center, spread, baseH, aspect, parent: parents?.get(c) ?? null, cluster: c })
       }
     }
 
@@ -626,6 +651,12 @@ export class TopicOverlay {
     _camDir.set(0, 0, -1).applyQuaternion(camera.quaternion)
 
     for (const item of this.labels) {
+      // Unterthema-Label: erst sichtbar, wenn die Kamera in die Oberthema-Wolke eintaucht.
+      const gate = item.parent == null ? 1 : 1 - (clusterFade.get(item.parent) ?? 1)
+      if (gate <= 0.02) {
+        item.sprite.visible = false
+        continue
+      }
       const depth = _toLabel.subVectors(item.center, camera.position).dot(_camDir)
       if (depth <= 1) {
         item.sprite.visible = false
@@ -639,7 +670,7 @@ export class TopicOverlay {
         continue
       }
       const fade = dist >= outer ? 1 : (dist - inner) / (outer - inner)
-      const opacity = 0.96 * fade
+      const opacity = 0.96 * fade * gate
       if (opacity < 0.02) {
         item.sprite.visible = false
         continue

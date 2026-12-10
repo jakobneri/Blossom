@@ -8,7 +8,7 @@ import { SlidersIcon } from '../components/Icons.tsx'
 import { edgeKey, nodeStyleForHighlight, type NodeStyle } from '../graph/nebula.ts'
 import { useI18n, type TranslationKey } from '../i18n.tsx'
 import { navigate, type Route } from '../router.ts'
-import { useSettings } from '../settings.tsx'
+import { graphMaxNodes, useSettings } from '../settings.tsx'
 
 const KIND_KEYS: Record<NodeKind, TranslationKey> = {
   note: 'graph.kindNote',
@@ -171,11 +171,12 @@ export default function GraphView() {
   const centerRef = useRef(() => {})
   // Der Root-Knoten wird im Server bestimmt: bei Änderung neu laden.
   const rootSetting = values.graph.topics.root
+  const maxNodes = graphMaxNodes(values.graph.interaction)
 
   useEffect(() => {
     let cancelled = false
     api
-      .graph({ layers: FIXED_LAYERS, limit: 20_000 })
+      .graph({ layers: FIXED_LAYERS, limit: maxNodes, topic_depth: 3 })
       .then((graph) => {
         if (!cancelled) setResult({ seq: reloadSeq, graph })
       })
@@ -185,7 +186,7 @@ export default function GraphView() {
     return () => {
       cancelled = true
     }
-  }, [reloadSeq, rootSetting])
+  }, [reloadSeq, rootSetting, maxNodes])
 
   const current = result?.seq === reloadSeq ? result : null
   const loading = current === null
