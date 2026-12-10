@@ -269,6 +269,11 @@ async function mockApi(page: Page, opts: MockOptions = {}) {
     if (path === '/api/v1/session') {
       return route.fulfill({ json: MOCK_SESSION })
     }
+    if (path === '/api/v1/health') {
+      return route.fulfill({
+        json: { status: 'ok', version: 'test', uptime_secs: 1, embed_model: 'disabled', database: { ok: true } },
+      })
+    }
     if (path === '/api/v1/settings') {
       return route.fulfill({
         json: { toml: '', version: 0, updated_at: null, values: DEFAULT_VALUES, changed: [], warnings: [] },
@@ -527,6 +532,7 @@ for (const vp of [
       'KONFIG',
     ])
 
+    if (vp.width < 700) await page.getByRole('button', { name: 'Menü' }).click()
     await page.locator('.rail-nav a', { hasText: 'CODE' }).click()
     await expect(page).toHaveURL(/\/code$/)
     await expect(page.locator('.rail-nav a', { hasText: 'CODE' })).toHaveClass(/active/)

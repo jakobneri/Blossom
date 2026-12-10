@@ -450,3 +450,27 @@ fn google_sessions() {
     ));
     assert!(svc.authenticate_session(&s2.token).is_ok());
 }
+
+#[test]
+fn api_token_web_login_only_for_web_tokens() {
+    use blossom_service::ClientKind;
+    let (svc, a) = setup();
+    let (_, web) = svc
+        .create_api_token(a.owner_id, "local", ClientKind::Web, &[Scope::Admin])
+        .unwrap();
+    let (session, info) = svc.login_api_token(&web).unwrap();
+    assert!(svc.authenticate_session(&session.token).is_ok());
+    assert!(!info.csrf_token.is_empty());
+
+    // Agent-/Android-Tokens dürfen keine Web-Session erzeugen.
+    for kind in [ClientKind::Agent, ClientKind::Android] {
+        let (_, t) = svc
+            .create_api_token(a.owner_id, "x", kind, &[Scope::Admin])
+            .unwrap();
+        assert!(matches!(svc.login_api_token(&t), Err(Error::Unauthorized)));
+    }
+    assert!(matches!(
+        svc.login_api_token("bls_nope"),
+        Err(Error::Unauthorized)
+    ));
+}

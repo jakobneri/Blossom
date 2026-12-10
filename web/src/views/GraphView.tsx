@@ -165,7 +165,7 @@ export default function GraphView() {
   const [result, setResult] = useState<{ seq: number; graph?: Graph; error?: string } | null>(null)
   const [selected, setSelected] = useState<GraphNode | null>(null)
   const [settling, setSettling] = useState(false)
-  const [configOpen, setConfigOpen] = useState(true)
+  const [configOpen, setConfigOpen] = useState(false)
   const [wasdEnabled, setWasdEnabled] = useState(false)
   const centerRef = useRef(() => {})
   // Der Root-Knoten wird im Server bestimmt: bei Änderung neu laden.

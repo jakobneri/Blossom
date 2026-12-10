@@ -148,6 +148,7 @@ export default function CodesView() {
                     className="code-graph-delete"
                     aria-label={t('codes.deleteLabel')}
                     data-tip={t('codes.deleteLabel')}
+                    data-tip-pos="top-end"
                     onClick={(e) => {
                       e.stopPropagation()
                       setConfirmGraph(g)

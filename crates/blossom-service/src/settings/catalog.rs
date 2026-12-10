@@ -760,7 +760,12 @@ pub const FIELDS: &[Field] = &[
         "Farbe für Warnungen.",
         Kind::Color("#ffd27a"),
     ),
-    f("ui.colors.ok", "OK", "Farbe für Erfolgsmeldungen.", Kind::Color("#8fe3b0")),
+    f(
+        "ui.colors.ok",
+        "OK",
+        "Farbe für Erfolgsmeldungen.",
+        Kind::Color("#8fe3b0"),
+    ),
     // ---- ui.font ------------------------------------------------------------
     f(
         "ui.font.family",

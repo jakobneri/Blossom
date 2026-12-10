@@ -404,7 +404,7 @@ const de = {
   'graph.kindKnowledge': 'Wissen',
   'graph.kindEntity': 'Entität',
   'graph.kindTag': 'Tag',
-  'graph.kindCode': 'Code',
+  'graph.kindCode': 'Code-Graph',
   'graph.openPage': 'Öffnen',
   'graph.neighbors': 'Nachbarn ({count})',
   'graph.setRoot': 'Als Zentrum setzen',

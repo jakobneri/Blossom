@@ -4,6 +4,7 @@ import { useI18n } from '../i18n.tsx'
 import { useSettings } from '../settings.tsx'
 import ThemeSwatches from '../components/ThemeSwatches.tsx'
 import { DownloadIcon, RotateResetIcon, UploadIcon } from '../components/Icons.tsx'
+import PreviewGraph from '../components/PreviewGraph.tsx'
 import { SettingsSectionsList, isGraphSectionKey } from '../components/SettingsSections.tsx'
 
 const TomlEditor = lazy(() => import('../editor/TomlEditor.tsx'))
@@ -27,7 +28,7 @@ export default function AppearanceSettings() {
   const { t } = useI18n()
   const [tab, setTab] = useState<'controls' | 'file'>('controls')
   const [filter, setFilter] = useState('')
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({ 'ui.colors': true, editor: true })
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({ 'graph.physics': true, 'ui.colors': true, editor: true })
 
   const dirtySet = useMemo(() => new Set([...changed, ...pendingKeys]), [changed, pendingKeys])
   const hasNonGraphDirty = useMemo(
@@ -118,13 +119,13 @@ export default function AppearanceSettings() {
           {!schema ? (
             <p className="muted">{t('appearance.schemaLoading')}</p>
           ) : (
-            <div className="appearance-layout appearance-layout-single">
+            <div className="appearance-layout">
               <div className="appearance-sections">
                 <SettingsSectionsList
                   schema={schema}
                   values={values}
                   filter={filter}
-                  sectionFilter={(k) => !isGraphSectionKey(k)}
+                  sectionFilter={() => true}
                   dirtySet={dirtySet}
                   errors={errors}
                   openSections={openSections}
@@ -133,6 +134,7 @@ export default function AppearanceSettings() {
                   onReset={(keys) => void reset(keys)}
                 />
               </div>
+              <PreviewGraph values={values} />
             </div>
           )}
         </div>

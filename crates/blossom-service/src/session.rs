@@ -111,13 +111,20 @@ impl Service {
     /// Meldet einen lokalen Nutzer über ein gültiges API-Token an und erzeugt eine Web-Session.
     pub fn login_api_token(&self, api_token: &str) -> Result<(NewSession, SessionInfo)> {
         let actor = self.authenticate(api_token.trim())?;
+        // Nur lokale Web-Tokens (`token create --kind web`): ein Agent- oder Android-Token
+        // darf sich nicht zu einer vollwertigen Web-Session hochstufen.
+        if actor.source != Source::Web {
+            return Err(Error::Unauthorized);
+        }
         let token = random_token()?;
         let hash = hash_token(&token);
         let csrf = random_token()?;
         let ts = now();
         let expires_at = ts + SESSION_TTL_MS;
         let user = self.store.write(|repo| {
-            let user = repo.user_by_id(actor.owner_id)?.ok_or(Error::Unauthorized)?;
+            let user = repo
+                .user_by_id(actor.owner_id)?
+                .ok_or(Error::Unauthorized)?;
             repo.insert_session(&hash, user.id, &csrf, ts, expires_at)?;
             repo.insert_audit(
                 user.id,

@@ -19,13 +19,13 @@
   --ink-dim: #a8b3c7;
   --ink-muted: #7d8aa1;
 
-  --focus: #818cf8;
-  --focus-bg: rgba(129, 140, 248, 0.13);
-  --on-focus: #0b0e17;
+  --focus: #f28db2;
+  --focus-bg: rgba(242, 141, 178, 0.14);
+  --on-focus: #1a0b12;
   --on-solid: #090b0e;
 
-  --cta-bg: #edf1f8;
-  --cta-fg: #0c0e14;
+  --cta-bg: #f28db2;
+  --cta-fg: #1a0b12;
 
   --accent-knowledge: #c084fc;
   --accent-knowledge-bg: rgba(192, 132, 252, 0.13);

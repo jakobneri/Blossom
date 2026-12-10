@@ -154,7 +154,7 @@ export default function Sidebar({
               : item.page === 'graph'
                 ? '3D'
                 : item.page === 'maintenance' && maintenanceBadge > 0
-                  ? `!${maintenanceBadge}`
+                  ? String(maintenanceBadge)
                   : null
           return (
             <div key={item.num} className="rail-item-wrap">

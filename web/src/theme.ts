@@ -265,7 +265,7 @@ export function loadStoredThemePreset(): ThemePresetId {
   } catch {
     // Ignore storage access errors in private contexts.
   }
-  return 'synth_terminal'
+  return 'blossom_rose'
 }
 
 export function storeThemePreset(id: ThemePresetId) {
