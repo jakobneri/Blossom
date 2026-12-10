@@ -8,7 +8,7 @@ import { cloudLayout } from './cloudLayout.ts'
 const WORKER_PROGRESS_MS = 100
 
 export interface LayoutRequest {
-  nodes: { id: string; degree: number; cluster?: number | null; x?: number; y?: number; z?: number }[]
+  nodes: { id: string; degree: number; cluster?: number | null; sub?: number | null; x?: number; y?: number; z?: number }[]
   links: { source: string; target: string; weight: number }[]
   /** Thema des Besitzers: liegt in der Mitte, die übrigen Themen im Ring darum. */
   center?: number | null
@@ -27,6 +27,8 @@ type SimNode = {
   id: string
   degree: number
   cluster?: number | null
+  /** Tiefstes Unterthema: Knoten sammeln sich darum innerhalb der Oberthema-Wolke. */
+  sub?: number | null
   x?: number
   y?: number
   z?: number
@@ -127,17 +129,19 @@ function clusterForce(nodes: SimNode[], strength: number) {
   return (alpha: number) => {
     const c = new Map<number, [number, number, number, number]>()
     for (const n of nodes) {
-      if (n.cluster == null) continue
-      const s = c.get(n.cluster) ?? [0, 0, 0, 0]
+      const key = n.sub ?? n.cluster
+      if (key == null) continue
+      const s = c.get(key) ?? [0, 0, 0, 0]
       s[0] += n.x ?? 0
       s[1] += n.y ?? 0
       s[2] += n.z ?? 0
       s[3]++
-      c.set(n.cluster, s)
+      c.set(key, s)
     }
     const k = strength * alpha
     for (const n of nodes) {
-      const s = n.cluster == null ? undefined : c.get(n.cluster)
+      const key = n.sub ?? n.cluster
+      const s = key == null ? undefined : c.get(key)
       if (!s || s[3] < 2) continue
       n.vx = (n.vx ?? 0) + (s[0] / s[3] - (n.x ?? 0)) * k
       n.vy = (n.vy ?? 0) + (s[1] / s[3] - (n.y ?? 0)) * k

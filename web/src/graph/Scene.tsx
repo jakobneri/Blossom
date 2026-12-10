@@ -41,6 +41,7 @@ export interface SceneCluster {
   size: number
   label: string
   center?: boolean
+  parent?: number | null
 }
 
 export interface Highlight {
@@ -342,6 +343,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
     const bigGraph = (v: SettingsValues) => nodes.length > v.graph.physics.large_graph_nodes
     const baseOpacity = (v: SettingsValues) => (bigGraph(v) ? v.graph.links.opacity_large : v.graph.links.opacity)
     const names = new Map(clusters.map((c) => [c.id, c.label]))
+    const parents = new Map(clusters.map((c) => [c.id, c.parent ?? null]))
 
     const width0 = Math.max(1, el.clientWidth)
     const height0 = Math.max(1, el.clientHeight)
@@ -635,6 +637,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
         names,
         valuesRef.current,
         res,
+        parents,
       )
       res.endPass()
       updateLabels()
@@ -1315,6 +1318,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
           id: n.id,
           degree: n.degree,
           cluster: n.cluster,
+          sub: n.topic_path?.length ? n.topic_path[n.topic_path.length - 1] : n.cluster,
           ...(preservePositions && n.x != null ? { x: n.x, y: n.y, z: n.z } : {}),
         })),
         center: clusters.find((c) => c.center)?.id ?? null,
