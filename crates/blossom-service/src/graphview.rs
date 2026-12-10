@@ -783,6 +783,63 @@ impl Service {
         Ok(out)
     }
 
+    /// Löscht eine Entität (soft). Hat sie noch Verknüpfungen, ist `force` nötig;
+    /// dann werden auch ihre Kanten entfernt.
+    pub fn delete_entity(&self, actor: &Actor, name_or_id: &str, force: bool) -> Result<Entity> {
+        require(actor, Scope::KnowledgeWrite)?;
+        self.store.write(|repo| {
+            let entity = match name_or_id.trim().parse::<Id>() {
+                Ok(id) => repo.get_entity(actor.owner_id, id)?,
+                Err(_) => repo.find_entity(
+                    actor.owner_id,
+                    &blossom_domain::normalize_entity_name(name_or_id),
+                )?,
+            }
+            .ok_or(Error::NotFound)?;
+            if !force {
+                let linked = repo.edges_of(actor.owner_id, NodeKind::Entity, entity.id, 1)?;
+                if !linked.is_empty() {
+                    return Err(Error::conflict(
+                        "entity still has links; pass force=true to delete it with its links",
+                        Some(entity.version),
+                    ));
+                }
+            }
+            let ts = now();
+            repo.delete_entity(actor.owner_id, entity.id, ts)?;
+            repo.insert_audit(
+                actor.owner_id,
+                actor.client_id,
+                "entity.delete",
+                &format!("entity:{}", entity.id),
+                ts,
+            )?;
+            Ok(entity)
+        })
+    }
+
+    /// Löscht alle Entitäten ohne Verknüpfungen; mit `dry_run` werden sie nur aufgelistet.
+    pub fn cleanup_orphan_entities(&self, actor: &Actor, dry_run: bool) -> Result<Vec<Entity>> {
+        require(actor, Scope::KnowledgeWrite)?;
+        self.store.write(|repo| {
+            let (orphans, _) = repo.orphan_entities(actor.owner_id, usize::MAX >> 1)?;
+            if !dry_run {
+                let ts = now();
+                for e in &orphans {
+                    repo.delete_entity(actor.owner_id, e.id, ts)?;
+                    repo.insert_audit(
+                        actor.owner_id,
+                        actor.client_id,
+                        "entity.delete",
+                        &format!("entity:{}", e.id),
+                        ts,
+                    )?;
+                }
+            }
+            Ok(orphans)
+        })
+    }
+
     /// Führt `from` in `into` zusammen: Kanten wandern, Name wird Alias, `from` gelöscht.
     pub fn merge_entity(&self, actor: &Actor, from: Id, into: Id) -> Result<Entity> {
         require(actor, Scope::KnowledgeWrite)?;

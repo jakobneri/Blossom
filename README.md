@@ -5,13 +5,13 @@
 <h1 align="center">Blossom</h1>
 
 <p align="center">Persönliches, self-hosted AI-Gedächtnis.<br>
-Für Jakob und seine Agenten (Claude, Gemini) über MCP, mit Webapp (Editor + 3D-Graph) und Android-App.</p>
+Für Jakob und seine Agenten (Claude, Gemini) über MCP, mit Webapp (Editor + 3D-Graph), Android- und macOS-App.</p>
 
 ---
 
 ## Was ist Blossom?
 
-Blossom speichert Notizen und Agent-Wissen an einem Ort. Agenten lesen und schreiben von überall über einen MCP-Server mit OAuth. Jakob sieht und bearbeitet alles in einer Webapp mit Ordnerbaum, Markdown-Editor und 3D-Graph, unterwegs in einer Android-App. Der Server braucht kein LLM: Struktur liefern die Agenten, Suche und Ähnlichkeit kommen von lokalen Embeddings.
+Blossom speichert Notizen und Agent-Wissen an einem Ort. Agenten lesen und schreiben von überall über einen MCP-Server mit OAuth. Jakob sieht und bearbeitet alles in einer Webapp mit Ordnerbaum, Markdown-Editor und 3D-Graph, unterwegs in einer Android-App und am Mac in einer nativen macOS-App. Der Server braucht kein LLM: Struktur liefern die Agenten, Suche und Ähnlichkeit kommen von lokalen Embeddings.
 
 Die vollständige Spezifikation steht in [docs/spec.md](docs/spec.md).
 
@@ -22,6 +22,7 @@ Die vollständige Spezifikation steht in [docs/spec.md](docs/spec.md).
 - **Hosting**: self-hosted auf jedem Linux-Rechner (x86_64 oder aarch64), ein Binary ohne Docker. Referenz-Hardware ist ein Raspberry Pi 5 hinter Cloudflare Tunnel; ein eigener Reverse-Proxy geht genauso. Backups mit restic.
 - **Web**: React, TypeScript, Vite, three.js. Statisch gebaut, Node nur zur Build-Zeit.
 - **Android**: Kotlin, Jetpack Compose, online-first mit Offline-Outbox für neue Notizen.
+- **macOS**: SwiftUI als Swift Package, gleiche Funktionen wie die iOS-App, Graph und Statistik über die eingebettete Webapp.
 
 ## Repository
 
@@ -30,6 +31,7 @@ Die vollständige Spezifikation steht in [docs/spec.md](docs/spec.md).
 | [`crates/`](crates) | Rust-Workspace (`blossomd` und Bibliotheks-Crates) |
 | [`web/`](web) | Webapp (React + TS + Vite) |
 | [`android/`](android) | Android-App (Kotlin + Compose), Gerüst folgt in M5 |
+| [`macos/`](macos) | macOS-App (SwiftUI), baut ohne Xcode |
 | [`deploy/`](deploy) | systemd-Unit, Config-Beispiele, cloudflared, Backup-Skripte |
 | [`docs/`](docs) | Spec und Architecture Decision Records |
 | [`brand/`](brand) | Logo-Varianten und Generator |
