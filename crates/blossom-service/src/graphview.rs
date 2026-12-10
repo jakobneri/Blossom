@@ -670,7 +670,8 @@ fn nest_topics(
     }
     // 2b. Ähnliche Wurzel-Themen unter eine Überschrift (zweiter Louvain-Lauf über den
     // Themen-Graph, ADR 0017). Explizite Zuordnungen bleiben unangetastet.
-    group_similar_topics(edges, clusters, &top_of_node, index, root_cluster);
+    let degs: Vec<u32> = nodes.iter().map(|n| n.degree).collect();
+    group_similar_topics(edges, clusters, &top_of_node, &degs, index, root_cluster);
     // 3. Ebenen, Kinderzahl, Pfade, Wurzel-Cluster je Knoten.
     for c in 0..clusters.len() as u32 {
         clusters[c as usize].level = depth_of(clusters, c);
@@ -713,6 +714,7 @@ fn group_similar_topics(
     edges: &[GraphEdge],
     clusters: &mut Vec<GraphCluster>,
     top_of_node: &[Option<u32>],
+    nodes_deg: &[u32],
     index: &HashMap<Id, usize>,
     root_cluster: Option<u32>,
 ) {
@@ -752,20 +754,37 @@ fn group_similar_topics(
         if pa == pb {
             continue;
         }
+        // Hubs (Übersichtsnotizen, die auf alles verlinken) verbinden Themen nicht
+        // inhaltlich: Kantengewicht durch √(Grad·Grad) teilen.
+        let hub = ((nodes_deg[a].max(1) * nodes_deg[b].max(1)) as f64).sqrt();
         let w = if e.relation == REL_SIMILAR {
             SIMILAR_TOPIC_WEIGHT * e.weight
         } else {
             1.0
-        };
+        } / hub;
         *sum.entry((pa.min(pb), pa.max(pb))).or_default() += w;
     }
+    // Je Thema nur die zwei stärksten Verbindungen behalten, sonst verschmilzt alles.
+    let mut pairs: Vec<(usize, usize, f64)> = sum
+        .iter()
+        .map(|(&(a, b), &w)| {
+            let norm = (clusters[cands[a] as usize].size.max(1) as f64
+                * clusters[cands[b] as usize].size.max(1) as f64)
+                .sqrt();
+            (a, b, w / norm)
+        })
+        .collect();
+    pairs.sort_by(|x, y| y.2.total_cmp(&x.2).then(x.0.cmp(&y.0)).then(x.1.cmp(&y.1)));
+    let mut used = vec![0u8; cands.len()];
     let mut adj: Vec<Vec<(usize, f64)>> = vec![Vec::new(); cands.len()];
-    for (&(a, b), &w) in &sum {
-        let norm = (clusters[cands[a] as usize].size.max(1) as f64
-            * clusters[cands[b] as usize].size.max(1) as f64)
-            .sqrt();
-        adj[a].push((b, w / norm));
-        adj[b].push((a, w / norm));
+    for (a, b, w) in pairs {
+        if used[a] >= 2 || used[b] >= 2 {
+            continue;
+        }
+        used[a] += 1;
+        used[b] += 1;
+        adj[a].push((b, w));
+        adj[b].push((a, w));
     }
     for nb in &mut adj {
         nb.sort_by(|x, y| x.0.cmp(&y.0).then(x.1.total_cmp(&y.1)));
