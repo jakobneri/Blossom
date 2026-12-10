@@ -138,6 +138,8 @@ async fn tools_roundtrip() {
         "update_knowledge",
         "forget_knowledge",
         "get_entity",
+        "delete_entity",
+        "cleanup_orphan_entities",
         "link",
         "recall",
         "shortest_path",
@@ -734,4 +736,45 @@ async fn mcp_validity_supersedes_and_related() {
     let recalled = recalled.as_array().unwrap();
     assert_eq!(recalled.len(), 1);
     assert_eq!(recalled[0]["id"], sup["id"]);
+}
+
+#[tokio::test]
+async fn delete_entity_and_cleanup_orphans() {
+    let t = setup();
+    let (_, k) = t
+        .call(
+            &t.token,
+            "add_knowledge",
+            json!({"content": "Test", "kind": "fact",
+                   "entities": [{"name": "Linked"}, {"name": "Lonely"}]}),
+        )
+        .await;
+    // Entität mit Kante: ohne force abgelehnt.
+    let (err, _) = t
+        .call(&t.token, "delete_entity", json!({"name_or_id": "Linked"}))
+        .await;
+    assert!(err);
+    let (err, _) = t
+        .call(
+            &t.token,
+            "delete_entity",
+            json!({"name_or_id": "Linked", "force": true}),
+        )
+        .await;
+    assert!(!err);
+    let (err, _) = t
+        .call(&t.token, "get_entity", json!({"name_or_id": "Linked"}))
+        .await;
+    assert!(err);
+    // Keine Verwaisten vorhanden: Dry-run und echter Lauf liefern eine leere Liste.
+    let (err, v) = t
+        .call(
+            &t.token,
+            "cleanup_orphan_entities",
+            json!({"dry_run": false}),
+        )
+        .await;
+    assert!(!err);
+    assert!(v.as_array().unwrap().is_empty());
+    let _ = k;
 }

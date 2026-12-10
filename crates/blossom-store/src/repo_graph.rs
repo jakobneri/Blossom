@@ -506,6 +506,25 @@ impl Repo<'_> {
         Ok(())
     }
 
+    /// Entität soft-löschen; ihre Kanten werden entfernt. Liefert die Zahl entfernter Kanten.
+    pub fn delete_entity(&self, owner: Id, id: Id, ts: Timestamp) -> Result<usize> {
+        let mut removed = 0;
+        for (col_kind, col_id) in [("src_kind", "src_id"), ("dst_kind", "dst_id")] {
+            removed += self.conn.execute(
+                &format!(
+                    "DELETE FROM edge WHERE owner_id = ?1 AND {col_kind} = 'entity' AND {col_id} = ?2"
+                ),
+                params![blob(&owner), blob(&id)],
+            )?;
+        }
+        self.conn.execute(
+            "UPDATE entity SET deleted_at = ?3, updated_at = ?3, version = version + 1
+             WHERE id = ?2 AND owner_id = ?1",
+            params![blob(&owner), blob(&id), ts],
+        )?;
+        Ok(removed)
+    }
+
     // ---- entities -----------------------------------------------------------
 
     /// Exakter Treffer auf normalisierten Namen oder einen Alias (klein geschrieben).

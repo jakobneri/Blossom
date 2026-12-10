@@ -7,6 +7,7 @@ Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Qu
 - `crates/`: Rust-Workspace. Abhängigkeiten zeigen nur nach innen: `blossomd` → `api`/`mcp`/`auth` → `service` → `store`/`embed`/`llm`/`ingest` → `domain`.
 - `web/`: React + TypeScript + Vite. Siehe `web/CLAUDE.md`.
 - `android/`: Kotlin + Compose. Siehe `android/CLAUDE.md`.
+- `macos/`: SwiftUI (Swift Package). Siehe `macos/CLAUDE.md`.
 - `deploy/`: systemd, cloudflared, Backup. Siehe `deploy/README.md`.
 
 ## Leitplanken

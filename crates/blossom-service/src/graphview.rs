@@ -33,7 +33,7 @@ pub struct GraphQuery {
     pub since: Option<Timestamp>,
     /// Höchstzahl Knoten (Standard 2000, max. 5000)
     pub limit: Option<u32>,
-    /// Tiefe der Themen-Hierarchie (1 = flach wie bisher, 2 oder 3 mit Unterthemen; ADR 0016)
+    /// Tiefe der Themen-Hierarchie (1 = flach wie bisher, 2 oder 3 mit Unterthemen; ADR 0017)
     pub topic_depth: Option<u32>,
 }
 
@@ -90,7 +90,7 @@ pub struct GraphCluster {
     pub label: String,
     /// Thema des Besitzers (benannt nach ihm): liegt im Layout in der Mitte.
     pub center: bool,
-    /// Oberthema (Index in `Graph::clusters`), `None` bei Wurzel-Themen (ADR 0016).
+    /// Oberthema (Index in `Graph::clusters`), `None` bei Wurzel-Themen (ADR 0017).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<u32>,
     /// 0 = Wurzel-Thema.
@@ -506,7 +506,7 @@ fn depth_of(clusters: &[GraphCluster], mut c: u32) -> u32 {
     d
 }
 
-/// Themen-Hierarchie (ADR 0016): erst explizite `part_of`-Kanten zwischen Entitäten
+/// Themen-Hierarchie (ADR 0017): erst explizite `part_of`-Kanten zwischen Entitäten
 /// (Thema der Kind-Entität wird Unterthema des Themas der Eltern-Entität), dann
 /// abgeleitete Unterthemen aus der feineren Louvain-Ebene für Themen ohne explizite Kinder.
 /// `node.cluster` bleibt das Wurzel-Thema; `topic_path` hält den ganzen Pfad.
@@ -1024,6 +1024,63 @@ impl Service {
         Ok(out)
     }
 
+    /// Löscht eine Entität (soft). Hat sie noch Verknüpfungen, ist `force` nötig;
+    /// dann werden auch ihre Kanten entfernt.
+    pub fn delete_entity(&self, actor: &Actor, name_or_id: &str, force: bool) -> Result<Entity> {
+        require(actor, Scope::KnowledgeWrite)?;
+        self.store.write(|repo| {
+            let entity = match name_or_id.trim().parse::<Id>() {
+                Ok(id) => repo.get_entity(actor.owner_id, id)?,
+                Err(_) => repo.find_entity(
+                    actor.owner_id,
+                    &blossom_domain::normalize_entity_name(name_or_id),
+                )?,
+            }
+            .ok_or(Error::NotFound)?;
+            if !force {
+                let linked = repo.edges_of(actor.owner_id, NodeKind::Entity, entity.id, 1)?;
+                if !linked.is_empty() {
+                    return Err(Error::conflict(
+                        "entity still has links; pass force=true to delete it with its links",
+                        Some(entity.version),
+                    ));
+                }
+            }
+            let ts = now();
+            repo.delete_entity(actor.owner_id, entity.id, ts)?;
+            repo.insert_audit(
+                actor.owner_id,
+                actor.client_id,
+                "entity.delete",
+                &format!("entity:{}", entity.id),
+                ts,
+            )?;
+            Ok(entity)
+        })
+    }
+
+    /// Löscht alle Entitäten ohne Verknüpfungen; mit `dry_run` werden sie nur aufgelistet.
+    pub fn cleanup_orphan_entities(&self, actor: &Actor, dry_run: bool) -> Result<Vec<Entity>> {
+        require(actor, Scope::KnowledgeWrite)?;
+        self.store.write(|repo| {
+            let (orphans, _) = repo.orphan_entities(actor.owner_id, usize::MAX >> 1)?;
+            if !dry_run {
+                let ts = now();
+                for e in &orphans {
+                    repo.delete_entity(actor.owner_id, e.id, ts)?;
+                    repo.insert_audit(
+                        actor.owner_id,
+                        actor.client_id,
+                        "entity.delete",
+                        &format!("entity:{}", e.id),
+                        ts,
+                    )?;
+                }
+            }
+            Ok(orphans)
+        })
+    }
+
     /// Führt `from` in `into` zusammen: Kanten wandern, Name wird Alias, `from` gelöscht.
     pub fn merge_entity(&self, actor: &Actor, from: Id, into: Id) -> Result<Entity> {
         require(actor, Scope::KnowledgeWrite)?;
@@ -1229,7 +1286,7 @@ mod tests {
         assert_eq!(clusters[own as usize].label, "Star Citizen");
     }
 
-    /// Explizite `part_of`-Kanten machen aus Themen Unterthemen (ADR 0016).
+    /// Explizite `part_of`-Kanten machen aus Themen Unterthemen (ADR 0017).
     #[test]
     fn part_of_nests_topics() {
         let mut nodes: Vec<GraphNode> = (0..12)

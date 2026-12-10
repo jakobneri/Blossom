@@ -4,7 +4,7 @@ Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted sta
 
 ## 1. Vision
 
-Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebiger eigener Linux-Hardware; Referenz und Effizienz-Maßstab ist ein Raspberry Pi 5. Es hat zwei gleichrangige Nutzer: Jakob und seine LLM-Agenten (Claude, Gemini). Agenten lesen und schreiben von überall über MCP. Jakob sieht und bearbeitet alles in einer Webapp (Ordner, Editor, 3D-Graph) und einer Android-App. Der Server braucht kein LLM: Struktur kommt von den Agenten, Suche und Ähnlichkeit von lokalen Embeddings.
+Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebiger eigener Linux-Hardware; Referenz und Effizienz-Maßstab ist ein Raspberry Pi 5. Es hat zwei gleichrangige Nutzer: Jakob und seine LLM-Agenten (Claude, Gemini). Agenten lesen und schreiben von überall über MCP. Jakob sieht und bearbeitet alles in einer Webapp (Ordner, Editor, 3D-Graph), einer Android-App und einer macOS-App. Der Server braucht kein LLM: Struktur kommt von den Agenten, Suche und Ähnlichkeit von lokalen Embeddings.
 
 ## 2. Leitentscheidungen
 
@@ -22,7 +22,7 @@ Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebi
 | D10 | Login: Google OAuth als Identität; Blossom ist eigener OAuth 2.1 Server für Agenten |
 | D11 | Datenquellen: eigene Notizen + externe Quellen (Import) |
 | D12 | Web: TypeScript + React + three.js, statisch gebaut, Node nur zur Build-Zeit |
-| D13 | Android: online-first, nur Offline-Warteschlange für neue Notizen |
+| D13 | Android und macOS: online-first, nur Offline-Warteschlange für neue Notizen (ADR 0016) |
 | D14 | Keine Disk-Verschlüsselung auf dem Server vorausgesetzt; verschlüsselte Backups; Datenmodell multi-user-fähig |
 | D15 | Backup: restic → Synology-NAS (spiegelt auf externes NAS), optional rclone → Google Drive |
 
@@ -92,6 +92,7 @@ blossom/
 ├─ crates/        Rust-Workspace
 ├─ web/           React + TS + Vite
 ├─ android/       Kotlin + Compose
+├─ macos/         SwiftUI (Swift Package)
 ├─ deploy/        systemd-Unit, cloudflared-Config-Beispiel, Backup-Skripte
 └─ docs/          Spec, ADRs
 ```
@@ -175,6 +176,7 @@ Endpoint `https://<domain>/mcp`, Transport Streamable HTTP, Auth OAuth 2.1. Tool
 | `update_note(id, patch)` | Inhalt, Pfad, Tags, Entitäten ändern (mit Version-Check) |
 | `move_note(id, path)` / `delete_note(id)` | Soft-Delete |
 | `list_folder(path)` | Ordnerinhalt |
+| `create_folder(path)` / `move_folder(from, to)` / `delete_folder(path)` | Leeren Ordner anlegen / umbenennen oder verschieben / samt Inhalt löschen (Papierkorb) |
 | `add_knowledge(content, kind?, entities?, confidence?, source_ref?, allow_duplicate?, valid_from?, valid_to?, supersedes?)` | Agent-Wissen schreiben; bei Dublette Rückgabe mit `duplicate` (ADR 0005), optional atomare Ablösung per `supersedes` und Meldung bis zu 3 verwandter gültiger Fakten in `related` samt `hint` (ADR 0013) |
 | `update_knowledge(id, patch)` / `forget_knowledge(id)` | Pflege (`valid_to` beendet einen Fakt ohne Löschen) |
 | `get_entity(name or id)` | Entität mit Fakten (inkl. `supersedes`/`superseded_by`), Notizen, Nachbarn |
@@ -211,12 +213,15 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET/POST | `/notes` | Liste (Filter: path, tag, q) / anlegen |
 | GET/PATCH/DELETE | `/notes/{id}` | Notiz |
 | GET | `/notes/{id}/revisions` | Versionen, Restore |
-| GET/POST | `/folders` | Baum / leeren Ordner anlegen |
+| GET/POST/DELETE | `/folders` | Baum / leeren Ordner anlegen / Ordner löschen (`?recursive=true` samt Inhalt, Notizen in den Papierkorb; sonst 409 bei Inhalt) |
+| POST | `/folders/move` | `{from, to}`: Ordner umbenennen/verschieben, Inhalte mit bestehendem Ziel zusammenführen, Kollisionen bekommen `Name (2).md`; eine Revision je Notiz |
+| POST | `/notes/move` | `{ids, folder}`: mehrere Notizen verschieben |
+| POST | `/notes/{id}/rename` | `{title, version?}`: Titel ändern und Dateinamen im Pfad mitziehen |
 | GET/POST | `/knowledge` | Agent-Wissen; GET liefert `KnowledgeDetail` (inkl. `supersedes`/`superseded_by`); POST mit Dubletten-Schutz (201 neu, 200 mit `duplicate`, ADR 0005), optional `supersedes` (404/409) sowie `related` + `hint` (ADR 0013) |
 | GET/PATCH/DELETE | `/knowledge/{id}` | Pflege; GET liefert `supersedes` und `superseded_by` (ID + Vorschau) |
 | GET | `/maintenance` | Pflegebericht auf Abruf (`possible_duplicates`, `possible_conflicts`, `expired` ≤ 90 Tage, `orphan_entities`, `merge_suggestions`), jeweils `{ items, total }` bis max. 50 Einträge (Scope `knowledge:read`) |
 | GET | `/search` | Hybrid-Suche (`?include_expired=true` liefert auch abgelaufene Fakten mit `expired: true`) |
-| GET | `/graph?layers=&path=&tags=&since=&limit=&topic_depth=` | Nodes + Edges für 3D (Themen verschachtelt über `part_of`, `topic_depth` 1 bis 3, Standard 1; ADR 0016; Standard-`layers`: `notes,knowledge,entities,code`; abgelaufene Fakten mit `expired: true`) |
+| GET | `/graph?layers=&path=&tags=&since=&limit=&topic_depth=` | Nodes + Edges für 3D (Themen verschachtelt über `part_of`, `topic_depth` 1 bis 3, Standard 1; ADR 0017; Standard-`layers`: `notes,knowledge,entities,code`; abgelaufene Fakten mit `expired: true`) |
 | GET | `/graph/node/{kind}/{id}/neighbors?depth=` | Nachladen |
 | GET/PATCH/POST | `/entities`, `/entities/{id}`, `/entities/{id}/merge` | Entitäten (`/entities/{id}` inkl. `supersedes`/`superseded_by` an Fakten) |
 | GET | `/entities/suggestions` | Merge-Vorschläge (Embedding ≥ 0,9, sonst ähnliche Schreibweise) |
@@ -281,7 +286,7 @@ React + TypeScript + Vite, statisch gebaut und in `blossomd` eingebettet.
 
 - **Layout:** links Ordnerbaum (inkl. Papierkorb `/trash`) und Suche (fragt parallel `/search` und `/code-graphs/symbols` ab und zeigt Code-Symbole als eigene Gruppe „Code“ mit Sprung zu `/code/{id}?symbol=<key>`, ADR 0011), Mitte wahlweise Editor (Löschen mit 8s-Rückgängig-Toast), Papierkorb (`/trash` zum Wiederherstellen gelöschter Notizen), Code-Übersicht (`/code`) oder 3D-Graph, rechts Details (Backlinks, Entitäten, Versionen mit Diff-/Volltext-Ansicht und Wiederherstellen).
 - **Editor:** CodeMirror 6 (Markdown), Autosave, `[[`-Autovervollständigung.
-- **3D-Graph:** three.js über `3d-force-graph`. Eine feste Ansicht ohne Filterleiste und ohne Legende (Notizen, Agent-Wissen, Entitäten, Code-Graphen; ADR 0007, 0010), dazu nur zwei kleine runde Knöpfe: Neu laden (oben rechts) und Ansicht zentrieren (unten rechts). Die Seite scrollt nicht. Darstellung „Nebula“: kleine, halbtransparente Formen je Typ (Notiz Kugel, Wissen Oktaeder, Entität Tetraeder, Tag Würfel, Code-Graph Dodekaeder), Größe nach Grad, Kanten als Haarlinien; abgelaufenes Wissen (`expired: true`) erscheint gedimmt, `supersedes`-Kanten werden wie andere explizite Kanten dargestellt und hervorgehoben. Themen (Cluster per Louvain über gespreizte `similar`-Kanten und die `mentions`-Kanten zu Entitäten, Tags übernehmen das häufigste Thema ihrer Nachbarn, Code-Graphen das Thema ihres `about`-Nachbarn; das Thema des Besitzers bzw. der Root-Knoten liegt in der Mitte; ADR 0005, 0006, 0008, 0014) erscheinen als weiche Farbwolken mit eigenem Ankerpunkt im Layout, die sich nur an den Rändern überlappen; im Standardmodus `connections` ordnen sich die Wolken per 3D-Kräftesimulation anhand normierter Querverbindungen an (verbundene rücken zusammen, unverbundene halten Abstand, umschaltbar auf festen `ring`; ADR 0015); der Themenname steht als kontrastreiches Pill-Label in der Wolke. Verlinkte Themen verbindet ein Gasfaden. Antippen zoomt sanft auf den Knoten und hebt zusammenhängende Knoten hervor (höchstens zwei Schritte: direkt alle expliziten Nachbarn und die bis zu zwei stärksten `similar`-Nachbarn im selben Thema; weiter nur über `links_to` und spezifische Entitäten mit höchstens 6 Kanten, nicht über Hubs oder schwache `similar`-Ketten), die Verbindungen leuchten weiß, der Rest wird gedimmt; bei `code`-Knoten bietet die Detailkarte „Code-Graph öffnen“ (`/code/{id}`). Themen können verschachtelt sein (Oberthema/Unterthema über `part_of` zwischen Themen-Entitäten oder abgeleitet aus feineren Louvain-Ebenen; `parent`/`level` an den Clustern, `topic_path` an den Knoten; ADR 0016). Layout im Web Worker. Ziel 5.000 Nodes flüssig, darüber Level-of-Detail und Cluster.
+- **3D-Graph:** three.js über `3d-force-graph`. Eine feste Ansicht ohne Filterleiste und ohne Legende (Notizen, Agent-Wissen, Entitäten, Code-Graphen; ADR 0007, 0010), dazu nur zwei kleine runde Knöpfe: Neu laden (oben rechts) und Ansicht zentrieren (unten rechts). Die Seite scrollt nicht. Darstellung „Nebula“: kleine, halbtransparente Formen je Typ (Notiz Kugel, Wissen Oktaeder, Entität Tetraeder, Tag Würfel, Code-Graph Dodekaeder), Größe nach Grad, Kanten als Haarlinien; abgelaufenes Wissen (`expired: true`) erscheint gedimmt, `supersedes`-Kanten werden wie andere explizite Kanten dargestellt und hervorgehoben. Themen (Cluster per Louvain über gespreizte `similar`-Kanten und die `mentions`-Kanten zu Entitäten, Tags übernehmen das häufigste Thema ihrer Nachbarn, Code-Graphen das Thema ihres `about`-Nachbarn; das Thema des Besitzers bzw. der Root-Knoten liegt in der Mitte; ADR 0005, 0006, 0008, 0014) erscheinen als weiche Farbwolken mit eigenem Ankerpunkt im Layout, die sich nur an den Rändern überlappen; im Standardmodus `connections` ordnen sich die Wolken per 3D-Kräftesimulation anhand normierter Querverbindungen an (verbundene rücken zusammen, unverbundene halten Abstand, umschaltbar auf festen `ring`; ADR 0015); der Themenname steht als kontrastreiches Pill-Label in der Wolke. Verlinkte Themen verbindet ein Gasfaden. Antippen zoomt sanft auf den Knoten und hebt zusammenhängende Knoten hervor (höchstens zwei Schritte: direkt alle expliziten Nachbarn und die bis zu zwei stärksten `similar`-Nachbarn im selben Thema; weiter nur über `links_to` und spezifische Entitäten mit höchstens 6 Kanten, nicht über Hubs oder schwache `similar`-Ketten), die Verbindungen leuchten weiß, der Rest wird gedimmt; bei `code`-Knoten bietet die Detailkarte „Code-Graph öffnen“ (`/code/{id}`). Themen können verschachtelt sein (Oberthema/Unterthema über `part_of` zwischen Themen-Entitäten oder abgeleitet aus feineren Louvain-Ebenen; `parent`/`level` an den Clustern, `topic_path` an den Knoten; ADR 0017). Layout im Web Worker. Ziel 5.000 Nodes flüssig, darüber Level-of-Detail und Cluster.
 - **Code-Graph (`/code` und `/code/{id}`):** Eigene Navigationsseite `/code` mit Liste aller Code-Graphen (inkl. Löschen) samt globaler Symbolsuche. `/code/{id}` (optional `?symbol=<key>`) ist die eigene 3D-Nebula-Ansicht (gemeinsame `Scene`-Komponente, auch im Android-Einbettungsmodus unter `/code/{id}`, ohne Filterleiste). Formen nach Symbolart (`file` Würfel, `class`/`struct` Oktaeder, `function`/`method` Kugel, `docs`/`other` Tetraeder), Themen-Wolken aus Graphifys Communities, Suchleiste für Symbole (lokal + Server-Fallback bei gekürztem Graph mit Fokus-Nachladung), Detailkarte zeigt `source_file:source_location` sowie Kanten-Konfidenz (`EXTRACTED`/`INFERRED`/`AMBIGUOUS`); dazu Zurück-Knopf sowie Neu laden und Ansicht zentrieren (ADR 0010, 0011).
 - **Agent-Wissen & Entitäten:** Liste + Bearbeiten (inkl. Ablaufdatum `valid_to` per Datumsfeld)/Löschen, Versionen (Diff-/Volltext-Ansicht) und Wiederherstellen, filterbar nach Agent; in Agent-Wissen und Entitätsansicht bleiben abgelaufene Fakten standardmäßig ausgeblendet („Abgelaufene zeigen“), erscheinen bei Aktivierung gedimmt und durchgestrichen und zeigen Ablöse-Verweise („ersetzt durch …“ / „ersetzt …“).
 - **Pflege (`/maintenance`):** Navigationspunkt „Pflege“ neben Agent-Wissen mit Zähler-Badge (`possible_duplicates.total + possible_conflicts.total`), einklappbare Bereiche für mögliche Duplikate (Nebeneinander-Vergleich, Behalten/„Kein Duplikat“), Konflikte („Neuerer ersetzt älteren“/„Beide gelten“), abgelaufene Einträge („Wieder gültig“/Link zum Nachfolger), verwaiste Entitäten und Merge-Vorschläge; lokale Ausblendungen in `localStorage`, kein Polling (ADR 0013).
@@ -299,6 +304,18 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 - **3D-Graph und Statistik:** WebView auf die Webapp im Einbettungsmodus (Token über JS-Schnittstelle), Rückfall auf Custom Tab mit Browser-Anmeldung (ADR 0007).
 - **Einstellungen:** native Screens übernehmen `ui.colors` aus `/settings` (beim Start und bei Rückkehr in die App); Graph und Statistik folgen über die WebView der Webapp (ADR 0012).
 - **Aufbau:** ein Modul, keine Navigations-/DI-/Markdown-Bibliothek, Ktor-Android-Engine; Release-APK per R8, lokal gebaut (ADR 0007).
+
+## 15a. macOS-App
+
+SwiftUI, macOS 14+, Swift Package ohne Fremd-Abhängigkeiten. Vorlage ist die iOS-App von Julian Rabl; Aussehen und Funktionen wie dort (ADR 0016).
+
+- **Fenster:** Seitenleiste mit Notizen, Suche, Graph, Wissen, Mehr (die Tabs der iOS-App); jeder Bereich hat einen eigenen Navigationsstapel.
+- **Screens:** Ordner, Notiz (lesen, bearbeiten, löschen, teilen, Markdown kopieren), Suche (Alle, Notizen, Wissen, Code, `#tag`), Agent-Wissen (aufklappen, vergessen), Code-Graphen, Schnellnotiz, Outbox, Server- und Anmeldeinfo.
+- **Menüleiste:** ⌘N neue Notiz, ⇧⌘N Schnellnotiz, ⌘1–⌘5 Bereiche, ⌘F Suche, ⌘R neu laden, ⌘[ zurück; im Editor ⌘S sichern, in der Notiz ⌘E bearbeiten.
+- **Anmeldung:** OAuth 2.1 + PKCE über `ASWebAuthenticationSession` (`software_id = com.n3ri.blossom.macos`) oder API-Token für lokale Tests; Tokens im Schlüsselbund.
+- **Offline-Warteschlange:** neue Notizen mit UUIDv7 lokal, gesendet sobald Netz da ist. Lesen und Bearbeiten nur online.
+- **3D-Graph, Statistik, Darstellung, Code-Graphen:** `WKWebView` auf die Webapp im Einbettungsmodus (ADR 0007), Rückfall Standardbrowser. Native Screens übernehmen `ui.colors` aus `/settings` (ADR 0012).
+- **Bauen:** `macos/scripts/build-app.sh` → `Blossom.app` (universal), läuft mit den Command Line Tools ohne Xcode; Tests mit `macos/scripts/test.sh`. Kein CI-Job.
 
 ## 16. Betrieb
 

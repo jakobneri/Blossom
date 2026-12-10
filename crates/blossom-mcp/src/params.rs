@@ -189,6 +189,26 @@ pub struct GetEntity {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct DeleteEntity {
+    /// Name (auch Alias) oder ID
+    pub name_or_id: String,
+    /// Auch löschen, wenn die Entität noch Verknüpfungen hat (diese werden entfernt)
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CleanupOrphans {
+    /// Nur auflisten statt löschen (Standard: true)
+    #[serde(default = "yes")]
+    pub dry_run: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct Link {
     /// Quelle: ID (Notiz, Wissen, Entität), Notizpfad ("….md") oder Entitätsname
     pub src: String,
@@ -269,4 +289,19 @@ pub struct UpdateSettings {
     pub reset: Option<Vec<String>>,
     /// Ganze TOML-Datei ersetzen (nur wenn ausdrücklich gewünscht; nicht zusammen mit set/reset)
     pub toml: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FolderPathParam {
+    /// Ordnerpfad, z. B. "Projekte/Blossom"
+    pub path: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct MoveFolder {
+    /// Bisheriger Ordnerpfad
+    pub from: String,
+    /// Neuer Ordnerpfad (Umbenennen oder Verschieben); Inhalte werden mit einem
+    /// bestehenden Ziel zusammengeführt
+    pub to: String,
 }

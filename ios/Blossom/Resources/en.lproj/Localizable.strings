@@ -1,0 +1,131 @@
+/* App */
+"app.name" = "Blossom";
+"app.tagline" = "Your memory";
+
+/* Tabs */
+"tab.notes" = "Notes";
+"tab.search" = "Search";
+"tab.graph" = "Graph";
+"tab.knowledge" = "Knowledge";
+"tab.more" = "More";
+
+/* Login */
+"login.server.label" = "Server URL";
+"login.server.placeholder" = "http://127.0.0.1:8081";
+"login.localhost.preset" = "Use localhost:8081";
+"login.mode.token" = "Local / Token";
+"login.mode.oauth" = "OAuth / Google";
+"login.token.label" = "API Bearer Token";
+"login.token.placeholder" = "Paste token from blossomd token create";
+"login.token.hint" = "For localhost testing, run ./ios/scripts/dev-local.sh and paste the printed token.";
+"login.button.connect" = "Connect";
+"login.button.oauth" = "Sign in with Google";
+"login.oauth.hint" = "Uses OAuth 2.1 + PKCE against your Blossom server.";
+
+/* Common */
+"common.cancel" = "Cancel";
+"common.save" = "Save";
+"common.delete" = "Delete";
+"common.edit" = "Edit";
+"common.close" = "Close";
+"common.retry" = "Try again";
+"common.reload" = "Reload";
+"common.share" = "Share";
+"common.send" = "Send";
+"common.loading" = "Loading…";
+"common.empty" = "Nothing here yet.";
+
+/* Folders & Notes */
+"folder.root" = "Blossom";
+"folder.notes_count" = "%d notes";
+"note.new" = "New Note";
+"note.edit" = "Edit Note";
+"note.title" = "Title";
+"note.title_optional" = "Title (optional)";
+"note.path" = "Path";
+"note.folder_hint" = "Folder (empty = Inbox)";
+"note.tags" = "Tags (comma-separated)";
+"note.markdown" = "Markdown";
+"note.empty_body" = "Empty. Tap Edit to start writing.";
+"note.source" = "from %@";
+"note.delete.title" = "Delete Note?";
+"note.delete.message" = "This moves the note to trash (recoverable via revisions).";
+"note.conflict.title" = "Modified Elsewhere";
+"note.conflict.message" = "This note was changed on the server. Save your version anyway or reload?";
+"note.conflict.save_mine" = "Save mine";
+"note.toast.saved" = "Saved";
+"note.toast.created" = "Created";
+"note.toast.queued" = "Saved offline, will sync";
+"note.toast.deleted" = "Deleted";
+"note.untitled" = "Note";
+
+/* Quick Capture */
+"capture.title" = "Quick Note";
+"capture.subtitle" = "Saved in Inbox/ and sent automatically when online.";
+"capture.body_label" = "Note";
+
+/* Search */
+"search.title" = "Search";
+"search.placeholder" = "Search notes, knowledge, and code";
+"search.scope.all" = "All";
+"search.scope.notes" = "Notes";
+"search.scope.knowledge" = "Knowledge";
+"search.scope.code" = "Code";
+"search.empty_prompt" = "Search by keyword or #tag";
+"search.no_results" = "No matches found.";
+
+/* Knowledge */
+"knowledge.title" = "Knowledge";
+"knowledge.empty" = "No agent knowledge yet.";
+"knowledge.source" = "Source: %@";
+"knowledge.forget" = "Forget";
+"knowledge.forget.title" = "Forget this knowledge?";
+"knowledge.toast.forgotten" = "Forgotten";
+"knowledge.kind.fact" = "Fact";
+"knowledge.kind.preference" = "Preference";
+"knowledge.kind.reference" = "Reference";
+"knowledge.kind.summary" = "Summary";
+
+/* Code Graphs */
+"code.title" = "Code";
+"code.empty" = "No code graphs yet. Upload with deploy/code/push-graph.sh.";
+"code.summary" = "%d symbols, %d edges";
+
+/* Settings / More */
+"settings.title" = "More";
+"settings.stats" = "Statistics";
+"settings.stats.subtitle" = "Latency, searches, growth";
+"settings.appearance" = "Appearance";
+"settings.appearance.subtitle" = "Graph physics, colors, fonts, shapes";
+"settings.code" = "Code";
+"settings.code.subtitle" = "Code graphs of your repositories";
+"settings.capture" = "Quick Note";
+"settings.capture.subtitle" = "Create a note in Inbox/ (works offline)";
+"settings.outbox" = "Outbox";
+"settings.outbox.empty" = "All sent";
+"settings.server" = "Server";
+"settings.auth_mode" = "Authentication";
+"settings.auth_mode.oauth" = "OAuth 2.1 + PKCE";
+"settings.auth_mode.token" = "Local API Token";
+"settings.scopes" = "Scopes";
+"settings.version" = "Version";
+"settings.sign_out" = "Sign Out";
+
+/* WebView */
+"web.error.title" = "View failed to load cleanly:";
+"web.open_safari" = "Open in Safari";
+"web.not_built" = "Web assets are not embedded on this server yet. Build web/dist and recompile blossomd.";
+
+/* Errors */
+"error.unauthorized" = "Please sign in again";
+"error.forbidden" = "Permission denied";
+"error.not_found" = "Not found";
+"error.conflict" = "Conflict: modified elsewhere";
+"error.rate_limited" = "Too many requests, wait a moment";
+"error.network" = "Cannot reach server";
+"error.invalid_url" = "Invalid server URL";
+"error.invalid_token" = "Token cannot be empty";
+"error.oauth_no_pending" = "No pending sign-in session";
+"error.oauth_state" = "Invalid OAuth callback state";
+"error.oauth_denied" = "Sign-in cancelled or denied";
+"error.oauth_exchange" = "Token exchange failed";

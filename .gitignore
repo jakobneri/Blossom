@@ -38,3 +38,14 @@ models/
 
 # Graphify-Ausgabe (deploy/code/push-graph.sh)
 graphify-out/
+
+# iOS & local dev
+.blossom-local/
+ios/DerivedData/
+ios/.build/
+ios/*.xcworkspace/xcuserdata/
+ios/*.xcodeproj/xcuserdata/
+# macOS app (SwiftPM)
+macos/.build/
+macos/build/
+macos/.swiftpm/

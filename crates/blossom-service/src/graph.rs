@@ -360,7 +360,7 @@ impl Service {
                 return Err(ValidationError::new("dst", "must differ from src").into());
             }
             if relation == REL_PART_OF {
-                // Oberthema (ADR 0016): nur Entität → Entität, ein Elternteil, keine Zyklen.
+                // Oberthema (ADR 0017): nur Entität → Entität, ein Elternteil, keine Zyklen.
                 if src_kind != NodeKind::Entity || dst_kind != NodeKind::Entity {
                     return Err(
                         ValidationError::new("relation", "part_of only links entities").into(),
