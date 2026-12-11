@@ -45,6 +45,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "credentials",
         include_str!("../migrations/0011_credentials.sql"),
     ),
+    (
+        "import_map",
+        include_str!("../migrations/0012_import_map.sql"),
+    ),
 ];
 
 /// Schema-Version, die dieses Binary erwartet.

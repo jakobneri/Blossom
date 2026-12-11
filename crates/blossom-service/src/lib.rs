@@ -12,6 +12,7 @@ mod graph;
 pub mod graph_analysis;
 mod graphview;
 mod health;
+mod import;
 mod knowledge;
 mod maintenance;
 pub mod metrics;
@@ -47,6 +48,7 @@ pub use graph_analysis::{
 };
 pub use graphview::{Graph, GraphCluster, GraphEdge, GraphNode, GraphQuery, MergeSuggestion};
 pub use health::{DatabaseHealth, EmbedModelState, HealthReport, HealthStatus};
+pub use import::{ImportItem, ImportJob, ImportOptions, ImportReport, ImportStatus, SOURCE_VAULT};
 pub use knowledge::KnowledgeQuery;
 pub use maintenance::{
     ConflictPair, DuplicatePair, MAINTENANCE_CAP, MaintenanceList, MaintenanceReport,

@@ -46,6 +46,8 @@ toml = { version = "1", default-features = false, features = ["parse", "serde", 
 # Nutzer-Einstellungen (ADR 0012): Kommentare und Reihenfolge bleiben beim Ändern erhalten.
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
+# Import von Vault-ZIPs (ADR 0022): nur Lesen, Deflate in reinem Rust.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "env-filter", "ansi"] }
 

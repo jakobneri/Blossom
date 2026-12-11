@@ -13,8 +13,8 @@ use rusqlite::Connection;
 pub use migrate::SCHEMA_VERSION;
 pub use repo::{
     AuditRow, ChunkHit, ClientRow, CodeRow, CodeSymbolSearchRow, EntityKind, GraphNodeRow,
-    KnowledgeFilter, MetricDailyRow, MetricRow, NewToken, NoteFilter, OAuthClientRow, PendingChunk,
-    Repo, RevisionRow, SessionRow, TokenRow, UserRow, VecHit,
+    ImportJobRow, ImportMapRow, KnowledgeFilter, MetricDailyRow, MetricRow, NewToken, NoteFilter,
+    OAuthClientRow, PendingChunk, Repo, RevisionRow, SessionRow, TokenRow, UserRow, VecHit,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -104,6 +104,12 @@ impl Store {
         conn.pragma_update(None, "busy_timeout", 5000)?;
         conn.pragma_update(None, "temp_store", "MEMORY")?;
         migrate::run(&mut conn)?;
+        // Ein Import, der beim Beenden noch lief, wurde unterbrochen (ADR 0022).
+        conn.execute(
+            "UPDATE import_job SET status = 'failed', error = 'interrupted by restart'
+             WHERE status = 'running'",
+            [],
+        )?;
         Ok(Self {
             conn: Mutex::new(conn),
         })

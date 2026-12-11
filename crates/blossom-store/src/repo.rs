@@ -17,6 +17,10 @@ pub use graph::{ChunkHit, GraphNodeRow, PendingChunk, VecHit};
 mod metrics;
 pub use metrics::{MetricDailyRow, MetricRow};
 
+#[path = "repo_import.rs"]
+mod import;
+pub use import::{ImportJobRow, ImportMapRow};
+
 #[path = "repo_code_graph.rs"]
 mod code_graph;
 pub use code_graph::CodeSymbolSearchRow;

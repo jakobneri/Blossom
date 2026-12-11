@@ -4,6 +4,7 @@ import { useI18n } from '../i18n.tsx'
 import { linkProps } from '../router.ts'
 import { LogoutIcon } from '../components/Icons.tsx'
 import AppearanceSettings from './AppearanceSettings.tsx'
+import ImportSettings from './ImportSettings.tsx'
 
 export default function SettingsView() {
   const { t } = useI18n()
@@ -31,6 +32,7 @@ export default function SettingsView() {
       <Clients />
       <Suggestions />
       <Audit />
+      <ImportSettings />
       <section className="card">
         <h3>{t('settings.importExportTitle')}</h3>
         <p className="muted">{t('settings.importExportDesc')}</p>

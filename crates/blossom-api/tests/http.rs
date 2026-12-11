@@ -1122,3 +1122,61 @@ async fn browser_setup_flow_over_http() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn vault_import_runs_as_job_and_is_repeatable() {
+    use std::io::Write;
+    let app = app();
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    w.start_file("V/Idee.md", opts).unwrap();
+    w.write_all(b"---\ntags: [x]\n---\nHallo [[Plan]]").unwrap();
+    w.start_file("V/Plan.md", opts).unwrap();
+    w.write_all(b"Plan").unwrap();
+    let zip = w.finish().unwrap().into_inner();
+
+    let post = |query: &str| {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/v1/import/vault?{query}"))
+            .header(header::AUTHORIZATION, format!("Bearer {}", app.admin))
+            .header(header::CONTENT_TYPE, "application/zip")
+            .body(Body::from(zip.clone()))
+            .unwrap();
+        let router = app.router.clone();
+        async move {
+            let res = router.oneshot(req).await.unwrap();
+            let status = res.status();
+            let bytes = to_bytes(res.into_body(), 1 << 20).await.unwrap();
+            (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+        }
+    };
+
+    let (status, preview) = post("dry_run=true&folder=Import").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (preview["total"].as_u64(), preview["create"].as_u64()),
+        (Some(2), Some(2))
+    );
+
+    let (status, job) = post("folder=Import").await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let uri = format!("/api/v1/import/{}", job["id"].as_str().unwrap());
+    let mut done = Value::Null;
+    for _ in 0..100 {
+        let (_, j) = app.admin(Method::GET, &uri, None).await;
+        if j["status"] != "running" {
+            done = j;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(done["status"], "done", "{done}");
+    assert_eq!(done["report"]["create"], 2);
+
+    let (_, again) = post("dry_run=true&folder=Import").await;
+    assert_eq!(again["unchanged"], 2);
+    let (status, _) = app.admin(Method::GET, "/api/v1/import", None).await;
+    assert_eq!(status, StatusCode::OK);
+}

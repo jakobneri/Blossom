@@ -10,6 +10,7 @@ mod error;
 mod folders;
 mod graph;
 pub mod harden;
+mod import;
 mod knowledge;
 mod maintenance;
 pub mod metrics;
@@ -38,6 +39,8 @@ pub type AppState = Arc<Service>;
 
 /// Größte Anfrage: Notizen sind auf 1 MiB begrenzt, plus JSON-Overhead.
 const BODY_LIMIT: usize = 2 * 1024 * 1024;
+/// `POST /api/v1/import/vault`: ZIP eines Obsidian-Vaults (ADR 0022).
+const IMPORT_BODY_LIMIT: usize = 128 * 1024 * 1024;
 /// Nur `POST /api/v1/code-graphs` darf größere Graphify-Exports annehmen (ADR 0010).
 const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
 
@@ -58,6 +61,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         graph::graph, graph::neighbors, graph::suggestions, graph::merge,
         code_graphs::import, code_graphs::import_repo, code_graphs::list, code_graphs::symbols, code_graphs::get,
         code_graphs::delete, code_graphs::graph,
+        import::vault, import::list, import::get,
         metrics::stats, admin::audit, admin::clients, admin::revoke_client,
         session::info, session::login_token, session::login_password, session::logout,
         session::setup_status, session::setup,
@@ -71,6 +75,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         (name = "search", description = "Suche und Entitäten"),
         (name = "graph", description = "Graph-Ansicht, Nachbarn, Entitäten zusammenführen"),
         (name = "code-graphs", description = "Importierte Code-Graphen (Graphify)"),
+        (name = "import", description = "Import aus Fremdquellen (Obsidian, Markdown-ZIP)"),
         (name = "settings", description = "Nutzer-Einstellungen (TOML-Datei, ADR 0012)"),
         (name = "system", description = "Status, Audit, Clients"),
     )
@@ -157,6 +162,12 @@ pub fn router(service: AppState) -> Router {
             get(code_graphs::get).delete(code_graphs::delete),
         )
         .route("/code-graphs/{id}/graph", get(code_graphs::graph))
+        .route(
+            "/import/vault",
+            post(import::vault.layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT))),
+        )
+        .route("/import", get(import::list))
+        .route("/import/{id}", get(import::get))
         .route("/settings", get(settings::get).patch(settings::update))
         .route("/settings/schema", get(settings::schema))
         .route("/session", get(session::info))

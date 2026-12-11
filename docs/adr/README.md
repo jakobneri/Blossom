@@ -25,3 +25,4 @@ Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue ode
 | 0018 | [Terminal-UI, WebGPU-Graph und Token-Login](0018-terminal-ui-und-token-login.md) | angenommen |
 | 0020 | [Browser-Setup und lokales Konto](0020-browser-setup-und-lokales-konto.md) | angenommen |
 | 0021 | [Business: Workspaces, Memberships, Login-Methoden](0021-business-workspaces.md) | vorgeschlagen |
+| 0022 | [Import aus mehreren Quellen](0022-import-aus-mehreren-quellen.md) | angenommen |
