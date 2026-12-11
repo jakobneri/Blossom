@@ -2,6 +2,7 @@
 
 mod cli;
 mod config;
+mod setup;
 mod web;
 
 use std::{
@@ -54,10 +55,14 @@ fn main() -> anyhow::Result<()> {
         .enable_time()
         .build()
         .context("building tokio runtime")?
-        .block_on(run(config, started))
+        .block_on(run(config, args.config.clone(), started))
 }
 
-async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
+async fn run(
+    config: Config,
+    config_path: Option<std::path::PathBuf>,
+    started: Instant,
+) -> anyhow::Result<()> {
     let notify = Arc::new(tokio::sync::Notify::new());
     // Der Service entsteht nach dem Modell; Modell-Ereignisse finden ihn hierüber.
     let service_ref: Arc<OnceLock<Weak<Service>>> = Arc::new(OnceLock::new());
@@ -190,6 +195,16 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
         tracing::info!("oauth authorization server enabled");
     }
 
+    let restart = Arc::new(tokio::sync::Notify::new());
+    let restart_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    app = app.merge(setup::router(setup::SetupCtx {
+        service: Arc::clone(&service),
+        config_path,
+        secrets_path: config.auth.secrets_file.clone(),
+        restart: Arc::clone(&restart),
+        restart_flag: Arc::clone(&restart_flag),
+    }));
+
     app = app.fallback(axum::routing::get(web::serve));
 
     // Außen um alle Router, damit MatchedPath und Status feststehen.
@@ -218,14 +233,40 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(async move {
+        tokio::select! {
+            () = shutdown_signal() => {}
+            () = restart.notified() => {}
+        }
+    })
     .await
     .context("serving HTTP")?;
     if let Err(e) = tokio::task::spawn_blocking(move || service.flush_metrics()).await? {
         tracing::warn!(error = %e, "metrics not flushed on shutdown");
     }
     tracing::info!("blossomd stopped");
+    if restart_flag.load(std::sync::atomic::Ordering::SeqCst) {
+        return reexec();
+    }
     Ok(())
+}
+
+/// Startet denselben Befehl neu (Browser-Setup hat die Konfiguration geändert). `exec`
+/// ersetzt den Prozess; PID, systemd-Dienst und Container bleiben bestehen.
+#[cfg(unix)]
+fn reexec() -> anyhow::Result<()> {
+    use std::os::unix::process::CommandExt;
+    let exe = std::env::current_exe().context("locating own executable")?;
+    tracing::info!("restarting to apply the new configuration");
+    let err = std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    Err(anyhow::Error::new(err).context("re-executing blossomd"))
+}
+
+#[cfg(not(unix))]
+fn reexec() -> anyhow::Result<()> {
+    anyhow::bail!("restart required: start blossomd again to apply the new configuration")
 }
 
 /// Legt das Datenverzeichnis an (nur für den Dienstnutzer lesbar) und öffnet die
