@@ -17,11 +17,20 @@ Leitsätze:
 
 | Begriff | Bedeutung |
 |---|---|
-| **User** | Eine Person. Hat Identitäten (Login-Methoden), genau einen persönlichen Workspace. |
-| **Workspace** | Datenraum mit eigenem Graph, Notizen, Agent-Wissen, Entitäten, Einstellungen. Art `personal` oder `team`. |
+| **User** | Eine Person. Hat Identitäten (Login-Methoden). Hat auf einer Instanz einen persönlichen Workspace, **außer** sie ist von extern (eigene private Instanz) mit dem Team verknüpft (siehe „Kontoarten“). |
+| **Workspace** | Datenraum mit eigenem Graph, Notizen, Agent-Wissen, Entitäten, Einstellungen. Art `personal` oder `team`. Technisch ein Wert `workspace_id` auf jeder Zeile, keine eigene Datei: alle Workspaces einer Instanz liegen in **einer** SQLite-DB. |
 | **Tenant** | Eine Blossom-Instanz bzw. Organisation, die Team-Workspaces und Mitglieder verwaltet. In einer Instanz gibt es 1..n Team-Workspaces. |
 | **Membership** | User ↔ Team-Workspace mit Rolle. |
 | **Agent-Verbindung** | Ein OAuth-Client/Token (Claude, Gemini CLI, Android) mit freigegebenen Workspaces und Scopes. |
+
+**Kontoarten (Jakob, 2026-12-11):**
+
+| Kontoart | Wo liegt das Private? | Im Team |
+|---|---|---|
+| **Verknüpft** (Modell B): Person hat eine eigene private Instanz und verbindet sie mit dem Team | In der eigenen Instanz, nie auf dem Team-Server | Nur Mitgliedschaft im Team-Workspace. **Kein persönlicher Workspace auf der Team-Instanz.** `visibility=private` (F5) gilt weiter für einzelne Notizen im Team-Workspace. |
+| **Nur-Team** (Modell A): Konto existiert nur auf der Team-Instanz, keine private Instanz angebunden | Auf der Team-Instanz, als `personal`-Workspace **in derselben DB-Datei** | Mitgliedschaft plus eigener persönlicher Workspace, für Admins unsichtbar |
+
+Die Person wechselt zwischen beiden Welten über den Workspace-Umschalter; bei „Verknüpft“ zeigt der Client den entfernten Team-Workspace neben dem lokalen persönlichen.
 
 ## 3. Betriebsmodelle
 
@@ -53,9 +62,9 @@ Neue/geänderte Tabellen:
 
 Inhaltstabellen bekommen zusätzlich **`visibility`**: `team` (Standard im Team-Workspace) oder `private` (nur Autor, auch im Team-Workspace). Persönlicher Workspace: immer nur Besitzer.
 
-**Migration (Single-User → Business-fähig):** Beim ersten Start der neuen Version bekommt jeder bestehende User einen `personal`-Workspace; `owner_id` wird auf dessen ID umgeschrieben, `google_sub` wandert in `identity` (Provider `google`). Keine Funktionsänderung für Bestandsinstallationen. Ein ADR dokumentiert, dass „owner_id“ aus CLAUDE.md zu „workspace_id“ wird.
+**Migration (Single-User → Business-fähig):** Beim ersten Start der neuen Version bekommt jeder bestehende User einen `personal`-Workspace; `owner_id` wird auf dessen ID umgeschrieben, `google_sub` wandert in `identity` (Provider `google`). Keine Funktionsänderung für Bestandsinstallationen. Bei verknüpften Konten (Modell B) wird auf der Team-Instanz **kein** `personal`-Workspace angelegt. Ein ADR dokumentiert, dass „owner_id“ aus CLAUDE.md zu „workspace_id“ wird.
 
-**Isolation:** Eine SQLite-Datei, alle Queries laufen über einen `WorkspaceCtx` in `blossom-service`, der `workspace_id` zwingend setzt (kein SQL ohne Ctx; Tests prüfen Leckfreiheit). Alternative DB-pro-Workspace siehe F4.
+**Isolation:** Eine SQLite-Datei pro Instanz (entschieden, Jakob 2026-12-11; auch der persönliche Workspace eines Nur-Team-Kontos liegt darin), alle Queries laufen über einen `WorkspaceCtx` in `blossom-service`, der `workspace_id` zwingend setzt (kein SQL ohne Ctx; Tests prüfen Leckfreiheit). Alternative DB-pro-Workspace siehe F4.
 
 ## 5. Was ist privat, was geteilt
 
@@ -153,8 +162,8 @@ Regeln:
 |---|---|---|
 | F1 | Wer betreibt Business? | **Beides**: Self-Hosting und Hosted-Tenant. Datenmodell und Betrieb müssen beides tragen (Hosted bringt AVV/DSGVO, Support, Quoten; eigener Folgeschritt). |
 | F2 | Modell A oder B? | **Beides**: A (eine Instanz, mehrere Workspaces) zuerst, B (Verbinden mit entfernter Instanz) als Schicht darauf (B5). |
-| F3 | Ein Konto oder getrennte? | **Ein Login** (ein User, persönlicher Workspace + Memberships). |
-| F4 | Isolation | Frage „Was ist ein Workspace?“ beantwortet Jakob separat (Abschnitt 2). **Arbeitsstand: eine SQLite mit `workspace_id`**, DB-pro-Workspace nur für Hosted neu bewerten. |
+| F3 | Ein Konto oder getrennte? | **Ein Login** (ein User, persönlicher Workspace + Memberships); verknüpfte Konten haben ihren privaten Workspace in der eigenen Instanz, nicht im Team (siehe Kontoarten). |
+| F4 | Isolation | **Eine DB pro Instanz** mit `workspace_id`. Von extern verknüpfte Konten bekommen im Team keinen persönlichen Workspace (ihr Privates bleibt in der eigenen Instanz); Nur-Team-Konten bekommen einen in derselben DB. |
 | F5 | `visibility=private` im Team | **Ja**, ohne Admin-Zugriff. |
 | F6 | ACLs | **Ja**: v1 workspace-weit, mehrere Team-Workspaces statt Gruppen, Ordner-ACLs später. |
 | F7 | Agent-Übertrag privat → Team | **Ja**: Agent legt nur Vorschläge an (`review`), Mensch bestätigt. |
