@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "blossom-service",
@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-auth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-domain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -228,7 +228,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-embed"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ort",
  "thiserror",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-ingest"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "blossom-domain",
@@ -248,11 +248,11 @@ dependencies = [
 
 [[package]]
 name = "blossom-llm"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "blossom-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "blossom-service",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-service"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blossom-domain",
  "rusqlite",
@@ -298,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "blossomd"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",

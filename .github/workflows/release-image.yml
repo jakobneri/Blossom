@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Image-Tag, z. B. v0.7.0"
-        required: true
+        description: "Leer lassen: v<Server-Version aus Cargo.toml>. Sonst muss er genau so lauten."
+        required: false
       graphify:
         description: "Graphify einbauen (+~300 MB)"
         type: boolean
@@ -36,9 +36,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build and push
         run: |
-          [[ "$TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$ ]] || { echo "::error::Ungültiger Tag"; exit 1; }
+          # Server-Version = [workspace.package].version; die Android-App hat eigene Tags (android-v*).
+          version="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml | head -n1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || { echo "::error::Version in Cargo.toml nicht lesbar"; exit 1; }
+          TAG="${TAG:-v$version}"
+          [[ "$TAG" == "v$version" ]] || { echo "::error::Tag $TAG passt nicht zur Server-Version v$version (Cargo.toml)"; exit 1; }
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/blossom"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker build --build-arg INSTALL_GRAPHIFY="$GRAPHIFY" -t "$image:$TAG" -t "$image:latest" .
+          docker build --build-arg INSTALL_GRAPHIFY="$GRAPHIFY" --label "org.opencontainers.image.version=$version" -t "$image:$TAG" -t "$image:latest" .
           docker push "$image:$TAG"
           docker push "$image:latest"
