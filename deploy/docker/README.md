@@ -2,7 +2,16 @@
 
 Der einfachste Weg zum eigenen Blossom: ein Container (`blossomd` mit eingebetteter Webapp), ein Volume für alle Daten. Läuft auf x86_64 und aarch64 (Pi 5). Die systemd-Variante bleibt unter `deploy/README.md` erhalten (ADR 0002, Ein-Binary-Prinzip bleibt: das Image enthält nur dieses Binary).
 
-## Schnellstart
+## Schnellstart (Browser-Setup)
+
+```bash
+docker run -d --name blossom -p 127.0.0.1:8081:8081 -v blossom-data:/data ghcr.io/jakobneri/blossom:latest
+docker logs blossom | grep "setup required"     # Setup-URL und Einmal-Token
+```
+
+`http://127.0.0.1:8081/setup` öffnen, Token eingeben, ersten Admin anlegen (E-Mail und Passwort). Mehr braucht es nicht; `docker compose up -d` ohne `.env` funktioniert genauso.
+
+## Schnellstart per Skript
 
 ```bash
 git clone https://github.com/jakobneri/Blossom && cd Blossom
@@ -40,4 +49,4 @@ Der Workflow „Release image“ (manuell, läuft auf dem Pi-Runner, keine Actio
 
 ## Anmeldung
 
-Aktuell nur Google-OAuth (`GOOGLE_CLIENT_ID`/`SECRET`, Redirect `<public_url>/oauth/google/callback`). Ohne Google-Daten geht der Zugriff per API-Token (siehe oben). Weitere Login-Verfahren sind separat geplant.
+Der Browser-Setup legt einen lokalen Admin (E-Mail und Passwort, argon2id) an. Zusätzlich Google-OAuth (`GOOGLE_CLIENT_ID`/`SECRET`, Redirect `<public_url>/oauth/google/callback`). Ohne Google-Daten geht der Zugriff per API-Token (siehe oben). Weitere Login-Verfahren sind separat geplant.

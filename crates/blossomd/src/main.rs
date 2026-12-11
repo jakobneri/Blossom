@@ -117,7 +117,22 @@ async fn run(config: Config, started: Instant) -> anyhow::Result<()> {
         notify.notify_one(); // Bestand ohne Vektoren abarbeiten
         tokio::spawn(embed_worker(Arc::clone(&service), Arc::clone(&notify)));
     }
-    service.ensure_owner(&owner_email(&config))?;
+    if config.auth.allowed_google_accounts.is_empty() {
+        // Frische Instanz ohne vorkonfiguriertes Konto: Browser-Setup (ADR 0020).
+        if let Some(token) = service.begin_setup()? {
+            let base = config
+                .server
+                .public_url
+                .clone()
+                .unwrap_or_else(|| format!("http://{}", config.server.listen));
+            tracing::warn!(
+                "setup required: open {}/setup and enter this one-time token: {token}",
+                base.trim_end_matches('/')
+            );
+        }
+    } else {
+        service.ensure_owner(&owner_email(&config))?;
+    }
     let indexed = service.reindex_missing()?;
     if indexed > 0 {
         tracing::info!(indexed, "search index backfilled");

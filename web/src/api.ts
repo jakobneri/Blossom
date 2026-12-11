@@ -607,7 +607,17 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
 
 const enc = encodeURIComponent
 
+export interface SetupStatus {
+  setup_required: boolean
+  local_login: boolean
+}
+
 export const api = {
+  setupStatus: () => request<SetupStatus>('GET', '/setup/status'),
+  setup: (body: { token: string; methods: string[]; email: string; password: string }) =>
+    request<Session>('POST', '/setup', body),
+  loginWithPassword: (email: string, password: string) =>
+    request<Session>('POST', '/session/login', { email, password }),
   session: () => request<Session>('GET', '/session'),
   loginWithToken: (token: string) => request<Session>('POST', '/session/token', { token }),
   logout: () => request<void>('POST', '/session/logout'),
