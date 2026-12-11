@@ -310,6 +310,7 @@ export function puffStride(nodes: NebulaNode[], cloudsCfg: SettingsValues['graph
 }
 
 const _camDir = new THREE.Vector3()
+const _labelNdc = new THREE.Vector3()
 const _toLabel = new THREE.Vector3()
 const _billboardPos = new THREE.Vector3()
 const _billboardScale = new THREE.Vector3()
@@ -455,7 +456,8 @@ export class TopicOverlay {
     const puffSizeScale = clouds.puff_size / DEFAULT_PUFF_BASE_SIZE
     const clusterBasePuff = new Map<number, number>()
     for (const [c, s] of sum) {
-      const name = names instanceof Map ? names.get(c) : names[c]
+      const full = names instanceof Map ? names.get(c) : names[c]
+      const name = full && full.length > 24 ? `${full.slice(0, 23).trimEnd()}…` : full
       if (!name || s.n < 2) continue
       const center = new THREE.Vector3(s.x / s.n, s.y / s.n, s.z / s.n)
       let spread = 0
@@ -656,6 +658,7 @@ export class TopicOverlay {
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(fov) / 2)
     _camDir.set(0, 0, -1).applyQuaternion(camera.quaternion)
 
+    const shown: { item: LabelItem; depth: number; h: number }[] = []
     for (const item of this.labels) {
       // Unterthema-Label: erst sichtbar, wenn die Kamera in die Oberthema-Wolke eintaucht.
       const gate = item.parent == null ? 1 : 1 - (clusterFade.get(item.parent) ?? 1)
@@ -684,9 +687,35 @@ export class TopicOverlay {
       }
       item.sprite.visible = true
       item.sprite.material.opacity = opacity
-      const maxWorldH = (labelsCfg.max_px / viewportHeight) * 2 * depth * tanHalf
+      // Unterthema-Labels etwas kleiner als Hauptgruppen.
+      const maxPx = item.parent == null ? labelsCfg.max_px : labelsCfg.max_px * 0.6
+      const maxWorldH = (maxPx / viewportHeight) * 2 * depth * tanHalf
       const h = Math.min(item.baseH, maxWorldH)
       item.sprite.scale.set(h * item.aspect, h, 1)
+      shown.push({ item, depth, h })
+    }
+
+    // Überlappende Labels auflösen: größere Themen haben Vorrang, der Rest erscheint, sobald
+    // beim Heranzoomen Platz ist (nichts geht verloren, es wird nur gestaffelt sichtbar).
+    if (!(camera instanceof THREE.PerspectiveCamera) || shown.length < 2) return
+    const vw = viewportHeight * camera.aspect
+    const pxPerWorld = (depth: number) => viewportHeight / (2 * depth * tanHalf)
+    shown.sort((a, b) => b.item.spread - a.item.spread)
+    const placed: { x0: number; y0: number; x1: number; y1: number }[] = []
+    for (const { item, depth, h } of shown) {
+      _labelNdc.copy(item.center).project(camera)
+      const cx = (_labelNdc.x * 0.5 + 0.5) * vw
+      const cy = (-_labelNdc.y * 0.5 + 0.5) * viewportHeight
+      const k = pxPerWorld(depth)
+      const hw = (h * item.aspect * k) / 2
+      const hh = (h * k) / 2
+      const r = { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh }
+      const hit = placed.some((q) => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0)
+      if (hit) {
+        item.sprite.visible = false
+      } else {
+        placed.push(r)
+      }
     }
   }
 }
