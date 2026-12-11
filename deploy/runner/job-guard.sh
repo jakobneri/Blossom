@@ -8,7 +8,7 @@
 # The runner calls this before any step of every job. A non-zero exit fails the job before
 # anything from the workflow runs. Anyone with write access can push a branch with a workflow
 # that says `runs-on: self-hosted`; this hook makes sure only the allowed workflows (deploy, APK release, Docker image) from the
-# default branch, started by an allowed account, ever runs here.
+# default branch, started by an allowed account (or by schedule), ever runs here.
 #
 # Optional overrides in ~/actions-runner/.env (restart the runner afterwards):
 #   BLOSSOM_RUNNER_BRANCH=main
@@ -41,12 +41,15 @@ done
 expected_workflow="$workflow_ok"
 [[ "${GITHUB_REF:-}" == "$expected_ref" ]] || deny "ref must be $expected_ref"
 case "${GITHUB_EVENT_NAME:-}" in
-    push | workflow_dispatch) ;;
+    push | workflow_dispatch | schedule) ;;
     *) deny "event ${GITHUB_EVENT_NAME:-unset} not allowed" ;;
 esac
 
 actor="$(lower "${GITHUB_TRIGGERING_ACTOR:-${GITHUB_ACTOR:-}}")"
 ok=""
+# Zeitpläne laufen nur aus der Workflow-Datei der Default-Branch (oben geprüft); ihr „Actor“
+# ist der letzte Bearbeiter des Zeitplans, nicht jemand, der etwas auslöst.
+[[ "${GITHUB_EVENT_NAME:-}" == schedule ]] && ok=1
 IFS=',' read -ra list <<<"$allowed"
 for a in "${list[@]}"; do
     a="$(lower "${a//[[:space:]]/}")"
