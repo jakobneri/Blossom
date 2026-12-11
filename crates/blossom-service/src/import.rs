@@ -367,7 +367,20 @@ impl Service {
                 };
                 return Ok(decide(&map, existing, &note.hash));
             }
-            // Noch nie importiert. Dieselbe Notiz kann schon in Blossom liegen.
+            // Noch nie importiert. Dieselbe Notiz kann schon in Blossom liegen (gleiche ID, z. B.
+            // Backup der eigenen Instanz, oder gleicher Pfad und Inhalt).
+            if let Some(id) = note.preferred_id
+                && let Some(existing) = repo.get_note(actor.owner_id, id)?
+            {
+                return Ok(if existing.deleted_at.is_some() {
+                    Plan::new(ImportStatus::LocalDelete, Some(id), None)
+                } else {
+                    Plan {
+                        adopt: Some((id, existing.version)),
+                        ..Plan::new(ImportStatus::Unchanged, Some(id), None)
+                    }
+                });
+            }
             if let Some(existing) = repo.note_by_path(actor.owner_id, &path)?
                 && note.body.as_deref() == Some(existing.body_md.as_str())
                 && existing.title == note.title
@@ -384,6 +397,18 @@ impl Service {
     fn plan_knowledge(&self, actor: &Actor, kind: &str, k: &SourceKnowledge) -> Result<Plan> {
         self.store.read(|repo| {
             let Some(map) = repo.import_map_get(actor.owner_id, kind, &k.key)? else {
+                if let Some(id) = k.preferred_id
+                    && let Some(existing) = repo.get_knowledge(actor.owner_id, id)?
+                {
+                    return Ok(if existing.deleted_at.is_some() {
+                        Plan::new(ImportStatus::LocalDelete, Some(id), None)
+                    } else {
+                        Plan {
+                            adopt: Some((id, existing.version)),
+                            ..Plan::new(ImportStatus::Unchanged, Some(id), None)
+                        }
+                    });
+                }
                 return Ok::<_, Error>(Plan::new(ImportStatus::Create, None, None));
             };
             let existing = match repo.get_knowledge(actor.owner_id, map.entity_id)? {
@@ -407,7 +432,7 @@ impl Service {
         let owner = actor.owner_id;
         match plan.status {
             ImportStatus::Create => {
-                let id = plan.id.unwrap_or_else(Id::new);
+                let id = plan.id.or(note.preferred_id).unwrap_or_else(Id::new);
                 let wanted = NotePath::parse(&format!("{}{}", folder.prefix(), note.path))?;
                 let mut path = wanted.clone();
                 // Belegter Pfad (andere Notiz): ausweichen statt abbrechen.
@@ -503,7 +528,7 @@ impl Service {
             .or_else(|| Some(format!("import:{kind}")));
         match plan.status {
             ImportStatus::Create => {
-                let id = plan.id.unwrap_or_else(Id::new);
+                let id = plan.id.or(k.preferred_id).unwrap_or_else(Id::new);
                 self.store.write(|repo| {
                     repo.import_map_put(owner, kind, &k.key, "knowledge", id, None, None, now())
                 })?;
@@ -564,6 +589,11 @@ impl Service {
                     &k.hash,
                     updated.version,
                 )?;
+            }
+            ImportStatus::Unchanged => {
+                if let Some((id, version)) = plan.adopt {
+                    self.remember(owner, kind, &k.key, "knowledge", id, &k.hash, version)?;
+                }
             }
             _ => {}
         }

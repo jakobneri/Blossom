@@ -9,7 +9,7 @@ use axum::{
 use blossom_service::{
     Error, ImportJob, ImportOptions, ImportReport, ImportSource,
     domain::{Actor, Id, Scope},
-    open_remote_blossom, open_vault,
+    open_remote_blossom, open_snapshot, open_vault,
 };
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
@@ -58,6 +58,38 @@ pub async fn vault(
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
     let opts = ImportOptions { folder: q.folder };
     start(s, a, opts, q.dry_run, move |_| open_vault(&body)).await
+}
+
+/// Blossom-Backup: rohe SQLite-Snapshot-Datei (Body, max. 128 MiB), nur Admin.
+///
+/// Notizen und Agent-Wissen behalten ihre ursprünglichen IDs, wo möglich; was in dieser
+/// Instanz schon existiert, bleibt unberührt. Antworten wie bei `/import/vault`.
+#[utoipa::path(
+    post,
+    path = "/import/backup",
+    tag = "import",
+    params(VaultParams),
+    responses(
+        (status = 200, body = ImportReport, description = "Vorschau (dry_run)"),
+        (status = 202, body = ImportJob, description = "Import gestartet"),
+        (status = 422, body = ErrorBody, description = "Keine lesbare Blossom-Datenbank")
+    ),
+    security(("bearer" = []))
+)]
+pub async fn backup(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Query(q): Query<VaultParams>,
+    body: Bytes,
+) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
+    let opts = ImportOptions { folder: q.folder };
+    start(s, a, opts, q.dry_run, move |actor| {
+        if !actor.has(Scope::Admin) {
+            return Err(Error::Forbidden(Scope::Admin));
+        }
+        open_snapshot(&body)
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

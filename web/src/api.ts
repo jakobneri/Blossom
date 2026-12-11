@@ -655,11 +655,14 @@ export interface ImportJob {
 }
 
 /** ZIP hochladen: `dryRun` liefert die Vorschau, sonst startet der Auftrag. */
-async function uploadVault<T>(file: File, folder: string, dryRun: boolean): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/zip' }
+async function uploadVault<T>(file: File, folder: string, dryRun: boolean, kind: 'vault' | 'backup' = 'vault'): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': kind === 'vault' ? 'application/zip' : 'application/octet-stream',
+  }
   if (csrf) headers['X-CSRF-Token'] = csrf
   if (appBridge) headers['Authorization'] = `Bearer ${appBridge.token()}`
-  const res = await fetch(url('/import/vault', { dry_run: dryRun, folder }), {
+  const res = await fetch(url(`/import/${kind}`, { dry_run: dryRun, folder }), {
     method: 'POST',
     headers,
     body: file,
@@ -681,6 +684,8 @@ async function uploadVault<T>(file: File, folder: string, dryRun: boolean): Prom
 export const api = {
   previewVault: (file: File, folder: string) => uploadVault<ImportReport>(file, folder, true),
   importVault: (file: File, folder: string) => uploadVault<ImportJob>(file, folder, false),
+  previewBackup: (file: File, folder: string) => uploadVault<ImportReport>(file, folder, true, 'backup'),
+  importBackup: (file: File, folder: string) => uploadVault<ImportJob>(file, folder, false, 'backup'),
   previewBlossom: (b: { url: string; token: string; folder: string }) =>
     request<ImportReport>('POST', '/import/blossom', { ...b, dry_run: true }),
   importBlossom: (b: { url: string; token: string; folder: string }) =>

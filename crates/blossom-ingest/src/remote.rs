@@ -181,6 +181,7 @@ impl ImportSource for RemoteBlossom {
                 title: n.title,
                 tags: n.tags,
                 body: None,
+                preferred_id: None,
             })
             .collect())
     }
@@ -210,6 +211,7 @@ impl ImportSource for RemoteBlossom {
                     source_ref: k.source_ref,
                     valid_from: k.valid_from,
                     valid_to: k.valid_to,
+                    preferred_id: None,
                 }
             })
             .collect())
