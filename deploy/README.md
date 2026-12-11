@@ -16,6 +16,7 @@ Spec §16. Docker-Variante: `deploy/docker/README.md`. Hier: ein Binary, systemd
 | `backup/blossom-backup.sh` | nächtlicher Snapshot + optional restic → `/usr/local/lib/blossom/` |
 | `backup/blossom-backup.{service,timer}` | systemd-Timer dafür (03:30) |
 | `backup/backup.env.example` | `/etc/blossom/backup.env` (0600): restic-Repository |
+| `backup/setup-gdrive.sh` | einmalige Einrichtung: verschlüsseltes Backup nach Google Drive |
 | `code/push-graph.sh` | Auf dem Entwicklerrechner: Graphify-Graph erzeugen und hochladen |
 
 Voraussetzungen: Linux mit systemd und glibc ≥ 2.30 (z. B. Debian 11+, Ubuntu 20.04+, Raspberry Pi OS Bookworm). Das Binary kommt aus dem Release-Workflow (Artefakt `blossomd-<target>`) oder lokal per `cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd`. Die Webapp wird dabei eingebettet, wenn vorher `cd web && npm ci && npm run build` lief (Node.js 22+ nur zum Bauen); ohne sie laufen API, MCP und Login trotzdem.
@@ -88,7 +89,22 @@ sudo systemctl daemon-reload && sudo systemctl enable --now blossom-backup.timer
 sudo systemctl start blossom-backup.service && journalctl -u blossom-backup -n 20   # Probelauf
 ```
 
-Ohne weitere Einrichtung bleiben die letzten 7 Snapshots in `/var/lib/blossom/snapshots`. Für restic (z. B. Synology per SFTP): `restic` installieren, Repository einmal mit `restic init` anlegen, Passwortdatei und `deploy/backup/backup.env.example` als `/etc/blossom/backup.env` (0600, Besitzer `blossom`) ablegen. Aufbewahrung: 7 täglich, 4 wöchentlich, 12 monatlich.
+Ohne weitere Einrichtung bleiben die letzten 7 Snapshots in `/var/lib/blossom/snapshots`. Aufbewahrung im restic-Repo: 7 täglich, 4 wöchentlich, 12 monatlich.
+
+### Verschlüsselt nach Google Drive (wie Cryptomator)
+
+restic verschlüsselt clientseitig (AES-256, Passwort nur bei dir); Google sieht nur Chiffretext. Einmalig:
+
+1. Auf dem Pi `sudo deploy/backup/setup-gdrive.sh` starten (installiert `restic`/`rclone`, fragt das Passwort ab, legt Dateien mit 0600 an).
+2. Wenn es nach dem Token fragt: auf deinem Rechner mit Browser `rclone authorize "drive" "" "" --drive-scope drive.file` ausführen, im Google-Konto zustimmen, den ausgegebenen JSON-Token einfügen. Scope `drive.file`: rclone sieht nur selbst angelegte Dateien, nicht dein restliches Drive.
+3. Das Skript macht einen Probelauf (legt `blossom-backup` in Drive an). Danach läuft es nachts per Timer; sonntags folgt automatisch eine Prüfung samt Test-Wiederherstellung.
+
+**Das restic-Passwort in den Passwortmanager legen: ohne es sind die Backups unlesbar.** Es steht nur in `/etc/blossom/restic-password`, nie im Repo.
+
+Prüfen: `sudo -u blossom bash -c 'set -a; . /etc/blossom/backup.env; /usr/local/lib/blossom/blossom-backup.sh verify'`.
+Wiederherstellen (auf neuem Rechner mit Passwort und rclone-Config): `restic dump --tag blossom latest blossom.db > blossom.db`, bei gestopptem `blossomd` nach `/var/lib/blossom/blossom.db` kopieren (Besitzer `blossom`).
+
+Synology statt Drive: `backup.env.example` (SFTP-Variante), `restic init` übernimmt das Skript beim ersten Lauf.
 
 ## Google-Login
 
