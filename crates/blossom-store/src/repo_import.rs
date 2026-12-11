@@ -148,3 +148,20 @@ impl Repo<'_> {
         Ok(rows)
     }
 }
+
+impl Repo<'_> {
+    /// Nutzer einer Datenbank mit Anzahl lebender Notizen und Wissenseinträge, größte zuerst
+    /// (für den Import aus einem Backup-Snapshot).
+    pub fn owners_by_content(&self) -> Result<Vec<(Id, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT u.id,
+                    (SELECT count(*) FROM note n WHERE n.owner_id = u.id AND n.deleted_at IS NULL)
+                  + (SELECT count(*) FROM knowledge k WHERE k.owner_id = u.id AND k.deleted_at IS NULL)
+             FROM user u ORDER BY 2 DESC",
+        )?;
+        let rows = stmt
+            .query_map([], |r| Ok((id_at(r, 0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+}

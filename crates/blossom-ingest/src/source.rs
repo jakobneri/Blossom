@@ -3,7 +3,7 @@
 //! Eine Quelle listet ihre Einträge billig (Schlüssel, Pfad, Hash) und liefert Texte erst
 //! auf Anfrage. So kann der Service Unverändertes überspringen, ohne es zu laden.
 
-use blossom_domain::{EntityRef, KnowledgeKind, Timestamp};
+use blossom_domain::{EntityRef, Id, KnowledgeKind, Timestamp};
 
 use crate::vault::ParsedVault;
 
@@ -24,6 +24,8 @@ pub struct SourceNote {
     /// Text, falls schon geladen; sonst über [`ImportSource::load_body`].
     pub body: Option<String>,
     pub entities: Vec<EntityRef>,
+    /// ID, unter der das Objekt neu angelegt werden soll (Backup: ursprüngliche ID).
+    pub preferred_id: Option<Id>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +40,7 @@ pub struct SourceKnowledge {
     pub valid_from: Option<Timestamp>,
     pub valid_to: Option<Timestamp>,
     pub entities: Vec<EntityRef>,
+    pub preferred_id: Option<Id>,
 }
 
 pub trait ImportSource: Send {
@@ -82,6 +85,7 @@ impl ImportSource for VaultSource {
                 hash: n.hash.clone(),
                 body: Some(n.body.clone()),
                 entities: Vec::new(),
+                preferred_id: None,
             })
             .collect())
     }

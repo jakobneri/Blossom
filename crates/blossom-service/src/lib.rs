@@ -22,6 +22,7 @@ mod recall;
 mod session;
 pub mod settings;
 mod setup;
+mod snapshot;
 mod stats;
 mod suggestions;
 mod tokens;
@@ -65,6 +66,7 @@ pub use session::{
 };
 pub use settings::{SchemaField, SchemaSection, Settings, SettingsPatch, SettingsSchema};
 pub use setup::{LoginMethod, SetupRequest, SetupStatus};
+pub use snapshot::{SOURCE_BACKUP, open_snapshot};
 pub use stats::{
     Bucket, ClientUsage, EmbedStats, Growth, GrowthDay, HistoryDay, Overview, QueryCount,
     QueryEntry, SearchStats, StatsReport, Timing,

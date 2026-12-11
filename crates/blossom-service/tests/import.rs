@@ -5,7 +5,7 @@ use blossom_service::{
     ImportOptions, NoteQuery, Service, Store,
     domain::{Actor, NotePatch, Scope, Source},
     domain::{EntityRef, KnowledgeKind},
-    open_vault,
+    open_snapshot, open_vault,
 };
 
 fn setup() -> (Service, Actor) {
@@ -188,6 +188,7 @@ impl blossom_service::ImportSource for Fake {
             tags: vec!["pi".into()],
             hash: self.hash(),
             body: None,
+            preferred_id: None,
             entities: vec![EntityRef {
                 name: "Pi 5".into(),
                 entity_type: Some("device".into()),
@@ -208,6 +209,7 @@ impl blossom_service::ImportSource for Fake {
             source_ref: None,
             valid_from: None,
             valid_to: None,
+            preferred_id: None,
             entities: vec![EntityRef {
                 name: "Pi 5".into(),
                 entity_type: Some("device".into()),
@@ -272,4 +274,94 @@ fn imports_notes_knowledge_and_entities_from_a_remote_style_source() {
     let k = svc.list_knowledge(&a, &Default::default()).unwrap();
     assert_eq!(k.len(), 1);
     assert!(k[0].content.contains("v2"));
+}
+
+#[test]
+fn backup_snapshot_restores_into_a_fresh_instance_with_original_ids() {
+    use blossom_service::domain::{EntityRef, NewKnowledge, NewNote};
+    let (src, sa) = {
+        let svc = Service::new(Store::open_in_memory().unwrap());
+        let owner = svc.ensure_owner("jakob@example.com").unwrap();
+        let a = Actor {
+            owner_id: owner,
+            client_id: None,
+            source: Source::Web,
+            scopes: vec![
+                Scope::NotesRead,
+                Scope::NotesWrite,
+                Scope::KnowledgeRead,
+                Scope::KnowledgeWrite,
+            ],
+        };
+        (svc, a)
+    };
+    let note = src
+        .create_note(
+            &sa,
+            NewNote {
+                path: Some("Pi/Setup.md".into()),
+                title: "Setup".into(),
+                body_md: "Text".into(),
+                tags: vec!["pi".into()],
+                entities: vec![EntityRef {
+                    name: "Pi 5".into(),
+                    entity_type: Some("device".into()),
+                }],
+                ..NewNote::default()
+            },
+        )
+        .unwrap();
+    src.add_knowledge(
+        &sa,
+        NewKnowledge {
+            content: "Der Pi läuft 24/7".into(),
+            entities: vec![EntityRef {
+                name: "Pi 5".into(),
+                entity_type: Some("device".into()),
+            }],
+            ..NewKnowledge::default()
+        },
+    )
+    .unwrap();
+
+    let dir = std::env::temp_dir().join(format!("blossom-backup-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("snap.db");
+    let _ = std::fs::remove_file(&file);
+    src.snapshot(&file).unwrap();
+    let bytes = std::fs::read(&file).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // Frische Instanz: Wiederherstellen mit ursprünglicher ID.
+    let (dst, da) = setup();
+    let da = Actor {
+        scopes: vec![
+            Scope::NotesRead,
+            Scope::NotesWrite,
+            Scope::KnowledgeRead,
+            Scope::KnowledgeWrite,
+        ],
+        ..da
+    };
+    let opts = ImportOptions::default();
+    let source = open_snapshot(&bytes).unwrap();
+    let preview = dst.preview_import(&da, source.as_ref(), &opts).unwrap();
+    assert_eq!((preview.total, preview.create), (2, 2));
+    let job = dst.create_import_job(&da, "backup").unwrap();
+    dst.run_import_job(&da, job.id, source.as_ref(), &opts);
+    let r = dst.get_import_job(&da, job.id).unwrap().report.unwrap();
+    assert_eq!((r.create, r.failed), (2, 0), "{:?}", r.errors);
+    let restored = dst.get_note_by_path(&da, "Pi/Setup.md").unwrap();
+    assert_eq!(restored.id, note.id);
+    assert_eq!(restored.tags, ["pi"]);
+
+    // Noch einmal derselbe Snapshot: nichts passiert. Eigene Instanz: übernimmt ohne Duplikat.
+    let source = open_snapshot(&bytes).unwrap();
+    let again = dst.preview_import(&da, source.as_ref(), &opts).unwrap();
+    assert_eq!((again.unchanged, again.create), (2, 0));
+    let own = open_snapshot(&bytes).unwrap();
+    let own_preview = src.preview_import(&sa, own.as_ref(), &opts).unwrap();
+    assert_eq!((own_preview.unchanged, own_preview.create), (2, 0));
+
+    assert!(open_snapshot(b"definitely not sqlite").is_err());
 }

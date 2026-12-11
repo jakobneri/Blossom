@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { api, formatTime, type ImportJob, type ImportReport, type ImportStatus } from '../api.ts'
 import { useI18n, type TranslationKey } from '../i18n.tsx'
 
+type Source = 'vault' | 'blossom' | 'backup'
+
 const STATUSES: ImportStatus[] = ['create', 'update', 'unchanged', 'local_edit', 'local_delete', 'failed']
 
 /** Einstellungen → Import (ADR 0022): ZIP wählen, Vorschau, Import, Fortschritt. */
 export default function ImportSettings() {
   const { locale, t } = useI18n()
   const fileRef = useRef<HTMLInputElement>(null)
-  const [source, setSource] = useState<'vault' | 'blossom'>('vault')
+  const [source, setSource] = useState<Source>('vault')
   const [file, setFile] = useState<File | null>(null)
   const [url, setUrl] = useState('')
   const [token, setToken] = useState('')
@@ -45,8 +47,10 @@ export default function ImportSettings() {
     setError('')
   }
 
-  const pickSource = (next: 'vault' | 'blossom') => {
+  const pickSource = (next: Source) => {
     setSource(next)
+    setFile(null)
+    setFolder('')
     reset()
   }
 
@@ -62,7 +66,7 @@ export default function ImportSettings() {
     setPreview(null)
     setJob(null)
     setError('')
-    if (f) setFolder(`Import/${f.name.replace(/\.zip$/i, '')}`)
+    if (f) setFolder(source === 'backup' ? '' : `Import/${f.name.replace(/\.(zip|db)$/i, '')}`)
   }
 
   const guard = async (fn: () => Promise<void>) => {
@@ -78,18 +82,26 @@ export default function ImportSettings() {
     }
   }
 
-  const ready = source === 'vault' ? file !== null : url.trim() !== '' && token.trim() !== ''
+  const ready = source !== 'blossom' ? file !== null : url.trim() !== '' && token.trim() !== ''
   const remote = () => ({ url: url.trim(), token: token.trim(), folder: folder.trim() })
   const runPreview = () =>
     guard(async () =>
       setPreview(
-        source === 'vault' ? await api.previewVault(file as File, folder.trim()) : await api.previewBlossom(remote()),
+        source === 'blossom'
+          ? await api.previewBlossom(remote())
+          : source === 'vault'
+            ? await api.previewVault(file as File, folder.trim())
+            : await api.previewBackup(file as File, folder.trim()),
       ),
     )
   const runImport = () =>
     guard(async () => {
       setJob(
-        source === 'vault' ? await api.importVault(file as File, folder.trim()) : await api.importBlossom(remote()),
+        source === 'blossom'
+          ? await api.importBlossom(remote())
+          : source === 'vault'
+            ? await api.importVault(file as File, folder.trim())
+            : await api.importBackup(file as File, folder.trim()),
       )
       setPreview(null)
     })
@@ -105,13 +117,16 @@ export default function ImportSettings() {
         <button type="button" className={source === 'vault' ? 'active' : ''} aria-pressed={source === 'vault'} onClick={() => pickSource('vault')}>
           {t('import.sourceVault')}
         </button>
+        <button type="button" className={source === 'backup' ? 'active' : ''} aria-pressed={source === 'backup'} onClick={() => pickSource('backup')}>
+          {t('import.sourceBackup')}
+        </button>
         <button type="button" className={source === 'blossom' ? 'active' : ''} aria-pressed={source === 'blossom'} onClick={() => pickSource('blossom')}>
           {t('import.sourceBlossom')}
         </button>
       </div>
-      {source === 'vault' ? (
+      {source !== 'blossom' ? (
         <>
-          <p className="muted">{t('import.help')}</p>
+          <p className="muted">{source === 'vault' ? t('import.help') : t('import.backupHelp')}</p>
           <div className="row">
             <button className="button" disabled={busy || running} onClick={() => fileRef.current?.click()}>
               {t('import.chooseFile')}
@@ -119,7 +134,7 @@ export default function ImportSettings() {
             <input
               ref={fileRef}
               type="file"
-              accept=".zip,application/zip"
+              accept={source === 'vault' ? '.zip,application/zip' : '.db,.sqlite,.sqlite3,application/octet-stream'}
               hidden
               onChange={(e) => {
                 pick(e.target.files?.[0] ?? null)
@@ -127,7 +142,7 @@ export default function ImportSettings() {
               }}
             />
             <small className="muted">
-              {file ? `${file.name} (${(file.size / 1048576).toFixed(1)} MB)` : t('import.file')}
+              {file ? `${file.name} (${(file.size / 1048576).toFixed(1)} MB)` : t(source === 'vault' ? 'import.file' : 'import.fileBackup')}
             </small>
           </div>
         </>
