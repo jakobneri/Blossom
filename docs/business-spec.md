@@ -183,7 +183,7 @@ Regeln:
 | F6 | ACLs | **Ja**: v1 workspace-weit, mehrere Team-Workspaces statt Gruppen, Ordner-ACLs später. |
 | F7 | Agent-Übertrag privat → Team | **Ja**: Agent legt nur Vorschläge an (`review`), Mensch bestätigt. |
 | F8 | Auth-Reihenfolge | **Passt**: lokal + Passkeys, dann generisches OIDC, GitHub-Adapter. |
-| F9 | Lizenz/Positionierung | **Alles zusammen** in einem Binary, Entscheidung vor dem Open-Source-Umstieg offen. |
+| F9 | Lizenz/Positionierung | **Alles zusammen** in einem Binary unter FSL-1.1-MIT (Jakob, 2026-12-11): Self-Hosting frei, konkurrierende Produkte und Hosting-Dienste ausgeschlossen, das gehostete Blossom Business bleibt exklusiv. Jede Version wird nach 2 Jahren MIT. Keine Aufteilung in Open-Source-Kern und kommerzielle Teile. |
 | F10 | Teamgröße | **Nicht limitieren.** Last-Test in B4 liefert Richtwerte für Pi-Klasse, kein hartes Limit im Code. |
 
 Ableitungen: F1 „beides“ heißt, dass Mandantentrennung (`WorkspaceCtx`, Leck-Tests), Quoten pro Workspace (optional, Konfiguration) und Export/Löschung pro Workspace von Anfang an im Modell stecken. F10 „kein Limit“ heißt, dass Skalierungsgrenzen nur dokumentiert, nicht erzwungen werden.

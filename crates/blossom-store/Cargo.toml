@@ -4,6 +4,7 @@ description = "SQLite-Zugriff, Migrationen, FTS5, VectorStore-Trait + sqlite-vec
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 repository.workspace = true
 publish = false
 

@@ -25,6 +25,7 @@ Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebi
 | D13 | Android und macOS: online-first, nur Offline-Warteschlange für neue Notizen (ADR 0016) |
 | D14 | Keine Disk-Verschlüsselung auf dem Server vorausgesetzt; verschlüsselte Backups; Datenmodell multi-user-fähig |
 | D15 | Backup: restic → Synology-NAS (spiegelt auf externes NAS), optional rclone → Google Drive |
+| D16 | Lizenz: FSL-1.1-MIT (Functional Source License), Copyright Jakob Neri. Quelloffen lesbar, Self-Hosting und eigene Anpassung frei; konkurrierende Produkte und Hosting-Dienste ausgeschlossen; jede Version wird nach 2 Jahren MIT (ADR 0023). Ersetzt „vorerst keine Lizenz, später MIT“ |
 
 ## 3. Nicht-Ziele (v1)
 
