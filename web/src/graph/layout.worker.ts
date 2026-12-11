@@ -8,7 +8,7 @@ import { cloudLayout } from './cloudLayout.ts'
 const WORKER_PROGRESS_MS = 100
 
 export interface LayoutRequest {
-  nodes: { id: string; degree: number; cluster?: number | null; sub?: number | null; x?: number; y?: number; z?: number }[]
+  nodes: { id: string; degree: number; cluster?: number | null; sub?: number | null; path?: number[]; x?: number; y?: number; z?: number }[]
   links: { source: string; target: string; weight: number }[]
   /** Thema des Besitzers: liegt in der Mitte, die übrigen Themen im Ring darum. */
   center?: number | null
@@ -29,6 +29,8 @@ type SimNode = {
   cluster?: number | null
   /** Tiefstes Unterthema: Knoten sammeln sich darum innerhalb der Oberthema-Wolke. */
   sub?: number | null
+  /** Themen-Pfad von oben nach unten (nur bei Unterthemen). */
+  path?: number[]
   x?: number
   y?: number
   z?: number
@@ -54,37 +56,42 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
   }
   const anchorMap = cloudLayout(nodes, links, e.data.center ?? null, root != null, topics)
   const origin: [number, number, number] = [0, 0, 0]
-  // Unterthemen bekommen eigene Ankerpunkte auf einer Kugel innerhalb der Oberthema-Wolke
-  // (Fibonacci-Verteilung), damit sich ihre Knoten nicht vermischen.
-  const subCount = new Map<number, Map<number, number>>()
+  // Unterthemen bekommen eigene Ankerpunkte auf einer Kugel innerhalb ihres direkten Oberthemas
+  // (Fibonacci-Verteilung, rekursiv über den Themen-Pfad), damit sich Knoten nicht vermischen.
+  const members = new Map<number, number>()
+  const kids = new Map<number, Set<number>>()
   for (const n of nodes) {
-    if (n.cluster == null || n.sub == null || n.sub === n.cluster) continue
-    const m = subCount.get(n.cluster) ?? new Map<number, number>()
-    m.set(n.sub, (m.get(n.sub) ?? 0) + 1)
-    subCount.set(n.cluster, m)
+    const path = n.path ?? (n.cluster != null ? [n.cluster] : [])
+    for (let k = 0; k < path.length; k++) {
+      members.set(path[k], (members.get(path[k]) ?? 0) + 1)
+      if (k > 0) {
+        const set = kids.get(path[k - 1]) ?? new Set<number>()
+        set.add(path[k])
+        kids.set(path[k - 1], set)
+      }
+    }
   }
-  const clusterSize = new Map<number, number>()
-  for (const n of nodes) if (n.cluster != null) clusterSize.set(n.cluster, (clusterSize.get(n.cluster) ?? 0) + 1)
-  const subAnchor = new Map<number, [number, number, number]>()
-  for (const [c, subs] of subCount) {
-    const base = anchorMap.get(c) ?? origin
-    const radius = (topics.cloud_size_base + topics.cloud_size_per_node * Math.sqrt(clusterSize.get(c) ?? 1)) * 0.75
-    const ids = [...subs.keys()].sort((a, b) => a - b)
-    const k = ids.length
-    ids.forEach((id, i) => {
-      const y = k === 1 ? 0 : 1 - (2 * i) / (k - 1)
+  const topicAnchor = new Map<number, [number, number, number]>()
+  const place = (id: number, at: [number, number, number], level: number) => {
+    topicAnchor.set(id, at)
+    const sub = [...(kids.get(id) ?? [])].sort((a, b) => a - b)
+    if (sub.length === 0) return
+    const radius =
+      (topics.cloud_size_base + topics.cloud_size_per_node * Math.sqrt(members.get(id) ?? 1)) *
+      (level === 0 ? 0.75 : 0.5)
+    sub.forEach((child, i) => {
+      const y = sub.length === 1 ? 0 : 1 - (2 * i) / (sub.length - 1)
       const r = Math.sqrt(Math.max(0, 1 - y * y))
       const phi = i * Math.PI * (3 - Math.sqrt(5))
-      subAnchor.set(id, [
-        base[0] + Math.cos(phi) * r * radius,
-        base[1] + y * radius,
-        base[2] + Math.sin(phi) * r * radius,
-      ])
+      place(child, [at[0] + Math.cos(phi) * r * radius, at[1] + y * radius, at[2] + Math.sin(phi) * r * radius], level + 1)
     })
+  }
+  for (const root of new Set(nodes.flatMap((n) => (n.path?.length ? [n.path[0]] : [])))) {
+    place(root, anchorMap.get(root) ?? origin, 0)
   }
   const anchor = (n: SimNode) => {
     if (n.sub != null && n.sub !== n.cluster) {
-      const a = subAnchor.get(n.sub)
+      const a = topicAnchor.get(n.sub)
       if (a) return a
     }
     return n.cluster != null ? (anchorMap.get(n.cluster) ?? origin) : origin
