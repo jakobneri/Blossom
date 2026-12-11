@@ -39,6 +39,9 @@ struct LastRun {
     message: String,
     /// Letzter erfolgreicher Lauf.
     last_ok_at: Option<i64>,
+    /// Drive-Zugang abgelaufen oder widerrufen: neu verbinden.
+    #[serde(default)]
+    reconnect: bool,
 }
 
 pub struct BackupCtx {
@@ -48,6 +51,7 @@ pub struct BackupCtx {
     snapshot_dir: PathBuf,
     client_id: String,
     client_secret: String,
+    oidc: Option<Arc<blossom_auth::GoogleOidc>>,
     last: Mutex<LastRun>,
     running: AtomicBool,
     wake: Notify,
@@ -75,7 +79,15 @@ impl BackupCtx {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
+        let oidc = (!client_id.is_empty()).then(|| {
+            Arc::new(blossom_auth::GoogleOidc::new(
+                client_id.clone(),
+                client_secret.clone(),
+                String::new(),
+            ))
+        });
         Arc::new(Self {
+            oidc,
             service,
             snapshot_dir: snapshot_dir.unwrap_or_else(|| data_dir.join("snapshots")),
             dir,
@@ -97,8 +109,12 @@ impl BackupCtx {
     fn account_file(&self) -> PathBuf {
         self.dir.join("drive-account")
     }
+    fn refresh_file(&self) -> PathBuf {
+        self.dir.join("drive-refresh-token")
+    }
+    /// Verbunden heißt: Refresh-Token liegt vor (rclone.conf wird bei jedem Lauf neu erzeugt).
     fn drive_connected(&self) -> bool {
-        self.rclone_conf().is_file()
+        self.refresh_file().is_file()
     }
     fn password_set(&self) -> bool {
         self.password_file().is_file()
@@ -137,8 +153,7 @@ impl BackupCtx {
             return Err("unexpected refresh token".into());
         }
         self.ensure_dir().map_err(|e| e.to_string())?;
-        let conf = rclone_conf(&self.client_id, &self.client_secret, refresh_token);
-        write_private(&self.rclone_conf(), &conf).map_err(|e| e.to_string())?;
+        write_private(&self.refresh_file(), refresh_token).map_err(|e| e.to_string())?;
         write_private(&self.account_file(), account).map_err(|e| e.to_string())?;
         self.wake.notify_one();
         Ok(())
@@ -159,10 +174,12 @@ impl BackupCtx {
                 ok: true,
                 message: msg,
                 last_ok_at: Some(at),
+                reconnect: false,
             },
             Err(msg) => LastRun {
                 at,
                 ok: false,
+                reconnect: msg == RECONNECT,
                 message: msg,
                 last_ok_at: prev_ok,
             },
@@ -171,8 +188,39 @@ impl BackupCtx {
         Some(run)
     }
 
+    /// Erneuert das Access-Token selbst und schreibt die rclone-Konfiguration frisch.
+    /// rclone behält so jederzeit einen gültigen Token und muss nicht selbst refreshen.
+    async fn write_rclone_conf(&self) -> Result<(), String> {
+        let refresh = std::fs::read_to_string(self.refresh_file())
+            .map_err(|_| RECONNECT.to_owned())?
+            .trim()
+            .to_owned();
+        let oidc = self
+            .oidc
+            .clone()
+            .ok_or_else(|| "Google-Zugangsdaten fehlen.".to_owned())?;
+        let r = refresh.clone();
+        let (access, secs) = tokio::task::spawn_blocking(move || oidc.refresh_access_token(&r))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| match e {
+                blossom_auth::GoogleError::Revoked => RECONNECT.to_owned(),
+                e => format!("Google-Token konnte nicht erneuert werden: {e}"),
+            })?;
+        let expiry = rfc3339(blossom_service::domain::now() / 1000 + secs - 120);
+        let conf = rclone_conf(
+            &self.client_id,
+            &self.client_secret,
+            &refresh,
+            &access,
+            &expiry,
+        );
+        write_private(&self.rclone_conf(), &conf).map_err(|e| e.to_string())
+    }
+
     async fn run_inner(&self) -> Result<String, String> {
         self.ensure_dir().map_err(|e| e.to_string())?;
+        self.write_rclone_conf().await?;
         let script = self.dir.join("run.sh");
         write_private(&script, SCRIPT).map_err(|e| e.to_string())?;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -206,15 +254,43 @@ impl BackupCtx {
     }
 }
 
-/// rclone-Konfiguration für den Drive-Zugang. Der Platzhalter-`access_token` ist nötig:
-/// Mit leerem `access_token` verwirft rclone den Refresh-Token beim ersten Lauf. Das
-/// Ablaufdatum in der Vergangenheit erzwingt sofort einen Refresh.
-fn rclone_conf(client_id: &str, client_secret: &str, refresh_token: &str) -> String {
+const RECONNECT: &str = "Der Google-Zugang ist abgelaufen oder widerrufen. Bitte unter Einstellungen → Backup neu verbinden.";
+
+/// Unix-Sekunden als RFC 3339 (UTC), wie rclone es im Token erwartet.
+fn rfc3339(secs: i64) -> String {
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Bürgerliches Datum aus Tagen seit 1970 (Howard Hinnant).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+/// rclone-Konfiguration für den Drive-Zugang. Der `access_token` darf nie leer sein: Mit leerem
+/// Wert verwirft rclone den Refresh-Token beim ersten Lauf und schreibt die Datei ohne ihn neu.
+fn rclone_conf(
+    client_id: &str,
+    client_secret: &str,
+    refresh_token: &str,
+    access_token: &str,
+    expiry: &str,
+) -> String {
     let token = serde_json::json!({
-        "access_token": "placeholder",
+        "access_token": access_token,
         "token_type": "Bearer",
         "refresh_token": refresh_token,
-        "expiry": "2000-01-01T00:00:00Z",
+        "expiry": expiry,
     });
     format!(
         "[gdrive]\ntype = drive\nclient_id = {client_id}\nclient_secret = {client_secret}\nscope = drive.file\ntoken = {token}\n"
@@ -454,6 +530,7 @@ async fn disconnect(State(ctx): State<Arc<BackupCtx>>, headers: HeaderMap) -> Re
         return r;
     }
     let _ = std::fs::remove_file(ctx.rclone_conf());
+    let _ = std::fs::remove_file(ctx.refresh_file());
     let _ = std::fs::remove_file(ctx.account_file());
     json(&ctx).await
 }
@@ -471,12 +548,19 @@ mod tests {
 
     #[test]
     fn rclone_token_keeps_refresh_token() {
-        let c = rclone_conf("id", "sec", "1//r");
+        let c = rclone_conf("id", "sec", "1//r", "ya29.x", "2030-01-01T00:00:00Z");
         assert!(c.contains("client_id = id") && c.contains("client_secret = sec"));
         let line = c.lines().find(|l| l.starts_with("token = ")).unwrap();
         let v: serde_json::Value = serde_json::from_str(&line["token = ".len()..]).unwrap();
         assert_eq!(v["refresh_token"], "1//r");
         assert!(!v["access_token"].as_str().unwrap().is_empty());
+    }
+
+    #[test]
+    fn rfc3339_formats_utc() {
+        assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339(951_782_400 + 3661), "2000-02-29T01:01:01Z");
+        assert_eq!(rfc3339(1_797_000_000), "2026-12-11T14:40:00Z");
     }
 
     #[test]

@@ -19,6 +19,8 @@ const ISSUERS: [&str; 2] = ["https://accounts.google.com", "accounts.google.com"
 pub enum GoogleError {
     Http(String),
     Token(String),
+    /// Refresh-Token widerrufen oder abgelaufen (`invalid_grant`): neu verbinden.
+    Revoked,
 }
 
 impl std::fmt::Display for GoogleError {
@@ -26,6 +28,7 @@ impl std::fmt::Display for GoogleError {
         match self {
             Self::Http(e) => write!(f, "google token request failed: {e}"),
             Self::Token(e) => write!(f, "invalid id token: {e}"),
+            Self::Revoked => write!(f, "refresh token revoked or expired"),
         }
     }
 }
@@ -191,6 +194,39 @@ impl GoogleOidc {
             .id_token
             .ok_or_else(|| GoogleError::Token("no id_token".into()))?;
         self.verify(&id_token, nonce, now_secs)
+    }
+
+    /// Holt mit dem Refresh-Token ein frisches Access-Token (Antwort: Token, Gültigkeit in
+    /// Sekunden). Blockierend.
+    pub fn refresh_access_token(&self, refresh_token: &str) -> Result<(String, i64), GoogleError> {
+        #[derive(Deserialize)]
+        struct R {
+            access_token: String,
+            expires_in: Option<i64>,
+        }
+        let mut res = self
+            .agent
+            .post(&self.token_url)
+            .send_form([
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh_token),
+                ("client_id", self.client_id.as_str()),
+                ("client_secret", self.client_secret.as_str()),
+            ])
+            .map_err(|e| GoogleError::Http(e.to_string()))?;
+        let status = res.status();
+        let body = res
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| GoogleError::Http(e.to_string()))?;
+        if !status.is_success() {
+            if body.contains("invalid_grant") {
+                return Err(GoogleError::Revoked);
+            }
+            return Err(GoogleError::Http(format!("status {status}: {body}")));
+        }
+        let r: R = serde_json::from_str(&body).map_err(|e| GoogleError::Http(e.to_string()))?;
+        Ok((r.access_token, r.expires_in.unwrap_or(3600)))
     }
 
     /// Tauscht den Code der Backup-Einwilligung gegen Refresh-Token und E-Mail des
