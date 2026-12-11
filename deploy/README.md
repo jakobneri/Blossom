@@ -57,7 +57,7 @@ echo 'ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/blossom/runner-job-guard.sh
 cd ~/actions-runner && sudo ./svc.sh stop && sudo ./svc.sh start
 ```
 
-Der Hook lässt nur Jobs zu, deren Workflow `.github/workflows/deploy.yml` von `refs/heads/main` ist, ausgelöst per `push` oder `workflow_dispatch` von einem erlaubten Konto (Standard: Besitzer des Repos; weitere per `BLOSSOM_RUNNER_ALLOWED_ACTORS=a,b` in `.env`). Alles andere scheitert in „Set up runner“ mit `runner guard: job rejected`, bevor Code aus dem Workflow läuft. Der Hook liegt root-eigen außerhalb von Klon und Runner-Verzeichnis, damit ein Job ihn nicht verändern kann; nach Änderungen an `deploy/runner/` den `install`-Befehl wiederholen.
+Der Hook lässt nur Jobs zu, deren Workflow `.github/workflows/deploy.yml` oder `release-apk.yml` (APK als GitHub Release veröffentlichen, APK vorher nach `~/release-assets/` kopieren) von `refs/heads/main` ist, ausgelöst per `push` oder `workflow_dispatch` von einem erlaubten Konto (Standard: Besitzer des Repos; weitere per `BLOSSOM_RUNNER_ALLOWED_ACTORS=a,b` in `.env`). Alles andere scheitert in „Set up runner“ mit `runner guard: job rejected`, bevor Code aus dem Workflow läuft. Der Hook liegt root-eigen außerhalb von Klon und Runner-Verzeichnis, damit ein Job ihn nicht verändern kann; nach Änderungen an `deploy/runner/` den `install`-Befehl wiederholen.
 
 Grenzen: Was auf `main` landet, läuft beim Deploy weiterhin mit den Rechten des Runner-Benutzers (`update.sh`, `build.rs`, npm-Skripte). Fremde PRs deshalb vor dem Merge auf Änderungen an `deploy/`, `.github/`, `build.rs`, `Cargo.*` und `web/package*.json` prüfen. `main` selbst schützt ein Ruleset (nur Admins dürfen mergen).
 

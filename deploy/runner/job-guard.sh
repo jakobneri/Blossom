@@ -7,17 +7,17 @@
 #
 # The runner calls this before any step of every job. A non-zero exit fails the job before
 # anything from the workflow runs. Anyone with write access can push a branch with a workflow
-# that says `runs-on: self-hosted`; this hook makes sure only the deploy workflow from the
+# that says `runs-on: self-hosted`; this hook makes sure only the allowed workflows (deploy, APK release) from the
 # default branch, started by an allowed account, ever runs here.
 #
 # Optional overrides in ~/actions-runner/.env (restart the runner afterwards):
 #   BLOSSOM_RUNNER_BRANCH=main
-#   BLOSSOM_RUNNER_WORKFLOW=.github/workflows/deploy.yml
+#   BLOSSOM_RUNNER_WORKFLOW=.github/workflows/deploy.yml,.github/workflows/release-apk.yml   (comma-separated)
 #   BLOSSOM_RUNNER_ALLOWED_ACTORS=owner,other   (default: the repository owner)
 set -euo pipefail
 
 branch="${BLOSSOM_RUNNER_BRANCH:-main}"
-workflow="${BLOSSOM_RUNNER_WORKFLOW:-.github/workflows/deploy.yml}"
+workflows="${BLOSSOM_RUNNER_WORKFLOW:-.github/workflows/deploy.yml,.github/workflows/release-apk.yml}"
 repo="${GITHUB_REPOSITORY:-}"
 allowed="${BLOSSOM_RUNNER_ALLOWED_ACTORS:-${repo%%/*}}"
 
@@ -31,10 +31,14 @@ deny() {
 [[ -n "$repo" ]] || deny "GITHUB_REPOSITORY not set"
 
 expected_ref="refs/heads/$branch"
-expected_workflow="$repo/$workflow@$expected_ref"
-
-[[ "$(lower "${GITHUB_WORKFLOW_REF:-}")" == "$(lower "$expected_workflow")" ]] \
-    || deny "only $expected_workflow may run on this runner"
+workflow_ok=""
+IFS=',' read -ra wf_list <<<"$workflows"
+for wf in "${wf_list[@]}"; do
+    wf="${wf//[[:space:]]/}"
+    [[ -n "$wf" && "$(lower "${GITHUB_WORKFLOW_REF:-}")" == "$(lower "$repo/$wf@$expected_ref")" ]] && workflow_ok="$repo/$wf@$expected_ref"
+done
+[[ -n "$workflow_ok" ]] || deny "only $workflows from $expected_ref may run on this runner"
+expected_workflow="$workflow_ok"
 [[ "${GITHUB_REF:-}" == "$expected_ref" ]] || deny "ref must be $expected_ref"
 case "${GITHUB_EVENT_NAME:-}" in
     push | workflow_dispatch) ;;
