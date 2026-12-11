@@ -642,6 +642,13 @@ fn nest_topics(
     // 2. Abgeleitet: Unterthemen aus der feineren Ebene.
     if let Some(fine) = fine {
         let pos: HashMap<usize, usize> = order.iter().enumerate().map(|(p, &i)| (i, p)).collect();
+        let mut mentioned: HashMap<usize, Vec<usize>> = HashMap::new();
+        for e in edges.iter().filter(|e| e.relation == REL_MENTIONS) {
+            if let (Some(&a), Some(&b)) = (index.get(&e.src), index.get(&e.dst)) {
+                mentioned.entry(a).or_default().push(b);
+            }
+        }
+        let mut taken: HashSet<String> = clusters.iter().map(|c| c.label.clone()).collect();
         for (top, members) in groups.iter().enumerate() {
             let top = top as u32;
             if has_explicit.contains(&top) || depth_of(clusters, top) + 1 > MAX_TOPIC_LEVEL {
@@ -678,10 +685,34 @@ fn nest_topics(
                 for &i in &m {
                     own[i] = Some(id);
                 }
+                // Name: häufigste Entität der Einträge (kurz, beschreibt die Gruppe), die nicht
+                // schon das Oberthema heißt oder ein Geschwister benennt; sonst Notiztitel.
+                let mut count: HashMap<usize, usize> = HashMap::new();
+                for &i in &m {
+                    for &e in mentioned.get(&i).into_iter().flatten() {
+                        *count.entry(e).or_default() += 1;
+                    }
+                }
+                let parent_label = clusters[top as usize].label.to_lowercase();
+                let entity = count
+                    .into_iter()
+                    .filter(|&(e, c)| {
+                        c >= 2.min(m.len())
+                            && nodes[e].label.to_lowercase() != parent_label
+                            && !taken.contains(&nodes[e].label)
+                    })
+                    .max_by(|a, b| {
+                        a.1.cmp(&b.1)
+                            .then(nodes[b.0].degree.cmp(&nodes[a.0].degree))
+                            .then(nodes[b.0].label.cmp(&nodes[a.0].label))
+                    })
+                    .map(|(e, _)| nodes[e].label.clone());
+                let label = entity.unwrap_or_else(|| nodes[central].label.clone());
+                taken.insert(label.clone());
                 clusters.push(GraphCluster {
                     id,
                     size: m.len() as u32,
-                    label: nodes[central].label.clone(),
+                    label,
                     center: false,
                     parent: Some(top),
                     level,
