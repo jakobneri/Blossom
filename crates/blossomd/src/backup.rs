@@ -137,16 +137,7 @@ impl BackupCtx {
             return Err("unexpected refresh token".into());
         }
         self.ensure_dir().map_err(|e| e.to_string())?;
-        let token = serde_json::json!({
-            "access_token": "",
-            "token_type": "Bearer",
-            "refresh_token": refresh_token,
-            "expiry": "2000-01-01T00:00:00Z",
-        });
-        let conf = format!(
-            "[gdrive]\ntype = drive\nclient_id = {}\nclient_secret = {}\nscope = drive.file\ntoken = {token}\n",
-            self.client_id, self.client_secret
-        );
+        let conf = rclone_conf(&self.client_id, &self.client_secret, refresh_token);
         write_private(&self.rclone_conf(), &conf).map_err(|e| e.to_string())?;
         write_private(&self.account_file(), account).map_err(|e| e.to_string())?;
         self.wake.notify_one();
@@ -213,6 +204,21 @@ impl BackupCtx {
             Err(tail)
         }
     }
+}
+
+/// rclone-Konfiguration für den Drive-Zugang. Der Platzhalter-`access_token` ist nötig:
+/// Mit leerem `access_token` verwirft rclone den Refresh-Token beim ersten Lauf. Das
+/// Ablaufdatum in der Vergangenheit erzwingt sofort einen Refresh.
+fn rclone_conf(client_id: &str, client_secret: &str, refresh_token: &str) -> String {
+    let token = serde_json::json!({
+        "access_token": "placeholder",
+        "token_type": "Bearer",
+        "refresh_token": refresh_token,
+        "expiry": "2000-01-01T00:00:00Z",
+    });
+    format!(
+        "[gdrive]\ntype = drive\nclient_id = {client_id}\nclient_secret = {client_secret}\nscope = drive.file\ntoken = {token}\n"
+    )
 }
 
 /// Letzte `max` Zeichen, ohne mitten in ein Zeichen zu schneiden.
@@ -461,6 +467,16 @@ mod tests {
         assert_eq!(tail("  abc  ", 10), "abc");
         assert_eq!(tail("äöüxyz", 3), "xyz");
         assert_eq!(tail("äöüxyz", 4), "üxyz");
+    }
+
+    #[test]
+    fn rclone_token_keeps_refresh_token() {
+        let c = rclone_conf("id", "sec", "1//r");
+        assert!(c.contains("client_id = id") && c.contains("client_secret = sec"));
+        let line = c.lines().find(|l| l.starts_with("token = ")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&line["token = ".len()..]).unwrap();
+        assert_eq!(v["refresh_token"], "1//r");
+        assert!(!v["access_token"].as_str().unwrap().is_empty());
     }
 
     #[test]
