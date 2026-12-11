@@ -1,0 +1,42 @@
+# Veröffentlicht eine fertige APK als GitHub Release (Android-Builds liegen als Datei vor,
+# nicht in CI). Läuft auf dem self-hosted Runner (keine Actions-Minuten) und nur manuell;
+# der Pre-Job-Hook deploy/runner/job-guard.sh erlaubt diese Datei nur von main.
+#   1. APK auf den Server legen:  scp blossom-android-0.7.0.apk pi:~/release-assets/
+#   2. Actions → Release APK → Run workflow (Tag z. B. android-v0.7.0, Datei = Dateiname)
+name: Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release-Tag, z. B. android-v0.7.0"
+        required: true
+      file:
+        description: "Dateiname der APK in ~/release-assets/"
+        required: true
+      notes:
+        description: "Release-Notes (optional)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, blossom-deploy]
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag }}
+      FILE: ${{ inputs.file }}
+      NOTES: ${{ inputs.notes }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Publish
+        run: |
+          [[ "$TAG" =~ ^android-v[0-9][0-9A-Za-z._-]*$ ]] || { echo "::error::Tag muss android-v<version> sein"; exit 1; }
+          [[ "$FILE" =~ ^[A-Za-z0-9._-]+\.apk$ ]] || { echo "::error::Ungültiger Dateiname"; exit 1; }
+          apk="$HOME/release-assets/$FILE"
+          [[ -f "$apk" ]] || { echo "::error::$apk fehlt"; exit 1; }
+          gh release create "$TAG" "$apk" --repo "$GITHUB_REPOSITORY" --target main \
+            --title "Blossom Android ${TAG#android-v}" --notes "${NOTES:-Android-App ${TAG#android-v}. Per Sideload installieren.}"
