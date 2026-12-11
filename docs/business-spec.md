@@ -51,7 +51,7 @@ Neue/geänderte Tabellen:
 
 | Tabelle | Felder (Auszug) |
 |---|---|
-| `user` | id, email, name, status (active/disabled), created_at. `google_sub` entfällt hier (→ `identity`). |
+| `user` | id, email, name, instance_role (owner/admin/user), status (active/disabled), created_at. `google_sub` entfällt hier (→ `identity`). |
 | `identity` | id, user_id, provider_id, subject, email, email_verified, created_at. Unique (provider_id, subject). |
 | `auth_provider` | id, kind (local/passkey/oidc/github), name, issuer, client_id, secret_ref, domain_hint, enabled, scope (instance/workspace) |
 | `credential` | id, user_id, kind (password/passkey/totp), hash/public_key, created_at (nur lokale Methoden) |
@@ -95,6 +95,8 @@ Inhaltstabellen bekommen zusätzlich **`visibility`**: `team` (Standard im Team-
 | Policy, Auth-Provider, Export | – | – | ✓ | ✓ |
 | Workspace löschen, Owner übertragen | – | – | – | ✓ |
 | Audit-Log einsehen | – | eigenes | ✓ | ✓ |
+
+**Wer legt Teams an (Jakob, 2026-12-11):** Jeder Server-Owner (Instanz-Owner bzw. -Admin) kann auf seiner Instanz beliebig viele Teams anlegen. Normale Nutzer dürfen das standardmäßig nicht. Wer ein Team anlegt, wird dessen `owner` und lädt von dort aus Mitglieder ein (intern mit Konto auf der Instanz oder extern per Verknüpfung). Instanz-Rolle (`instance_role`: owner/admin/user) ist getrennt von der Team-Rolle; Instanz-Admins sehen Team-Inhalte nicht automatisch, nur Mitglieder.
 
 Nie möglich: Admin liest `private`-Notizen eines Mitglieds oder dessen persönlichen Workspace. Datenschutz-Export (DSGVO) pro User bleibt über dessen eigene Rechte.
 
@@ -164,6 +166,7 @@ Regeln:
 |---|---|---|
 | F1 | Wer betreibt Business? | **Beides**: Self-Hosting und Hosted-Tenant. Datenmodell und Betrieb müssen beides tragen (Hosted bringt AVV/DSGVO, Support, Quoten; eigener Folgeschritt). |
 | F2 | Modell A oder B? | **Beides**: A (eine Instanz, mehrere Workspaces) zuerst, B (Verbinden mit entfernter Instanz) als Schicht darauf (B5). |
+| F11 | Wer darf Teams anlegen? | **Jeder Server-Owner** (Instanz-Owner/-Admin), beliebig viele; normale Nutzer standardmäßig nicht. Ersteller wird Team-Owner. |
 | F3 | Ein Konto oder getrennte? (inkl. mehrere Teams pro Konto möglich) | **Ein Login** (ein User, persönlicher Workspace + Memberships); verknüpfte Konten haben ihren privaten Workspace in der eigenen Instanz, nicht im Team (siehe Kontoarten). |
 | F4 | Isolation | **Eine DB pro Instanz** mit `workspace_id`. Von extern verknüpfte Konten bekommen im Team keinen persönlichen Workspace (ihr Privates bleibt in der eigenen Instanz); Nur-Team-Konten bekommen einen in derselben DB. |
 | F5 | `visibility=private` im Team | **Ja**, ohne Admin-Zugriff. |

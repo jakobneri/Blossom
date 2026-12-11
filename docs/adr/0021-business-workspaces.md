@@ -15,6 +15,7 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 2. **Privat bleibt privat:** Kein Admin liest persönliche Workspaces oder `visibility=private`-Inhalte. Übertrag zwischen Workspaces nur als bewusste Aktion (Kopie mit Herkunft), keine gemeinsamen Entitäten.
 3. **Isolation:** eine SQLite-Datei pro Instanz, Zugriff in `blossom-service` ausschließlich über `WorkspaceCtx`. Von extern (eigene private Instanz) verknüpfte Konten erhalten im Team **keinen** persönlichen Workspace, ihr Privates bleibt in der eigenen Instanz. Nur-Team-Konten erhalten einen persönlichen Workspace in derselben DB.
    Ein Account kann mehrere Teams anbinden (mehrere Memberships bzw. mehrere entfernte Verknüpfungen), Teams sind untereinander getrennt.
+   Teams legen nur Server-Owner bzw. Instanz-Admins an (beliebig viele); der Ersteller wird Team-Owner. Instanz-Rolle und Team-Rolle sind getrennt.
 4. **Agenten:** Tokens werden pro Workspace freigegeben (`agent_grant`), MCP-Tools erhalten einen optionalen `workspace`-Parameter. Team-Policy `agent_write` (on, review, off); Übertrag privat → Team nur als Vorschlag mit Bestätigung.
 5. **Auth:** `AuthProvider`-Trait, mehrere Identitäten pro User. Reihenfolge: lokal + Passkeys, generisches OIDC, GitHub-Adapter; Google bleibt. Kein SAML/SCIM/LDAP/Magic-Link vorerst. Verknüpfung nur aus eingeloggter Session.
 6. **Betrieb:** Self-Hosting und Hosted-Tenant, erst Modell A (eine Instanz), später Modell B (Verbindung zu entfernter Instanz). Keine harte Teamgrößen-Grenze.
