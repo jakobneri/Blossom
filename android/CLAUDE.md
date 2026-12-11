@@ -10,3 +10,4 @@ Android-App für Blossom (Spec §15, ADR 0007), Meilenstein M5. Bauen und Testen
 - 3D-Graph und Statistik: WebView auf die Webapp im Einbettungsmodus, Rückfall Custom Tab (ADR 0007).
 - Versionen: AGP 8.13 + compileSdk 36; neuere Compose-BOMs (ab 2026) verlangen AGP 9 und compileSdk 37.
 - App-Icon: `brand/blossom-logo-rose-dark.svg`.
+- Server und App versionieren getrennt. `ServerVersion.MIN` (data/ServerVersion.kt) anheben, sobald die App eine API braucht, die ältere Server nicht haben; beim Start warnt die App sonst per Dialog (`/health` liefert die Server-Version).

@@ -30,6 +30,12 @@ class BlossomApi(
     private val settings: Settings,
     private val auth: AuthManager,
 ) {
+    /** Server-Version aus `/health` (öffentlich); null, wenn nicht lesbar. */
+    suspend fun serverVersion(): String? = runCatching {
+        val res = http.request(settings.server + "/health")
+        Regex("\"version\"\\s*:\\s*\"([^\"]+)\"").find(res.bodyAsText())?.groupValues?.get(1)
+    }.getOrNull()
+
     suspend fun folder(path: String): FolderListing = get("/folders/list", "path" to path)
     suspend fun folders(): List<FolderEntry> = get("/folders")
     suspend fun createFolder(path: String) {
