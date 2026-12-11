@@ -1167,7 +1167,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
         return
       }
       renderer.domElement.style.cursor = 'pointer'
-      tipTitle.textContent = hit.label
+      tipTitle.textContent = hit.label.length > 60 ? `${hit.label.slice(0, 59).trimEnd()}…` : hit.label
       tipDetail.textContent = hit.detail ?? ''
       tipDetail.hidden = !hit.detail
       const rect = el.getBoundingClientRect()
