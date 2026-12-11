@@ -229,7 +229,8 @@ impl Service {
 
         self.store.write(|repo| {
             let ts = now();
-            let existing = repo.code_graph_by_name(actor.owner_id, &name)?;
+            let existing =
+                find_existing_code_graph(repo, actor.owner_id, &name, repo_url.as_deref())?;
 
             let entity_id = match project.as_deref() {
                 Some(project_name) => Some(
@@ -249,7 +250,9 @@ impl Service {
 
             let (mut graph, action) = match existing {
                 Some(mut prev) => {
-                    prev.repo_url = repo_url;
+                    if repo_url.is_some() {
+                        prev.repo_url = repo_url;
+                    }
                     prev.built_at_commit = built_at_commit;
                     prev.graphify_version = parsed.graphify_version;
                     prev.entity_id = entity_id;
@@ -376,6 +379,15 @@ impl Service {
         self.store
             .read(|repo| repo.get_code_graph(actor.owner_id, id))?
             .ok_or(Error::NotFound)
+    }
+
+    /// Löscht einen Code-Graphen per Name (case-insensitiv) oder ID.
+    pub fn delete_code_graph_by_query(&self, actor: &Actor, query: &str) -> Result<CodeGraph> {
+        require(actor, Scope::NotesWrite)?;
+        let g = self
+            .store
+            .read(|repo| resolve_code_graph(repo, actor.owner_id, query))?;
+        self.delete_code_graph(actor, g.id, None)
     }
 
     /// Soft-Delete des Code-Graphen inklusive Entfernen seiner Kanten im Hauptgraph.
@@ -942,6 +954,34 @@ impl CodeContext {
         )
         .into())
     }
+}
+
+fn normalize_repo_url(u: &str) -> String {
+    let u = u.trim().trim_end_matches('/').to_ascii_lowercase();
+    u.strip_suffix(".git").unwrap_or(&u).to_owned()
+}
+
+/// Findet den Graphen, den ein Import ersetzen soll: gleicher Name (erst exakt, dann
+/// case-insensitiv), sonst gleiche Repo-URL.
+fn find_existing_code_graph(
+    repo: &Repo<'_>,
+    owner: Id,
+    name: &str,
+    repo_url: Option<&str>,
+) -> Result<Option<CodeGraph>> {
+    if let Some(g) = repo.code_graph_by_name(owner, name)? {
+        return Ok(Some(g));
+    }
+    let all = repo.list_code_graphs(owner)?;
+    if let Some(i) = all.iter().position(|g| g.name.eq_ignore_ascii_case(name)) {
+        return Ok(all.into_iter().nth(i));
+    }
+    let Some(url) = repo_url.map(normalize_repo_url) else {
+        return Ok(None);
+    };
+    Ok(all
+        .into_iter()
+        .find(|g| g.repo_url.as_deref().map(normalize_repo_url).as_deref() == Some(url.as_str())))
 }
 
 fn resolve_code_graph(repo: &Repo<'_>, owner: Id, query: &str) -> Result<CodeGraph> {

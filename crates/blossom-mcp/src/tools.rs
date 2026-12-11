@@ -526,7 +526,7 @@ Cross-Topic-Brücken zwischen Themen-Clustern.",
 
     #[tool(
         description = "GitHub-Repo auf dem Server klonen und als Code-Graph importieren oder \
-aktualisieren (dauert Sekunden bis Minuten). Private Repos brauchen das GitHub-Token der Server-Konfiguration.",
+aktualisieren; derselbe Name oder dieselbe Repo-URL ersetzt den bestehenden Graphen (dauert Sekunden bis Minuten). Private Repos brauchen das GitHub-Token der Server-Konfiguration.",
         annotations(read_only_hint = false)
     )]
     async fn import_code_repo(
@@ -536,6 +536,21 @@ aktualisieren (dauert Sekunden bis Minuten). Private Repos brauchen das GitHub-T
     ) -> Result<CallToolResult, ErrorData> {
         self.run(&parts, move |svc, a| {
             svc.import_code_repo(a, &p.repo, p.name.as_deref(), p.project.as_deref())
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Importierten Code-Graphen löschen (Name oder ID aus list_code_graphs).",
+        annotations(destructive_hint = true)
+    )]
+    async fn delete_code_graph(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::DeleteCodeGraph>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            svc.delete_code_graph_by_query(a, &p.graph)
         })
         .await
     }

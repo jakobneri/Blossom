@@ -816,3 +816,54 @@ fn import_code_repo_is_off_without_importer() {
     let a = actor(&svc, "o@example.com", vec![Scope::NotesWrite]);
     assert!(svc.import_code_repo(&a, "a/b", None, None).is_err());
 }
+
+#[test]
+fn reimport_replaces_graph_by_url_or_case_insensitive_name() {
+    let store = Store::open_in_memory().unwrap();
+    let svc = Service::new(store);
+    let a = actor(&svc, "jakob@example.com", vec![Scope::Admin]);
+    let g1 = svc
+        .import_code_graph(
+            &a,
+            ImportCodeGraph {
+                name: "jackdawn",
+                repo_url: Some("https://github.com/o/Jackdawn"),
+                project: None,
+                built_at_commit: None,
+                json: FIXTURE_EDGES_INTERNAL,
+            },
+        )
+        .unwrap();
+    let g2 = svc
+        .import_code_graph(
+            &a,
+            ImportCodeGraph {
+                name: "Jackdawn",
+                repo_url: Some("https://github.com/o/jackdawn.git"),
+                project: Some("Jackdawn"),
+                built_at_commit: None,
+                json: FIXTURE_EDGES_INTERNAL,
+            },
+        )
+        .unwrap();
+    assert_eq!(g2.id, g1.id);
+    assert!(g2.entity_id.is_some());
+    assert_eq!(svc.list_code_graphs(&a).unwrap().len(), 1);
+
+    let g3 = svc
+        .import_code_graph(
+            &a,
+            ImportCodeGraph {
+                name: "other-name",
+                repo_url: Some("https://github.com/o/jackdawn"),
+                project: None,
+                built_at_commit: None,
+                json: FIXTURE_EDGES_INTERNAL,
+            },
+        )
+        .unwrap();
+    assert_eq!(g3.id, g1.id);
+
+    svc.delete_code_graph_by_query(&a, "JACKDAWN").unwrap();
+    assert!(svc.list_code_graphs(&a).unwrap().is_empty());
+}

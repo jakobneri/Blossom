@@ -253,6 +253,12 @@ pub struct ImportCodeRepo {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct DeleteCodeGraph {
+    /// Name oder ID des Code-Graphen (aus list_code_graphs)
+    pub graph: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CodeExplain {
     /// Name oder ID des importierten Code-Graphen (aus list_code_graphs)
     pub graph: String,
