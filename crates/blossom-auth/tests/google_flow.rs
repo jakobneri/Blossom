@@ -65,6 +65,7 @@ async fn setup(email: &'static str) -> (Router, Arc<Mutex<String>>) {
         )),
         allowed_accounts: Arc::new(vec!["jakob@example.com".into()]),
         secure_cookies: false,
+        backup: None,
     };
     let app = blossom_api::router(Arc::clone(&svc)).merge(google_router(svc, google));
     (app, nonce)
@@ -228,4 +229,18 @@ async fn foreign_account_is_rejected() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
     assert!(set_cookies(&res).is_empty());
+}
+
+#[tokio::test]
+async fn backup_consent_needs_a_configured_sink() {
+    let (app, _) = setup("jakob@example.com").await;
+    let res = app
+        .oneshot(
+            Request::get("/oauth/google/backup")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }

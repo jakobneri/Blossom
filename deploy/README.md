@@ -91,7 +91,11 @@ sudo systemctl start blossom-backup.service && journalctl -u blossom-backup -n 2
 
 Ohne weitere Einrichtung bleiben die letzten 7 Snapshots in `/var/lib/blossom/snapshots`. Aufbewahrung im restic-Repo: 7 täglich, 4 wöchentlich, 12 monatlich.
 
-### Verschlüsselt nach Google Drive (wie Cryptomator)
+### Verschlüsselt nach Google Drive im Browser
+
+Einstellungen → Backup: „Mit Google Drive verbinden“ (Zustimmung mit `drive.file`, nur selbst angelegte Dateien), dann ein Passwort setzen (mind. 12 Zeichen, nicht änderbar, in den Passwortmanager legen). Danach sichert Blossom alle 24 Stunden von selbst; „Jetzt sichern“ startet sofort. Zugang, Passwort und Status liegen in `<data_dir>/backup/` (0600, im Datenverzeichnis, weil `/etc/blossom` unter systemd schreibgeschützt ist). Der Google-Client ist derselbe wie beim Login; die Weiterleitungs-URI bleibt `/oauth/google/callback`, in der Google Console ist nichts zu ändern. `restic` und `rclone` müssen auf dem Server liegen (`deploy/update.sh` installiert sie per apt, das Docker-Image bringt sie mit). Steht die Google-App im Teststatus, läuft der Drive-Zugang nach 7 Tagen ab: Zustimmungsbildschirm auf „In Produktion“ stellen. Den systemd-Timer unten dann nicht zusätzlich aktivieren.
+
+### Alternative per Skript (ohne Weboberfläche)
 
 restic verschlüsselt clientseitig (AES-256, Passwort nur bei dir); Google sieht nur Chiffretext. Einmalig:
 

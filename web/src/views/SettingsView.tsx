@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, formatTime, type AuditEntry, type Client, type Health, type MergeSuggestion } from '../api.ts'
+import { api, formatTime, type AuditEntry, type BackupStatus, type Client, type Health, type MergeSuggestion } from '../api.ts'
 import { useI18n } from '../i18n.tsx'
 import { linkProps } from '../router.ts'
 import { LogoutIcon } from '../components/Icons.tsx'
@@ -27,6 +27,7 @@ export default function SettingsView() {
       <LanguageCard />
       <AppearanceSettings />
       <Status />
+      <BackupCard />
       <Clients />
       <Suggestions />
       <Audit />
@@ -64,6 +65,109 @@ function LanguageCard() {
           {t('common.english')} (EN)
         </button>
       </div>
+    </section>
+  )
+}
+
+function BackupCard() {
+  const { t, locale } = useI18n()
+  const [st, setSt] = useState<BackupStatus | null>(null)
+  const [pw, setPw] = useState('')
+  const [error, setError] = useState('')
+  const [notice] = useState(() => new URLSearchParams(location.search).get('backup'))
+  const load = () => api.backup().then(setSt).catch(() => setSt(null))
+  useEffect(() => {
+    void load()
+  }, [])
+  // Läuft ein Backup, alle paar Sekunden nachfragen (nur dann).
+  useEffect(() => {
+    if (!st?.running) return
+    const id = setInterval(() => void load(), 3000)
+    return () => clearInterval(id)
+  }, [st?.running])
+  if (!st) return null
+  const missing = [!st.restic && 'restic', !st.rclone && 'rclone'].filter(Boolean).join(', ')
+  const guard = async (fn: () => Promise<unknown>) => {
+    setError('')
+    try {
+      await fn()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+    await load()
+  }
+  const ready = st.drive_connected && st.password_set && !missing
+  return (
+    <section className="card">
+      <h3>{t('backup.title')}</h3>
+      <p className="muted">{t('backup.desc')}</p>
+      {notice === 'ok' && <p>{t('backup.consentOk')}</p>}
+      {notice === 'error' && <p className="error">{t('backup.consentError')}</p>}
+      {missing && <p className="error">{t('backup.tools', { tools: missing })}</p>}
+      {!st.drive_available && <p className="error">{t('backup.noGoogle')}</p>}
+      <h4>{t('backup.step1')}</h4>
+      <p>
+        {st.drive_connected ? t('backup.connected') : t('backup.notConnected')}{' '}
+        {st.drive_available && (
+          <a className="button small" href="/oauth/google/backup">
+            {t('backup.connect')}
+          </a>
+        )}{' '}
+        {st.drive_connected && (
+          <button
+            className="button small danger"
+            onClick={() => confirm(t('backup.disconnectConfirm')) && guard(() => api.backupDisconnect())}
+          >
+            {t('backup.disconnect')}
+          </button>
+        )}
+      </p>
+      <p className="muted">{t('backup.testingNote')}</p>
+      <h4>{t('backup.step2')}</h4>
+      {st.password_set ? (
+        <p>{t('backup.passwordSet')}</p>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void guard(async () => {
+              await api.backupPassword(pw)
+              setPw('')
+            })
+          }}
+        >
+          <p className="muted">{t('backup.passwordHelp')}</p>
+          <input
+            type="password"
+            value={pw}
+            onChange={(e) => setPw(e.target.value)}
+            placeholder={t('backup.passwordPlaceholder')}
+            aria-label={t('backup.passwordPlaceholder')}
+            autoComplete="new-password"
+            minLength={12}
+            required
+          />{' '}
+          <button className="button" type="submit">
+            {t('backup.passwordSave')}
+          </button>
+        </form>
+      )}
+      {error && <p className="error">{error}</p>}
+      <p>
+        <button className="button" disabled={!ready || st.running} onClick={() => guard(() => api.backupRun())}>
+          {st.running ? t('backup.running') : t('backup.run')}
+        </button>
+      </p>
+      {st.last ? (
+        <>
+          <p className={st.last.ok ? 'muted' : 'error'}>{t('backup.last', { time: formatTime(st.last.at, locale) })}</p>
+          {st.last.last_ok_at && <p className="muted">{t('backup.lastOk', { time: formatTime(st.last.last_ok_at, locale) })}</p>}
+          {!st.last.ok && <pre className="muted">{st.last.message}</pre>}
+        </>
+      ) : (
+        <p className="muted">{t('backup.never')}</p>
+      )}
+      {ready && <p className="muted">{t('backup.autoNote')}</p>}
     </section>
   )
 }

@@ -52,8 +52,11 @@ impl std::fmt::Debug for GoogleOidc {
 
 #[derive(Deserialize)]
 struct TokenResponse {
-    id_token: String,
+    id_token: Option<String>,
+    refresh_token: Option<String>,
 }
+
+const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -129,14 +132,27 @@ impl GoogleOidc {
         )
     }
 
-    /// Tauscht den Code gegen ein ID-Token und prüft es. Blockierend.
-    pub fn exchange(
-        &self,
-        code: &str,
-        verifier: &str,
-        nonce: &str,
-        now_secs: i64,
-    ) -> Result<GoogleIdentity, GoogleError> {
+    /// Einwilligung für das Backup: nur `drive.file` (Zugriff auf selbst angelegte Dateien),
+    /// dauerhaft (`offline`); `consent` erzwingt einen Refresh-Token.
+    pub fn backup_authorize_url(&self, state: &str, challenge: &str) -> String {
+        format!(
+            "{}?{}",
+            self.auth_url,
+            query(&[
+                ("response_type", "code"),
+                ("client_id", &self.client_id),
+                ("redirect_uri", &self.redirect_uri),
+                ("scope", DRIVE_SCOPE),
+                ("state", state),
+                ("code_challenge", challenge),
+                ("code_challenge_method", "S256"),
+                ("access_type", "offline"),
+                ("prompt", "consent"),
+            ])
+        )
+    }
+
+    fn token_request(&self, code: &str, verifier: &str) -> Result<TokenResponse, GoogleError> {
         let mut res = self
             .agent
             .post(&self.token_url)
@@ -157,9 +173,33 @@ impl GoogleOidc {
         if !status.is_success() {
             return Err(GoogleError::Http(format!("status {status}: {body}")));
         }
-        let token: TokenResponse =
-            serde_json::from_str(&body).map_err(|e| GoogleError::Http(e.to_string()))?;
-        self.verify(&token.id_token, nonce, now_secs)
+        serde_json::from_str(&body).map_err(|e| GoogleError::Http(e.to_string()))
+    }
+
+    /// Tauscht den Code gegen ein ID-Token und prüft es. Blockierend.
+    pub fn exchange(
+        &self,
+        code: &str,
+        verifier: &str,
+        nonce: &str,
+        now_secs: i64,
+    ) -> Result<GoogleIdentity, GoogleError> {
+        let token = self.token_request(code, verifier)?;
+        let id_token = token
+            .id_token
+            .ok_or_else(|| GoogleError::Token("no id_token".into()))?;
+        self.verify(&id_token, nonce, now_secs)
+    }
+
+    /// Tauscht den Code der Backup-Einwilligung gegen den Refresh-Token. Blockierend.
+    pub fn exchange_refresh_token(
+        &self,
+        code: &str,
+        verifier: &str,
+    ) -> Result<String, GoogleError> {
+        self.token_request(code, verifier)?
+            .refresh_token
+            .ok_or_else(|| GoogleError::Token("no refresh_token".into()))
     }
 
     fn verify(

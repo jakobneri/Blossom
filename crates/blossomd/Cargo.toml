@@ -17,7 +17,8 @@ blossom-mcp.workspace = true
 blossom-service.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
-tokio = { workspace = true, features = ["time"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["time", "process"] }
 toml.workspace = true
 toml_edit.workspace = true
 tracing.workspace = true
