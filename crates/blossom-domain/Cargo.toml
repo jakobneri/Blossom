@@ -4,6 +4,7 @@ description = "Typen, IDs (UUIDv7), Validierung, Fehler. Kein I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 repository.workspace = true
 publish = false
 

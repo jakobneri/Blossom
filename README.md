@@ -82,4 +82,4 @@ Checks before a PR: `cargo fmt --all`, `cargo clippy --workspace --all-targets -
 
 ## License
 
-None for now, all rights reserved. An open-source license (probably MIT) is planned.
+Blossom is source-available under the [Functional Source License, Version 1.1, MIT Future License](LICENSE.md) (FSL-1.1-MIT). You may read, self-host, modify and use it for any purpose except offering a competing product or hosted service. Each version converts to the MIT license two years after its release.
