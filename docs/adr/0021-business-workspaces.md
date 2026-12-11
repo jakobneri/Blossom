@@ -3,6 +3,8 @@
 - Status: vorgeschlagen
 - Datum: 2026-12-11
 
+Herkunft: von Claude (KI-Agent) nach Vorgaben und Entscheidungen von Jakob verfasst; Umsetzer starten bei B0 (siehe business-spec.md, „Einstieg für Umsetzer“).
+
 ## Kontext
 
 Private Konten sollen sich mit einem Business-/Team-Tenant verbinden können, ohne dass Privates sichtbar wird. Zusätzlich reicht Google als einzige Login-Methode nicht mehr (siehe ADR 0020 für lokale Konten und Browser-Setup). Die Spec (§7, §11) sieht nur `owner_id` und eine spätere ACL vor.
