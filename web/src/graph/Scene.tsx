@@ -1338,6 +1338,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
           degree: n.degree,
           cluster: n.cluster,
           sub: n.topic_path?.length ? n.topic_path[n.topic_path.length - 1] : n.cluster,
+          path: n.topic_path,
           ...(preservePositions && n.x != null ? { x: n.x, y: n.y, z: n.z } : {}),
         })),
         center: clusters.find((c) => c.center)?.id ?? null,
