@@ -1,5 +1,6 @@
 //! `blossomd`: ein Prozess für API, MCP, OAuth, Worker und Web-Assets (Spec §5).
 
+mod backup;
 mod cli;
 mod config;
 mod setup;
@@ -157,6 +158,20 @@ async fn run(
         .as_deref()
         .map(|u| u.trim_end_matches('/').to_owned());
     let google_enabled = secrets.google().is_some() && public_url.is_some();
+    let (g_id, g_secret) = secrets
+        .google()
+        .map(|(i, s)| (i.to_owned(), s.to_owned()))
+        .unwrap_or_default();
+    let backup_ctx = backup::BackupCtx::new(
+        Arc::clone(&service),
+        &config.storage.data_dir,
+        config.backup.snapshot_dir.clone(),
+        config_path.clone(),
+        g_id,
+        g_secret,
+    );
+    backup::spawn_scheduler(Arc::clone(&backup_ctx));
+    app = app.merge(backup::router(Arc::clone(&backup_ctx)));
     match (secrets.google(), config.server.public_url.as_deref()) {
         (Some((id, secret)), Some(public_url)) => {
             let public_url = public_url.trim_end_matches('/');
@@ -169,6 +184,7 @@ async fn run(
                 )),
                 allowed_accounts: Arc::new(config.auth.allowed_google_accounts.clone()),
                 secure_cookies: public_url.starts_with("https://"),
+                backup: Some(Arc::new(backup::DriveSink(Arc::clone(&backup_ctx)))),
             };
             app = app.merge(blossom_auth::google_router(Arc::clone(&service), google));
             tracing::info!(%redirect, "google login enabled");

@@ -607,6 +607,17 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
 
 const enc = encodeURIComponent
 
+export interface BackupStatus {
+  restic: boolean
+  rclone: boolean
+  drive_available: boolean
+  drive_connected: boolean
+  password_set: boolean
+  running: boolean
+  repository: string
+  last?: { at: Ts; ok: boolean; message: string; last_ok_at?: Ts | null } | null
+}
+
 export interface SetupStatus {
   setup_required: boolean
   local_login: boolean
@@ -623,6 +634,10 @@ export const api = {
     client_id: string
     client_secret: string
   }) => request<{ redirect_uri: string; restarting: boolean }>('POST', '/setup/google', body),
+  backup: () => request<BackupStatus>('GET', '/backup'),
+  backupPassword: (password: string) => request<BackupStatus>('POST', '/backup/password', { password }),
+  backupRun: () => request<{ started: boolean }>('POST', '/backup/run'),
+  backupDisconnect: () => request<BackupStatus>('DELETE', '/backup/drive'),
   loginWithPassword: (email: string, password: string) =>
     request<Session>('POST', '/session/login', { email, password }),
   session: () => request<Session>('GET', '/session'),

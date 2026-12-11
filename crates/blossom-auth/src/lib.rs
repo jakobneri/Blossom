@@ -17,7 +17,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::get,
 };
-use blossom_service::{Error, SESSION_COOKIE, SESSION_TTL_MS, Service};
+use blossom_service::{Error, SESSION_COOKIE, SESSION_TTL_MS, Service, domain::Scope};
 use serde::Deserialize;
 
 pub use google::{GoogleError, GoogleOidc};
@@ -48,6 +48,11 @@ pub(crate) fn http_agent(timeout: Duration) -> ureq::Agent {
 /// Bindet einen angefangenen Login an den Browser (Login-CSRF).
 const LOGIN_COOKIE: &str = "blossom_login";
 
+/// Nimmt den Refresh-Token der Drive-Einwilligung entgegen (Backup, Browser-Einrichtung).
+pub trait BackupSink: Send + Sync + std::fmt::Debug {
+    fn connected(&self, refresh_token: &str) -> Result<(), String>;
+}
+
 #[derive(Debug, Clone)]
 pub struct GoogleLogin {
     pub oidc: Arc<GoogleOidc>,
@@ -55,6 +60,8 @@ pub struct GoogleLogin {
     pub allowed_accounts: Arc<Vec<String>>,
     /// `Secure`-Flag für Cookies (bei HTTPS).
     pub secure_cookies: bool,
+    /// Gesetzt: `/oauth/google/backup` verbindet Google Drive für das Backup.
+    pub backup: Option<Arc<dyn BackupSink>>,
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +80,7 @@ pub fn google_router(service: Arc<Service>, google: GoogleLogin) -> Router {
     };
     Router::new()
         .route("/oauth/google/login", get(login))
+        .route("/oauth/google/backup", get(backup_start))
         .route("/oauth/google/callback", get(callback))
         .with_state(state)
 }
@@ -99,6 +107,7 @@ async fn login(State(s): State<AuthState>, Query(q): Query<LoginQuery>) -> Respo
         nonce,
         verifier,
         util::safe_next(q.next.as_deref()),
+        false,
     );
     let login_cookie = cookie(
         LOGIN_COOKIE,
@@ -109,6 +118,103 @@ async fn login(State(s): State<AuthState>, Query(q): Query<LoginQuery>) -> Respo
     );
     let mut res = Redirect::to(&url).into_response();
     if let Ok(v) = HeaderValue::from_str(&login_cookie) {
+        res.headers_mut().append(header::SET_COOKIE, v);
+    }
+    res
+}
+
+/// Prüft die Admin-Session aus dem Cookie (nur Administratoren dürfen das Backup anbinden).
+fn is_admin(service: &Service, headers: &HeaderMap) -> bool {
+    read_cookie(headers, SESSION_COOKIE)
+        .and_then(|c| service.authenticate_session(&c).ok())
+        .is_some_and(|a| a.actor.scopes.contains(&Scope::Admin))
+}
+
+/// Startet die Drive-Einwilligung fürs Backup (Browser-Einrichtung in den Einstellungen).
+async fn backup_start(State(s): State<AuthState>, headers: HeaderMap) -> Response {
+    if s.google.backup.is_none() {
+        return fail(StatusCode::NOT_FOUND, "Backup-Anbindung nicht verfügbar");
+    }
+    let service = Arc::clone(&s.service);
+    let allowed = tokio::task::spawn_blocking({
+        let headers = headers.clone();
+        move || is_admin(&service, &headers)
+    })
+    .await
+    .unwrap_or(false);
+    if !allowed {
+        return fail(StatusCode::UNAUTHORIZED, "Administrator-Anmeldung nötig");
+    }
+    let (Ok(state), Ok(verifier)) = (util::random_b64(24), util::random_b64(32)) else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "no randomness").into_response();
+    };
+    let url = s
+        .google
+        .oidc
+        .backup_authorize_url(&state, &util::pkce_challenge(&verifier));
+    s.pending.insert(
+        state.clone(),
+        String::new(),
+        verifier,
+        BACKUP_RETURN.into(),
+        true,
+    );
+    let login_cookie = cookie(
+        LOGIN_COOKIE,
+        &state,
+        "/oauth/google",
+        600,
+        s.google.secure_cookies,
+    );
+    let mut res = Redirect::to(&url).into_response();
+    if let Ok(v) = HeaderValue::from_str(&login_cookie) {
+        res.headers_mut().append(header::SET_COOKIE, v);
+    }
+    res
+}
+
+const BACKUP_RETURN: &str = "/settings";
+
+/// Abschluss der Drive-Einwilligung: Refresh-Token an die Backup-Konfiguration übergeben.
+async fn backup_finish(
+    s: AuthState,
+    headers: HeaderMap,
+    code: String,
+    verifier: String,
+) -> Response {
+    let (Some(sink), service, oidc) = (
+        s.google.backup.clone(),
+        Arc::clone(&s.service),
+        Arc::clone(&s.google.oidc),
+    ) else {
+        return fail(StatusCode::NOT_FOUND, "Backup-Anbindung nicht verfügbar");
+    };
+    let result = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        if !is_admin(&service, &headers) {
+            return Err("Administrator-Anmeldung nötig".into());
+        }
+        let token = oidc.exchange_refresh_token(&code, &verifier).map_err(|e| {
+            tracing::warn!(error = %e, "google drive token exchange failed");
+            "Google hat keinen dauerhaften Zugriff erteilt".to_owned()
+        })?;
+        sink.connected(&token)
+    })
+    .await;
+    let secure = s.google.secure_cookies;
+    let (status, to) = match result {
+        Ok(Ok(())) => ("ok", format!("{BACKUP_RETURN}?backup=ok")),
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "backup drive connect failed");
+            ("error", format!("{BACKUP_RETURN}?backup=error"))
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "backup task failed");
+            ("error", format!("{BACKUP_RETURN}?backup=error"))
+        }
+    };
+    tracing::info!(status, "backup: google drive consent handled");
+    let mut res = Redirect::to(&to).into_response();
+    if let Ok(v) = HeaderValue::from_str(&cookie(LOGIN_COOKIE, "", "/oauth/google", 0, secure)) {
         res.headers_mut().append(header::SET_COOKIE, v);
     }
     res
@@ -153,6 +259,10 @@ async fn callback(
             "Login abgelaufen, bitte neu starten",
         );
     };
+
+    if pending.backup {
+        return backup_finish(s, headers, code, pending.verifier).await;
+    }
 
     let oidc = Arc::clone(&s.google.oidc);
     let service = Arc::clone(&s.service);

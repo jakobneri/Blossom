@@ -135,6 +135,11 @@ deploy() {
     # Graphify für den Code-Import (ADR 0019); ein Fehler hier bricht den Deploy nicht ab.
     "$REPO/deploy/code/install-graphify.sh" || log "graphify install skipped (see deploy/README.md, Code-Graphen)"
 
+    # restic + rclone für das Browser-Backup (Einstellungen → Backup); Fehler bricht nichts ab.
+    if ! command -v restic >/dev/null || ! command -v rclone >/dev/null; then
+        sudo apt-get install -y restic rclone >/dev/null 2>&1 || log "restic/rclone install skipped (sudo apt install restic rclone)"
+    fi
+
     log "Installing and restarting"
     sudo install -m 0755 "$new" "$BIN"
     sudo systemctl restart blossomd
