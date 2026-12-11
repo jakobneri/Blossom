@@ -24,3 +24,4 @@ Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue ode
 | 0017 | [Verschachtelte Themen](0017-verschachtelte-themen.md) | angenommen |
 | 0018 | [Terminal-UI, WebGPU-Graph und Token-Login](0018-terminal-ui-und-token-login.md) | angenommen |
 | 0020 | [Browser-Setup und lokales Konto](0020-browser-setup-und-lokales-konto.md) | angenommen |
+| 0021 | [Business: Workspaces, Memberships, Login-Methoden](0021-business-workspaces.md) | vorgeschlagen |
