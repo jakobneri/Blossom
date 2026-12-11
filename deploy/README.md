@@ -1,6 +1,6 @@
 # Deployment (self-hosted)
 
-Spec §16. Kein Docker: ein Binary, systemd, davor Cloudflare Tunnel oder ein eigener Reverse-Proxy mit TLS. Läuft auf jedem Linux mit systemd (x86_64 oder aarch64); Referenz ist ein Raspberry Pi 5.
+Spec §16. Docker-Variante: `deploy/docker/README.md`. Hier: ein Binary, systemd, davor Cloudflare Tunnel oder ein eigener Reverse-Proxy mit TLS. Läuft auf jedem Linux mit systemd (x86_64 oder aarch64); Referenz ist ein Raspberry Pi 5.
 
 | Datei | Ziel auf dem Server |
 |---|---|

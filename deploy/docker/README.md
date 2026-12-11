@@ -1,0 +1,43 @@
+# Blossom mit Docker
+
+Der einfachste Weg zum eigenen Blossom: ein Container (`blossomd` mit eingebetteter Webapp), ein Volume für alle Daten. Läuft auf x86_64 und aarch64 (Pi 5). Die systemd-Variante bleibt unter `deploy/README.md` erhalten (ADR 0002, Ein-Binary-Prinzip bleibt: das Image enthält nur dieses Binary).
+
+## Schnellstart
+
+```bash
+git clone https://github.com/jakobneri/Blossom && cd Blossom
+./deploy/docker/setup.sh
+```
+
+Das Skript fragt E-Mail, öffentliche URL und (optional) Google-OAuth-Daten, schreibt `.env` und startet `docker compose up -d`. Beim ersten Start wird das Embedding-Modell geladen (~120 MB, `BLOSSOM_FETCH_MODEL=0` schaltet das ab).
+
+Ohne Skript: `deploy/docker/.env.example` nach `.env` kopieren, anpassen, `docker compose up -d --build`.
+
+## Was wo liegt
+
+- Volume `blossom-data` → `/data`: `blossom.db`, `config.toml`, `secrets.toml` (0600), `models/`, `snapshots/`.
+- `config.toml` und `secrets.toml` entstehen beim ersten Start aus `.env` und werden danach nicht mehr überschrieben. Weitere Optionen (Limits, Metrik, Embedding) direkt dort ändern, siehe `deploy/config.example.toml`, dann `docker compose restart`.
+- Port: standardmäßig nur `127.0.0.1:8081`. Davor einen Reverse-Proxy mit HTTPS (`deploy/Caddyfile.example`) oder einen Cloudflare Tunnel (`deploy/cloudflared.example.yml`) setzen; `BLOSSOM_PUBLIC_URL` muss die öffentliche HTTPS-Adresse sein.
+
+## Alltag
+
+```bash
+docker compose logs -f blossom
+docker compose pull && docker compose up -d          # Update (Image) bzw. --build (Quellcode)
+docker compose exec -u blossom blossom blossomd --config /data/config.toml token create --name agent
+docker compose exec -u blossom blossom blossomd --config /data/config.toml snapshot /data/snapshots/manual.db
+```
+
+Backup: das Volume sichern (`docker run --rm -v blossom_blossom-data:/d -v "$PWD":/b busybox tar czf /b/blossom-data.tgz -C /d .`) oder Snapshots wie oben.
+
+## Code-Graphen (optional)
+
+`docker compose build --build-arg INSTALL_GRAPHIFY=1` installiert Graphify im Image (+~300 MB); der Entrypoint schaltet `[code] enabled` dann automatisch an. Private Repos: `BLOSSOM_GITHUB_TOKEN` in `.env`.
+
+## Image
+
+Release-Tags (`v*`) bauen `ghcr.io/jakobneri/blossom:<tag>` und `:latest` für amd64 und arm64 aus den Cross-Binaries. Solange das Repo privat ist, ist das Image privat: `docker login ghcr.io` mit einem PAT (`read:packages`) oder lokal bauen (`docker compose up -d --build`).
+
+## Anmeldung
+
+Aktuell nur Google-OAuth (`GOOGLE_CLIENT_ID`/`SECRET`, Redirect `<public_url>/oauth/google/callback`). Ohne Google-Daten geht der Zugriff per API-Token (siehe oben). Weitere Login-Verfahren sind separat geplant.

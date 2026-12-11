@@ -49,3 +49,4 @@ ios/*.xcodeproj/xcuserdata/
 macos/.build/
 macos/build/
 macos/.swiftpm/
+/dist/

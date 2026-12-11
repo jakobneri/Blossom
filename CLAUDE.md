@@ -12,7 +12,7 @@ Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Qu
 
 ## Leitplanken
 
-- **Ein Binary** (`blossomd`). Kein Docker, kein zweiter Prozess, kein DB-Server.
+- **Ein Binary** (`blossomd`). Kein zweiter Prozess, kein DB-Server. Docker ist nur eine Verpackung dieses Binarys (`Dockerfile`, `deploy/docker/`).
 - **Self-hosted, hardware-neutral:** läuft auf jedem Linux (x86_64, aarch64). Keine Annahmen über Pi, Cloudflare oder Synology im Code; alles Umgebungsspezifische in Config und `deploy/`.
 - **Effizienz ist Kernziel** (Maßstab Pi 5): RAM idle < 50 MB, CPU idle ≈ 0 %, Start < 1 s. Keine Polling-Loops, Worker ereignisgesteuert, Embedding-Modell lazy laden und nach 10 min Leerlauf entladen. Neue Abhängigkeiten nur mit Grund; Features schlank halten (`default-features = false`).
 - **REST und MCP teilen die Service-Schicht.** Logik gehört in `blossom-service`, nicht in Handler oder Tools.
