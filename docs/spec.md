@@ -322,7 +322,7 @@ SwiftUI, macOS 14+, Swift Package ohne Fremd-Abhängigkeiten. Vorlage ist die iO
 - **Build:** GitHub Actions, Release-Binaries für `x86_64-unknown-linux-gnu` und `aarch64-unknown-linux-gnu` (`cargo-zigbuild`), Web-Build mit Node in CI, Artefakt = ein Binary.
 - **Deployment:** systemd-Unit (`blossomd.service`), Config in `/etc/blossom/config.toml`, Daten in `/var/lib/blossom/`. Kein Docker nötig. Update = Binary tauschen + Neustart, Migrationen laufen beim Start. Embedding-Modell und ONNX Runtime einmalig per `deploy/embed/fetch-model.sh` nach `embed.model_dir` (ADR 0004); ohne Modell nur Volltextsuche.
 - **Erreichbarkeit:** Cloudflare Tunnel (Referenz: bestehender Tunnel, neuer Hostname → `http://127.0.0.1:8081`) oder eigener Reverse-Proxy (z. B. Caddy) mit TLS. `blossomd` selbst lauscht nur lokal.
-- **Backup:** Nachts SQLite-Snapshot (`VACUUM INTO`) → `restic backup` auf Synology (SFTP oder restic REST-Server), Aufbewahrung 7 täglich, 4 wöchentlich, 12 monatlich. Optional zweites restic-Repo via rclone auf Google Drive. Synology spiegelt selbst aufs externe NAS. Restore-Test monatlich per Skript.
+- **Backup:** Nachts SQLite-Snapshot (`VACUUM INTO`) → `restic backup` auf Synology (SFTP oder restic REST-Server), Aufbewahrung 7 täglich, 4 wöchentlich, 12 monatlich. Optional (oder stattdessen) restic via rclone auf Google Drive, clientseitig verschlüsselt (`deploy/backup/setup-gdrive.sh`). Synology spiegelt selbst aufs externe NAS. Restore-Test monatlich per Skript.
 - **Monitoring:** `/health`, strukturierte Logs (`tracing`, journald), optional Uptime-Check. Eingebaute Statistik (`/stats`, Webseite) mit lokal gespeicherten Messwerten, Rohdaten 30 Tage, danach Tageswerte (ADR 0005).
 
 ## 17. Roadmap

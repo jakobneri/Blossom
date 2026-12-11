@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM debian:bookworm-slim AS runtime-base
 ARG INSTALL_GRAPHIFY=0
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git gosu \
+    && apt-get install -y --no-install-recommends ca-certificates curl git gosu restic rclone \
     && if [ "$INSTALL_GRAPHIFY" = "1" ]; then \
          apt-get install -y --no-install-recommends python3 python3-venv \
          && python3 -m venv /opt/blossom/graphify \
@@ -31,6 +31,7 @@ RUN apt-get update \
     && install -d -o blossom -g blossom /data
 COPY deploy/embed/fetch-model.sh /usr/local/bin/blossom-fetch-model
 COPY deploy/docker/entrypoint.sh /usr/local/bin/blossom-entrypoint
+COPY deploy/backup/blossom-backup.sh /usr/local/bin/blossom-backup
 VOLUME /data
 EXPOSE 8081
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \

@@ -1,28 +1,65 @@
 #!/usr/bin/env bash
 # Nächtliches Backup (Spec §16): konsistenter Snapshot per `blossomd snapshot` (VACUUM INTO),
-# danach optional restic. Läuft als Nutzer blossom über blossom-backup.timer.
+# danach optional restic (clientseitig verschlüsselt, Ziel z. B. Google Drive via rclone).
+# Läuft als Nutzer blossom über blossom-backup.timer.
+#
+#   blossom-backup.sh            Snapshot + Upload + Aufbewahrung
+#   blossom-backup.sh verify     Repo prüfen und letzten Stand testweise wiederherstellen
 #
 # Ohne RESTIC_REPOSITORY bleiben nur die lokalen Snapshots (die letzten KEEP_LOCAL).
-# Mit restic: RESTIC_REPOSITORY und RESTIC_PASSWORD_FILE in /etc/blossom/backup.env (0600),
-# z. B. sftp:backup@nas:/volume1/backup/blossom oder rest:https://nas:8000/blossom.
+# Konfiguration in /etc/blossom/backup.env (0600), siehe backup.env.example.
 set -euo pipefail
 
 BIN="${BLOSSOM_BIN:-/usr/local/bin/blossomd}"
 CONFIG="${BLOSSOM_CONFIG:-/etc/blossom/config.toml}"
 SNAP_DIR="${BLOSSOM_SNAPSHOT_DIR:-/var/lib/blossom/snapshots}"
 KEEP_LOCAL="${BLOSSOM_KEEP_LOCAL:-7}"
+export RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-$(dirname "$SNAP_DIR")/restic-cache}"
 
 umask 077
+
+repo_ready() {
+    # Legt das Repository beim ersten Lauf an. Ohne Passwort bricht restic ab: kein Klartext-Repo.
+    if ! restic cat config >/dev/null 2>&1; then
+        echo "restic repository not found, initializing"
+        restic init
+    fi
+}
+
+verify() {
+    [[ -n "${RESTIC_REPOSITORY:-}" ]] || { echo "RESTIC_REPOSITORY not set" >&2; exit 1; }
+    restic check --read-data-subset=5%
+    local tmp
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    restic dump --tag blossom --host blossom latest blossom.db > "$tmp/blossom.db"
+    if [[ "$(head -c 15 "$tmp/blossom.db")" != "SQLite format 3" ]]; then
+        echo "restore test FAILED: not a SQLite file" >&2
+        exit 1
+    fi
+    echo "restore test ok ($(du -h "$tmp/blossom.db" | cut -f1))"
+}
+
+if [[ "${1:-}" == "verify" ]]; then
+    verify
+    exit 0
+fi
+
 mkdir -p "$SNAP_DIR"
 snap="$SNAP_DIR/blossom-$(date +%Y%m%d-%H%M%S).db"
 "$BIN" --config "$CONFIG" snapshot "$snap"
 echo "snapshot $snap ($(du -h "$snap" | cut -f1))"
 
 if [[ -n "${RESTIC_REPOSITORY:-}" ]]; then
+    repo_ready
     # Nur die neueste Datei sichern; restic dedupliziert gegen frühere Stände.
     restic backup --tag blossom --host blossom --stdin-filename blossom.db --stdin < "$snap"
     restic forget --tag blossom --host blossom \
         --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune
+    # Sonntags zusätzlich Stichprobe: Struktur prüfen und letzten Stand wiederherstellen.
+    if [[ "$(date +%u)" == "7" ]]; then
+        verify
+    fi
 else
     echo "RESTIC_REPOSITORY not set, keeping local snapshots only"
 fi
