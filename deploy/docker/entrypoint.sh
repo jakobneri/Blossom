@@ -34,6 +34,7 @@ enabled = $( [ -x /opt/blossom/graphify/bin/graphify ] && echo true || echo fals
 [backup]
 snapshot_dir = "$D/snapshots"
 CFG
+  chown blossom:blossom "$D/config.toml"
   echo "entrypoint: $D/config.toml erzeugt"
 fi
 

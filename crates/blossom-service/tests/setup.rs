@@ -83,10 +83,14 @@ fn existing_installation_needs_no_setup() {
 }
 
 #[test]
-fn google_method_is_not_yet_accepted() {
+fn google_can_be_chosen_next_to_local_and_token_stays_checkable() {
     let svc = fresh();
     let token = svc.begin_setup().unwrap().unwrap();
+    assert!(svc.check_setup_token("nope").is_err());
+    assert!(svc.check_setup_token(&token).is_ok());
     let mut r = req(&token, "long-enough-pw");
     r.methods = vec![LoginMethod::Local, LoginMethod::Google];
-    assert!(matches!(svc.complete_setup(&r), Err(Error::Validation(_))));
+    svc.complete_setup(&r).unwrap();
+    assert_eq!(svc.login_methods().unwrap(), vec!["local", "google"]);
+    assert!(svc.check_setup_token(&token).is_err());
 }

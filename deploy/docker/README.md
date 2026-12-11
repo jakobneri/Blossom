@@ -9,7 +9,7 @@ docker run -d --name blossom -p 127.0.0.1:8081:8081 -v blossom-data:/data ghcr.i
 docker logs blossom | grep "setup required"     # Setup-URL und Einmal-Token
 ```
 
-`http://127.0.0.1:8081/setup` öffnen, Token eingeben, ersten Admin anlegen (E-Mail und Passwort). Mehr braucht es nicht; `docker compose up -d` ohne `.env` funktioniert genauso.
+`http://127.0.0.1:8081/setup` öffnen, Token eingeben, ersten Admin anlegen (E-Mail und Passwort). Wählst du Google, führt dich der Wizard durch die Einrichtung und startet den Server danach selbst neu (Container-Restart-Policy nicht nötig). Mehr braucht es nicht; `docker compose up -d` ohne `.env` funktioniert genauso.
 
 ## Schnellstart per Skript
 

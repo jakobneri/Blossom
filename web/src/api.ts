@@ -616,6 +616,13 @@ export const api = {
   setupStatus: () => request<SetupStatus>('GET', '/setup/status'),
   setup: (body: { token: string; methods: string[]; email: string; password: string }) =>
     request<Session>('POST', '/setup', body),
+  setupGoogle: (body: {
+    token?: string
+    public_url: string
+    email?: string
+    client_id: string
+    client_secret: string
+  }) => request<{ redirect_uri: string; restarting: boolean }>('POST', '/setup/google', body),
   loginWithPassword: (email: string, password: string) =>
     request<Session>('POST', '/session/login', { email, password }),
   session: () => request<Session>('GET', '/session'),

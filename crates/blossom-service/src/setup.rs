@@ -100,6 +100,19 @@ impl Service {
         Ok(Some(token))
     }
 
+    /// Prüft den Setup-Token (solange das Setup offen ist).
+    pub fn check_setup_token(&self, token: &str) -> Result<()> {
+        let expected = self
+            .setup_token
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        match expected {
+            Some(t) if same(&t, token.trim()) => Ok(()),
+            _ => Err(Error::Unauthorized),
+        }
+    }
+
     pub fn setup_status(&self) -> Result<SetupStatus> {
         self.store.read(|repo| {
             Ok(SetupStatus {
@@ -131,9 +144,6 @@ impl Service {
         }
         if req.methods.is_empty() {
             return Err(invalid("methods", "mindestens eine Login-Methode wählen"));
-        }
-        if req.methods.contains(&LoginMethod::Google) {
-            return Err(invalid("methods", "Google-Login im Setup folgt in Kürze"));
         }
         let email = req.email.trim().to_lowercase();
         if email.len() > 254

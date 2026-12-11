@@ -115,6 +115,7 @@ function WebApp() {
     return (
       <SetupView
         onDone={(session) => {
+          if (!session) return
           setCsrf(session.csrf_token)
           setState({ status: 'ok', session })
         }}
