@@ -32,6 +32,9 @@ pub struct Server {
     /// Header mit der echten Client-IP hinter Tunnel/Proxy (z. B. `CF-Connecting-IP`).
     /// Nur setzen, wenn `listen` nicht direkt erreichbar ist.
     pub client_ip_header: Option<String>,
+    /// Kontaktadresse für die öffentlichen Seiten `/privacy` und `/terms`.
+    /// Default: erstes Konto aus `auth.allowed_google_accounts`.
+    pub contact_email: Option<String>,
 }
 
 impl Default for Server {
@@ -41,6 +44,7 @@ impl Default for Server {
             public_url: None,
             worker_threads: 2,
             client_ip_header: None,
+            contact_email: None,
         }
     }
 }

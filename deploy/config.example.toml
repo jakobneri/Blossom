@@ -6,6 +6,8 @@ public_url = "https://blossom.example.com"
 # Echte Client-IP für Rate-Limits hinter Tunnel/Proxy. Nur setzen, wenn listen nicht
 # direkt erreichbar ist (127.0.0.1). Cloudflare: CF-Connecting-IP, Caddy: X-Forwarded-For.
 client_ip_header = "CF-Connecting-IP"
+# Kontakt auf /privacy und /terms (öffentlich). Default: erstes allowed_google_accounts.
+# contact_email = "privacy@example.com"
 
 [storage]
 data_dir = "/var/lib/blossom"

@@ -3,6 +3,7 @@
 mod backup;
 mod cli;
 mod config;
+mod legal;
 mod setup;
 mod web;
 
@@ -221,6 +222,12 @@ async fn run(
         restart_flag: Arc::clone(&restart_flag),
     }));
 
+    let contact = config
+        .server
+        .contact_email
+        .clone()
+        .or_else(|| config.auth.allowed_google_accounts.first().cloned());
+    app = app.merge(legal::router(contact));
     app = app.fallback(axum::routing::get(web::serve));
 
     // Außen um alle Router, damit MatchedPath und Status feststehen.
