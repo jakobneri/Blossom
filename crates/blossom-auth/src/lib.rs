@@ -50,7 +50,7 @@ const LOGIN_COOKIE: &str = "blossom_login";
 
 /// Nimmt den Refresh-Token der Drive-Einwilligung entgegen (Backup, Browser-Einrichtung).
 pub trait BackupSink: Send + Sync + std::fmt::Debug {
-    fn connected(&self, refresh_token: &str) -> Result<(), String>;
+    fn connected(&self, refresh_token: &str, account: &str) -> Result<(), String>;
 }
 
 #[derive(Debug, Clone)]
@@ -145,20 +145,19 @@ async fn backup_start(State(s): State<AuthState>, headers: HeaderMap) -> Respons
     if !allowed {
         return fail(StatusCode::UNAUTHORIZED, "Administrator-Anmeldung nötig");
     }
-    let (Ok(state), Ok(verifier)) = (util::random_b64(24), util::random_b64(32)) else {
+    let (Ok(state), Ok(nonce), Ok(verifier)) = (
+        util::random_b64(24),
+        util::random_b64(24),
+        util::random_b64(32),
+    ) else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "no randomness").into_response();
     };
     let url = s
         .google
         .oidc
-        .backup_authorize_url(&state, &util::pkce_challenge(&verifier));
-    s.pending.insert(
-        state.clone(),
-        String::new(),
-        verifier,
-        BACKUP_RETURN.into(),
-        true,
-    );
+        .backup_authorize_url(&state, &nonce, &util::pkce_challenge(&verifier));
+    s.pending
+        .insert(state.clone(), nonce, verifier, BACKUP_RETURN.into(), true);
     let login_cookie = cookie(
         LOGIN_COOKIE,
         &state,
@@ -181,6 +180,7 @@ async fn backup_finish(
     headers: HeaderMap,
     code: String,
     verifier: String,
+    nonce: String,
 ) -> Response {
     let (Some(sink), service, oidc) = (
         s.google.backup.clone(),
@@ -193,11 +193,14 @@ async fn backup_finish(
         if !is_admin(&service, &headers) {
             return Err("Administrator-Anmeldung nötig".into());
         }
-        let token = oidc.exchange_refresh_token(&code, &verifier).map_err(|e| {
-            tracing::warn!(error = %e, "google drive token exchange failed");
-            "Google hat keinen dauerhaften Zugriff erteilt".to_owned()
-        })?;
-        sink.connected(&token)
+        let now_secs = (blossom_service::domain::now() / 1000) as i64;
+        let (token, account) = oidc
+            .exchange_backup(&code, &verifier, &nonce, now_secs)
+            .map_err(|e| {
+                tracing::warn!(error = %e, "google drive token exchange failed");
+                "Google hat keinen dauerhaften Zugriff erteilt".to_owned()
+            })?;
+        sink.connected(&token, &account)
     })
     .await;
     let secure = s.google.secure_cookies;
@@ -261,7 +264,7 @@ async fn callback(
     };
 
     if pending.backup {
-        return backup_finish(s, headers, code, pending.verifier).await;
+        return backup_finish(s, headers, code, pending.verifier, pending.nonce).await;
     }
 
     let oidc = Arc::clone(&s.google.oidc);

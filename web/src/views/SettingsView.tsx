@@ -109,10 +109,10 @@ function BackupCard() {
       {!st.drive_available && <p className="error">{t('backup.noGoogle')}</p>}
       <h4>{t('backup.step1')}</h4>
       <p>
-        {st.drive_connected ? t('backup.connected') : t('backup.notConnected')}{' '}
+        {st.drive_connected ? `${t('backup.connected')}${st.drive_account ? `: ${st.drive_account}` : ''}` : t('backup.notConnected')}{' '}
         {st.drive_available && (
           <a className="button small" href="/oauth/google/backup">
-            {t('backup.connect')}
+            {st.drive_connected ? t('backup.switch') : t('backup.connect')}
           </a>
         )}{' '}
         {st.drive_connected && (
