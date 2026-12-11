@@ -616,7 +616,7 @@ export interface BackupStatus {
   password_set: boolean
   running: boolean
   repository: string
-  last?: { at: Ts; ok: boolean; message: string; last_ok_at?: Ts | null } | null
+  last?: { at: Ts; ok: boolean; message: string; last_ok_at?: Ts | null; reconnect?: boolean } | null
 }
 
 export interface SetupStatus {

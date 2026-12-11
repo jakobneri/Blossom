@@ -153,6 +153,7 @@ function BackupCard() {
         </form>
       )}
       {error && <p className="error">{error}</p>}
+      {st.last?.reconnect && <p className="error">{t('backup.reconnect')}</p>}
       <p>
         <button className="button" disabled={!ready || st.running} onClick={() => guard(() => api.backupRun())}>
           {st.running ? t('backup.running') : t('backup.run')}
