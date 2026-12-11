@@ -2,6 +2,16 @@
 
 Status: Entscheidungen F1 bis F10 getroffen (2026-12-11), ADR 0021, Auth-Liste gekürzt (kein Magic-Link, kein SAML/SCIM/LDAP). Baut auf `blossom-spec.md` v1.x auf (D8 Notizen/Agent-Wissen, D10 Login, D14 Multi-User-Vorbereitung, §11 Auth). Kein Code. Entscheidungen stehen in Abschnitt 12.
 
+> **Herkunft:** Diese Spec wurde von Claude (KI-Agent) nach den Anweisungen und Entscheidungen von Jakob erarbeitet und geschrieben. Sie ist ein Entwurf ohne Code; die Umsetzung übernehmen Entwickler. Maßgeblich sind die Entscheidungen in Abschnitt 12 und ADR 0021.
+
+## Einstieg für Umsetzer
+
+1. Lesen: dieses Dokument, [ADR 0021](adr/0021-business-workspaces.md), [ADR 0020](adr/0020-browser-setup-und-lokales-konto.md) (Browser-Setup und lokales Konto sind schon umgesetzt) und `docs/spec.md` §7 (Datenmodell), §11 (Auth), §12 ff.
+2. Beginn: **Phase B0** (Abschnitt 11): Migration `owner_id` → `workspace_id`, Tabellen `workspace`, `identity`, `WorkspaceCtx`, Leck-Tests. Ohne sichtbaren Funktionsunterschied; danach B1 usw.
+3. Relevanter Code: `crates/blossom-store` (`migrate.rs`, `repo*.rs`: Schema und Queries), `crates/blossom-service` (alle Fachlogik, `users.rs`, `session.rs`, `tokens.rs`, `oauth.rs`, `setup.rs`; hier gehört `WorkspaceCtx` hin), `crates/blossom-auth` (Login-Methoden, OAuth-AS; hier kommt der `AuthProvider`-Trait hin), `crates/blossom-mcp` und `crates/blossom-api` (nur dünne Handler, neuer `workspace`-Parameter bzw. Pfad `/api/v1/w/{slug}/…`), `web/` und `android/` (Umschalter, Admin-UI).
+4. Regeln aus `CLAUDE.md` gelten unverändert (ein Binary, Effizienz-Budget, Logik nur in `blossom-service`, UUIDv7, Revision + Audit bei Schreibzugriffen). Abweichungen von dieser Spec per ADR und mit Spec-Anpassung im selben PR.
+5. Offen und beim Umsetzen zu klären: DB-pro-Workspace für Hosted (heute nicht vorgesehen), genaue Quoten im Hosted-Betrieb, Lizenz-Aufteilung (F9).
+
 ## 1. Ziel
 
 Ein privater Blossom-Account kann sich mit einem Business-/Team-Tenant verbinden. Er behält sein privates Gedächtnis unverändert und bekommt zusätzlich einen oder mehrere geteilte Bereiche. Agenten (Claude, Gemini, …) arbeiten pro Verbindung nur in den Bereichen, die der Nutzer freigibt.
