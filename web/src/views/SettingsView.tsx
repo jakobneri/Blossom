@@ -3,7 +3,6 @@ import { api, formatTime, type AuditEntry, type BackupStatus, type Client, type 
 import { useI18n } from '../i18n.tsx'
 import { linkProps } from '../router.ts'
 import { LogoutIcon } from '../components/Icons.tsx'
-import AppearanceSettings from './AppearanceSettings.tsx'
 import ImportSettings from './ImportSettings.tsx'
 
 export default function SettingsView() {
@@ -26,7 +25,6 @@ export default function SettingsView() {
         </button>
       </header>
       <LanguageCard />
-      <AppearanceSettings />
       <Status />
       <BackupCard />
       <Clients />
