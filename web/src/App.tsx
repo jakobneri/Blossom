@@ -40,7 +40,6 @@ import SetupView from './views/SetupView.tsx'
 // three.js ist groß: nur laden, wenn der Graph geöffnet wird.
 const GraphView = lazy(() => import('./views/GraphView.tsx'))
 const CodeGraphView = lazy(() => import('./views/CodeGraphView.tsx'))
-const AppearanceSettings = lazy(() => import('./views/AppearanceSettings.tsx'))
 
 type State = { status: 'loading' } | { status: 'setup' } | { status: 'anon'; localLogin: boolean } | { status: 'ok'; session: Session }
 
@@ -58,13 +57,6 @@ function Embedded() {
       <div className="embedded">
         {route.page === 'stats' ? (
           <StatsView />
-        ) : route.page === 'settings' ? (
-          // Android „Darstellung“: nur die Einstellungs-Datei, nicht Clients/Tokens (ADR 0012).
-          <Suspense fallback={<p className="muted pad">{t('common.loading')}</p>}>
-            <div className="page settings">
-              <AppearanceSettings />
-            </div>
-          </Suspense>
         ) : route.page === 'codes' ? (
           <CodesView />
         ) : route.page === 'code' ? (

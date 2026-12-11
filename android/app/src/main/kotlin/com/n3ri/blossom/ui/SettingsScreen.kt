@@ -50,13 +50,6 @@ fun SettingsScreen(nav: Nav) {
             modifier = Modifier.clickableRow { nav.push(Screen.Stats) },
         )
         ListItem(
-            headlineContent = { Text("Darstellung") },
-            supportingContent = { Text("Graph-Physik, Farben, Schriften, Formen", color = Muted) },
-            leadingContent = { Icon(Icons.Default.Settings, null, tint = Rose) },
-            colors = colors,
-            modifier = Modifier.clickableRow { nav.push(Screen.Appearance) },
-        )
-        ListItem(
             headlineContent = { Text("Code") },
             supportingContent = { Text("Code-Graphen deiner Repositories", color = Muted) },
             leadingContent = { Icon(BlossomIcons.Code, null, tint = Rose) },
