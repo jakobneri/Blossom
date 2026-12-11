@@ -30,6 +30,8 @@ Leitsätze:
 | **Verknüpft** (Modell B): Person hat eine eigene private Instanz und verbindet sie mit dem Team | In der eigenen Instanz, nie auf dem Team-Server | Nur Mitgliedschaft im Team-Workspace. **Kein persönlicher Workspace auf der Team-Instanz.** `visibility=private` (F5) gilt weiter für einzelne Notizen im Team-Workspace. |
 | **Nur-Team** (Modell A): Konto existiert nur auf der Team-Instanz, keine private Instanz angebunden | Auf der Team-Instanz, als `personal`-Workspace **in derselben DB-Datei** | Mitgliedschaft plus eigener persönlicher Workspace, für Admins unsichtbar |
 
+**Mehrere Teams:** Ein Account kann beliebig viele Teams anbinden. Auf einer Instanz sind das mehrere Memberships (Team-Workspaces); eine private Instanz kann sich zusätzlich mit mehreren entfernten Team-Instanzen verknüpfen (je Verknüpfung ein eigener OAuth-Client samt Token, getrennt widerrufbar). Jeder Team-Workspace bleibt für sich: eigener Graph, eigene Policy, eigene Agent-Freigaben, keine Verbindung zwischen Teams (Übertrag nur per bewusster Aktion wie in §5). Der Umschalter listet persönlichen Workspace und alle Teams; „Alle meine Workspaces“ in der Suche deckt alle ab.
+
 Die Person wechselt zwischen beiden Welten über den Workspace-Umschalter; bei „Verknüpft“ zeigt der Client den entfernten Team-Workspace neben dem lokalen persönlichen.
 
 ## 3. Betriebsmodelle
@@ -162,7 +164,7 @@ Regeln:
 |---|---|---|
 | F1 | Wer betreibt Business? | **Beides**: Self-Hosting und Hosted-Tenant. Datenmodell und Betrieb müssen beides tragen (Hosted bringt AVV/DSGVO, Support, Quoten; eigener Folgeschritt). |
 | F2 | Modell A oder B? | **Beides**: A (eine Instanz, mehrere Workspaces) zuerst, B (Verbinden mit entfernter Instanz) als Schicht darauf (B5). |
-| F3 | Ein Konto oder getrennte? | **Ein Login** (ein User, persönlicher Workspace + Memberships); verknüpfte Konten haben ihren privaten Workspace in der eigenen Instanz, nicht im Team (siehe Kontoarten). |
+| F3 | Ein Konto oder getrennte? (inkl. mehrere Teams pro Konto möglich) | **Ein Login** (ein User, persönlicher Workspace + Memberships); verknüpfte Konten haben ihren privaten Workspace in der eigenen Instanz, nicht im Team (siehe Kontoarten). |
 | F4 | Isolation | **Eine DB pro Instanz** mit `workspace_id`. Von extern verknüpfte Konten bekommen im Team keinen persönlichen Workspace (ihr Privates bleibt in der eigenen Instanz); Nur-Team-Konten bekommen einen in derselben DB. |
 | F5 | `visibility=private` im Team | **Ja**, ohne Admin-Zugriff. |
 | F6 | ACLs | **Ja**: v1 workspace-weit, mehrere Team-Workspaces statt Gruppen, Ordner-ACLs später. |
