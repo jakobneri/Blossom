@@ -5,6 +5,14 @@
 name: Release image
 
 on:
+  # Neue Server-Version auf main (Cargo.toml) baut das Image von selbst; existiert der Tag
+  # schon, passiert nichts. Fremde PRs lösen das nie aus: nur push auf main und manuell.
+  push:
+    branches: [main]
+    paths: ["Cargo.toml"]
+  # Monatlich neu bauen (Sicherheits-Updates der Basis-Images), gleicher Tag wird ersetzt.
+  schedule:
+    - cron: "17 3 1 * *"
   workflow_dispatch:
     inputs:
       tag:
@@ -43,6 +51,15 @@ jobs:
           [[ "$TAG" == "v$version" ]] || { echo "::error::Tag $TAG passt nicht zur Server-Version v$version (Cargo.toml)"; exit 1; }
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/blossom"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker build --build-arg INSTALL_GRAPHIFY="$GRAPHIFY" --label "org.opencontainers.image.version=$version" -t "$image:$TAG" -t "$image:latest" .
+          fresh=()
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            if docker manifest inspect "$image:$TAG" >/dev/null 2>&1; then
+              echo "::notice::$image:$TAG existiert schon, übersprungen (Version in Cargo.toml nicht geändert)."
+              exit 0
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            fresh=(--pull --no-cache)
+          fi
+          docker build "${fresh[@]}" --build-arg INSTALL_GRAPHIFY="$GRAPHIFY" --label "org.opencontainers.image.version=$version" -t "$image:$TAG" -t "$image:latest" .
           docker push "$image:$TAG"
           docker push "$image:latest"
