@@ -227,6 +227,7 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET/PATCH/POST | `/entities`, `/entities/{id}`, `/entities/{id}/merge` | Entitäten (`/entities/{id}` inkl. `supersedes`/`superseded_by` an Fakten) |
 | GET | `/entities/suggestions` | Merge-Vorschläge (Embedding ≥ 0,9, sonst ähnliche Schreibweise) |
 | POST | `/import/vault?dry_run=&folder=` | Obsidian-Vault / Markdown-ZIP (Body = ZIP, max. 128 MiB): `dry_run=true` → Vorschau (200), sonst `import_job` (202), wiederholbar (ADR 0022) |
+| POST | `/import/blossom` | Anderer Blossom-Server (URL + Token, Admin): Notizen, Agent-Wissen, Entitäten; `dry_run` wie oben |
 | GET | `/import`, `/import/{id}` | Import-Aufträge, Status und Bericht |
 | GET | `/events` | SSE: Änderungen, Job-Status |
 | GET/DELETE | `/clients` | Verbundene Clients, Tokens widerrufen |
@@ -274,6 +275,7 @@ Cargo-Feature `llm`, zur Laufzeit standardmäßig `enabled = false`.
 | Quelle | Ziel | Verarbeitung |
 |---|---|---|
 | Obsidian-Vault / Markdown-ZIP (Browser, ADR 0022) | Notizen, Ordner 1:1 unter Zielordner | Frontmatter und `#tags` → Tags, `[[Links]]` → Kanten; Vorschau, wiederholbar, Anhänge noch nicht |
+| Anderer Blossom-Server (Browser, ADR 0022) | Notizen, Agent-Wissen, Entitäten | URL + Token (nur Lesen), nicht gespeichert; Vorschau, wiederholbar |
 | Markdown/Text | Notizen | – |
 | PDF, DOCX | Notizen oder Agent-Wissen (wählbar) | Text-Extraktion in Rust |
 | Chat-Exports (Claude, Gemini, ChatGPT JSON) | Agent-Wissen (Referenz) | Pro Konversation ein Eintrag, gechunkt |

@@ -31,6 +31,7 @@ pub use audit::AuditEntry;
 pub use blossom_domain as domain;
 pub use blossom_domain::{KnowledgeDetail, KnowledgeRef, RelatedKnowledge};
 pub use blossom_embed as embed;
+pub use blossom_ingest::ImportSource;
 pub use blossom_ingest::RepoImporter;
 pub use blossom_store::{Store, StoreError};
 pub use code_graphs::{
@@ -48,7 +49,10 @@ pub use graph_analysis::{
 };
 pub use graphview::{Graph, GraphCluster, GraphEdge, GraphNode, GraphQuery, MergeSuggestion};
 pub use health::{DatabaseHealth, EmbedModelState, HealthReport, HealthStatus};
-pub use import::{ImportItem, ImportJob, ImportOptions, ImportReport, ImportStatus, SOURCE_VAULT};
+pub use import::{
+    ImportItem, ImportJob, ImportOptions, ImportReport, ImportStatus, SOURCE_VAULT,
+    open_remote_blossom, open_vault,
+};
 pub use knowledge::KnowledgeQuery;
 pub use maintenance::{
     ConflictPair, DuplicatePair, MAINTENANCE_CAP, MaintenanceList, MaintenanceReport,

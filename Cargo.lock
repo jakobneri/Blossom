@@ -243,9 +243,12 @@ version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "blossom-domain",
+ "rustls",
+ "serde",
  "serde_json",
  "sha2",
  "thiserror",
+ "ureq",
  "zip",
 ]
 

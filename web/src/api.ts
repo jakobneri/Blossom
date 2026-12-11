@@ -629,6 +629,7 @@ export type ImportStatus = 'create' | 'update' | 'unchanged' | 'local_edit' | 'l
 export interface ImportReport {
   dry_run: boolean
   total: number
+  knowledge: number
   create: number
   update: number
   unchanged: number
@@ -680,6 +681,10 @@ async function uploadVault<T>(file: File, folder: string, dryRun: boolean): Prom
 export const api = {
   previewVault: (file: File, folder: string) => uploadVault<ImportReport>(file, folder, true),
   importVault: (file: File, folder: string) => uploadVault<ImportJob>(file, folder, false),
+  previewBlossom: (b: { url: string; token: string; folder: string }) =>
+    request<ImportReport>('POST', '/import/blossom', { ...b, dry_run: true }),
+  importBlossom: (b: { url: string; token: string; folder: string }) =>
+    request<ImportJob>('POST', '/import/blossom', { ...b, dry_run: false }),
   importJob: (id: Id) => request<ImportJob>('GET', `/import/${enc(id)}`),
   importJobs: () => request<ImportJob[]>('GET', '/import'),
   setupStatus: () => request<SetupStatus>('GET', '/setup/status'),

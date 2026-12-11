@@ -8,6 +8,9 @@ use std::io::{Cursor, Read};
 
 use sha2::{Digest, Sha256};
 
+/// Quellart in `import_map`.
+pub const SOURCE_KIND: &str = "vault";
+
 /// Obergrenzen gegen ZIP-Bomben und Speicherhunger (Maßstab Pi 5).
 pub const MAX_VAULT_NOTES: usize = 50_000;
 pub const MAX_NOTE_BYTES: u64 = 1024 * 1024;
