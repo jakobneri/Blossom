@@ -45,3 +45,13 @@ xcodebuild test \
   -scheme Blossom \
   -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
+
+## TestFlight / App Store Release
+
+Voraussetzung: Mac mit Xcode 26 und `xcodegen`, bezahltes Apple Developer Program, App-Eintrag in App Store Connect mit Bundle-ID `com.n3ri.blossom.ios`.
+
+```bash
+BLOSSOM_TEAM_ID=ABCDE12345 ./ios/scripts/archive.sh   # optional: Build-Nummer als Argument
+```
+
+Das Skript archiviert in Release-Konfiguration und lädt direkt zu App Store Connect hoch. `PrivacyInfo.xcprivacy` (keine Datensammlung, UserDefaults CA92.1) und `ITSAppUsesNonExemptEncryption=NO` sind gesetzt. Neue Xcode-Projektdatei nach `project.yml`-Änderungen mit `xcodegen generate` erzeugen und committen. Der OAuth-Redirect `com.n3ri.blossom:/oauth/callback` wird vom Server akzeptiert (RFC 8252, `validate_redirect_uri`).
