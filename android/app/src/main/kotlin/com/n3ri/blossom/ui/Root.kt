@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -18,6 +20,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.n3ri.blossom.container
+import com.n3ri.blossom.data.ServerVersion
 import com.n3ri.blossom.ui.theme.BackgroundBrush
 import com.n3ri.blossom.ui.theme.Rose
 import kotlinx.coroutines.launch
@@ -120,6 +126,20 @@ private fun MainScreen() {
     val current = nav.current
 
     BackHandler(enabled = stack.size > 1) { nav.pop() }
+
+    // Einmal pro Start: warnt, wenn der Server älter ist als die App braucht.
+    var oldServer by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        c.api.serverVersion()?.let { if (ServerVersion.isTooOld(it)) oldServer = it }
+    }
+    oldServer?.let { v ->
+        AlertDialog(
+            onDismissRequest = { oldServer = null },
+            title = { Text("Server zu alt") },
+            text = { Text("Dein Blossom-Server hat Version $v, die App braucht mindestens ${ServerVersion.MIN}. Bitte den Server aktualisieren, sonst fehlen Funktionen.") },
+            confirmButton = { TextButton(onClick = { oldServer = null }) { Text("OK") } },
+        )
+    }
 
     val openWiki: (String) -> Unit = { target ->
         scope.launch {

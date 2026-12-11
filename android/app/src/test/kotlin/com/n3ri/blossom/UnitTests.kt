@@ -2,6 +2,7 @@ package com.n3ri.blossom
 
 import com.n3ri.blossom.auth.AuthManager
 import com.n3ri.blossom.auth.Pkce
+import com.n3ri.blossom.data.ServerVersion
 import com.n3ri.blossom.data.BlossomJson
 import com.n3ri.blossom.data.Note
 import com.n3ri.blossom.data.NotePatch
@@ -120,5 +121,15 @@ class UnitTests {
         assertEquals(mapOf("ui.colors.accent" to Color(0xFF112233)), UserSettings.uiColors(json))
         assertEquals(Color(0x80AABBCC), parseHexColor("#aabbcc80"))
         assertEquals(null, parseHexColor("#abc"))
+    }
+
+    @Test
+    fun comparesServerVersions() {
+        assertTrue(ServerVersion.isTooOld("0.1.9", "0.2.0"))
+        assertTrue(ServerVersion.isTooOld("0.2", "0.2.1"))
+        assertFalse(ServerVersion.isTooOld("0.2.0", "0.2.0"))
+        assertFalse(ServerVersion.isTooOld("1.0.0-rc1", "0.9.9"))
+        assertFalse(ServerVersion.isTooOld("garbage", "0.2.0"))
+        assertEquals(listOf(0, 2, 0), ServerVersion.parse("v0.2.0+build"))
     }
 }
