@@ -26,6 +26,7 @@ targets:
       path: Blossom/Info.plist
       properties:
         CFBundleDisplayName: Blossom
+        ITSAppUsesNonExemptEncryption: false
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleURLTypes:
@@ -52,6 +53,9 @@ targets:
       configs:
         Debug:
           CODE_SIGN_IDENTITY: "-"
+        Release:
+          CODE_SIGN_STYLE: Automatic
+          DEVELOPMENT_TEAM: $(BLOSSOM_TEAM_ID)
   BlossomTests:
     type: bundle.unit-test
     platform: iOS
