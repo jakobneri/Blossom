@@ -6,9 +6,13 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use blossom_service::{ImportJob, ImportOptions, ImportReport, domain::Id};
+use blossom_service::{
+    Error, ImportJob, ImportOptions, ImportReport, ImportSource,
+    domain::{Actor, Id, Scope},
+    open_remote_blossom, open_vault,
+};
 use serde::Deserialize;
-use utoipa::IntoParams;
+use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     AppState,
@@ -53,21 +57,84 @@ pub async fn vault(
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
     let opts = ImportOptions { folder: q.folder };
-    if q.dry_run {
-        let report = blocking(&s, move |svc| svc.preview_vault(&a, &body, &opts)).await?;
+    start(s, a, opts, q.dry_run, move |_| open_vault(&body)).await
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct BlossomBody {
+    /// Adresse des anderen Servers, z. B. `https://blossom.example.org`.
+    pub url: String,
+    /// API-Token des anderen Servers (nur Lesen reicht); wird nicht gespeichert.
+    pub token: String,
+    /// Zielordner (leer = Wurzel).
+    #[serde(default)]
+    pub folder: String,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+/// Import von einem anderen Blossom-Server: Notizen, Agent-Wissen und deren Entitäten.
+/// Antworten wie bei `/import/vault`.
+#[utoipa::path(
+    post,
+    path = "/import/blossom",
+    tag = "import",
+    request_body = BlossomBody,
+    responses(
+        (status = 200, body = ImportReport, description = "Vorschau (dry_run)"),
+        (status = 202, body = ImportJob, description = "Import gestartet"),
+        (status = 422, body = ErrorBody, description = "Server nicht erreichbar oder Token abgelehnt")
+    ),
+    security(("bearer" = []))
+)]
+pub async fn blossom(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Json(b): Json<BlossomBody>,
+) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
+    // Ausgehende Aufrufe an fremde Adressen nur mit Admin-Recht.
+    let opts = ImportOptions { folder: b.folder };
+    let (url, token) = (b.url, b.token);
+    start(s, a, opts, b.dry_run, move |actor| {
+        if !actor.has(Scope::Admin) {
+            return Err(Error::Forbidden(Scope::Admin));
+        }
+        open_remote_blossom(&url, &token)
+    })
+    .await
+}
+
+type Opener = Box<dyn FnOnce(&Actor) -> Result<Box<dyn ImportSource>, Error> + Send>;
+
+/// Gemeinsamer Ablauf: Quelle öffnen, Vorschau oder Auftrag starten.
+async fn start(
+    s: AppState,
+    a: Actor,
+    opts: ImportOptions,
+    dry_run: bool,
+    open: impl FnOnce(&Actor) -> Result<Box<dyn ImportSource>, Error> + Send + 'static,
+) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
+    let open: Opener = Box::new(open);
+    if dry_run {
+        let report = blocking(&s, move |svc| {
+            let source = open(&a)?;
+            svc.preview_import(&a, source.as_ref(), &opts)
+        })
+        .await?;
         return Ok((StatusCode::OK, Json(to_value(&report))));
     }
-    // Fehler (kaputte ZIP, falscher Ordner) sollen sofort kommen, nicht erst im Auftrag.
-    let (job, body) = blocking(&s, move |svc| {
-        svc.preview_vault(&a, &body, &opts)?;
-        let job = svc.create_import_job(&a, blossom_service::SOURCE_VAULT)?;
-        Ok((job, (a, body, opts)))
+    // Fehler (kaputte ZIP, falscher Token, falscher Ordner) sollen sofort kommen,
+    // nicht erst im Auftrag.
+    let (job, source, a, opts) = blocking(&s, move |svc| {
+        let source = open(&a)?;
+        svc.preview_import(&a, source.as_ref(), &opts)?;
+        let job = svc.create_import_job(&a, &source.kind())?;
+        Ok((job, source, a, opts))
     })
     .await?;
     let svc = Arc::clone(&s);
-    let (actor, zip, opts) = body;
     let id = job.id;
-    tokio::task::spawn_blocking(move || svc.run_vault_job(&actor, id, &zip, &opts));
+    tokio::task::spawn_blocking(move || svc.run_import_job(&a, id, source.as_ref(), &opts));
     Ok((StatusCode::ACCEPTED, Json(to_value(&job))))
 }
 

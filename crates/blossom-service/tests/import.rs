@@ -1,8 +1,11 @@
+use blossom_ingest::{SourceError, SourceKnowledge, SourceNote};
 use std::io::{Cursor, Write};
 
 use blossom_service::{
     ImportOptions, NoteQuery, Service, Store,
     domain::{Actor, NotePatch, Scope, Source},
+    domain::{EntityRef, KnowledgeKind},
+    open_vault,
 };
 
 fn setup() -> (Service, Actor) {
@@ -32,8 +35,9 @@ fn run(svc: &Service, a: &Actor, zip: &[u8], folder: &str) -> blossom_service::I
     let opts = ImportOptions {
         folder: folder.into(),
     };
+    let source = open_vault(zip).unwrap();
     let job = svc.create_import_job(a, "vault").unwrap();
-    svc.run_vault_job(a, job.id, zip, &opts);
+    svc.run_import_job(a, job.id, source.as_ref(), &opts);
     let job = svc.get_import_job(a, job.id).unwrap();
     assert_eq!(job.status, "done", "{:?}", job.error);
     job.report.unwrap()
@@ -53,7 +57,9 @@ fn import_is_repeatable_and_respects_local_changes() {
     };
 
     // Vorschau schreibt nichts.
-    let preview = svc.preview_vault(&a, &v1, &opts).unwrap();
+    let preview = svc
+        .preview_import(&a, open_vault(&v1).unwrap().as_ref(), &opts)
+        .unwrap();
     assert!(preview.dry_run);
     assert_eq!((preview.total, preview.create), (2, 2));
     assert_eq!(
@@ -153,9 +159,117 @@ fn import_adopts_identical_existing_note_and_avoids_path_clash() {
 
 #[test]
 fn invalid_zip_is_a_validation_error() {
-    let (svc, a) = setup();
-    assert!(
-        svc.preview_vault(&a, b"nope", &ImportOptions::default())
-            .is_err()
+    assert!(open_vault(b"nope").is_err());
+}
+
+/// Quelle wie ein anderer Blossom-Server: Text erst auf Anfrage, mit Wissen und Entitäten.
+struct Fake {
+    version: std::sync::atomic::AtomicU32,
+}
+
+impl Fake {
+    fn hash(&self) -> String {
+        format!(
+            "v{}",
+            self.version.load(std::sync::atomic::Ordering::Relaxed)
+        )
+    }
+}
+
+impl blossom_service::ImportSource for Fake {
+    fn kind(&self) -> String {
+        "blossom:test".into()
+    }
+    fn notes(&self) -> Result<Vec<SourceNote>, SourceError> {
+        Ok(vec![SourceNote {
+            key: "n1".into(),
+            path: "Pi/Setup.md".into(),
+            title: "Setup".into(),
+            tags: vec!["pi".into()],
+            hash: self.hash(),
+            body: None,
+            entities: vec![EntityRef {
+                name: "Pi 5".into(),
+                entity_type: Some("device".into()),
+            }],
+        }])
+    }
+    fn load_body(&self, _: &SourceNote) -> Result<String, SourceError> {
+        Ok(format!("Text {}", self.hash()))
+    }
+    fn knowledge(&self) -> Result<Vec<SourceKnowledge>, SourceError> {
+        Ok(vec![SourceKnowledge {
+            key: "k1".into(),
+            hash: self.hash(),
+            content: format!("Der Pi läuft 24/7 ({})", self.hash()),
+            kind: KnowledgeKind::Fact,
+            scope: None,
+            confidence: None,
+            source_ref: None,
+            valid_from: None,
+            valid_to: None,
+            entities: vec![EntityRef {
+                name: "Pi 5".into(),
+                entity_type: Some("device".into()),
+            }],
+        }])
+    }
+}
+
+#[test]
+fn imports_notes_knowledge_and_entities_from_a_remote_style_source() {
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let a = Actor {
+        owner_id: owner,
+        client_id: None,
+        source: Source::Web,
+        scopes: vec![
+            Scope::NotesRead,
+            Scope::NotesWrite,
+            Scope::KnowledgeRead,
+            Scope::KnowledgeWrite,
+        ],
+    };
+    let src = Fake {
+        version: std::sync::atomic::AtomicU32::new(1),
+    };
+    let opts = ImportOptions {
+        folder: "Import/test".into(),
+    };
+    let go = |src: &Fake| {
+        let job = svc.create_import_job(&a, "blossom:test").unwrap();
+        svc.run_import_job(&a, job.id, src, &opts);
+        svc.get_import_job(&a, job.id).unwrap().report.unwrap()
+    };
+
+    let preview = svc.preview_import(&a, &src, &opts).unwrap();
+    assert_eq!(
+        (preview.total, preview.knowledge, preview.create),
+        (2, 1, 2)
     );
+
+    let r = go(&src);
+    assert_eq!((r.create, r.failed), (2, 0), "{:?}", r.errors);
+    let note = svc.get_note_by_path(&a, "Import/test/Pi/Setup.md").unwrap();
+    assert_eq!(note.body_md, "Text v1");
+    assert_eq!(
+        svc.list_knowledge(&a, &Default::default()).unwrap().len(),
+        1
+    );
+
+    assert_eq!(go(&src).unchanged, 2);
+
+    src.version.store(2, std::sync::atomic::Ordering::Relaxed);
+    let r = go(&src);
+    assert_eq!((r.update, r.unchanged), (2, 0));
+    assert_eq!(
+        svc.get_note_by_path(&a, "Import/test/Pi/Setup.md")
+            .unwrap()
+            .body_md,
+        "Text v2"
+    );
+    let k = svc.list_knowledge(&a, &Default::default()).unwrap();
+    assert_eq!(k.len(), 1);
+    assert!(k[0].content.contains("v2"));
 }

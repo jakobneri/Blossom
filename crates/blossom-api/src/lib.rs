@@ -61,7 +61,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         graph::graph, graph::neighbors, graph::suggestions, graph::merge,
         code_graphs::import, code_graphs::import_repo, code_graphs::list, code_graphs::symbols, code_graphs::get,
         code_graphs::delete, code_graphs::graph,
-        import::vault, import::list, import::get,
+        import::vault, import::blossom, import::list, import::get,
         metrics::stats, admin::audit, admin::clients, admin::revoke_client,
         session::info, session::login_token, session::login_password, session::logout,
         session::setup_status, session::setup,
@@ -166,6 +166,7 @@ pub fn router(service: AppState) -> Router {
             "/import/vault",
             post(import::vault.layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT))),
         )
+        .route("/import/blossom", post(import::blossom))
         .route("/import", get(import::list))
         .route("/import/{id}", get(import::get))
         .route("/settings", get(settings::get).patch(settings::update))

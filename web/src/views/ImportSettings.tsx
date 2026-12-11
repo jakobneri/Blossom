@@ -8,7 +8,10 @@ const STATUSES: ImportStatus[] = ['create', 'update', 'unchanged', 'local_edit',
 export default function ImportSettings() {
   const { locale, t } = useI18n()
   const fileRef = useRef<HTMLInputElement>(null)
+  const [source, setSource] = useState<'vault' | 'blossom'>('vault')
   const [file, setFile] = useState<File | null>(null)
+  const [url, setUrl] = useState('')
+  const [token, setToken] = useState('')
   const [folder, setFolder] = useState('')
   const [preview, setPreview] = useState<ImportReport | null>(null)
   const [job, setJob] = useState<ImportJob | null>(null)
@@ -36,6 +39,24 @@ export default function ImportSettings() {
     return () => clearTimeout(timer)
   }, [job])
 
+  const reset = () => {
+    setPreview(null)
+    setJob(null)
+    setError('')
+  }
+
+  const pickSource = (next: 'vault' | 'blossom') => {
+    setSource(next)
+    reset()
+  }
+
+  const changeUrl = (value: string) => {
+    setUrl(value)
+    reset()
+    const host = value.replace(/^https?:\/\//i, '').split('/')[0]
+    setFolder(host ? `Import/${host}` : '')
+  }
+
   const pick = (f: File | null) => {
     setFile(f)
     setPreview(null)
@@ -57,11 +78,19 @@ export default function ImportSettings() {
     }
   }
 
-  const runPreview = () => file && guard(async () => setPreview(await api.previewVault(file, folder.trim())))
+  const ready = source === 'vault' ? file !== null : url.trim() !== '' && token.trim() !== ''
+  const remote = () => ({ url: url.trim(), token: token.trim(), folder: folder.trim() })
+  const runPreview = () =>
+    guard(async () =>
+      setPreview(
+        source === 'vault' ? await api.previewVault(file as File, folder.trim()) : await api.previewBlossom(remote()),
+      ),
+    )
   const runImport = () =>
-    file &&
     guard(async () => {
-      setJob(await api.importVault(file, folder.trim()))
+      setJob(
+        source === 'vault' ? await api.importVault(file as File, folder.trim()) : await api.importBlossom(remote()),
+      )
       setPreview(null)
     })
 
@@ -72,25 +101,60 @@ export default function ImportSettings() {
     <section className="card">
       <h3>{t('import.title')}</h3>
       <p className="muted">{t('import.desc')}</p>
-      <h4>{t('import.sourceVault')}</h4>
-      <p className="muted">{t('import.help')}</p>
-      <div className="row">
-        <button className="button" disabled={busy || running} onClick={() => fileRef.current?.click()}>
-          {t('import.chooseFile')}
+      <div className="tabs" role="group" aria-label={t('import.source')}>
+        <button type="button" className={source === 'vault' ? 'active' : ''} aria-pressed={source === 'vault'} onClick={() => pickSource('vault')}>
+          {t('import.sourceVault')}
         </button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".zip,application/zip"
-          hidden
-          onChange={(e) => {
-            pick(e.target.files?.[0] ?? null)
-            e.target.value = ''
-          }}
-        />
-        <small className="muted">{file ? `${file.name} (${(file.size / 1048576).toFixed(1)} MB)` : t('import.file')}</small>
+        <button type="button" className={source === 'blossom' ? 'active' : ''} aria-pressed={source === 'blossom'} onClick={() => pickSource('blossom')}>
+          {t('import.sourceBlossom')}
+        </button>
       </div>
-      {file && (
+      {source === 'vault' ? (
+        <>
+          <p className="muted">{t('import.help')}</p>
+          <div className="row">
+            <button className="button" disabled={busy || running} onClick={() => fileRef.current?.click()}>
+              {t('import.chooseFile')}
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".zip,application/zip"
+              hidden
+              onChange={(e) => {
+                pick(e.target.files?.[0] ?? null)
+                e.target.value = ''
+              }}
+            />
+            <small className="muted">
+              {file ? `${file.name} (${(file.size / 1048576).toFixed(1)} MB)` : t('import.file')}
+            </small>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="muted">{t('import.blossomHelp')}</p>
+          <label className="field">
+            <span>{t('import.url')}</span>
+            <input value={url} placeholder="https://blossom.example.org" disabled={busy || running} onChange={(e) => changeUrl(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>{t('import.token')}</span>
+            <input
+              type="password"
+              autoComplete="off"
+              value={token}
+              disabled={busy || running}
+              onChange={(e) => {
+                setToken(e.target.value)
+                reset()
+              }}
+            />
+            <small className="muted">{t('import.tokenHelp')}</small>
+          </label>
+        </>
+      )}
+      {ready && (
         <>
           <label className="field">
             <span>{t('import.folder')}</span>
@@ -162,6 +226,12 @@ function Report({ report, title }: { report: ImportReport; title: string }) {
         <p className="muted">{t('import.nothing')}</p>
       ) : (
         <dl className="facts">
+          {report.knowledge > 0 && (
+            <>
+              <dt>{t('import.knowledge')}</dt>
+              <dd>{report.knowledge}</dd>
+            </>
+          )}
           {STATUSES.filter((s) => report[s] > 0).map((s) => (
             <div key={s} style={{ display: 'contents' }}>
               <dt>{t(`import.${s}` as TranslationKey)}</dt>

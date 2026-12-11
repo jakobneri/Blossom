@@ -6,16 +6,20 @@
 //! gelöscht wurden. Alles trägt `source=import` und gilt damit in MCP-Antworten als Daten.
 
 use blossom_domain::{
-    Actor, FolderPath, Id, NewNote, NotePatch, NotePath, Scope, Source, Timestamp, now,
+    Actor, FolderPath, Id, KnowledgePatch, NewKnowledge, NewNote, NotePatch, NotePath, Scope,
+    Source, Timestamp, now,
 };
-use blossom_ingest::{VaultError, VaultNote, parse_vault_zip};
-use blossom_store::ImportJobRow;
+use blossom_ingest::{
+    ImportSource, RemoteBlossom, SourceError, SourceKnowledge, SourceNote, VaultSource,
+    parse_vault_zip,
+};
+use blossom_store::{ImportJobRow, ImportMapRow, Repo};
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result, Service, require};
 
-/// Quellart in `import_map` und `import_job`.
-pub const SOURCE_VAULT: &str = "vault";
+/// Quellart für Vault-ZIPs in `import_map` und `import_job`.
+pub const SOURCE_VAULT: &str = blossom_ingest::VAULT_SOURCE_KIND;
 const MAX_ITEMS: usize = 500;
 const MAX_ERRORS: usize = 20;
 const PROGRESS_EVERY: usize = 25;
@@ -54,6 +58,8 @@ pub struct ImportItem {
 pub struct ImportReport {
     pub dry_run: bool,
     pub total: usize,
+    /// Davon Agent-Wissen (Rest: Notizen).
+    pub knowledge: usize,
     pub create: usize,
     pub update: usize,
     pub unchanged: usize,
@@ -110,44 +116,124 @@ impl ImportReport {
     }
 }
 
-fn import_error(e: VaultError) -> Error {
-    Error::Validation(blossom_domain::ValidationError::new("file", e.to_string()))
+fn source_error(e: SourceError) -> Error {
+    Error::Validation(blossom_domain::ValidationError::new("source", e.0))
 }
 
-/// Was mit einer Quellnotiz zu tun ist, samt bekannter ID (für Wiederholungen).
+/// Öffnet ein Vault-ZIP als Importquelle.
+pub fn open_vault(zip: &[u8]) -> Result<Box<dyn ImportSource>> {
+    let vault = parse_vault_zip(zip).map_err(|e| {
+        Error::Validation(blossom_domain::ValidationError::new("file", e.to_string()))
+    })?;
+    Ok(Box::new(VaultSource(vault)))
+}
+
+/// Verbindet sich mit einem anderen Blossom-Server (blockierend, ein Aufruf zum Prüfen).
+pub fn open_remote_blossom(url: &str, token: &str) -> Result<Box<dyn ImportSource>> {
+    Ok(Box::new(
+        RemoteBlossom::connect(url, token).map_err(source_error)?,
+    ))
+}
+
+/// Was mit einem Eintrag zu tun ist, samt bekannter ID (für Wiederholungen).
 struct Plan {
     status: ImportStatus,
     id: Option<Id>,
-    /// Notizversion für `update_note`.
+    /// Version für `update_*` (Optimistic Locking).
     version: Option<i64>,
-    /// Bei `Unchanged` durch Übernahme einer gleichen Notiz: Zuordnung nachtragen.
+    /// Gleiche Notiz schon vorhanden: Zuordnung nachtragen.
     adopt: Option<(Id, i64)>,
+}
+
+impl Plan {
+    fn new(status: ImportStatus, id: Option<Id>, version: Option<i64>) -> Self {
+        Self {
+            status,
+            id,
+            version,
+            adopt: None,
+        }
+    }
+}
+
+/// Aktueller Stand eines früher importierten Objekts.
+enum Existing {
+    Missing,
+    Deleted,
+    Alive { version: i64 },
+}
+
+/// Gemeinsame Entscheidung für Notizen und Wissen anhand der Zuordnung.
+fn decide(map: &ImportMapRow, existing: Existing, hash: &str) -> Plan {
+    let id = Some(map.entity_id);
+    match existing {
+        // Zuordnung ohne Objekt (unterbrochener Lauf): neu anlegen, gleiche ID.
+        Existing::Missing => Plan::new(ImportStatus::Create, id, None),
+        Existing::Deleted => Plan::new(ImportStatus::LocalDelete, id, None),
+        Existing::Alive { version } => {
+            let pending = map.content_hash.is_none();
+            if !pending && map.content_hash.as_deref() == Some(hash) {
+                Plan::new(ImportStatus::Unchanged, id, None)
+            } else if pending || map.entity_version == Some(version) {
+                Plan::new(ImportStatus::Update, id, Some(version))
+            } else {
+                Plan::new(ImportStatus::LocalEdit, id, None)
+            }
+        }
+    }
+}
+
+fn knowledge_label(k: &SourceKnowledge) -> String {
+    let text: String = k.content.chars().take(60).collect();
+    format!("Wissen: {}", text.replace('\n', " "))
 }
 
 impl Service {
     /// Vorschau: nichts wird geschrieben.
-    pub fn preview_vault(
+    pub fn preview_import(
         &self,
         actor: &Actor,
-        zip: &[u8],
+        source: &dyn ImportSource,
         opts: &ImportOptions,
     ) -> Result<ImportReport> {
         require(actor, Scope::NotesWrite)?;
         let folder = FolderPath::parse(&opts.folder)?;
-        let vault = parse_vault_zip(zip).map_err(import_error)?;
-        let mut report = skipped_report(&vault, true);
-        for note in &vault.notes {
-            let status = match self.plan_note(actor, &folder, note) {
+        let kind = source.kind();
+        let notes = source.notes().map_err(source_error)?;
+        let knowledge = self.knowledge_of(actor, source)?;
+        let mut report = report_for(source, &notes, &knowledge, true);
+        for note in &notes {
+            let result = self.plan_note(actor, &kind, &folder, note);
+            let (status, msg) = match result {
                 Ok(plan) => (plan.status, None),
                 Err(e) => (ImportStatus::Failed, Some(e.to_string())),
             };
-            report.count(&note.path, status.0, status.1);
+            report.count(&note.path, status, msg);
+        }
+        for k in &knowledge {
+            let (status, msg) = match self.plan_knowledge(actor, &kind, k) {
+                Ok(plan) => (plan.status, None),
+                Err(e) => (ImportStatus::Failed, Some(e.to_string())),
+            };
+            report.count(&knowledge_label(k), status, msg);
         }
         report.done = report.total;
         Ok(report)
     }
 
-    /// Legt einen Import-Auftrag an; ausgeführt wird er mit [`Service::run_vault_job`].
+    /// Wissen nur laden, wenn der Aufrufer es auch anlegen darf.
+    fn knowledge_of(
+        &self,
+        actor: &Actor,
+        source: &dyn ImportSource,
+    ) -> Result<Vec<SourceKnowledge>> {
+        if !actor.has(Scope::KnowledgeWrite) {
+            return Ok(Vec::new());
+        }
+        source.knowledge().map_err(source_error)
+    }
+
+    /// Legt einen Import-Auftrag an; ausgeführt wird er mit [`Service::run_import_job`].
     pub fn create_import_job(&self, actor: &Actor, kind: &str) -> Result<ImportJob> {
         require(actor, Scope::NotesWrite)?;
         let id = Id::new();
@@ -166,8 +252,14 @@ impl Service {
     }
 
     /// Führt den Import aus und hält den Auftrag aktuell. Blockiert; im Blocking-Pool aufrufen.
-    pub fn run_vault_job(&self, actor: &Actor, job: Id, zip: &[u8], opts: &ImportOptions) {
-        let result = self.import_vault(actor, job, zip, opts);
+    pub fn run_import_job(
+        &self,
+        actor: &Actor,
+        job: Id,
+        source: &dyn ImportSource,
+        opts: &ImportOptions,
+    ) {
+        let result = self.import_all(actor, job, source, opts);
         let ts = now();
         let (status, stats, error) = match result {
             Ok(report) => ("done", serde_json::to_string(&report).ok(), None),
@@ -193,35 +285,45 @@ impl Service {
         });
     }
 
-    fn import_vault(
+    fn import_all(
         &self,
         actor: &Actor,
         job: Id,
-        zip: &[u8],
+        source: &dyn ImportSource,
         opts: &ImportOptions,
     ) -> Result<ImportReport> {
         let folder = FolderPath::parse(&opts.folder)?;
-        let vault = parse_vault_zip(zip).map_err(import_error)?;
-        let mut report = skipped_report(&vault, false);
+        let kind = source.kind();
+        let notes = source.notes().map_err(source_error)?;
+        let knowledge = self.knowledge_of(actor, source)?;
+        let mut report = report_for(source, &notes, &knowledge, false);
         let mut actor = actor.clone();
         actor.source = Source::Import;
 
-        for note in &vault.notes {
-            let (status, message) = match self.import_note(&actor, &folder, note) {
+        for note in &notes {
+            let (status, message) = match self.import_note(&actor, source, &kind, &folder, note) {
                 Ok(status) => (status, None),
                 Err(e) => (ImportStatus::Failed, Some(e.to_string())),
             };
             report.count(&note.path, status, message);
-            report.done += 1;
-            if report.done.is_multiple_of(PROGRESS_EVERY) {
-                self.save_progress(&actor, job, &report);
-            }
+            self.step(&actor, job, &mut report);
+        }
+        for k in &knowledge {
+            let (status, message) = match self.import_knowledge(&actor, &kind, k) {
+                Ok(status) => (status, None),
+                Err(e) => (ImportStatus::Failed, Some(e.to_string())),
+            };
+            report.count(&knowledge_label(k), status, message);
+            self.step(&actor, job, &mut report);
         }
         Ok(report)
     }
 
-    fn save_progress(&self, actor: &Actor, job: Id, report: &ImportReport) {
-        if let Ok(stats) = serde_json::to_string(report) {
+    fn step(&self, actor: &Actor, job: Id, report: &mut ImportReport) {
+        report.done += 1;
+        if report.done.is_multiple_of(PROGRESS_EVERY)
+            && let Ok(stats) = serde_json::to_string(report)
+        {
             let _ = self.store.write(|repo| {
                 repo.import_job_update(actor.owner_id, job, "running", &stats, None, None)
             });
@@ -247,76 +349,67 @@ impl Service {
             .collect())
     }
 
-    /// Bestimmt, was zu tun ist, ohne zu schreiben.
-    fn plan_note(&self, actor: &Actor, folder: &FolderPath, note: &VaultNote) -> Result<Plan> {
+    /// Bestimmt, was mit einer Notiz zu tun ist, ohne zu schreiben.
+    fn plan_note(
+        &self,
+        actor: &Actor,
+        kind: &str,
+        folder: &FolderPath,
+        note: &SourceNote,
+    ) -> Result<Plan> {
         let path = NotePath::parse(&format!("{}{}", folder.prefix(), note.path))?;
         self.store.read(|repo| {
-            let map = repo.import_map_get(actor.owner_id, SOURCE_VAULT, &note.key)?;
-            if let Some(map) = &map {
-                let id = map.entity_id;
-                match repo.get_note(actor.owner_id, id)? {
-                    // Zuordnung ohne Notiz (unterbrochener Lauf): neu anlegen, gleiche ID.
-                    None => {
-                        return Ok(Plan {
-                            status: ImportStatus::Create,
-                            id: Some(id),
-                            version: None,
-                            adopt: None,
-                        });
-                    }
-                    Some(n) if n.deleted_at.is_some() => {
-                        return Ok(plain(ImportStatus::LocalDelete, id));
-                    }
-                    Some(n) => {
-                        let pending = map.content_hash.is_none();
-                        if !pending && map.content_hash.as_deref() == Some(note.hash.as_str()) {
-                            return Ok(plain(ImportStatus::Unchanged, id));
-                        }
-                        if pending || map.entity_version == Some(n.version) {
-                            return Ok(Plan {
-                                status: ImportStatus::Update,
-                                id: Some(id),
-                                version: Some(n.version),
-                                adopt: None,
-                            });
-                        }
-                        return Ok(plain(ImportStatus::LocalEdit, id));
-                    }
-                }
+            if let Some(map) = repo.import_map_get(actor.owner_id, kind, &note.key)? {
+                let existing = match repo.get_note(actor.owner_id, map.entity_id)? {
+                    None => Existing::Missing,
+                    Some(n) if n.deleted_at.is_some() => Existing::Deleted,
+                    Some(n) => Existing::Alive { version: n.version },
+                };
+                return Ok(decide(&map, existing, &note.hash));
             }
-            // Noch nie importiert. Dieselbe Notiz kann schon (anders) in Blossom liegen.
+            // Noch nie importiert. Dieselbe Notiz kann schon in Blossom liegen.
             if let Some(existing) = repo.note_by_path(actor.owner_id, &path)?
+                && note.body.as_deref() == Some(existing.body_md.as_str())
                 && existing.title == note.title
-                && existing.body_md == note.body
             {
-                return Ok(Plan {
-                    status: ImportStatus::Unchanged,
-                    id: Some(existing.id),
-                    version: None,
+                return Ok::<_, Error>(Plan {
                     adopt: Some((existing.id, existing.version)),
+                    ..Plan::new(ImportStatus::Unchanged, Some(existing.id), None)
                 });
             }
-            Ok::<_, Error>(Plan {
-                status: ImportStatus::Create,
-                id: None,
-                version: None,
-                adopt: None,
-            })
+            Ok(Plan::new(ImportStatus::Create, None, None))
+        })
+    }
+
+    fn plan_knowledge(&self, actor: &Actor, kind: &str, k: &SourceKnowledge) -> Result<Plan> {
+        self.store.read(|repo| {
+            let Some(map) = repo.import_map_get(actor.owner_id, kind, &k.key)? else {
+                return Ok::<_, Error>(Plan::new(ImportStatus::Create, None, None));
+            };
+            let existing = match repo.get_knowledge(actor.owner_id, map.entity_id)? {
+                None => Existing::Missing,
+                Some(n) if n.deleted_at.is_some() => Existing::Deleted,
+                Some(n) => Existing::Alive { version: n.version },
+            };
+            Ok(decide(&map, existing, &k.hash))
         })
     }
 
     fn import_note(
         &self,
         actor: &Actor,
+        source: &dyn ImportSource,
+        kind: &str,
         folder: &FolderPath,
-        note: &VaultNote,
+        note: &SourceNote,
     ) -> Result<ImportStatus> {
-        let plan = self.plan_note(actor, folder, note)?;
+        let plan = self.plan_note(actor, kind, folder, note)?;
         let owner = actor.owner_id;
         match plan.status {
             ImportStatus::Create => {
                 let id = plan.id.unwrap_or_else(Id::new);
-                let mut path = NotePath::parse(&format!("{}{}", folder.prefix(), note.path))?;
+                let wanted = NotePath::parse(&format!("{}{}", folder.prefix(), note.path))?;
+                let mut path = wanted.clone();
                 // Belegter Pfad (andere Notiz): ausweichen statt abbrechen.
                 for n in 2..=1000 {
                     let taken = self
@@ -325,14 +418,13 @@ impl Service {
                     if !taken {
                         break;
                     }
-                    path = NotePath::parse(&format!("{}{}", folder.prefix(), note.path))?
-                        .with_suffix(n);
+                    path = wanted.with_suffix(n);
                 }
+                let body = self.body_of(source, note)?;
                 // Zuerst die Zuordnung mit der künftigen ID: bricht der Lauf hier ab,
                 // legt die Wiederholung die Notiz mit derselben ID an (kein Duplikat).
-                let ts = now();
                 self.store.write(|repo| {
-                    repo.import_map_put(owner, SOURCE_VAULT, &note.key, "note", id, None, None, ts)
+                    repo.import_map_put(owner, kind, &note.key, "note", id, None, None, now())
                 })?;
                 let created = self.create_note(
                     actor,
@@ -340,32 +432,49 @@ impl Service {
                         id: Some(id),
                         path: Some(path.as_str().to_owned()),
                         title: note.title.clone(),
-                        body_md: note.body.clone(),
+                        body_md: body,
                         tags: note.tags.clone(),
-                        entities: Vec::new(),
+                        entities: note.entities.clone(),
                         links: Vec::new(),
                     },
                 )?;
-                self.remember(owner, note, created.id, created.version)?;
+                self.remember(
+                    owner,
+                    kind,
+                    &note.key,
+                    "note",
+                    created.id,
+                    &note.hash,
+                    created.version,
+                )?;
             }
             ImportStatus::Update => {
-                let (id, version) = (plan.id.ok_or(Error::NotFound)?, plan.version);
+                let id = plan.id.ok_or(Error::NotFound)?;
+                let body = self.body_of(source, note)?;
                 let updated = self.update_note(
                     actor,
                     id,
                     NotePatch {
-                        version,
+                        version: plan.version,
                         title: Some(note.title.clone()),
-                        body_md: Some(note.body.clone()),
+                        body_md: Some(body),
                         tags: Some(note.tags.clone()),
                         ..NotePatch::default()
                     },
                 )?;
-                self.remember(owner, note, id, updated.version)?;
+                self.remember(
+                    owner,
+                    kind,
+                    &note.key,
+                    "note",
+                    id,
+                    &note.hash,
+                    updated.version,
+                )?;
             }
             ImportStatus::Unchanged => {
                 if let Some((id, version)) = plan.adopt {
-                    self.remember(owner, note, id, version)?;
+                    self.remember(owner, kind, &note.key, "note", id, &note.hash, version)?;
                 }
             }
             _ => {}
@@ -373,40 +482,135 @@ impl Service {
         Ok(plan.status)
     }
 
-    fn remember(&self, owner: Id, note: &VaultNote, id: Id, version: i64) -> Result<()> {
-        let ts = now();
-        self.store.write(|repo| {
+    fn body_of(&self, source: &dyn ImportSource, note: &SourceNote) -> Result<String> {
+        match &note.body {
+            Some(b) => Ok(b.clone()),
+            None => source.load_body(note).map_err(source_error),
+        }
+    }
+
+    fn import_knowledge(
+        &self,
+        actor: &Actor,
+        kind: &str,
+        k: &SourceKnowledge,
+    ) -> Result<ImportStatus> {
+        let plan = self.plan_knowledge(actor, kind, k)?;
+        let owner = actor.owner_id;
+        let source_ref = k
+            .source_ref
+            .clone()
+            .or_else(|| Some(format!("import:{kind}")));
+        match plan.status {
+            ImportStatus::Create => {
+                let id = plan.id.unwrap_or_else(Id::new);
+                self.store.write(|repo| {
+                    repo.import_map_put(owner, kind, &k.key, "knowledge", id, None, None, now())
+                })?;
+                let added = self.add_knowledge(
+                    actor,
+                    NewKnowledge {
+                        id: Some(id),
+                        content: k.content.clone(),
+                        kind: k.kind,
+                        scope: k.scope.clone(),
+                        confidence: k.confidence,
+                        source_ref,
+                        valid_from: k.valid_from,
+                        valid_to: k.valid_to,
+                        entities: k.entities.clone(),
+                        // Ein fast gleicher Eintrag wird übernommen, nicht verdoppelt.
+                        allow_duplicate: false,
+                        supersedes: None,
+                    },
+                )?;
+                let adopted = added.knowledge;
+                self.remember(
+                    owner,
+                    kind,
+                    &k.key,
+                    "knowledge",
+                    adopted.id,
+                    &k.hash,
+                    adopted.version,
+                )?;
+                if added.duplicate.is_some() {
+                    return Ok(ImportStatus::Unchanged);
+                }
+            }
+            ImportStatus::Update => {
+                let id = plan.id.ok_or(Error::NotFound)?;
+                let updated = self.update_knowledge(
+                    actor,
+                    id,
+                    KnowledgePatch {
+                        version: plan.version,
+                        content: Some(k.content.clone()),
+                        kind: Some(k.kind),
+                        scope: Some(k.scope.clone()),
+                        confidence: Some(k.confidence),
+                        source_ref: Some(source_ref),
+                        valid_from: Some(k.valid_from),
+                        valid_to: Some(k.valid_to),
+                        ..KnowledgePatch::default()
+                    },
+                )?;
+                self.remember(
+                    owner,
+                    kind,
+                    &k.key,
+                    "knowledge",
+                    id,
+                    &k.hash,
+                    updated.version,
+                )?;
+            }
+            _ => {}
+        }
+        Ok(plan.status)
+    }
+
+    #[allow(clippy::too_many_arguments)] // eine Zeile von import_map
+    fn remember(
+        &self,
+        owner: Id,
+        kind: &str,
+        key: &str,
+        entity_kind: &str,
+        id: Id,
+        hash: &str,
+        version: i64,
+    ) -> Result<()> {
+        self.store.write(|repo: &Repo<'_>| {
             repo.import_map_put(
                 owner,
-                SOURCE_VAULT,
-                &note.key,
-                "note",
+                kind,
+                key,
+                entity_kind,
                 id,
-                Some(&note.hash),
+                Some(hash),
                 Some(version),
-                ts,
+                now(),
             )
         })?;
         Ok(())
     }
 }
 
-fn plain(status: ImportStatus, id: Id) -> Plan {
-    Plan {
-        status,
-        id: Some(id),
-        version: None,
-        adopt: None,
-    }
-}
-
-fn skipped_report(vault: &blossom_ingest::ParsedVault, dry_run: bool) -> ImportReport {
+fn report_for(
+    source: &dyn ImportSource,
+    notes: &[SourceNote],
+    knowledge: &[SourceKnowledge],
+    dry_run: bool,
+) -> ImportReport {
+    let skipped = source.skipped();
     ImportReport {
         dry_run,
-        total: vault.notes.len(),
-        attachments_skipped: vault.skipped.attachments,
-        hidden_skipped: vault.skipped.hidden,
-        unreadable_skipped: vault.skipped.unreadable,
+        total: notes.len() + knowledge.len(),
+        knowledge: knowledge.len(),
+        attachments_skipped: skipped.attachments,
+        hidden_skipped: skipped.hidden,
+        unreadable_skipped: skipped.unreadable,
         ..ImportReport::default()
     }
 }
