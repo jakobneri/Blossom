@@ -1068,3 +1068,57 @@ async fn maintenance_endpoint_auth_and_report() {
     assert_eq!(s, StatusCode::OK);
     assert!(doc["paths"]["/maintenance"]["get"].is_object());
 }
+
+#[tokio::test]
+async fn browser_setup_flow_over_http() {
+    let svc = Arc::new(Service::new(Store::open_in_memory().unwrap()));
+    let token = svc.begin_setup().unwrap().unwrap();
+    let router = blossom_api::router(Arc::clone(&svc));
+    let post = |uri: &str, body: Value| {
+        Request::post(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let res = router
+        .clone()
+        .oneshot(
+            Request::get("/api/v1/setup/status")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    let bad = json!({"token": "x", "methods": ["local"], "email": "a@b.de", "password": "long-enough-pw"});
+    let res = router
+        .clone()
+        .oneshot(post("/api/v1/setup", bad))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+
+    let ok = json!({"token": token, "methods": ["local"], "email": "a@b.de", "password": "long-enough-pw"});
+    let res = router
+        .clone()
+        .oneshot(post("/api/v1/setup", ok))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(res.headers().get(header::SET_COOKIE).is_some());
+
+    let login = json!({"email": "a@b.de", "password": "long-enough-pw"});
+    let res = router
+        .clone()
+        .oneshot(post("/api/v1/session/login", login))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let wrong = json!({"email": "a@b.de", "password": "wrong-password-x"});
+    let res = router
+        .oneshot(post("/api/v1/session/login", wrong))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+}

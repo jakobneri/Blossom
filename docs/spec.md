@@ -248,7 +248,7 @@ OpenAPI unter `/api/v1/openapi.json`. Optimistic Locking über `version` (409 be
 
 ## 11. Auth und Sicherheit
 
-- **Login:** Google OIDC. Zulassungsliste der erlaubten Google-Konten (anfangs nur Jakob).
+- **Login:** Google OIDC (Zulassungsliste der erlaubten Google-Konten) und lokales Konto (E-Mail + Passwort, argon2id). Die Ersteinrichtung läuft im Browser mit Einmal-Token aus dem Log, der Admin wählt die Methoden (ADR 0020).
 - **OAuth 2.1 Authorization Server** in `blossomd`: Protected Resource Metadata (RFC 9728), AS-Metadata (RFC 8414), DCR + CIMD, PKCE S256, Refresh-Token-Rotation, `401` mit `WWW-Authenticate: Bearer resource_metadata=…`. Endpoints antworten in < 1 s (Claude-Limit 10 s).
 - **Scopes:** `notes:read`, `notes:write`, `knowledge:read`, `knowledge:write`, `stats:read` (nur auf Anfrage, ADR 0007), `admin`. Consent-Screen zeigt Client-Name und Redirect-Host. `admin` gibt es nur für die Webapp-Session und per CLI erzeugte API-Tokens, nicht per OAuth. Access-Tokens gelten 1 h, Refresh-Tokens 30 Tage (Rotation, Wiederverwendung widerruft die ganze Familie). Ressource (RFC 8707): `https://<domain>/mcp`.
 - **Web:** Session-Cookie (HttpOnly, Secure, SameSite=Lax), CSRF-Token.

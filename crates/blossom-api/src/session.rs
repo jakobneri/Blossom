@@ -4,7 +4,9 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use blossom_service::{Error, SESSION_COOKIE, SESSION_TTL_MS, SessionInfo};
+use blossom_service::{
+    Error, NewSession, SESSION_COOKIE, SESSION_TTL_MS, SessionInfo, SetupRequest, SetupStatus,
+};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
@@ -29,6 +31,10 @@ pub async fn login_token(
     Json(req): Json<TokenLoginRequest>,
 ) -> ApiResult<Response> {
     let (session, info) = blocking(&s, move |svc| svc.login_api_token(&req.token)).await?;
+    Ok(with_session_cookie(info, &session))
+}
+
+fn with_session_cookie(info: SessionInfo, session: &NewSession) -> Response {
     let max_age = (SESSION_TTL_MS / 1000).max(0);
     let mut res = Json(info).into_response();
     res.headers_mut().insert(
@@ -39,7 +45,44 @@ pub async fn login_token(
         ))
         .expect("static cookie"),
     );
-    Ok(res)
+    res
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PasswordLoginRequest {
+    pub email: String,
+    pub password: String,
+}
+
+/// Anmeldung mit lokalem Konto (E-Mail und Passwort): setzt das Session-Cookie.
+#[utoipa::path(post, path = "/session/login", tag = "system", request_body = PasswordLoginRequest,
+    responses((status = 200, body = SessionInfo), (status = 401, body = ErrorBody)))]
+pub async fn login_password(
+    State(s): State<AppState>,
+    Json(req): Json<PasswordLoginRequest>,
+) -> ApiResult<Response> {
+    let (session, info) =
+        blocking(&s, move |svc| svc.login_password(&req.email, &req.password)).await?;
+    Ok(with_session_cookie(info, &session))
+}
+
+/// Öffentlicher Zustand für Loginseite und Setup-Assistent.
+#[utoipa::path(get, path = "/setup/status", tag = "system",
+    responses((status = 200, body = SetupStatus)))]
+pub async fn setup_status(State(s): State<AppState>) -> ApiResult<Json<SetupStatus>> {
+    Ok(Json(blocking(&s, |svc| svc.setup_status()).await?))
+}
+
+/// Browser-Setup: legt mit dem Token aus dem Server-Log den ersten Admin an (einmalig).
+#[utoipa::path(post, path = "/setup", tag = "system", request_body = SetupRequest,
+    responses((status = 200, body = SessionInfo), (status = 401, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn setup(
+    State(s): State<AppState>,
+    Json(req): Json<SetupRequest>,
+) -> ApiResult<Response> {
+    let (session, info) = blocking(&s, move |svc| svc.complete_setup(&req)).await?;
+    Ok(with_session_cookie(info, &session))
 }
 
 /// Aktuelle Web-Session (nach Google-Login) inkl. CSRF-Token.

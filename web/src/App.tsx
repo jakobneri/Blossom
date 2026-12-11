@@ -35,13 +35,14 @@ import MaintenanceView from './views/MaintenanceView.tsx'
 import SettingsView from './views/SettingsView.tsx'
 import StatsView from './views/StatsView.tsx'
 import TrashView from './views/TrashView.tsx'
+import SetupView from './views/SetupView.tsx'
 
 // three.js ist groß: nur laden, wenn der Graph geöffnet wird.
 const GraphView = lazy(() => import('./views/GraphView.tsx'))
 const CodeGraphView = lazy(() => import('./views/CodeGraphView.tsx'))
 const AppearanceSettings = lazy(() => import('./views/AppearanceSettings.tsx'))
 
-type State = { status: 'loading' } | { status: 'anon' } | { status: 'ok'; session: Session }
+type State = { status: 'loading' } | { status: 'setup' } | { status: 'anon'; localLogin: boolean } | { status: 'ok'; session: Session }
 
 export default function App() {
   if (embedded) return <Embedded />
@@ -93,19 +94,36 @@ function WebApp() {
         setState({ status: 'ok', session })
       })
       .catch((e: unknown) => {
-        if (e instanceof ApiError && e.status === 401) setState({ status: 'anon' })
-        else setError(e instanceof Error ? e.message : String(e))
+        if (e instanceof ApiError && e.status === 401) {
+          // Frische Instanz: Setup-Assistent statt Login (ADR 0020).
+          api
+            .setupStatus()
+            .then((st) =>
+              setState(st.setup_required ? { status: 'setup' } : { status: 'anon', localLogin: st.local_login }),
+            )
+            .catch(() => setState({ status: 'anon', localLogin: false }))
+        } else setError(e instanceof Error ? e.message : String(e))
       })
-    const expired = () => setState({ status: 'anon' })
+    const expired = () => setState((s) => (s.status === 'ok' ? { status: 'anon', localLogin: true } : s))
     onUnauthorized.addEventListener('401', expired)
     return () => onUnauthorized.removeEventListener('401', expired)
   }, [])
 
   if (error) return <Splash text={t('app.serverUnreachable', { error })} />
   if (state.status === 'loading') return <Splash text={t('common.loading')} />
+  if (state.status === 'setup')
+    return (
+      <SetupView
+        onDone={(session) => {
+          setCsrf(session.csrf_token)
+          setState({ status: 'ok', session })
+        }}
+      />
+    )
   if (state.status === 'anon')
     return (
       <Login
+        localLogin={state.localLogin}
         onLoggedIn={(session) => {
           setCsrf(session.csrf_token)
           setState({ status: 'ok', session })
@@ -132,12 +150,29 @@ function Splash({ text, children }: { text: string; children?: React.ReactNode }
   )
 }
 
-function Login({ onLoggedIn }: { onLoggedIn: (session: Session) => void }) {
+function Login({ onLoggedIn, localLogin }: { onLoggedIn: (session: Session) => void; localLogin: boolean }) {
   const { locale, setLocale, t } = useI18n()
   const next = encodeURIComponent(location.pathname + location.search)
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
   const [loginError, setLoginError] = useState('')
+
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+
+  const submitPassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!email.trim() || !password || busy) return
+    setBusy(true)
+    setLoginError('')
+    try {
+      onLoggedIn(await api.loginWithPassword(email.trim(), password))
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const submitToken = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -160,6 +195,32 @@ function Login({ onLoggedIn }: { onLoggedIn: (session: Session) => void }) {
       <a className="button primary" href={`/oauth/google/login?next=${next}`} data-tip={t('app.loginGoogleTip')}>
         {t('app.loginGoogle')}
       </a>
+      {localLogin && (
+        <form
+          onSubmit={submitPassword}
+          style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', marginTop: '6px' }}
+        >
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder={t('app.loginEmail')}
+            aria-label={t('app.loginEmail')}
+            autoComplete="username"
+          />
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={t('app.loginPassword')}
+            aria-label={t('app.loginPassword')}
+            autoComplete="current-password"
+          />
+          <button type="submit" className="button primary" disabled={busy || !email.trim() || !password}>
+            {busy ? t('app.loginChecking') : t('app.loginPasswordBtn')}
+          </button>
+        </form>
+      )}
       <form
         onSubmit={submitToken}
         style={{

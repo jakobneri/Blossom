@@ -1,4 +1,5 @@
 #!/bin/sh
+# Ohne BLOSSOM_ADMIN_EMAIL startet Blossom im Browser-Setup (Token im Log).
 # Erzeugt /data/config.toml und /data/secrets.toml aus Umgebungsvariablen (nur wenn
 # die Dateien fehlen; danach gewinnen deine Änderungen), holt optional das
 # Embedding-Modell und startet blossomd ohne Root-Rechte.
@@ -8,7 +9,6 @@ Q='"'
 chown blossom:blossom "$D" 2>/dev/null || true
 
 if [ ! -f "$D/config.toml" ]; then
-  : "${BLOSSOM_ADMIN_EMAIL:?BLOSSOM_ADMIN_EMAIL fehlt (siehe .env.example)}"
   cat > "$D/config.toml" <<CFG
 [server]
 listen = "0.0.0.0:8081"
@@ -20,7 +20,7 @@ data_dir = "$D"
 
 [auth]
 secrets_file = "$D/secrets.toml"
-allowed_google_accounts = ["$BLOSSOM_ADMIN_EMAIL"]
+allowed_google_accounts = [${BLOSSOM_ADMIN_EMAIL:+$Q$BLOSSOM_ADMIN_EMAIL$Q}]
 
 [embed]
 model = "multilingual-e5-small-int8"

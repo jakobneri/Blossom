@@ -29,6 +29,7 @@ tokenizers = { version = "0.22", default-features = false, features = ["fancy-re
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query", "form", "matched-path"] }
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 getrandom = "0.4"
+argon2 = { version = "0.5", default-features = false, features = ["alloc", "password-hash"] }
 # TLS nur für ausgehende Aufrufe (Google OIDC). ring statt aws-lc: baut ohne cmake, auch auf aarch64.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sha2 = { version = "0.11", default-features = false }

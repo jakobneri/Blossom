@@ -20,6 +20,7 @@ pub mod oauth;
 mod recall;
 mod session;
 pub mod settings;
+mod setup;
 mod stats;
 mod suggestions;
 mod tokens;
@@ -57,6 +58,7 @@ pub use session::{
     GoogleIdentity, NewSession, SESSION_COOKIE, SESSION_TTL_MS, SessionAuth, SessionInfo,
 };
 pub use settings::{SchemaField, SchemaSection, Settings, SettingsPatch, SettingsSchema};
+pub use setup::{LoginMethod, SetupRequest, SetupStatus};
 pub use stats::{
     Bucket, ClientUsage, EmbedStats, Growth, GrowthDay, HistoryDay, Overview, QueryCount,
     QueryEntry, SearchStats, StatsReport, Timing,
@@ -94,6 +96,8 @@ pub struct Service {
     repo_importer: Option<blossom_ingest::RepoImporter>,
     /// Höchstens ein Repo-Import gleichzeitig (Pi-RAM).
     repo_import_lock: Mutex<()>,
+    /// Einmal-Token des Browser-Setups, solange es noch keinen Nutzer gibt.
+    setup_token: Mutex<Option<String>>,
 }
 
 impl std::fmt::Debug for Service {
@@ -137,6 +141,7 @@ impl Service {
             group_cache: Mutex::new(HashMap::new()),
             repo_importer: None,
             repo_import_lock: Mutex::new(()),
+            setup_token: Mutex::new(None),
         }
     }
 

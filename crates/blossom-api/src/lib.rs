@@ -59,7 +59,8 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         code_graphs::import, code_graphs::import_repo, code_graphs::list, code_graphs::symbols, code_graphs::get,
         code_graphs::delete, code_graphs::graph,
         metrics::stats, admin::audit, admin::clients, admin::revoke_client,
-        session::info, session::login_token, session::logout,
+        session::info, session::login_token, session::login_password, session::logout,
+        session::setup_status, session::setup,
         settings::get, settings::schema, settings::update,
     ),
     modifiers(&BearerAuth),
@@ -160,6 +161,9 @@ pub fn router(service: AppState) -> Router {
         .route("/settings/schema", get(settings::schema))
         .route("/session", get(session::info))
         .route("/session/token", post(session::login_token))
+        .route("/session/login", post(session::login_password))
+        .route("/setup/status", get(session::setup_status))
+        .route("/setup", post(session::setup))
         .route("/session/logout", post(session::logout))
         .route("/audit", get(admin::audit))
         .route("/stats", get(metrics::stats))

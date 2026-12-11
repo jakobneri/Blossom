@@ -11,7 +11,7 @@ if [[ -f .env ]]; then
   [[ "$a" =~ ^[jJyY]$ ]] || { echo "Abgebrochen."; exit 0; }
 fi
 
-read -r -p "Deine E-Mail (Admin-Konto): " email
+read -r -p "Admin-E-Mail für Google-Login (leer = Ersteinrichtung im Browser): " email
 read -r -p "Öffentliche URL (z. B. https://blossom.example.com, leer = lokal): " url
 read -r -p "Google-OAuth Client-ID (leer = später): " gid
 gsecret=""

@@ -370,6 +370,60 @@ impl Repo<'_> {
             .optional()?)
     }
 
+    pub fn user_count(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT COUNT(*) FROM user", [], |r| r.get(0))?)
+    }
+
+    pub fn credential_hash(&self, user: Id, kind: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT hash FROM credential WHERE user_id = ?1 AND kind = ?2",
+                params![blob(&user), kind],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn credential_exists(&self, kind: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM credential WHERE kind = ?1)",
+            [kind],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn set_credential(&self, user: Id, kind: &str, hash: &str, now: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO credential (user_id, kind, hash, created_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (user_id, kind) DO UPDATE SET hash = excluded.hash, created_at = excluded.created_at",
+            params![blob(&user), kind, hash, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn instance_setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM instance_setting WHERE key = ?1",
+                [key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_instance_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO instance_setting (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
     pub fn insert_user(&self, id: Id, email: &str, role: &str, now: Timestamp) -> Result<()> {
         // Doppelte Einträge verhindert der UNIQUE-Index auf email.
         self.conn.execute(
