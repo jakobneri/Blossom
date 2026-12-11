@@ -7,17 +7,17 @@
 #
 # The runner calls this before any step of every job. A non-zero exit fails the job before
 # anything from the workflow runs. Anyone with write access can push a branch with a workflow
-# that says `runs-on: self-hosted`; this hook makes sure only the allowed workflows (deploy, APK release) from the
+# that says `runs-on: self-hosted`; this hook makes sure only the allowed workflows (deploy, APK release, Docker image) from the
 # default branch, started by an allowed account, ever runs here.
 #
 # Optional overrides in ~/actions-runner/.env (restart the runner afterwards):
 #   BLOSSOM_RUNNER_BRANCH=main
-#   BLOSSOM_RUNNER_WORKFLOW=.github/workflows/deploy.yml,.github/workflows/release-apk.yml   (comma-separated)
+#   BLOSSOM_RUNNER_WORKFLOW=.github/workflows/deploy.yml,.github/workflows/release-apk.yml,.github/workflows/release-image.yml   (comma-separated)
 #   BLOSSOM_RUNNER_ALLOWED_ACTORS=owner,other   (default: the repository owner)
 set -euo pipefail
 
 branch="${BLOSSOM_RUNNER_BRANCH:-main}"
-workflows="${BLOSSOM_RUNNER_WORKFLOW:-.github/workflows/deploy.yml,.github/workflows/release-apk.yml}"
+workflows="${BLOSSOM_RUNNER_WORKFLOW:-.github/workflows/deploy.yml,.github/workflows/release-apk.yml,.github/workflows/release-image.yml}"
 repo="${GITHUB_REPOSITORY:-}"
 allowed="${BLOSSOM_RUNNER_ALLOWED_ACTORS:-${repo%%/*}}"
 

@@ -38,11 +38,6 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
 ENTRYPOINT ["blossom-entrypoint"]
 CMD ["blossomd", "--config", "/data/config.toml"]
 
-# Release-Image aus den vorgebauten Cross-Binaries (dist/<arch>/blossomd), ohne Rust-Build.
-FROM runtime-base AS prebuilt
-ARG TARGETARCH
-COPY dist/${TARGETARCH}/blossomd /usr/local/bin/blossomd
-
 # Standard-Ziel: aus dem Quellcode bauen.
 FROM runtime-base AS source
 COPY --from=build /blossomd /usr/local/bin/blossomd

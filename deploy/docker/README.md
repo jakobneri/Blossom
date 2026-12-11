@@ -36,7 +36,7 @@ Backup: das Volume sichern (`docker run --rm -v blossom_blossom-data:/d -v "$PWD
 
 ## Image
 
-Release-Tags (`v*`) bauen `ghcr.io/jakobneri/blossom:<tag>` und `:latest` für amd64 und arm64 aus den Cross-Binaries. Solange das Repo privat ist, ist das Image privat: `docker login ghcr.io` mit einem PAT (`read:packages`) oder lokal bauen (`docker compose up -d --build`).
+Der Workflow „Release image“ (manuell, läuft auf dem Pi-Runner, keine Actions-Minuten) baut das Image nativ für arm64 und pusht `ghcr.io/jakobneri/blossom:<tag>` und `:latest`. Eingabe: Tag, z. B. `v0.7.0`. Für x86_64 lokal bauen (`docker compose up -d --build`). Solange das Repo privat ist, ist das Image privat: `docker login ghcr.io` mit einem PAT (`read:packages`).
 
 ## Anmeldung
 

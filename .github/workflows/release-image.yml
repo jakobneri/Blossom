@@ -1,0 +1,44 @@
+# Baut das Docker-Image auf dem self-hosted Runner (Pi, arm64; keine Actions-Minuten) und
+# pusht es nach ghcr. Nur manuell; der Pre-Job-Hook deploy/runner/job-guard.sh erlaubt
+# diese Datei nur von main. Voraussetzung auf dem Server: Docker (Runner-Benutzer in der
+# Gruppe docker).
+name: Release image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image-Tag, z. B. v0.7.0"
+        required: true
+      graphify:
+        description: "Graphify einbauen (+~300 MB)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-image
+  cancel-in-progress: false
+
+jobs:
+  image:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, blossom-deploy]
+    timeout-minutes: 90
+    env:
+      TAG: ${{ inputs.tag }}
+      GRAPHIFY: ${{ inputs.graphify && '1' || '0' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and push
+        run: |
+          [[ "$TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$ ]] || { echo "::error::Ungültiger Tag"; exit 1; }
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/blossom"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --build-arg INSTALL_GRAPHIFY="$GRAPHIFY" -t "$image:$TAG" -t "$image:latest" .
+          docker push "$image:$TAG"
+          docker push "$image:latest"
