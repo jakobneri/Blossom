@@ -1,76 +1,85 @@
 <p align="center">
-  <img src="brand/blossom-logo-rose-dark-512.png" alt="Blossom-Logo" width="160">
+  <img src="brand/blossom-logo-rose-dark-512.png" alt="Blossom logo" width="160">
 </p>
 
 <h1 align="center">Blossom</h1>
 
-<p align="center">Persönliches, self-hosted AI-Gedächtnis.<br>
-Für Jakob und seine Agenten (Claude, Gemini) über MCP, mit Webapp (Editor + 3D-Graph), Android- und macOS-App.</p>
+<p align="center">A self-hosted AI memory.<br>
+Notes and agent knowledge in one place, a 3D knowledge graph, and an MCP server for Claude, Gemini and other agents.</p>
 
 ---
 
-## Was ist Blossom?
+## What is Blossom?
 
-Blossom speichert Notizen und Agent-Wissen an einem Ort. Agenten lesen und schreiben von überall über einen MCP-Server mit OAuth. Jakob sieht und bearbeitet alles in einer Webapp mit Ordnerbaum, Markdown-Editor und 3D-Graph, unterwegs in einer Android-App und am Mac in einer nativen macOS-App. Der Server braucht kein LLM: Struktur liefern die Agenten, Suche und Ähnlichkeit kommen von lokalen Embeddings.
+Blossom stores your notes and the things your AI agents learn about you and your projects. Agents read and write over MCP (with OAuth); you browse and edit everything in a web app, on Android, and on the Mac. The server needs no LLM: structure comes from the agents, search and similarity come from local embeddings.
 
-Die vollständige Spezifikation steht in [docs/spec.md](docs/spec.md).
+- **Notes and agent knowledge**: Markdown notes in folders, plus short agent-written facts, kept separate. Agent writes are versioned (revisions, audit log, soft delete, optimistic locking).
+- **3D graph**: you in the center, topics as clouds around you, entities and links as stars. Topics are derived from the entities your agents attach to entries.
+- **MCP for agents**: Claude, Gemini CLI and any MCP client can recall, search, write and link. Imported content is flagged as data to guard against prompt injection.
+- **Code graphs**: give the server a repository URL and it imports and indexes the code graph itself (needs Graphify in the image, see below). Agents can then explain, search and trace paths through code.
+- **Browser setup**: the first start prints a one-time setup URL. The wizard creates a local admin (email and password) or connects Google sign-in.
+- **Encrypted backup to Google Drive**: restic and rclone are built in, configured in the browser under Settings → Backup, runs daily.
+- **Import**: Obsidian or Markdown ZIP, another Blossom server (URL and API token), or a backup snapshot. Imports are previewed first and can be repeated without creating duplicates ([ADR 0022](docs/adr/0022-import-aus-mehreren-quellen.md)).
+- **Apps**: Android app (native notes and editor, graph via the web app), macOS app (SwiftUI), iOS app in preparation.
+- **Privacy**: every server serves a public policy at `/privacy`.
+- **Efficient**: one Rust binary, SQLite, no database server. Target on a Raspberry Pi 5: under 50 MB RAM idle, near-zero idle CPU, start in under a second. The embedding model loads lazily and unloads after 10 minutes idle.
 
-## Architektur in Kürze
+## Quickstart (Docker)
 
-- **`blossomd`**: ein Rust-Binary (tokio, axum) mit REST-API, MCP-Server, OAuth-2.1-Server, Workern und eingebetteten Web-Assets.
-- **Speicher**: SQLite (WAL) mit FTS5 und `sqlite-vec`.
-- **Hosting**: self-hosted auf jedem Linux-Rechner (x86_64 oder aarch64), ein Binary ohne Docker. Referenz-Hardware ist ein Raspberry Pi 5 hinter Cloudflare Tunnel; ein eigener Reverse-Proxy geht genauso. Backups mit restic.
-- **Web**: React, TypeScript, Vite, three.js. Statisch gebaut, Node nur zur Build-Zeit.
-- **Android**: Kotlin, Jetpack Compose, online-first mit Offline-Outbox für neue Notizen.
-- **macOS**: SwiftUI als Swift Package, gleiche Funktionen wie die iOS-App, Graph und Statistik über die eingebettete Webapp.
+```bash
+docker run -d --name blossom -p 127.0.0.1:8081:8081 -v blossom-data:/data ghcr.io/jakobneri/blossom:latest
+docker logs blossom | grep "setup required"    # setup URL and one-time token
+```
+
+Open `http://127.0.0.1:8081/setup`, enter the token and create the first admin. All data lives in the `blossom-data` volume. Runs on x86_64 and aarch64.
+
+Put a reverse proxy with HTTPS (see [`deploy/Caddyfile.example`](deploy/Caddyfile.example)) or a Cloudflare Tunnel in front for access from outside, and set the public URL accordingly. More options (Compose, setup script, backup, code graphs, updates): [deploy/docker/README.md](deploy/docker/README.md). Without Docker, a systemd unit is available: [deploy/README.md](deploy/README.md).
+
+> The repository and the image are currently private; `docker login ghcr.io` with a token that has `read:packages` is required to pull.
+
+Images are tagged `v<server version>` (from `Cargo.toml`, also shown by `/health`) and `latest`.
+
+## Apps
+
+- **Android**: APKs are published as GitHub releases tagged `android-v*`. Android and server versions are independent.
+- **macOS**: [macos/](macos), builds without Xcode.
+- **iOS**: in preparation, see [ios/README.md](ios/README.md).
+
+## Business and teams
+
+Teams and workspaces are specified in [docs/business-spec.md](docs/business-spec.md) ([ADR 0021](docs/adr/0021-business-workspaces.md)) and **not implemented yet**.
+
+## Architecture
+
+- **`blossomd`**: one Rust binary (tokio, axum) with REST API, MCP server, OAuth 2.1 server, workers and embedded web assets.
+- **Storage**: SQLite (WAL) with FTS5 and `sqlite-vec`.
+- **Web**: React, TypeScript, Vite, three.js. Built statically; Node is only needed at build time.
+- **Android**: Kotlin, Jetpack Compose, online-first with an offline outbox for new notes.
+
+The full specification is in [docs/spec.md](docs/spec.md); design decisions are in [docs/adr/](docs/adr).
 
 ## Repository
 
-| Ordner | Inhalt |
+| Folder | Contents |
 |---|---|
-| [`crates/`](crates) | Rust-Workspace (`blossomd` und Bibliotheks-Crates) |
-| [`web/`](web) | Webapp (React + TS + Vite) |
-| [`android/`](android) | Android-App (Kotlin + Compose), Gerüst folgt in M5 |
-| [`macos/`](macos) | macOS-App (SwiftUI), baut ohne Xcode |
-| [`deploy/`](deploy) | systemd-Unit, Config-Beispiele, cloudflared, Backup-Skripte |
-| [`docs/`](docs) | Spec und Architecture Decision Records |
-| [`brand/`](brand) | Logo-Varianten und Generator |
+| [`crates/`](crates) | Rust workspace (`blossomd` and library crates) |
+| [`web/`](web) | Web app |
+| [`android/`](android) | Android app |
+| [`macos/`](macos) | macOS app |
+| [`ios/`](ios) | iOS app |
+| [`deploy/`](deploy) | Docker, systemd, tunnel and backup setup |
+| [`docs/`](docs) | Spec, ADRs, plans |
+| [`brand/`](brand) | Logo variants and generator |
 
-## Entwicklung
+## Development
 
 ```bash
-# Backend
-cargo build
-cargo run -p blossomd
-
-# Webapp (Dev-Server proxyt /api, /oauth, /.well-known auf 127.0.0.1:8081)
-cd web
-npm ci
-npm run dev
+cargo run -p blossomd                # backend
+cd web && npm ci && npm run dev      # web app, proxies /api, /oauth, /.well-known to 127.0.0.1:8081
 ```
 
-Release-Builds (CI baut beide bei Tags `v*` oder manuell):
+Checks before a PR: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `npm run build && npm run lint` in `web/`. Contributor notes are in [CLAUDE.md](CLAUDE.md).
 
-```bash
-cargo zigbuild --release --target x86_64-unknown-linux-gnu -p blossomd
-cargo zigbuild --release --target aarch64-unknown-linux-gnu -p blossomd   # z. B. Raspberry Pi
-```
+## License
 
-## Roadmap
-
-| Meilenstein | Ergebnis |
-|---|---|
-| M0 Fundament | `blossomd` läuft self-hosted |
-| M1 Kern + Auth | Sichere API, Daten gesichert |
-| M2 MCP | Agenten nutzen Blossom von überall |
-| M3 Suche + Graph | Gedächtnis durchsuchbar und vernetzt |
-| M4 Webapp | Jakob sieht und pflegt alles |
-| M5 Android | Mobile Erfassung |
-| M6 Import + Backup | Externe Quellen, Datensicherheit |
-| M7 Optionales LLM | Automatik nach Bedarf |
-
-Details und Aufgaben stehen in den [Milestones](https://github.com/jakobneri/Blossom/milestones).
-
-## Lizenz
-
-Vorerst privat, alle Rechte vorbehalten. Eine Open-Source-Lizenz (voraussichtlich MIT) folgt später.
+None for now, all rights reserved. An open-source license (probably MIT) is planned.
