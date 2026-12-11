@@ -661,7 +661,9 @@ export class TopicOverlay {
     const shown: { item: LabelItem; depth: number; h: number }[] = []
     for (const item of this.labels) {
       // Unterthema-Label: erst sichtbar, wenn die Kamera in die Oberthema-Wolke eintaucht.
-      const gate = item.parent == null ? 1 : 1 - (clusterFade.get(item.parent) ?? 1)
+      // Schärferer Übergang: Oberthema-Label klingt zuerst aus, dann kommen die Unterthemen.
+      const gate =
+        item.parent == null ? 1 : Math.min(1, Math.max(0, (0.7 - (clusterFade.get(item.parent) ?? 1)) / 0.3))
       if (gate <= 0.02) {
         item.sprite.visible = false
         continue
@@ -679,7 +681,8 @@ export class TopicOverlay {
         item.sprite.visible = false
         continue
       }
-      const fade = dist >= outer ? 1 : (dist - inner) / (outer - inner)
+      const rawFade = dist >= outer ? 1 : (dist - inner) / (outer - inner)
+      const fade = wide ? Math.min(1, Math.max(0, (rawFade - 0.5) * 2)) : rawFade
       const opacity = 0.96 * fade * gate
       if (opacity < 0.02) {
         item.sprite.visible = false

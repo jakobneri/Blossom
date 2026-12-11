@@ -54,7 +54,41 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
   }
   const anchorMap = cloudLayout(nodes, links, e.data.center ?? null, root != null, topics)
   const origin: [number, number, number] = [0, 0, 0]
-  const anchor = (n: SimNode) => (n.cluster != null ? (anchorMap.get(n.cluster) ?? origin) : origin)
+  // Unterthemen bekommen eigene Ankerpunkte auf einer Kugel innerhalb der Oberthema-Wolke
+  // (Fibonacci-Verteilung), damit sich ihre Knoten nicht vermischen.
+  const subCount = new Map<number, Map<number, number>>()
+  for (const n of nodes) {
+    if (n.cluster == null || n.sub == null || n.sub === n.cluster) continue
+    const m = subCount.get(n.cluster) ?? new Map<number, number>()
+    m.set(n.sub, (m.get(n.sub) ?? 0) + 1)
+    subCount.set(n.cluster, m)
+  }
+  const clusterSize = new Map<number, number>()
+  for (const n of nodes) if (n.cluster != null) clusterSize.set(n.cluster, (clusterSize.get(n.cluster) ?? 0) + 1)
+  const subAnchor = new Map<number, [number, number, number]>()
+  for (const [c, subs] of subCount) {
+    const base = anchorMap.get(c) ?? origin
+    const radius = (topics.cloud_size_base + topics.cloud_size_per_node * Math.sqrt(clusterSize.get(c) ?? 1)) * 0.75
+    const ids = [...subs.keys()].sort((a, b) => a - b)
+    const k = ids.length
+    ids.forEach((id, i) => {
+      const y = k === 1 ? 0 : 1 - (2 * i) / (k - 1)
+      const r = Math.sqrt(Math.max(0, 1 - y * y))
+      const phi = i * Math.PI * (3 - Math.sqrt(5))
+      subAnchor.set(id, [
+        base[0] + Math.cos(phi) * r * radius,
+        base[1] + y * radius,
+        base[2] + Math.sin(phi) * r * radius,
+      ])
+    })
+  }
+  const anchor = (n: SimNode) => {
+    if (n.sub != null && n.sub !== n.cluster) {
+      const a = subAnchor.get(n.sub)
+      if (a) return a
+    }
+    return n.cluster != null ? (anchorMap.get(n.cluster) ?? origin) : origin
+  }
   // Kanten zwischen Themen und zum Root-Knoten ziehen kaum, sonst kleben die Wolken
   // aneinander bzw. am Root in der Mitte.
   const cross = (l: SimLink) => {
@@ -95,6 +129,8 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
     .force('z', forceZ<SimNode>((n) => anchor(n)[2]).strength(pull))
     // Themen zusammenhalten, damit die Wolken als eigene Bereiche sichtbar werden.
     .force('cluster', clusterForce(nodes, physics.cluster_cohesion))
+    // Unterthemen enger zusammenziehen als die Oberthema-Wolke (klar getrennte Gruppen).
+    .force('sub', subForce(nodes, physics.cluster_cohesion * 3))
     .stop()
 
   // Mit Root-Knoten ist der Ursprung schon fest; Zentrieren würde alles gegen ihn verschieben.
@@ -142,6 +178,30 @@ function clusterForce(nodes: SimNode[], strength: number) {
     for (const n of nodes) {
       const key = n.sub ?? n.cluster
       const s = key == null ? undefined : c.get(key)
+      if (!s || s[3] < 2) continue
+      n.vx = (n.vx ?? 0) + (s[0] / s[3] - (n.x ?? 0)) * k
+      n.vy = (n.vy ?? 0) + (s[1] / s[3] - (n.y ?? 0)) * k
+      n.vz = (n.vz ?? 0) + (s[2] / s[3] - (n.z ?? 0)) * k
+    }
+  }
+}
+
+/** Zieht Knoten eines Unterthemas zusätzlich zu dessen Schwerpunkt. */
+function subForce(nodes: SimNode[], strength: number) {
+  return (alpha: number) => {
+    const c = new Map<number, [number, number, number, number]>()
+    for (const n of nodes) {
+      if (n.sub == null || n.sub === n.cluster) continue
+      const s = c.get(n.sub) ?? [0, 0, 0, 0]
+      s[0] += n.x ?? 0
+      s[1] += n.y ?? 0
+      s[2] += n.z ?? 0
+      s[3]++
+      c.set(n.sub, s)
+    }
+    const k = strength * alpha
+    for (const n of nodes) {
+      const s = n.sub == null || n.sub === n.cluster ? undefined : c.get(n.sub)
       if (!s || s[3] < 2) continue
       n.vx = (n.vx ?? 0) + (s[0] / s[3] - (n.x ?? 0)) * k
       n.vy = (n.vy ?? 0) + (s[1] / s[3] - (n.y ?? 0)) * k
