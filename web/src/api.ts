@@ -612,6 +612,7 @@ export interface BackupStatus {
   rclone: boolean
   drive_available: boolean
   drive_connected: boolean
+  drive_account?: string | null
   password_set: boolean
   running: boolean
   repository: string

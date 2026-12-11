@@ -56,7 +56,7 @@ struct TokenResponse {
     refresh_token: Option<String>,
 }
 
-const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
+const DRIVE_SCOPE: &str = "openid email https://www.googleapis.com/auth/drive.file";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -134,7 +134,7 @@ impl GoogleOidc {
 
     /// Einwilligung für das Backup: nur `drive.file` (Zugriff auf selbst angelegte Dateien),
     /// dauerhaft (`offline`); `consent` erzwingt einen Refresh-Token.
-    pub fn backup_authorize_url(&self, state: &str, challenge: &str) -> String {
+    pub fn backup_authorize_url(&self, state: &str, nonce: &str, challenge: &str) -> String {
         format!(
             "{}?{}",
             self.auth_url,
@@ -144,10 +144,12 @@ impl GoogleOidc {
                 ("redirect_uri", &self.redirect_uri),
                 ("scope", DRIVE_SCOPE),
                 ("state", state),
+                ("nonce", nonce),
                 ("code_challenge", challenge),
                 ("code_challenge_method", "S256"),
                 ("access_type", "offline"),
-                ("prompt", "consent"),
+                // Kontoauswahl unabhängig vom Login: das Backup darf in ein anderes Konto.
+                ("prompt", "select_account consent"),
             ])
         )
     }
@@ -191,15 +193,24 @@ impl GoogleOidc {
         self.verify(&id_token, nonce, now_secs)
     }
 
-    /// Tauscht den Code der Backup-Einwilligung gegen den Refresh-Token. Blockierend.
-    pub fn exchange_refresh_token(
+    /// Tauscht den Code der Backup-Einwilligung gegen Refresh-Token und E-Mail des
+    /// gewählten Google-Kontos. Blockierend.
+    pub fn exchange_backup(
         &self,
         code: &str,
         verifier: &str,
-    ) -> Result<String, GoogleError> {
-        self.token_request(code, verifier)?
+        nonce: &str,
+        now_secs: i64,
+    ) -> Result<(String, String), GoogleError> {
+        let token = self.token_request(code, verifier)?;
+        let refresh = token
             .refresh_token
-            .ok_or_else(|| GoogleError::Token("no refresh_token".into()))
+            .ok_or_else(|| GoogleError::Token("no refresh_token".into()))?;
+        let id_token = token
+            .id_token
+            .ok_or_else(|| GoogleError::Token("no id_token".into()))?;
+        let identity = self.verify(&id_token, nonce, now_secs)?;
+        Ok((refresh, identity.email))
     }
 
     fn verify(

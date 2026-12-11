@@ -94,6 +94,9 @@ impl BackupCtx {
     fn password_file(&self) -> PathBuf {
         self.dir.join("restic-password")
     }
+    fn account_file(&self) -> PathBuf {
+        self.dir.join("drive-account")
+    }
     fn drive_connected(&self) -> bool {
         self.rclone_conf().is_file()
     }
@@ -125,7 +128,7 @@ impl BackupCtx {
     }
 
     /// Speichert den Drive-Zugang als rclone-Konfiguration (Client wie beim Login).
-    fn connect_drive(&self, refresh_token: &str) -> Result<(), String> {
+    fn connect_drive(&self, refresh_token: &str, account: &str) -> Result<(), String> {
         if refresh_token.is_empty()
             || !refresh_token
                 .chars()
@@ -145,6 +148,7 @@ impl BackupCtx {
             self.client_id, self.client_secret
         );
         write_private(&self.rclone_conf(), &conf).map_err(|e| e.to_string())?;
+        write_private(&self.account_file(), account).map_err(|e| e.to_string())?;
         self.wake.notify_one();
         Ok(())
     }
@@ -247,8 +251,8 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 pub struct DriveSink(pub Arc<BackupCtx>);
 
 impl blossom_auth::BackupSink for DriveSink {
-    fn connected(&self, refresh_token: &str) -> Result<(), String> {
-        self.0.connect_drive(refresh_token)
+    fn connected(&self, refresh_token: &str, account: &str) -> Result<(), String> {
+        self.0.connect_drive(refresh_token, account)
     }
 }
 
@@ -333,6 +337,8 @@ struct Status {
     /// Google-Client in den Secrets vorhanden (Voraussetzung für „Mit Drive verbinden“).
     drive_available: bool,
     drive_connected: bool,
+    /// Google-Konto, in dessen Drive gesichert wird (kann vom Login-Konto abweichen).
+    drive_account: Option<String>,
     password_set: bool,
     running: bool,
     repository: &'static str,
@@ -346,6 +352,9 @@ fn snapshot(ctx: &BackupCtx) -> Status {
         rclone: have("rclone"),
         drive_available: !ctx.client_id.is_empty(),
         drive_connected: ctx.drive_connected(),
+        drive_account: std::fs::read_to_string(ctx.account_file())
+            .ok()
+            .filter(|_| ctx.drive_connected()),
         password_set: ctx.password_set(),
         running: ctx.running.load(Ordering::SeqCst),
         repository: REPOSITORY,
@@ -439,6 +448,7 @@ async fn disconnect(State(ctx): State<Arc<BackupCtx>>, headers: HeaderMap) -> Re
         return r;
     }
     let _ = std::fs::remove_file(ctx.rclone_conf());
+    let _ = std::fs::remove_file(ctx.account_file());
     json(&ctx).await
 }
 

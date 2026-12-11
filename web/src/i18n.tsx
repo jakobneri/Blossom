@@ -633,7 +633,7 @@ const de = {
 
   // Backup
   'backup.title': 'Backup (Google Drive, verschlüsselt)',
-  'backup.desc': 'Nächtlicher Snapshot der Datenbank, auf dem Server mit deinem Passwort verschlüsselt (restic). Google sieht nur Chiffretext und nur Dateien, die Blossom selbst angelegt hat.',
+  'backup.desc': 'Nächtlicher Snapshot der Datenbank, auf dem Server mit deinem Passwort verschlüsselt (restic). Google sieht nur Chiffretext und nur Dateien, die Blossom selbst angelegt hat. Du wählst das Google-Konto beim Verbinden frei, es muss nicht dein Login-Konto sein.',
   'backup.tools': 'Auf dem Server fehlt {tools}. Einmalig installieren: sudo apt install restic rclone (das Docker-Image bringt beides mit).',
   'backup.noGoogle': 'Google-Zugangsdaten fehlen (siehe Setup, Schritt Google). Sie werden auch für Drive verwendet.',
   'backup.step1': '1. Google Drive',
@@ -641,6 +641,7 @@ const de = {
   'backup.notConnected': 'Nicht verbunden',
   'backup.connect': 'Mit Google Drive verbinden',
   'backup.disconnect': 'Trennen',
+  'backup.switch': 'Anderes Konto verbinden',
   'backup.disconnectConfirm': 'Drive-Zugang entfernen? Bestehende Backups bleiben in Drive.',
   'backup.step2': '2. Passwort',
   'backup.passwordSet': 'Gesetzt. Ohne dieses Passwort sind die Backups unlesbar, bewahre es im Passwortmanager auf.',
@@ -1447,7 +1448,7 @@ const en: Record<TranslationKey, string> = {
 
   // Backup
   'backup.title': 'Backup (Google Drive, encrypted)',
-  'backup.desc': 'Nightly database snapshot, encrypted on the server with your password (restic). Google only sees ciphertext, and only files Blossom created itself.',
+  'backup.desc': 'Nightly database snapshot, encrypted on the server with your password (restic). Google only sees ciphertext, and only files Blossom created itself. You pick the Google account when connecting; it need not be your login account.',
   'backup.tools': 'The server is missing {tools}. Install once: sudo apt install restic rclone (the Docker image includes both).',
   'backup.noGoogle': 'Google credentials are missing (see setup, Google step). They are also used for Drive.',
   'backup.step1': '1. Google Drive',
@@ -1455,6 +1456,7 @@ const en: Record<TranslationKey, string> = {
   'backup.notConnected': 'Not connected',
   'backup.connect': 'Connect Google Drive',
   'backup.disconnect': 'Disconnect',
+  'backup.switch': 'Connect another account',
   'backup.disconnectConfirm': 'Remove Drive access? Existing backups stay in Drive.',
   'backup.step2': '2. Password',
   'backup.passwordSet': 'Set. Without this password the backups are unreadable, keep it in your password manager.',
