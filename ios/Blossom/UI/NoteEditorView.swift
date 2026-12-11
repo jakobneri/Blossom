@@ -59,67 +59,76 @@ struct NoteEditorView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(theme.danger)
-                }
-
-                field(label: L10n.string("note.title")) {
-                    TextField(L10n.string("note.title"), text: $title)
-                }
-
-                field(label: isNew ? L10n.string("note.folder_hint") : L10n.string("note.path")) {
-                    TextField(isNew ? L10n.string("note.folder_hint") : L10n.string("note.path"), text: $path)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-
-                field(label: L10n.string("note.tags")) {
-                    TextField(L10n.string("note.tags"), text: $tagsText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.string("note.markdown"))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(theme.muted)
-
-                    TextEditor(text: $bodyText)
-                        .scrollContentBackground(.hidden)
-                        .font(.system(.body, design: .monospaced))
-                        .foregroundStyle(theme.ink)
-                        .frame(minHeight: 280)
-                        .padding(10)
-                        .background(theme.slate, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.line, lineWidth: 1))
-                }
-            }
-            .padding(16)
-        }
-        .background(theme.backgroundGradient.ignoresSafeArea())
-        .navigationTitle(isNew ? L10n.string("note.new") : L10n.string("note.edit"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(L10n.string("common.cancel")) {
-                    dismiss()
-                }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                if isSaving {
-                    ProgressView()
-                } else {
-                    Button(L10n.string("common.save")) {
-                        save(expectedVersion: currentInitialVersion)
+        VStack(spacing: 0) {
+            TerminalTopBar(
+                title: isNew ? L10n.string("note.new") : L10n.string("note.edit"),
+                trailing: {
+                    HStack(spacing: 6) {
+                        TerminalIconButton(systemName: "xmark") {
+                            dismiss()
+                        }
+                        if isSaving {
+                            ProgressView()
+                                .frame(width: 30, height: 30)
+                        } else {
+                            TerminalIconButton(systemName: "checkmark", role: .focus) {
+                                save(expectedVersion: currentInitialVersion)
+                            }
+                            .disabled(!canSave)
+                            .opacity(canSave ? 1 : 0.45)
+                        }
                     }
-                    .disabled(!canSave)
                 }
+            )
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(theme.danger)
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(theme.dangerBg)
+                            .overlay(Rectangle().stroke(theme.danger, lineWidth: 1))
+                    }
+
+                    field(label: L10n.string("note.title")) {
+                        TextField(L10n.string("note.title"), text: $title)
+                    }
+
+                    field(label: isNew ? L10n.string("note.folder_hint") : L10n.string("note.path")) {
+                        TextField(isNew ? L10n.string("note.folder_hint") : L10n.string("note.path"), text: $path)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+
+                    field(label: L10n.string("note.tags")) {
+                        TextField(L10n.string("note.tags"), text: $tagsText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L10n.string("note.markdown").uppercased())
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(theme.inkMuted)
+
+                        TextEditor(text: $bodyText)
+                            .scrollContentBackground(.hidden)
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundStyle(theme.ink)
+                            .frame(minHeight: 280)
+                            .padding(10)
+                            .background(theme.bg)
+                            .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
+                    }
+                }
+                .padding(14)
             }
+            .background(TerminalDotGridBackground())
         }
+        .toolbar(.hidden, for: .navigationBar)
         .alert(L10n.string("note.conflict.title"), isPresented: Binding(
             get: { conflictVersion != nil },
             set: { if !$0 { conflictVersion = nil } }
@@ -148,13 +157,14 @@ struct NoteEditorView: View {
     @ViewBuilder
     private func field<Content: View>(label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(theme.muted)
+            Text(label.uppercased())
+                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(theme.inkMuted)
             content()
+                .font(.system(size: 12.5, design: .monospaced))
                 .padding(10)
-                .background(theme.slate, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.line, lineWidth: 1))
+                .background(theme.bg)
+                .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
                 .foregroundStyle(theme.ink)
         }
     }
@@ -177,6 +187,8 @@ struct NoteEditorView: View {
                     let created = try await container.api.createNote(
                         NewNote(title: resolvedTitle, bodyMd: bodyText, path: resolvedPath, tags: parsedTags)
                     )
+                    container.cache.setNote(created)
+                    container.cache.invalidateAllFolders()
                     toastMessage = L10n.string("note.toast.created")
                     onSaved?(created)
                     dismiss()
@@ -201,6 +213,8 @@ struct NoteEditorView: View {
                             version: expectedVersion ?? note.version
                         )
                     )
+                    container.cache.setNote(updated)
+                    container.cache.invalidateAllFolders()
                     toastMessage = L10n.string("note.toast.saved")
                     onSaved?(updated)
                     dismiss()
@@ -233,57 +247,67 @@ struct QuickCaptureSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(L10n.string("capture.subtitle"))
-                    .font(.caption)
-                    .foregroundStyle(theme.muted)
-
-                TextField(L10n.string("note.title_optional"), text: $title)
-                    .padding(10)
-                    .background(theme.slate, in: RoundedRectangle(cornerRadius: 10))
-                    .foregroundStyle(theme.ink)
-
-                TextEditor(text: $bodyText)
-                    .focused($focusBody)
-                    .scrollContentBackground(.hidden)
-                    .foregroundStyle(theme.ink)
-                    .frame(minHeight: 160)
-                    .padding(10)
-                    .background(theme.slate, in: RoundedRectangle(cornerRadius: 10))
-
-                TextField(L10n.string("note.tags"), text: $tagsText)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(10)
-                    .background(theme.slate, in: RoundedRectangle(cornerRadius: 10))
-                    .foregroundStyle(theme.ink)
-
-                Spacer()
-            }
-            .padding(16)
-            .background(theme.backgroundGradient.ignoresSafeArea())
-            .navigationTitle(L10n.string("capture.title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.string("common.save")) {
-                        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let resolved = t.isEmpty ? BlossomFormatters.titleFromBody(bodyText) : t
-                        _ = container.outbox.add(
-                            title: resolved,
-                            body: bodyText,
-                            folder: nil,
-                            tags: BlossomFormatters.parseTags(tagsText)
-                        )
-                        toastMessage = L10n.string("note.toast.queued")
-                        dismiss()
+            VStack(spacing: 0) {
+                TerminalTopBar(
+                    title: L10n.string("capture.title"),
+                    trailing: {
+                        HStack(spacing: 6) {
+                            TerminalIconButton(systemName: "xmark") { dismiss() }
+                            TerminalIconButton(systemName: "checkmark", role: .focus) {
+                                let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let resolved = t.isEmpty ? BlossomFormatters.titleFromBody(bodyText) : t
+                                _ = container.outbox.add(
+                                    title: resolved,
+                                    body: bodyText,
+                                    folder: nil,
+                                    tags: BlossomFormatters.parseTags(tagsText)
+                                )
+                                toastMessage = L10n.string("note.toast.queued")
+                                dismiss()
+                            }
+                            .disabled(!canSave)
+                            .opacity(canSave ? 1 : 0.45)
+                        }
                     }
-                    .disabled(!canSave)
+                )
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(L10n.string("capture.subtitle"))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(theme.inkMuted)
+
+                    TextField(L10n.string("note.title_optional"), text: $title)
+                        .font(.system(size: 12.5, design: .monospaced))
+                        .padding(10)
+                        .background(theme.bg)
+                        .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
+                        .foregroundStyle(theme.ink)
+
+                    TextEditor(text: $bodyText)
+                        .focused($focusBody)
+                        .scrollContentBackground(.hidden)
+                        .font(.system(size: 13, design: .monospaced))
+                        .foregroundStyle(theme.ink)
+                        .frame(minHeight: 160)
+                        .padding(10)
+                        .background(theme.bg)
+                        .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
+
+                    TextField(L10n.string("note.tags"), text: $tagsText)
+                        .font(.system(size: 12.5, design: .monospaced))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(10)
+                        .background(theme.bg)
+                        .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
+                        .foregroundStyle(theme.ink)
+
+                    Spacer()
                 }
+                .padding(14)
+                .background(TerminalDotGridBackground())
             }
+            .toolbar(.hidden, for: .navigationBar)
             .onAppear { focusBody = true }
         }
     }

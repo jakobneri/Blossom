@@ -6,6 +6,7 @@ import { WebGPURenderer } from 'three/webgpu'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { SettingsValues } from '../api.ts'
 import { ActivityIcon, CheckIcon, CloseIcon, CopyIcon, CrosshairIcon, KeyboardIcon, RefreshIcon } from '../components/Icons.tsx'
+import { embedded } from '../embed.ts'
 import { useSettings } from '../settings.tsx'
 import { useI18n } from '../i18n.tsx'
 import type { LayoutRequest, LayoutUpdate } from './layout.worker.ts'
@@ -1627,7 +1628,9 @@ export function GraphCenterButton({
       <CrosshairIcon size={16} />
     </button>
   )
-  if (!onToggleWasd) return centerBtn
+  const isTouchDevice =
+    embedded || (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches)
+  if (!onToggleWasd || isTouchDevice) return centerBtn
   return (
     <div className="graph-bottom-controls">
       {wasdEnabled && <small className="graph-pill muted">{t('graph.wasdHint')}</small>}

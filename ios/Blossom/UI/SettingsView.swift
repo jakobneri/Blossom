@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Binding var toastMessage: String?
+    var onOpenCommandPalette: (() -> Void)? = nil
 
     @Environment(AppContainer.self) private var container
     @Environment(AuthManager.self) private var auth
@@ -15,106 +16,154 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                NavigationLink(value: BlossomRoute.stats) {
-                    menuRow(
-                        icon: "chart.bar.fill",
-                        title: L10n.string("settings.stats"),
-                        subtitle: L10n.string("settings.stats.subtitle")
-                    )
+        VStack(spacing: 0) {
+            TerminalTopBar(
+                title: L10n.string("settings.title"),
+                trailing: {
+                    if let onOpenCommandPalette {
+                        TerminalIconButton(systemName: "magnifyingglass", action: onOpenCommandPalette)
+                    }
                 }
+            )
 
-                NavigationLink(value: BlossomRoute.appearance) {
-                    menuRow(
-                        icon: "paintpalette.fill",
-                        title: L10n.string("settings.appearance"),
-                        subtitle: L10n.string("settings.appearance.subtitle")
-                    )
-                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    ThemeSwatchesView()
 
-                NavigationLink(value: BlossomRoute.codeList) {
-                    menuRow(
-                        icon: "chevron.left.forwardslash.chevron.right",
-                        title: L10n.string("settings.code"),
-                        subtitle: L10n.string("settings.code.subtitle")
-                    )
-                }
+                    VStack(alignment: .leading, spacing: 8) {
+                        TerminalSectionHeader(title: L10n.string("settings.section.views"))
 
-                Button {
-                    showQuickCapture = true
-                } label: {
-                    menuRow(
-                        icon: "plus.circle.fill",
-                        title: L10n.string("settings.capture"),
-                        subtitle: L10n.string("settings.capture.subtitle")
-                    )
-                }
-            }
-            .listRowBackground(theme.slate.opacity(0.65))
+                        NavigationLink(value: BlossomRoute.codeList) {
+                            menuRow(
+                                badge: "CODE",
+                                role: .code,
+                                title: L10n.string("settings.code"),
+                                subtitle: L10n.string("settings.code.subtitle")
+                            )
+                        }
+                        .buttonStyle(.plain)
 
-            Section {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(L10n.string("settings.outbox"))
-                            .foregroundStyle(theme.ink)
-                        if outbox.items.isEmpty {
-                            Text(L10n.string("settings.outbox.empty"))
-                                .font(.caption)
-                                .foregroundStyle(theme.muted)
-                        } else {
-                            ForEach(outbox.items) { item in
-                                let err = item.lastError.map { " (\($0))" } ?? ""
-                                Text("\(item.title)\(err)")
-                                    .font(.caption)
-                                    .foregroundStyle(theme.muted)
+                        NavigationLink(value: BlossomRoute.stats) {
+                            menuRow(
+                                badge: "STAT",
+                                role: .note,
+                                title: L10n.string("settings.stats"),
+                                subtitle: L10n.string("settings.stats.subtitle")
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        NavigationLink(value: BlossomRoute.appearance) {
+                            menuRow(
+                                badge: "CFG",
+                                role: .meta,
+                                title: L10n.string("settings.appearance"),
+                                subtitle: L10n.string("settings.appearance.subtitle")
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        NavigationLink(value: BlossomRoute.maintenance) {
+                            menuRow(
+                                badge: "MNT",
+                                role: .warn,
+                                title: L10n.string("settings.maintenance"),
+                                subtitle: L10n.string("settings.maintenance.subtitle")
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        NavigationLink(value: BlossomRoute.trash) {
+                            menuRow(
+                                badge: "DEL",
+                                role: .danger,
+                                title: L10n.string("settings.trash"),
+                                subtitle: L10n.string("settings.trash.subtitle")
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            showQuickCapture = true
+                        } label: {
+                            menuRow(
+                                badge: "NEW",
+                                role: .ok,
+                                title: L10n.string("settings.capture"),
+                                subtitle: L10n.string("settings.capture.subtitle")
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        TerminalSectionHeader(title: L10n.string("settings.section.outbox"))
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(L10n.string("settings.outbox"))
+                                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(theme.ink)
+                                if outbox.items.isEmpty {
+                                    Text(L10n.string("settings.outbox.empty"))
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(theme.inkMuted)
+                                } else {
+                                    ForEach(outbox.items) { item in
+                                        let err = item.lastError.map { " (\($0))" } ?? ""
+                                        Text("• \(item.title)\(err)")
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundStyle(theme.warn)
+                                    }
+                                }
+                            }
+                            Spacer()
+                            if !outbox.items.isEmpty {
+                                Button(L10n.string("common.send").uppercased()) {
+                                    Task { await outbox.flush() }
+                                }
+                                .buttonStyle(TerminalButtonStyle(variant: .secondary))
                             }
                         }
+                        .terminalCard()
                     }
-                    Spacer()
-                    if !outbox.items.isEmpty {
-                        Button(L10n.string("common.send")) {
-                            Task { await outbox.flush() }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        TerminalSectionHeader(title: L10n.string("settings.section.connection"))
+                        VStack(alignment: .leading, spacing: 10) {
+                            infoRow(L10n.string("settings.server"), value: auth.serverURL)
+                            Rectangle().fill(theme.border).frame(height: 1)
+                            infoRow(
+                                L10n.string("settings.auth_mode"),
+                                value: auth.session?.mode == .apiToken
+                                    ? L10n.string("settings.auth_mode.token")
+                                    : L10n.string("settings.auth_mode.oauth")
+                            )
+                            if let scope = auth.session?.scope, !scope.isEmpty {
+                                Rectangle().fill(theme.border).frame(height: 1)
+                                infoRow(
+                                    L10n.string("settings.scopes"),
+                                    value: scope.replacingOccurrences(of: " ", with: ", ")
+                                )
+                            }
+                            Rectangle().fill(theme.border).frame(height: 1)
+                            infoRow(L10n.string("settings.version"), value: versionString)
                         }
-                        .buttonStyle(.bordered)
-                        .tint(theme.rose)
+                        .terminalCard()
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        TerminalSectionHeader(title: L10n.string("settings.section.session"))
+                        Button(L10n.string("settings.sign_out").uppercased()) {
+                            Task { await container.signOut() }
+                        }
+                        .buttonStyle(TerminalButtonStyle(variant: .danger, fullWidth: true))
                     }
                 }
+                .padding(14)
             }
-            .listRowBackground(theme.slate.opacity(0.65))
-
-            Section {
-                infoRow(L10n.string("settings.server"), value: auth.serverURL)
-                infoRow(
-                    L10n.string("settings.auth_mode"),
-                    value: auth.session?.mode == .apiToken
-                        ? L10n.string("settings.auth_mode.token")
-                        : L10n.string("settings.auth_mode.oauth")
-                )
-                if let scope = auth.session?.scope, !scope.isEmpty {
-                    infoRow(
-                        L10n.string("settings.scopes"),
-                        value: scope.replacingOccurrences(of: " ", with: ", ")
-                    )
-                }
-                infoRow(L10n.string("settings.version"), value: versionString)
-            }
-            .listRowBackground(theme.slate.opacity(0.65))
-
-            Section {
-                Button(role: .destructive) {
-                    Task { await container.signOut() }
-                } label: {
-                    Text(L10n.string("settings.sign_out"))
-                        .frame(maxWidth: .infinity, alignment: .center)
-                }
-            }
-            .listRowBackground(theme.slate.opacity(0.65))
+            .background(TerminalDotGridBackground())
         }
-        .listStyle(.insetGrouped)
-        .blossomListSurface(theme)
-        .navigationTitle(L10n.string("settings.title"))
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showQuickCapture) {
             QuickCaptureSheet(toastMessage: $toastMessage)
         }
@@ -123,31 +172,35 @@ struct SettingsView: View {
         }
     }
 
-    private func menuRow(icon: String, title: String, subtitle: String) -> some View {
+    private func menuRow(badge: String, role: TerminalRole, title: String, subtitle: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .foregroundStyle(theme.rose)
-                .frame(width: 24)
+            TerminalBadge(text: badge, role: role)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(theme.ink)
                 Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(theme.muted)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(theme.inkMuted)
+                    .lineLimit(1)
             }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(theme.inkMuted)
         }
-        .padding(.vertical, 2)
+        .terminalCard()
     }
 
     private func infoRow(_ title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .foregroundStyle(theme.ink)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title.uppercased())
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundStyle(theme.inkMuted)
             Text(value)
-                .font(.caption)
-                .foregroundStyle(theme.muted)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(theme.ink)
                 .textSelection(.enabled)
         }
-        .padding(.vertical, 2)
     }
 }

@@ -1,57 +1,90 @@
 import SwiftUI
 
 struct CodeListView: View {
+    var onOpenCommandPalette: (() -> Void)? = nil
+
     @Environment(AppContainer.self) private var container
     @Environment(BlossomTheme.self) private var theme
+    @Environment(\.dismiss) private var dismiss
 
     @State private var graphs: [CodeGraphSummary]?
     @State private var errorMessage: String?
 
+    private var displayedGraphs: [CodeGraphSummary]? {
+        graphs ?? container.cache.codeGraphs
+    }
+
     var body: some View {
-        Group {
-            if let graphs {
-                if graphs.isEmpty {
-                    ContentUnavailableView(
-                        L10n.string("code.empty"),
-                        systemImage: "chevron.left.forwardslash.chevron.right"
-                    )
-                    .background(theme.backgroundGradient.ignoresSafeArea())
-                } else {
-                    List(graphs) { graph in
-                        NavigationLink(value: BlossomRoute.code(id: graph.id, symbol: nil)) {
-                            HStack(spacing: 12) {
-                                Image(systemName: "chevron.left.forwardslash.chevron.right")
-                                    .foregroundStyle(theme.rose)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(graph.name)
-                                        .foregroundStyle(theme.ink)
-                                        .lineLimit(1)
-                                    Text(subtitle(for: graph))
-                                        .font(.caption)
-                                        .foregroundStyle(theme.muted)
-                                        .lineLimit(1)
+        VStack(spacing: 0) {
+            TerminalTopBar(
+                title: L10n.string("code.title"),
+                showBack: true,
+                onBack: { dismiss() },
+                trailing: {
+                    if let onOpenCommandPalette {
+                        TerminalIconButton(systemName: "magnifyingglass", action: onOpenCommandPalette)
+                    }
+                }
+            )
+
+            Group {
+                if let graphs = displayedGraphs {
+                    if graphs.isEmpty {
+                        VStack(spacing: 10) {
+                            TerminalBadge(text: "CODE", role: .code)
+                            Text(L10n.string("code.empty"))
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .foregroundStyle(theme.inkMuted)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(TerminalDotGridBackground())
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 8) {
+                                ForEach(graphs) { graph in
+                                    NavigationLink(value: BlossomRoute.code(id: graph.id, symbol: nil)) {
+                                        HStack(spacing: 12) {
+                                            TerminalBadge(text: "CODE", role: .code)
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(graph.name)
+                                                    .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
+                                                    .foregroundStyle(theme.ink)
+                                                    .lineLimit(1)
+                                                Text(subtitle(for: graph))
+                                                    .font(.system(size: 10.5, design: .monospaced))
+                                                    .foregroundStyle(theme.inkMuted)
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer()
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundStyle(theme.inkMuted)
+                                        }
+                                        .terminalCard()
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
-                            .padding(.vertical, 2)
+                            .padding(14)
                         }
-                        .listRowBackground(theme.slate.opacity(0.6))
+                        .background(TerminalDotGridBackground())
                     }
-                    .listStyle(.insetGrouped)
-                    .blossomListSurface(theme)
+                } else if let errorMessage {
+                    ErrorRetryView(message: errorMessage) {
+                        Task { await reload() }
+                    }
+                    .background(TerminalDotGridBackground())
+                } else {
+                    ProgressView(L10n.string("common.loading"))
+                        .font(.system(size: 12, design: .monospaced))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(TerminalDotGridBackground())
                 }
-            } else if let errorMessage {
-                ErrorRetryView(message: errorMessage) {
-                    Task { await reload() }
-                }
-                .background(theme.backgroundGradient.ignoresSafeArea())
-            } else {
-                ProgressView(L10n.string("common.loading"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(theme.backgroundGradient.ignoresSafeArea())
             }
         }
-        .navigationTitle(L10n.string("code.title"))
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .task {
             await reload()
         }
@@ -67,11 +100,18 @@ struct CodeListView: View {
     }
 
     private func reload() async {
+        if let cached = container.cache.codeGraphs, graphs == nil {
+            graphs = cached
+        }
         do {
-            graphs = try await container.api.codeGraphs()
+            let fresh = try await container.api.codeGraphs()
+            container.cache.setCodeGraphs(fresh)
+            graphs = fresh
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if displayedGraphs == nil {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 }

@@ -16,10 +16,13 @@ struct SearchView: View {
     }
 
     let initialQuery: String
+    var showBack: Bool = false
     @Binding var toastMessage: String?
+    var onOpenCommandPalette: (() -> Void)? = nil
 
     @Environment(AppContainer.self) private var container
     @Environment(BlossomTheme.self) private var theme
+    @Environment(\.dismiss) private var dismiss
 
     @State private var query: String
     @State private var scope: Scope = .all
@@ -28,72 +31,129 @@ struct SearchView: View {
     @State private var errorMessage: String?
     @State private var selectedKnowledge: Knowledge?
 
-    init(initialQuery: String, toastMessage: Binding<String?>) {
+    init(
+        initialQuery: String,
+        showBack: Bool = false,
+        toastMessage: Binding<String?>,
+        onOpenCommandPalette: (() -> Void)? = nil
+    ) {
         self.initialQuery = initialQuery
+        self.showBack = showBack
         self._toastMessage = toastMessage
+        self.onOpenCommandPalette = onOpenCommandPalette
         self._query = State(initialValue: initialQuery)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $scope) {
-                ForEach(Scope.allCases) { item in
-                    Text(item.label).tag(item)
+            TerminalTopBar(
+                title: L10n.string("search.title"),
+                showBack: showBack,
+                onBack: { dismiss() },
+                trailing: {
+                    if let onOpenCommandPalette {
+                        TerminalIconButton(systemName: "command", action: onOpenCommandPalette)
+                    }
                 }
+            )
+
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(">")
+                        .font(.system(size: 14, weight: .bold, design: .monospaced))
+                        .foregroundStyle(theme.focus)
+                    TextField(L10n.string("search.placeholder"), text: $query)
+                        .font(.system(size: 12.5, design: .monospaced))
+                        .foregroundStyle(theme.ink)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(theme.inkMuted)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 36)
+                .background(theme.bg)
+                .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
+
+                HStack(spacing: 0) {
+                    ForEach(Scope.allCases) { item in
+                        let selected = scope == item
+                        Button {
+                            scope = item
+                        } label: {
+                            Text(item.label.uppercased())
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(selected ? theme.focus : theme.inkDim)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 28)
+                                .background(selected ? theme.focusBg : theme.surface)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .overlay(Rectangle().stroke(theme.borderHi, lineWidth: 1))
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(12)
+            .background(theme.panel)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(theme.border).frame(height: 1)
+            }
 
             if isLoading {
                 ProgressView()
                     .progressViewStyle(.linear)
-                    .tint(theme.rose)
+                    .tint(theme.focus)
             }
 
             if let errorMessage {
                 Text(errorMessage)
-                    .font(.footnote)
+                    .font(.system(size: 11.5, design: .monospaced))
                     .foregroundStyle(theme.danger)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                    .padding(10)
             }
 
             resultsList
         }
-        .background(theme.backgroundGradient.ignoresSafeArea())
-        .navigationTitle(L10n.string("search.title"))
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: L10n.string("search.placeholder"))
+        .background(TerminalDotGridBackground())
+        .toolbar(.hidden, for: .navigationBar)
         .task(id: "\(scope.rawValue)|\(query)") {
             await runDebouncedSearch()
         }
         .sheet(item: $selectedKnowledge) { item in
             NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(BlossomFormatters.kindLabel(item.kind))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(theme.rose)
-                        Text(item.content)
-                            .foregroundStyle(theme.ink)
-                        if let sourceRef = item.sourceRef, !sourceRef.isEmpty {
-                            Text(L10n.format("knowledge.source", sourceRef))
-                                .font(.caption)
-                                .foregroundStyle(theme.muted)
+                VStack(spacing: 0) {
+                    TerminalTopBar(
+                        title: BlossomFormatters.kindLabel(item.kind),
+                        trailing: {
+                            TerminalIconButton(systemName: "xmark") { selectedKnowledge = nil }
                         }
+                    )
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            TerminalBadge(text: BlossomFormatters.kindLabel(item.kind), role: .knowledge)
+                            Text(item.content)
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundStyle(theme.ink)
+                            if let sourceRef = item.sourceRef, !sourceRef.isEmpty {
+                                Text(L10n.format("knowledge.source", sourceRef))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(theme.inkMuted)
+                            }
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(TerminalDotGridBackground())
                 }
-                .background(theme.backgroundGradient.ignoresSafeArea())
-                .navigationTitle(BlossomFormatters.kindLabel(item.kind))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(L10n.string("common.close")) { selectedKnowledge = nil }
-                    }
-                }
+                .toolbar(.hidden, for: .navigationBar)
             }
         }
     }
@@ -102,23 +162,31 @@ struct SearchView: View {
     private var resultsList: some View {
         if let hits {
             if hits.isEmpty {
-                ContentUnavailableView(
-                    L10n.string("search.no_results"),
-                    systemImage: "magnifyingglass"
-                )
-            } else {
-                List(hits) { hit in
-                    hitRow(hit)
-                        .listRowBackground(theme.slate.opacity(0.6))
+                VStack(spacing: 10) {
+                    TerminalBadge(text: "0 HITS", role: .neutral)
+                    Text(L10n.string("search.no_results"))
+                        .font(.system(size: 12.5, design: .monospaced))
+                        .foregroundStyle(theme.inkMuted)
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(hits) { hit in
+                            hitRow(hit)
+                        }
+                    }
+                    .padding(14)
+                }
             }
         } else {
-            ContentUnavailableView(
-                L10n.string("search.empty_prompt"),
-                systemImage: "sparkle.magnifyingglass"
-            )
+            VStack(spacing: 10) {
+                TerminalBadge(text: "READY", role: .focus)
+                Text(L10n.string("search.empty_prompt"))
+                    .font(.system(size: 12.5, design: .monospaced))
+                    .foregroundStyle(theme.inkMuted)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -127,15 +195,17 @@ struct SearchView: View {
         switch hit.kind {
         case "note":
             NavigationLink(value: BlossomRoute.note(hit.id)) {
-                hitLabel(hit, icon: "doc.text.fill", tint: theme.blush)
+                hitLabel(hit, badge: "NOTE", role: .note)
             }
+            .buttonStyle(.plain)
         case "code_symbol":
             if let parts = parseCodeHitID(hit.id) {
                 NavigationLink(value: BlossomRoute.code(id: parts.graphId, symbol: parts.symbolKey)) {
-                    hitLabel(hit, icon: "chevron.left.forwardslash.chevron.right", tint: theme.rose)
+                    hitLabel(hit, badge: "CODE", role: .code)
                 }
+                .buttonStyle(.plain)
             } else {
-                hitLabel(hit, icon: "chevron.left.forwardslash.chevron.right", tint: theme.rose)
+                hitLabel(hit, badge: "CODE", role: .code)
             }
         case "knowledge":
             Button {
@@ -143,38 +213,41 @@ struct SearchView: View {
                     selectedKnowledge = try? await container.api.knowledgeItem(id: hit.id)
                 }
             } label: {
-                hitLabel(hit, icon: "lightbulb.fill", tint: theme.rose)
+                hitLabel(hit, badge: "FACT", role: .knowledge)
             }
+            .buttonStyle(.plain)
         default:
             NavigationLink(value: BlossomRoute.entity(hit.id)) {
-                hitLabel(hit, icon: "circle.hexagongrid.fill", tint: theme.rose)
+                hitLabel(hit, badge: "ENTITY", role: .entity)
             }
+            .buttonStyle(.plain)
         }
     }
 
-    private func hitLabel(_ hit: SearchHit, icon: String, tint: Color) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .foregroundStyle(tint)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
+    private func hitLabel(_ hit: SearchHit, badge: String, role: TerminalRole) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                TerminalBadge(text: badge, role: role)
                 Text(hit.title)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(theme.ink)
                     .lineLimit(1)
-                if !hit.snippet.isEmpty {
-                    Text(hit.snippet)
-                        .font(.caption)
-                        .foregroundStyle(theme.muted)
-                        .lineLimit(2)
-                } else if let path = hit.path, !path.isEmpty {
-                    Text(path)
-                        .font(.caption)
-                        .foregroundStyle(theme.muted)
-                        .lineLimit(1)
-                }
+                Spacer()
+            }
+            if !hit.snippet.isEmpty {
+                Text(hit.snippet)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(theme.inkDim)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let path = hit.path, !path.isEmpty {
+                Text(path)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(theme.inkMuted)
+                    .lineLimit(1)
             }
         }
-        .padding(.vertical, 2)
+        .terminalCard()
     }
 
     private func runDebouncedSearch() async {

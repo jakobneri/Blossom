@@ -1,10 +1,11 @@
 # Blossom iOS App
 
-Native SwiftUI iOS client for Blossom, matching the `android/` feature set (Spec §15, ADR 0007, ADR 0012):
+Native SwiftUI iOS client for Blossom, rebuilt to match the `ui/terminal-redesign` Mods-und-Bots Terminal UI (sharp `0px` geometry, `1px` structural borders, `16×16` dot-grid backdrop, monospace typography, semantic color roles, and 5 theme presets including light `DRAFTING PAPER`).
 
-- **Tabs**: Notes (folder tree, Markdown viewer, editor with `409` conflict handling, offline outbox), Search (`All`, `Notes`, `Knowledge`, `Code`, `#tag`), 3D Graph (`WKWebView` + `window.BlossomApp`), Agent Knowledge, and More (Statistics, Appearance, Code Graphs, Quick Note, Outbox queue, Sign Out).
+- **Tabs**: Notes (folder tree, Markdown viewer, editor with `409` conflict handling, offline outbox), Search (`ALL`, `NOTES`, `KNOWLEDGE`, `CODE`, `#tag`), 3D Graph (`WKWebView` + `window.BlossomApp` synced to the selected theme preset & locale), Knowledge, and More (Theme Swatches, Statistics, Appearance, Code Graphs, Maintenance, Trash, Quick Note, Outbox queue, Sign Out).
+- **Command Palette**: Tap the search/command icon in the toolbar (or press `⌘K` with a hardware keyboard) to jump to notes, knowledge, code symbols, views, or theme presets.
 - **Authentication**:
-  - **Local / API Token**: Connect to `http://127.0.0.1:8081` (Simulator) or `http://<mac-ip>:8081` (LAN iPhone) using a token minted by `blossomd token create` (no Google OAuth setup required).
+  - **Local / Token**: Connect to `http://127.0.0.1:8081` (Simulator) or `http://<mac-ip>:8081` (LAN iPhone) using a token minted by `blossomd token create` (no Google OAuth setup required).
   - **OAuth 2.1 + PKCE**: Dynamic client registration + `ASWebAuthenticationSession` against production Blossom servers.
 - **Localization**: Automatic English (`en`) and German (`de`) based on iOS system language.
 
@@ -24,7 +25,7 @@ Native SwiftUI iOS client for Blossom, matching the `android/` feature set (Spec
    cd ios && xcodegen generate && open Blossom.xcodeproj
    ```
 
-3. Run the `Blossom` scheme on an iPhone Simulator, select **Local / Token**, keep `http://127.0.0.1:8081`, paste the printed token, and tap **Connect**.
+3. Run the `Blossom` scheme on an iPhone Simulator, keep **Local / Token** and `http://127.0.0.1:8081`, paste the printed token, and tap **CONNECT**.
 
 ## Physical iPhone over Wi-Fi
 
@@ -42,5 +43,5 @@ Native SwiftUI iOS client for Blossom, matching the `android/` feature set (Spec
 xcodebuild test \
   -project ios/Blossom.xcodeproj \
   -scheme Blossom \
-  -destination 'platform=iOS Simulator,name=iPhone 16'
+  -destination 'platform=iOS Simulator,name=iPhone 17'
 ```

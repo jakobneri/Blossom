@@ -1,6 +1,6 @@
 /* App */
 "app.name" = "Blossom";
-"app.tagline" = "Dein Gedächtnis";
+"app.tagline" = "KI-Gedächtnis // Terminal-Edition";
 
 /* Tabs */
 "tab.notes" = "Notizen";
@@ -12,14 +12,14 @@
 /* Login */
 "login.server.label" = "Server-URL";
 "login.server.placeholder" = "http://127.0.0.1:8081";
-"login.localhost.preset" = "localhost:8081 nutzen";
-"login.mode.token" = "Lokal / Token";
-"login.mode.oauth" = "OAuth / Google";
+"login.localhost.preset" = "LOCALHOST:8081 NUTZEN";
+"login.mode.token" = "LOKAL / TOKEN";
+"login.mode.oauth" = "OAUTH / GOOGLE";
 "login.token.label" = "API-Bearer-Token";
 "login.token.placeholder" = "Token aus blossomd token create einfügen";
-"login.token.hint" = "Für lokales Testen ./ios/scripts/dev-local.sh ausführen und das gedruckte Token einfügen.";
-"login.button.connect" = "Verbinden";
-"login.button.oauth" = "Mit Google anmelden";
+"login.token.hint" = "./ios/scripts/dev-local.sh ausführen und das Token einfügen.";
+"login.button.connect" = "VERBINDEN";
+"login.button.oauth" = "MIT GOOGLE ANMELDEN";
 "login.oauth.hint" = "Nutzt OAuth 2.1 + PKCE gegen deinen Blossom-Server.";
 
 /* Common */
@@ -37,6 +37,8 @@
 
 /* Folders & Notes */
 "folder.root" = "Blossom";
+"folder.section.folders" = "Ordner";
+"folder.section.notes" = "Notizen";
 "folder.notes_count" = "%d Notizen";
 "note.new" = "Neue Notiz";
 "note.edit" = "Bearbeiten";
@@ -93,12 +95,20 @@
 
 /* Settings / More */
 "settings.title" = "Mehr";
+"settings.section.views" = "Terminal-Ansichten";
+"settings.section.outbox" = "Warteschlange";
+"settings.section.connection" = "Verbindung";
+"settings.section.session" = "Sitzung";
 "settings.stats" = "Statistik";
 "settings.stats.subtitle" = "Antwortzeiten, Suchen, Wachstum";
 "settings.appearance" = "Darstellung";
 "settings.appearance.subtitle" = "Graph-Physik, Farben, Schriften, Formen";
 "settings.code" = "Code";
 "settings.code.subtitle" = "Code-Graphen deiner Repositories";
+"settings.maintenance" = "Pflege";
+"settings.maintenance.subtitle" = "Duplikate, Konflikte, abgelaufene Fakten";
+"settings.trash" = "Papierkorb";
+"settings.trash.subtitle" = "Gelöschte Notizen & Wiederherstellung";
 "settings.capture" = "Schnellnotiz";
 "settings.capture.subtitle" = "Neue Notiz in Inbox/ (auch offline)";
 "settings.outbox" = "Warteschlange";
@@ -111,10 +121,65 @@
 "settings.version" = "Version";
 "settings.sign_out" = "Abmelden";
 
+/* Theme Presets */
+"appearance.swatchesTitle" = "Theme-Presets";
+"appearance.swatchesSub" = "Sofortiger Farbwechsel";
+"theme.synth_terminal.sub" = "Signatur Multi-Hue";
+"theme.blossom_rose.sub" = "Signatur Rose Terminal";
+"theme.gruvbox_pixel.sub" = "Warme Retro-Konsole";
+"theme.tokyo_night.sub" = "Klarer Neon-Abend";
+"theme.drafting_paper.sub" = "Helles Zeichenpapier";
+
+/* Command Palette */
+"cmd.placeholder" = "Zu Notiz, Ansicht, Aktion oder Theme springen…";
+"cmd.empty" = "Keine passenden Befehle oder Treffer.";
+"cmd.groupNotes" = "Notizen";
+"cmd.groupKnowledge" = "Wissen";
+"cmd.groupCode" = "Code-Symbole";
+"cmd.groupActions" = "Aktionen";
+"cmd.groupNav" = "Navigation";
+"cmd.groupTheme" = "Theme-Presets";
+"cmd.badgeNote" = "Notiz";
+"cmd.badgeKnowledge" = "Fakt";
+"cmd.badgeNew" = "Neu";
+"cmd.badgeGo" = "Gehe";
+"cmd.badgeView" = "Ansicht";
+"cmd.badgeDark" = "Dunkel";
+"cmd.badgeLight" = "Hell";
+"cmd.newNote" = "Neue Notiz anlegen";
+"cmd.themePrefix" = "Theme: %@";
+
 /* WebView */
 "web.error.title" = "Ansicht lädt nicht richtig:";
 "web.open_safari" = "In Safari öffnen";
 "web.not_built" = "Web-Assets sind auf diesem Server nicht eingebettet. Baue web/dist und blossomd neu.";
+
+/* Metal 3D Graph */
+"graph.metal.unavailable" = "Metal-GPU-Rendering ist auf diesem Gerät nicht verfügbar.";
+"graph.code.search" = "Code-Symbole suchen…";
+"graph.action.open_note" = "NOTIZ ÖFFNEN";
+"graph.action.open_code" = "CODE-GRAPH ÖFFNEN";
+"graph.action.inspect" = "ANSEHEN";
+"graph.action.open_entity" = "ENTITÄT ÖFFNEN";
+"graph.action.focus" = "FOKUS";
+"graph.config.title" = "Graph-Konfig";
+"graph.config.presets" = "Graph-Presets";
+"graph.config.presets_sub" = "5 Presets · live Metal";
+"graph.config.display" = "Anzeige";
+"graph.config.tuning" = "Feinabstimmung";
+"graph.config.clouds" = "Themen-Wolken";
+"graph.config.threads" = "Gas-Fäden";
+"graph.config.labels" = "Cluster-Labels";
+"graph.config.edges" = "Kanten";
+"graph.config.ring" = "Ring-Anordnung";
+"graph.config.node_scale" = "Knotengröße";
+"graph.config.edge_opacity" = "Kanten-Deckkraft";
+"graph.config.spacing" = "Cluster-Abstand";
+"graph.preset.blossom_nebula.sub" = "Weiche Wolken & Pastell";
+"graph.preset.synth_constellation.sub" = "Klare Neon-Konstellation";
+"graph.preset.solar_ring.sub" = "Orbitaler Themenring";
+"graph.preset.dense_archive.sub" = "Kompakt ab 1.000 Knoten";
+"graph.preset.drafting_light.sub" = "Helles Studio-Diagramm";
 
 /* Errors */
 "error.unauthorized" = "Bitte neu anmelden";

@@ -8,6 +8,8 @@ enum BlossomRoute: Hashable {
     case appearance
     case codeList
     case code(id: String, symbol: String?)
+    case maintenance
+    case trash
     case entity(String)
 }
 
@@ -65,45 +67,6 @@ enum BlossomFormatters {
     }
 }
 
-struct ToastModifier: ViewModifier {
-    @Binding var message: String?
-    @Environment(BlossomTheme.self) private var theme
-
-    func body(content: Content) -> some View {
-        content.overlay(alignment: .bottom) {
-            if let message {
-                Text(message)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(theme.ink)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(theme.slateHigh, in: Capsule())
-                    .overlay(Capsule().stroke(theme.rose.opacity(0.4), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-                    .padding(.bottom, 16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: message)
-        .task(id: message) {
-            guard message != nil else { return }
-            try? await Task.sleep(for: .seconds(2.4))
-            message = nil
-        }
-    }
-}
-
-extension View {
-    func blossomToast(_ message: Binding<String?>) -> some View {
-        modifier(ToastModifier(message: message))
-    }
-
-    func blossomListSurface(_ theme: BlossomTheme) -> some View {
-        scrollContentBackground(.hidden)
-            .background(theme.backgroundGradient.ignoresSafeArea())
-    }
-}
-
 struct ErrorRetryView: View {
     let message: String
     let retry: () -> Void
@@ -111,18 +74,17 @@ struct ErrorRetryView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.title2)
-                .foregroundStyle(theme.danger)
+            TerminalBadge(text: "ERR", role: .danger)
             Text(message)
-                .font(.body)
-                .foregroundStyle(theme.muted)
+                .font(.system(size: 12.5, design: .monospaced))
+                .foregroundStyle(theme.inkDim)
                 .multilineTextAlignment(.center)
             Button(L10n.string("common.retry"), action: retry)
-                .buttonStyle(.bordered)
-                .tint(theme.rose)
+                .buttonStyle(TerminalButtonStyle(variant: .secondary))
         }
-        .padding(32)
+        .padding(24)
+        .terminalCard(background: theme.surface, border: theme.danger, padding: 20)
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

@@ -310,6 +310,124 @@ struct APIErrorBody: Codable, Sendable {
     }
 }
 
+struct GraphCluster: Codable, Identifiable, Hashable, Sendable {
+    let id: Int
+    let size: Int
+    let label: String
+    let center: Bool?
+
+    init(id: Int, size: Int, label: String, center: Bool? = nil) {
+        self.id = id
+        self.size = size
+        self.label = label
+        self.center = center
+    }
+}
+
+struct GraphNodeItem: Codable, Identifiable, Hashable, Sendable {
+    let id: String
+    let kind: String
+    let label: String
+    let detail: String?
+    let updatedAt: Int64?
+    let degree: Int
+    let cluster: Int?
+    let expired: Bool?
+
+    init(
+        id: String,
+        kind: String,
+        label: String,
+        detail: String? = nil,
+        updatedAt: Int64? = nil,
+        degree: Int = 0,
+        cluster: Int? = nil,
+        expired: Bool? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.label = label
+        self.detail = detail
+        self.updatedAt = updatedAt
+        self.degree = degree
+        self.cluster = cluster
+        self.expired = expired
+    }
+}
+
+struct GraphEdgeItem: Codable, Hashable, Sendable {
+    let src: String
+    let dst: String
+    let relation: String
+    let weight: Double
+}
+
+struct BlossomGraphData: Codable, Sendable {
+    let nodes: [GraphNodeItem]
+    let edges: [GraphEdgeItem]
+    let truncated: Bool
+    let clusters: [GraphCluster]
+    let root: String?
+
+    init(
+        nodes: [GraphNodeItem] = [],
+        edges: [GraphEdgeItem] = [],
+        truncated: Bool = false,
+        clusters: [GraphCluster] = [],
+        root: String? = nil
+    ) {
+        self.nodes = nodes
+        self.edges = edges
+        self.truncated = truncated
+        self.clusters = clusters
+        self.root = root
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        nodes = try c.decodeIfPresent([GraphNodeItem].self, forKey: .nodes) ?? []
+        edges = try c.decodeIfPresent([GraphEdgeItem].self, forKey: .edges) ?? []
+        truncated = try c.decodeIfPresent(Bool.self, forKey: .truncated) ?? false
+        clusters = try c.decodeIfPresent([GraphCluster].self, forKey: .clusters) ?? []
+        root = try c.decodeIfPresent(String.self, forKey: .root)
+    }
+}
+
+struct CodeGraphNodeItem: Codable, Identifiable, Hashable, Sendable {
+    let id: String
+    let kind: String
+    let label: String
+    let sourceFile: String?
+    let sourceLocation: String?
+    let degree: Int
+    let cluster: Int?
+}
+
+struct CodeGraphEdgeItem: Codable, Hashable, Sendable {
+    let src: String
+    let dst: String
+    let relation: String
+    let confidence: String
+    let weight: Double
+}
+
+struct CodeGraphViewData: Codable, Sendable {
+    let graph: CodeGraphSummary
+    let nodes: [CodeGraphNodeItem]
+    let edges: [CodeGraphEdgeItem]
+    let truncated: Bool
+    let clusters: [GraphCluster]
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        graph = try c.decode(CodeGraphSummary.self, forKey: .graph)
+        nodes = try c.decodeIfPresent([CodeGraphNodeItem].self, forKey: .nodes) ?? []
+        edges = try c.decodeIfPresent([CodeGraphEdgeItem].self, forKey: .edges) ?? []
+        truncated = try c.decodeIfPresent(Bool.self, forKey: .truncated) ?? false
+        clusters = try c.decodeIfPresent([GraphCluster].self, forKey: .clusters) ?? []
+    }
+}
+
 struct ServerMetadata: Codable, Sendable {
     let issuer: String
     let authorizationEndpoint: String

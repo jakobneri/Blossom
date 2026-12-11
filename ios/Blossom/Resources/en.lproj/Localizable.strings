@@ -1,6 +1,6 @@
 /* App */
 "app.name" = "Blossom";
-"app.tagline" = "Your memory";
+"app.tagline" = "Personal AI Memory // Terminal Edition";
 
 /* Tabs */
 "tab.notes" = "Notes";
@@ -12,14 +12,14 @@
 /* Login */
 "login.server.label" = "Server URL";
 "login.server.placeholder" = "http://127.0.0.1:8081";
-"login.localhost.preset" = "Use localhost:8081";
-"login.mode.token" = "Local / Token";
-"login.mode.oauth" = "OAuth / Google";
+"login.localhost.preset" = "USE LOCALHOST:8081";
+"login.mode.token" = "LOCAL / TOKEN";
+"login.mode.oauth" = "OAUTH / GOOGLE";
 "login.token.label" = "API Bearer Token";
 "login.token.placeholder" = "Paste token from blossomd token create";
-"login.token.hint" = "For localhost testing, run ./ios/scripts/dev-local.sh and paste the printed token.";
-"login.button.connect" = "Connect";
-"login.button.oauth" = "Sign in with Google";
+"login.token.hint" = "Run ./ios/scripts/dev-local.sh and paste the printed token.";
+"login.button.connect" = "CONNECT";
+"login.button.oauth" = "SIGN IN WITH GOOGLE";
 "login.oauth.hint" = "Uses OAuth 2.1 + PKCE against your Blossom server.";
 
 /* Common */
@@ -37,6 +37,8 @@
 
 /* Folders & Notes */
 "folder.root" = "Blossom";
+"folder.section.folders" = "Folders";
+"folder.section.notes" = "Notes";
 "folder.notes_count" = "%d notes";
 "note.new" = "New Note";
 "note.edit" = "Edit Note";
@@ -93,12 +95,20 @@
 
 /* Settings / More */
 "settings.title" = "More";
+"settings.section.views" = "Terminal Views";
+"settings.section.outbox" = "Outbox Queue";
+"settings.section.connection" = "Connection";
+"settings.section.session" = "Session";
 "settings.stats" = "Statistics";
 "settings.stats.subtitle" = "Latency, searches, growth";
 "settings.appearance" = "Appearance";
 "settings.appearance.subtitle" = "Graph physics, colors, fonts, shapes";
 "settings.code" = "Code";
 "settings.code.subtitle" = "Code graphs of your repositories";
+"settings.maintenance" = "Maintenance";
+"settings.maintenance.subtitle" = "Duplicates, conflicts, expired facts";
+"settings.trash" = "Trash";
+"settings.trash.subtitle" = "Deleted notes & restore";
 "settings.capture" = "Quick Note";
 "settings.capture.subtitle" = "Create a note in Inbox/ (works offline)";
 "settings.outbox" = "Outbox";
@@ -111,10 +121,65 @@
 "settings.version" = "Version";
 "settings.sign_out" = "Sign Out";
 
+/* Theme Presets */
+"appearance.swatchesTitle" = "Theme Presets";
+"appearance.swatchesSub" = "Instant palette switch";
+"theme.synth_terminal.sub" = "Signature Multi-Hue";
+"theme.blossom_rose.sub" = "Signature Rose Terminal";
+"theme.gruvbox_pixel.sub" = "Warm Retro Arcade";
+"theme.tokyo_night.sub" = "Crisp Neon Dusk";
+"theme.drafting_paper.sub" = "Clean Light Studio";
+
+/* Command Palette */
+"cmd.placeholder" = "Jump to note, view, action, or theme…";
+"cmd.empty" = "No matching commands or hits.";
+"cmd.groupNotes" = "Notes";
+"cmd.groupKnowledge" = "Knowledge";
+"cmd.groupCode" = "Code Symbols";
+"cmd.groupActions" = "Actions";
+"cmd.groupNav" = "Navigation";
+"cmd.groupTheme" = "Theme Presets";
+"cmd.badgeNote" = "Note";
+"cmd.badgeKnowledge" = "Fact";
+"cmd.badgeNew" = "New";
+"cmd.badgeGo" = "Go";
+"cmd.badgeView" = "View";
+"cmd.badgeDark" = "Dark";
+"cmd.badgeLight" = "Light";
+"cmd.newNote" = "Create New Note";
+"cmd.themePrefix" = "Theme: %@";
+
 /* WebView */
 "web.error.title" = "View failed to load cleanly:";
 "web.open_safari" = "Open in Safari";
 "web.not_built" = "Web assets are not embedded on this server yet. Build web/dist and recompile blossomd.";
+
+/* Metal 3D Graph */
+"graph.metal.unavailable" = "Metal GPU rendering is unavailable on this device.";
+"graph.code.search" = "Search code symbols…";
+"graph.action.open_note" = "OPEN NOTE";
+"graph.action.open_code" = "OPEN CODE GRAPH";
+"graph.action.inspect" = "INSPECT";
+"graph.action.open_entity" = "OPEN ENTITY";
+"graph.action.focus" = "FOCUS";
+"graph.config.title" = "Graph Config";
+"graph.config.presets" = "Graph Presets";
+"graph.config.presets_sub" = "5 presets · live Metal";
+"graph.config.display" = "Display";
+"graph.config.tuning" = "Tuning";
+"graph.config.clouds" = "Topic Clouds";
+"graph.config.threads" = "Gas Threads";
+"graph.config.labels" = "Cluster Labels";
+"graph.config.edges" = "Edges";
+"graph.config.ring" = "Orbital Ring Layout";
+"graph.config.node_scale" = "Node Size";
+"graph.config.edge_opacity" = "Edge Opacity";
+"graph.config.spacing" = "Cluster Spacing";
+"graph.preset.blossom_nebula.sub" = "Soft clouds & pastel links";
+"graph.preset.synth_constellation.sub" = "Crisp neon nodes, no clouds";
+"graph.preset.solar_ring.sub" = "Orbital topic ring";
+"graph.preset.dense_archive.sub" = "Compact for 1,000+ nodes";
+"graph.preset.drafting_light.sub" = "Clean studio diagram";
 
 /* Errors */
 "error.unauthorized" = "Please sign in again";

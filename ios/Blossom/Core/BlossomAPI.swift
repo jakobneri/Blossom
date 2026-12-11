@@ -74,11 +74,30 @@ final class BlossomAPI {
         try await get("/code-graphs")
     }
 
-    func codeSymbols(query: String, limit: Int = 20) async throws -> [CodeSymbolHit] {
-        try await get("/code-graphs/symbols", query: [
-            URLQueryItem(name: "q", value: query),
+    func graph(layers: String = "notes,knowledge,entities,code", limit: Int = 5000) async throws -> BlossomGraphData {
+        try await get("/graph", query: [
+            URLQueryItem(name: "layers", value: layers),
             URLQueryItem(name: "limit", value: String(limit)),
         ])
+    }
+
+    func codeGraphView(id: String, limit: Int = 5000, focus: String? = nil) async throws -> CodeGraphViewData {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let focus, !focus.isEmpty {
+            query.append(URLQueryItem(name: "focus", value: focus))
+        }
+        return try await get("/code-graphs/\(encodePathSegment(id))/graph", query: query)
+    }
+
+    func codeSymbols(query: String, graphId: String? = nil, limit: Int = 20) async throws -> [CodeSymbolHit] {
+        var items = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ]
+        if let graphId, !graphId.isEmpty {
+            items.append(URLQueryItem(name: "graph", value: graphId))
+        }
+        return try await get("/code-graphs/symbols", query: items)
     }
 
     func settingsRawData() async throws -> Data {
