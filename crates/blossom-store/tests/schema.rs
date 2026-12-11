@@ -19,6 +19,7 @@ const TABLES: &[&str] = &[
     "revision",
     "audit",
     "import_job",
+    "import_map",
     "code_graph",
     "code_node",
     "code_edge",

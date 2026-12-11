@@ -612,7 +612,64 @@ export interface SetupStatus {
   local_login: boolean
 }
 
+export type ImportStatus = 'create' | 'update' | 'unchanged' | 'local_edit' | 'local_delete' | 'failed'
+
+export interface ImportReport {
+  dry_run: boolean
+  total: number
+  create: number
+  update: number
+  unchanged: number
+  local_edit: number
+  local_delete: number
+  failed: number
+  attachments_skipped: number
+  hidden_skipped: number
+  unreadable_skipped: number
+  done: number
+  items: { path: string; status: ImportStatus; message: string | null }[]
+  errors: string[]
+}
+
+export interface ImportJob {
+  id: Id
+  source_kind: string
+  status: 'running' | 'done' | 'failed'
+  report: ImportReport | null
+  error: string | null
+  created_at: number
+  finished_at: number | null
+}
+
+/** ZIP hochladen: `dryRun` liefert die Vorschau, sonst startet der Auftrag. */
+async function uploadVault<T>(file: File, folder: string, dryRun: boolean): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/zip' }
+  if (csrf) headers['X-CSRF-Token'] = csrf
+  if (appBridge) headers['Authorization'] = `Bearer ${appBridge.token()}`
+  const res = await fetch(url('/import/vault', { dry_run: dryRun, folder }), {
+    method: 'POST',
+    headers,
+    body: file,
+    credentials: appBridge ? 'omit' : 'same-origin',
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    if (res.status === 401 && appBridge) appBridge.expired()
+    throw new ApiError(
+      res.status,
+      data.error ?? 'error',
+      res.status === 413 ? 'file too large' : (data.message ?? res.statusText),
+      data.current_version,
+    )
+  }
+  return data as T
+}
+
 export const api = {
+  previewVault: (file: File, folder: string) => uploadVault<ImportReport>(file, folder, true),
+  importVault: (file: File, folder: string) => uploadVault<ImportJob>(file, folder, false),
+  importJob: (id: Id) => request<ImportJob>('GET', `/import/${enc(id)}`),
+  importJobs: () => request<ImportJob[]>('GET', '/import'),
   setupStatus: () => request<SetupStatus>('GET', '/setup/status'),
   setup: (body: { token: string; methods: string[]; email: string; password: string }) =>
     request<Session>('POST', '/setup', body),

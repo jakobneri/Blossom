@@ -132,6 +132,7 @@ Alle Tabellen tragen `owner_id` (Multi-User-Vorbereitung). IDs sind UUIDv7 (Andr
 | `revision` | id, entity_kind, entity_id, version, snapshot, client_id, ts (Versionierung, Undo) |
 | `audit` | seq, client_id, action, target, ts |
 | `import_job` | id, source_kind, status, stats, created_at |
+| `import_map` | owner_id, source_kind, source_key, entity_kind, entity_id, content_hash, entity_version (Idempotenz, ADR 0022) |
 | `llm_job` | id, kind, target, status, cost_estimate, created_at (nur mit Feature `llm`) |
 | `metric` | id, owner_id, ts, kind (http/mcp/search/embed_*), name, client_id, duration_us, ok, hits, size, extra, text (Rohdaten, 30 Tage, ADR 0005) |
 | `metric_daily` | day, owner_id, kind, name, client_id, count, errors, duration_sum_us, duration_max_us (verdichtet) |
@@ -225,8 +226,8 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET | `/graph/node/{kind}/{id}/neighbors?depth=` | Nachladen |
 | GET/PATCH/POST | `/entities`, `/entities/{id}`, `/entities/{id}/merge` | Entitäten (`/entities/{id}` inkl. `supersedes`/`superseded_by` an Fakten) |
 | GET | `/entities/suggestions` | Merge-Vorschläge (Embedding ≥ 0,9, sonst ähnliche Schreibweise) |
-| POST | `/import` | Upload (ZIP, MD, PDF, DOCX, JSON) → `import_job` |
-| GET | `/import/{id}` | Status |
+| POST | `/import/vault?dry_run=&folder=` | Obsidian-Vault / Markdown-ZIP (Body = ZIP, max. 128 MiB): `dry_run=true` → Vorschau (200), sonst `import_job` (202), wiederholbar (ADR 0022) |
+| GET | `/import`, `/import/{id}` | Import-Aufträge, Status und Bericht |
 | GET | `/events` | SSE: Änderungen, Job-Status |
 | GET/DELETE | `/clients` | Verbundene Clients, Tokens widerrufen |
 | GET | `/audit` | Audit-Log |
@@ -272,13 +273,13 @@ Cargo-Feature `llm`, zur Laufzeit standardmäßig `enabled = false`.
 
 | Quelle | Ziel | Verarbeitung |
 |---|---|---|
-| Obsidian-Vault (ZIP) | Notizen, Ordner 1:1 | Frontmatter → Tags, `[[Links]]` → Kanten |
+| Obsidian-Vault / Markdown-ZIP (Browser, ADR 0022) | Notizen, Ordner 1:1 unter Zielordner | Frontmatter und `#tags` → Tags, `[[Links]]` → Kanten; Vorschau, wiederholbar, Anhänge noch nicht |
 | Markdown/Text | Notizen | – |
 | PDF, DOCX | Notizen oder Agent-Wissen (wählbar) | Text-Extraktion in Rust |
 | Chat-Exports (Claude, Gemini, ChatGPT JSON) | Agent-Wissen (Referenz) | Pro Konversation ein Eintrag, gechunkt |
 | Graphify `graph.json` (`POST /api/v1/code-graphs`) | Code-Graph (`code_graph` / `code_node` / `code_edge`) | `schema_version` 1, max. 16 MB / 30.000 Knoten / 100.000 Kanten; Re-Import ersetzt Snapshot in einer Transaktion (ADR 0010) |
 
-Dedupe über `content_hash`. Ohne Metadaten landen Notizen unter `Inbox/Import/<Datum>/`.
+Dedupe über `import_map` (Quelle + Schlüssel + Hash, ADR 0022). Ohne Metadaten landen Notizen unter `Inbox/Import/<Datum>/`.
 
 ## 14. Webapp
 
