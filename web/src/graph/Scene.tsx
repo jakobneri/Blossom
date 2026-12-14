@@ -1336,6 +1336,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
         nodes: nodes.map((n) => ({
           id: n.id,
           degree: n.degree,
+          kind: n.kind,
           cluster: n.cluster,
           sub: n.topic_path?.length ? n.topic_path[n.topic_path.length - 1] : n.cluster,
           path: n.topic_path,
