@@ -1,11 +1,18 @@
 // Force-Layout im Web Worker (Spec §14, ADR 0012), damit die Seite bei 5.000 Knoten flüssig bleibt.
 // Schickt Zwischenstände, damit der Graph sofort sichtbar ist und sich dann setzt.
-import { forceCenter, forceLink, forceManyBody, forceSimulation, forceX, forceY, forceZ } from 'd3-force-3d'
+import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, forceZ } from 'd3-force-3d'
 import type { SettingsValues } from '../api.ts'
 import { cloudLayout } from './cloudLayout.ts'
 
 // Technisches Sende-Intervall (~10 fps) für Zwischenstände an den Hauptthread.
 const WORKER_PROGRESS_MS = 100
+// Luft in großen Wolken: Unterthemen sitzen weiter auseinander, und Knoten halten Abstand,
+// damit sich auch dichte Wolken in lesbare Gruppen auflösen.
+const SUB_RADIUS_TOP = 1.0
+const SUB_RADIUS_DEEP = 0.7
+const COLLIDE_BASE = 3.2
+const COLLIDE_PER_DEGREE = 0.5
+const COLLIDE_MAX = 9
 
 export interface LayoutRequest {
   nodes: { id: string; degree: number; cluster?: number | null; sub?: number | null; path?: number[]; x?: number; y?: number; z?: number }[]
@@ -78,7 +85,7 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
     if (sub.length === 0) return
     const radius =
       (topics.cloud_size_base + topics.cloud_size_per_node * Math.sqrt(members.get(id) ?? 1)) *
-      (level === 0 ? 0.75 : 0.5)
+      (level === 0 ? SUB_RADIUS_TOP : SUB_RADIUS_DEEP)
     sub.forEach((child, i) => {
       const y = sub.length === 1 ? 0 : 1 - (2 * i) / (sub.length - 1)
       const r = Math.sqrt(Math.max(0, 1 - y * y))
@@ -135,6 +142,13 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
     .force('y', forceY<SimNode>((n) => anchor(n)[1]).strength(pull))
     .force('z', forceZ<SimNode>((n) => anchor(n)[2]).strength(pull))
     // Themen zusammenhalten, damit die Wolken als eigene Bereiche sichtbar werden.
+    // Mindestabstand je Knoten (Hubs größer), damit Knoten nicht aufeinander liegen.
+    .force(
+      'collide',
+      forceCollide<SimNode>((n) => Math.min(COLLIDE_MAX, COLLIDE_BASE + COLLIDE_PER_DEGREE * Math.sqrt(n.degree)))
+        .strength(0.7)
+        .iterations(1),
+    )
     .force('cluster', clusterForce(nodes, physics.cluster_cohesion))
     // Unterthemen enger zusammenziehen als die Oberthema-Wolke (klar getrennte Gruppen).
     .force('sub', subForce(nodes, physics.cluster_cohesion * 3))
