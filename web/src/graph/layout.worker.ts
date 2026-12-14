@@ -15,6 +15,10 @@ const CLOUD_AIRY_NODES = 40
 // Kollisionsradius eines Knotens: Basis plus Anteil je √Grad.
 const COLLIDE_BASE = 4
 const COLLIDE_PER_DEGREE = 1.2
+const COLLIDE_MAX = 9
+// Unterthemen sitzen weiter auseinander (Radius relativ zur Wolke, oberste bzw. tiefere Ebene).
+const SUB_RADIUS_TOP = 1.0
+const SUB_RADIUS_DEEP = 0.7
 
 export interface LayoutRequest {
   nodes: { id: string; degree: number; kind?: string; cluster?: number | null; sub?: number | null; path?: number[]; x?: number; y?: number; z?: number }[]
@@ -89,7 +93,7 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
     if (sub.length === 0) return
     const radius =
       (topics.cloud_size_base + topics.cloud_size_per_node * Math.sqrt(members.get(id) ?? 1)) *
-      (level === 0 ? 0.75 : 0.5)
+      (level === 0 ? SUB_RADIUS_TOP : SUB_RADIUS_DEEP)
     sub.forEach((child, i) => {
       const y = sub.length === 1 ? 0 : 1 - (2 * i) / (sub.length - 1)
       const r = Math.sqrt(Math.max(0, 1 - y * y))
@@ -178,7 +182,7 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
     // Themen zusammenhalten, damit die Wolken als eigene Bereiche sichtbar werden.
     .force('cluster', clusterForce(nodes, physics.cluster_cohesion, members))
     // Knoten dürfen sich nicht überlagern (Radius grob an Knotengröße und Grad orientiert).
-    .force('collide', forceCollide<SimNode>((n) => COLLIDE_BASE + COLLIDE_PER_DEGREE * Math.sqrt(n.degree)).strength(0.8).iterations(1))
+    .force('collide', forceCollide<SimNode>((n) => Math.min(COLLIDE_MAX, COLLIDE_BASE + COLLIDE_PER_DEGREE * Math.sqrt(n.degree))).strength(0.8).iterations(1))
     // Unterthemen enger zusammenziehen als die Oberthema-Wolke (klar getrennte Gruppen).
     .force('sub', subForce(nodes, physics.cluster_cohesion * 3))
     .stop()
