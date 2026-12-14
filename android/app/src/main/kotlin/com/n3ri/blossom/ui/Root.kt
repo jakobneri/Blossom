@@ -36,7 +36,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.n3ri.blossom.container
+import com.n3ri.blossom.BuildConfig
 import com.n3ri.blossom.data.ServerVersion
+import com.n3ri.blossom.update.UpdateState
 import com.n3ri.blossom.ui.theme.BackgroundBrush
 import com.n3ri.blossom.ui.theme.Rose
 import kotlinx.coroutines.launch
@@ -129,6 +131,28 @@ private fun MainScreen() {
     var oldServer by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         c.api.serverVersion()?.let { if (ServerVersion.isTooOld(it)) oldServer = it }
+    }
+    // Höchstens einmal am Tag nach einer neuen App-Version fragen (kein Hintergrund-Job).
+    val updateState by c.updater.state.collectAsState()
+    var updateHint by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val last = c.settings.getString("update_checked")?.toLongOrNull() ?: 0L
+        if (System.currentTimeMillis() - last > 24 * 60 * 60 * 1000L) {
+            c.updater.check()
+            c.settings.putString("update_checked", System.currentTimeMillis().toString())
+            if (c.updater.state.value is UpdateState.Available) updateHint = true
+        }
+    }
+    if (updateHint) (updateState as? UpdateState.Available)?.let { u ->
+        AlertDialog(
+            onDismissRequest = { updateHint = false },
+            title = { Text("Neue App-Version") },
+            text = { Text("Blossom ${u.release.version} ist verfügbar (installiert: ${BuildConfig.VERSION_NAME}).") },
+            confirmButton = {
+                TextButton(onClick = { updateHint = false; nav.reset(Screen.Settings) }) { Text("Zum Update") }
+            },
+            dismissButton = { TextButton(onClick = { updateHint = false }) { Text("Später") } },
+        )
     }
     oldServer?.let { v ->
         AlertDialog(

@@ -44,6 +44,10 @@ enabled = true
 [backup]
 snapshot_dir = "/var/lib/blossom/snapshots"
 
+[update]
+check = true                    # Einstellungen → Update fragt GitHub-Releases ab (nur auf Klick, höchstens alle 6 h)
+# repo = "jakobneri/Blossom"    # Quelle der Releases server-v<Version>
+
 [limits]
 requests_per_minute = 600       # pro Client-Token bzw. IP; 0 = aus
 auth_requests_per_minute = 30   # /oauth/* und Login pro IP

@@ -18,6 +18,7 @@ pub struct Config {
     pub llm: Llm,
     pub code: Code,
     pub backup: Backup,
+    pub update: Update,
     pub limits: Limits,
     pub metrics: Metrics,
 }
@@ -168,6 +169,26 @@ impl Default for Code {
 #[serde(default, deny_unknown_fields)]
 pub struct Backup {
     pub snapshot_dir: Option<PathBuf>,
+}
+
+/// Update-Prüfung in Einstellungen → Update (ADR 0024). Fragt nur auf Klick und höchstens alle
+/// paar Stunden die GitHub-Releases ab; es gibt keinen Hintergrund-Job.
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Update {
+    /// `false` schaltet die Abfrage bei GitHub ab (kein ausgehender Aufruf).
+    pub check: bool,
+    /// GitHub-Repository mit den Releases `server-v<Version>`.
+    pub repo: String,
+}
+
+impl Default for Update {
+    fn default() -> Self {
+        Self {
+            check: true,
+            repo: "jakobneri/Blossom".into(),
+        }
+    }
 }
 
 /// Rate-Limits in Anfragen pro Minute; 0 schaltet ein Limit ab.
