@@ -1,14 +1,23 @@
 // Force-Layout im Web Worker (Spec §14, ADR 0012), damit die Seite bei 5.000 Knoten flüssig bleibt.
 // Schickt Zwischenstände, damit der Graph sofort sichtbar ist und sich dann setzt.
-import { forceCenter, forceLink, forceManyBody, forceSimulation, forceX, forceY, forceZ } from 'd3-force-3d'
+import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, forceZ } from 'd3-force-3d'
 import type { SettingsValues } from '../api.ts'
 import { cloudLayout } from './cloudLayout.ts'
 
 // Technisches Sende-Intervall (~10 fps) für Zwischenstände an den Hauptthread.
 const WORKER_PROGRESS_MS = 100
+// Ab dieser Knotenzahl gliedert sich eine Wolke ohne Unterthemen nach Knotenart.
+const KIND_SPLIT_MIN_NODES = 12
+// Radius der Art-Inseln relativ zum Wolkenradius.
+const KIND_SPLIT_RADIUS = 0.55
+// Wolkengröße, ab der die Schwerkraft zum Anker halbiert wird.
+const CLOUD_AIRY_NODES = 40
+// Kollisionsradius eines Knotens: Basis plus Anteil je √Grad.
+const COLLIDE_BASE = 4
+const COLLIDE_PER_DEGREE = 1.2
 
 export interface LayoutRequest {
-  nodes: { id: string; degree: number; cluster?: number | null; sub?: number | null; path?: number[]; x?: number; y?: number; z?: number }[]
+  nodes: { id: string; degree: number; kind?: string; cluster?: number | null; sub?: number | null; path?: number[]; x?: number; y?: number; z?: number }[]
   links: { source: string; target: string; weight: number }[]
   /** Thema des Besitzers: liegt in der Mitte, die übrigen Themen im Ring darum. */
   center?: number | null
@@ -26,6 +35,8 @@ export interface LayoutUpdate {
 type SimNode = {
   id: string
   degree: number
+  /** Knotenart: gliedert große Wolken ohne Unterthemen in Gruppen. */
+  kind?: string
   cluster?: number | null
   /** Tiefstes Unterthema: Knoten sammeln sich darum innerhalb der Oberthema-Wolke. */
   sub?: number | null
@@ -89,11 +100,39 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
   for (const root of new Set(nodes.flatMap((n) => (n.path?.length ? [n.path[0]] : [])))) {
     place(root, anchorMap.get(root) ?? origin, 0)
   }
+  // Große Wolken ohne Unterthemen gliedern sich nach Knotenart: jede Art bekommt eine eigene
+  // Insel (Fibonacci-Kugel) innerhalb der Wolke, damit Kugeln, Diamanten und Pyramiden nicht ineinanderliegen.
+  const kindAnchor = new Map<string, [number, number, number]>()
+  const kindsByCluster = new Map<number, string[]>()
+  for (const n of nodes) {
+    if (n.cluster == null || !n.kind || (n.sub != null && n.sub !== n.cluster)) continue
+    const list = kindsByCluster.get(n.cluster) ?? []
+    if (!list.includes(n.kind)) list.push(n.kind)
+    kindsByCluster.set(n.cluster, list)
+  }
+  for (const [cluster, kinds] of kindsByCluster) {
+    const size = members.get(cluster) ?? 0
+    if (kinds.length < 2 || size < KIND_SPLIT_MIN_NODES) continue
+    const base = anchorMap.get(cluster) ?? origin
+    const radius = (topics.cloud_size_base + topics.cloud_size_per_node * Math.sqrt(size)) * KIND_SPLIT_RADIUS
+    kinds.sort().forEach((kind, i) => {
+      const y = kinds.length === 1 ? 0 : 1 - (2 * i) / (kinds.length - 1)
+      const r = Math.sqrt(Math.max(0, 1 - y * y))
+      const phi = i * Math.PI * (3 - Math.sqrt(5))
+      kindAnchor.set(`${cluster}:${kind}`, [
+        base[0] + Math.cos(phi) * r * radius,
+        base[1] + y * radius,
+        base[2] + Math.sin(phi) * r * radius,
+      ])
+    })
+  }
   const anchor = (n: SimNode) => {
     if (n.sub != null && n.sub !== n.cluster) {
       const a = topicAnchor.get(n.sub)
       if (a) return a
     }
+    const k = n.cluster != null && n.kind ? kindAnchor.get(`${n.cluster}:${n.kind}`) : undefined
+    if (k) return k
     return n.cluster != null ? (anchorMap.get(n.cluster) ?? origin) : origin
   }
   // Kanten zwischen Themen und zum Root-Knoten ziehen kaum, sonst kleben die Wolken
@@ -104,7 +143,9 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
     if (root && root.cluster == null && (a === root || b === root)) return true
     return a?.cluster != null && b?.cluster != null && a.cluster !== b.cluster
   }
-  const pull = (n: SimNode) => (n.cluster != null ? physics.gravity : physics.gravity_unclustered)
+  // Große Wolken bekommen schwächere Schwerkraft, damit sie sich luftig ausbreiten.
+  const pull = (n: SimNode) =>
+    n.cluster != null ? physics.gravity / (1 + (members.get(n.cluster) ?? 0) / CLOUD_AIRY_NODES) : physics.gravity_unclustered
 
   const sim = forceSimulation<SimNode>(nodes, 3)
     .velocityDecay(physics.damping)
@@ -135,7 +176,9 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
     .force('y', forceY<SimNode>((n) => anchor(n)[1]).strength(pull))
     .force('z', forceZ<SimNode>((n) => anchor(n)[2]).strength(pull))
     // Themen zusammenhalten, damit die Wolken als eigene Bereiche sichtbar werden.
-    .force('cluster', clusterForce(nodes, physics.cluster_cohesion))
+    .force('cluster', clusterForce(nodes, physics.cluster_cohesion, members))
+    // Knoten dürfen sich nicht überlagern (Radius grob an Knotengröße und Grad orientiert).
+    .force('collide', forceCollide<SimNode>((n) => COLLIDE_BASE + COLLIDE_PER_DEGREE * Math.sqrt(n.degree)).strength(0.8).iterations(1))
     // Unterthemen enger zusammenziehen als die Oberthema-Wolke (klar getrennte Gruppen).
     .force('sub', subForce(nodes, physics.cluster_cohesion * 3))
     .stop()
@@ -168,7 +211,7 @@ self.onmessage = (e: MessageEvent<LayoutRequest>) => {
 }
 
 /** Zieht jeden Knoten leicht zum Schwerpunkt seines Themas. */
-function clusterForce(nodes: SimNode[], strength: number) {
+function clusterForce(nodes: SimNode[], strength: number, members: Map<number, number>) {
   return (alpha: number) => {
     const c = new Map<number, [number, number, number, number]>()
     for (const n of nodes) {
@@ -181,11 +224,11 @@ function clusterForce(nodes: SimNode[], strength: number) {
       s[3]++
       c.set(key, s)
     }
-    const k = strength * alpha
     for (const n of nodes) {
       const key = n.sub ?? n.cluster
       const s = key == null ? undefined : c.get(key)
       if (!s || s[3] < 2) continue
+      const k = (strength * alpha) / (1 + (members.get(n.cluster ?? key!) ?? 0) / CLOUD_AIRY_NODES)
       n.vx = (n.vx ?? 0) + (s[0] / s[3] - (n.x ?? 0)) * k
       n.vy = (n.vy ?? 0) + (s[1] / s[3] - (n.y ?? 0)) * k
       n.vz = (n.vz ?? 0) + (s[2] / s[3] - (n.z ?? 0)) * k
