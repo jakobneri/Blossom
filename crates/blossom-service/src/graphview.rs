@@ -752,6 +752,9 @@ fn nest_topics(
     }
 }
 
+/// Mindest-Ähnlichkeit, ab der eine `similar`-Kante im Graph erscheint und ins Clustering eingeht.
+const GRAPH_MIN_SIMILAR: f64 = 0.82;
+
 /// Gewicht der `similar`-Kanten zwischen Themen im Themen-Graph (explizite Kanten zählen 1).
 const SIMILAR_TOPIC_WEIGHT: f64 = 0.15;
 
@@ -1172,7 +1175,10 @@ pub(crate) fn load_graph(
                 .map(node),
         );
     }
+    // Das Embedding-Modell liefert für fast alle Textpaare 0,7 bis 1,0: schwache
+    // `similar`-Kanten verbinden dann beliebige Themen und verwischen die Wolken.
     let mut all_edges = edges;
+    all_edges.retain(|e| e.relation != REL_SIMILAR || e.weight >= GRAPH_MIN_SIMILAR);
     if tags_ok {
         let mut seen = HashSet::new();
         for (n, tag, name) in &note_tags {
