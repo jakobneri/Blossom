@@ -619,6 +619,17 @@ export interface BackupStatus {
   last?: { at: Ts; ok: boolean; message: string; last_ok_at?: Ts | null; reconnect?: boolean } | null
 }
 
+export interface UpdateStatus {
+  current: string
+  check_enabled: boolean
+  latest?: { version: string; url: string; notes: string; published_at?: string | null } | null
+  update_available: boolean
+  checked_at?: Ts | null
+  error?: string | null
+  mode: 'updater' | 'manual'
+  docker: boolean
+}
+
 export interface SetupStatus {
   setup_required: boolean
   local_login: boolean
@@ -705,6 +716,8 @@ export const api = {
   backup: () => request<BackupStatus>('GET', '/backup'),
   backupPassword: (password: string) => request<BackupStatus>('POST', '/backup/password', { password }),
   backupRun: () => request<{ started: boolean }>('POST', '/backup/run'),
+  update: (refresh = false) => request<UpdateStatus>('GET', `/update${refresh ? '?refresh=true' : ''}`),
+  updateApply: () => request<{ started: boolean }>('POST', '/update/apply'),
   backupDisconnect: () => request<BackupStatus>('DELETE', '/backup/drive'),
   loginWithPassword: (email: string, password: string) =>
     request<Session>('POST', '/session/login', { email, password }),

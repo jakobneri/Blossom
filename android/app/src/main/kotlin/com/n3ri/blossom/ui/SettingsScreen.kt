@@ -29,6 +29,7 @@ import com.n3ri.blossom.CaptureActivity
 import com.n3ri.blossom.container
 import com.n3ri.blossom.ui.theme.Muted
 import com.n3ri.blossom.ui.theme.Rose
+import com.n3ri.blossom.update.UpdateState
 import kotlinx.coroutines.launch
 
 @Composable
@@ -96,9 +97,38 @@ fun SettingsScreen(nav: Nav) {
             supportingContent = { Text(BuildConfig.VERSION_NAME, color = Muted) },
             colors = colors,
         )
+        val update by c.updater.state.collectAsState()
+        ListItem(
+            headlineContent = { Text("App-Update") },
+            supportingContent = { Text(updateText(update), color = Muted) },
+            trailingContent = {
+                when (val u = update) {
+                    is UpdateState.Available -> TextButton(onClick = { scope.launch { c.updater.install(u.release) } }) { Text("Installieren") }
+                    is UpdateState.NeedsPermission -> TextButton(onClick = { ctx.startActivity(c.updater.permissionIntent()) }) { Text("Freigeben") }
+                    is UpdateState.Error -> TextButton(onClick = {
+                        scope.launch { u.release?.let { c.updater.install(it) } ?: c.updater.check() }
+                    }) { Text("Erneut") }
+                    UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Installing -> Unit
+                    else -> TextButton(onClick = { scope.launch { c.updater.check() } }) { Text("Prüfen") }
+                }
+            },
+            colors = colors,
+        )
         OutlinedButton(
             onClick = { scope.launch { c.auth.logout() } },
             modifier = Modifier.padding(16.dp),
         ) { Text("Abmelden") }
     }
+}
+
+private fun updateText(u: UpdateState): String = when (u) {
+    UpdateState.Idle -> "Prüft bei Bedarf auf neue Versionen (GitHub-Releases)"
+    UpdateState.Checking -> "Prüfe …"
+    UpdateState.UpToDate -> "Die App ist aktuell"
+    is UpdateState.Available -> "Version ${u.release.version} ist verfügbar. Android fragt vor der Installation noch einmal nach."
+    is UpdateState.Downloading -> "Lade Version ${u.release.version} … ${u.percent} %"
+    is UpdateState.NeedsPermission ->
+        "Android braucht einmalig die Freigabe „Installation aus dieser Quelle“ für Blossom. Danach hier erneut auf Installieren tippen."
+    is UpdateState.Installing -> "Installiere Version ${u.release.version} …"
+    is UpdateState.Error -> u.message
 }

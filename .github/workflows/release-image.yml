@@ -24,7 +24,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 concurrency:
@@ -63,3 +63,15 @@ jobs:
           docker build "${fresh[@]}" --build-arg INSTALL_GRAPHIFY="$GRAPHIFY" --label "org.opencontainers.image.version=$version" -t "$image:$TAG" -t "$image:latest" .
           docker push "$image:$TAG"
           docker push "$image:latest"
+      - name: Publish release
+        # Quelle der Update-Prüfung in Einstellungen → Update. Tag server-v<Version>
+        # (nicht v*, sonst startet release.yml Cross-Builds auf bezahlten Runnern).
+        if: github.event_name != 'schedule'
+        run: |
+          version="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml | head -n1)"
+          if gh release view "server-v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Release server-v$version existiert schon."
+          else
+            gh release create "server-v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Blossom Server $version" --generate-notes
+          fi

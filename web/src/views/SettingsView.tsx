@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, formatTime, type AuditEntry, type BackupStatus, type Client, type Health, type MergeSuggestion } from '../api.ts'
+import { api, formatTime, type AuditEntry, type BackupStatus, type Client, type Health, type MergeSuggestion, type UpdateStatus } from '../api.ts'
 import { useI18n } from '../i18n.tsx'
 import { linkProps } from '../router.ts'
 import { LogoutIcon } from '../components/Icons.tsx'
@@ -26,6 +26,7 @@ export default function SettingsView() {
       </header>
       <LanguageCard />
       <Status />
+      <UpdateCard />
       <BackupCard />
       <Clients />
       <Suggestions />
@@ -65,6 +66,113 @@ function LanguageCard() {
           {t('common.english')} (EN)
         </button>
       </div>
+    </section>
+  )
+}
+
+function UpdateCard() {
+  const { t, locale } = useI18n()
+  const [st, setSt] = useState<UpdateStatus | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [applying, setApplying] = useState(false)
+  const load = (refresh = false) =>
+    api
+      .update(refresh)
+      .then(setSt)
+      .catch(() => setSt(null))
+  useEffect(() => {
+    void load()
+  }, [])
+  // Nach dem Anstoßen auf den neuen Container warten (nur dann Anfragen), dann neu laden.
+  useEffect(() => {
+    if (!applying || !st?.latest) return
+    const target = st.latest.version
+    const started = Date.now()
+    const id = setInterval(() => {
+      if (Date.now() - started > 10 * 60_000) {
+        setApplying(false)
+        setError(t('update.timeout'))
+        return
+      }
+      api
+        .health()
+        .then((h) => h.version === target && location.reload())
+        .catch(() => undefined)
+    }, 3000)
+    return () => clearInterval(id)
+  }, [applying, st?.latest, t])
+  if (!st) return null
+  const cmd = st.docker ? 'docker compose pull && docker compose up -d' : 'sudo ./deploy/update.sh server-v' + (st.latest?.version ?? '')
+  return (
+    <section className="card">
+      <h3>{t('update.title')}</h3>
+      <dl className="facts">
+        <dt>{t('update.installed')}</dt>
+        <dd>{st.current}</dd>
+        {st.check_enabled && (
+          <>
+            <dt>{t('update.latest')}</dt>
+            <dd>{st.latest ? st.latest.version : t('update.unknown')}</dd>
+          </>
+        )}
+      </dl>
+      {!st.check_enabled && <p className="muted">{t('update.checkOff')}</p>}
+      {st.error && <p className="error">{t('update.checkFailed', { error: st.error })}</p>}
+      {st.check_enabled && !st.error && !st.update_available && st.latest && <p className="ok">{t('update.upToDate')}</p>}
+      {st.update_available && st.latest && (
+        <>
+          <p>
+            {t('update.available', { version: st.latest.version })}{' '}
+            <a href={st.latest.url} target="_blank" rel="noreferrer">
+              {t('update.notes')}
+            </a>
+          </p>
+          {st.mode === 'updater' ? (
+            <p>
+              <button
+                className="button"
+                disabled={applying}
+                onClick={async () => {
+                  if (!confirm(t('update.confirm'))) return
+                  setError('')
+                  try {
+                    await api.updateApply()
+                    setApplying(true)
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : String(e))
+                  }
+                }}
+              >
+                {applying ? t('update.applying') : t('update.apply')}
+              </button>
+            </p>
+          ) : (
+            <>
+              <p className="muted">{t(st.docker ? 'update.manualDocker' : 'update.manualHost')}</p>
+              <pre>{cmd}</pre>
+            </>
+          )}
+        </>
+      )}
+      {error && <p className="error">{error}</p>}
+      {st.check_enabled && (
+        <p>
+          <button
+            className="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              await load(true)
+              setBusy(false)
+            }}
+          >
+            {t('update.check')}
+          </button>{' '}
+          {st.checked_at && <span className="muted">{t('update.checkedAt', { time: formatTime(st.checked_at, locale) })}</span>}
+        </p>
+      )}
+      <p className="muted">{st.mode === 'updater' ? t('update.updaterNote') : t('update.noUpdaterNote')}</p>
     </section>
   )
 }

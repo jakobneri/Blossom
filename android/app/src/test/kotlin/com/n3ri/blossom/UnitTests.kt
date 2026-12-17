@@ -3,6 +3,9 @@ package com.n3ri.blossom
 import com.n3ri.blossom.auth.AuthManager
 import com.n3ri.blossom.auth.Pkce
 import com.n3ri.blossom.data.ServerVersion
+import com.n3ri.blossom.update.AppUpdater
+import com.n3ri.blossom.update.GhAsset
+import com.n3ri.blossom.update.GhRelease
 import com.n3ri.blossom.data.BlossomJson
 import com.n3ri.blossom.data.Note
 import com.n3ri.blossom.data.NotePatch
@@ -131,5 +134,24 @@ class UnitTests {
         assertFalse(ServerVersion.isTooOld("1.0.0-rc1", "0.9.9"))
         assertFalse(ServerVersion.isTooOld("garbage", "0.2.0"))
         assertEquals(listOf(0, 2, 0), ServerVersion.parse("v0.2.0+build"))
+    }
+
+    @Test
+    fun appUpdaterPicksNewestStableAndroidRelease() {
+        val apk = listOf(GhAsset("blossom.apk", "https://example.com/blossom.apk", 10, "sha256:" + "a".repeat(64)))
+        val latest = AppUpdater.pickLatest(
+            listOf(
+                GhRelease("server-v9.0.0", "u", assets = apk),
+                GhRelease("android-v0.7.3", "u073", assets = apk),
+                GhRelease("android-v0.10.0", "u0100", body = "neu", assets = apk),
+                GhRelease("android-v0.11.0", "rc", prerelease = true, assets = apk),
+                GhRelease("android-v0.12.0", "ohne-apk"),
+            ),
+        )!!
+        assertEquals("0.10.0", latest.version)
+        assertEquals("a".repeat(64), latest.sha256)
+        assertTrue(AppUpdater.isNewer("0.10.0", "0.9.9"))
+        assertFalse(AppUpdater.isNewer("0.7.2", "0.7.2"))
+        assertFalse(AppUpdater.isNewer("0.7.1", "0.7.2"))
     }
 }

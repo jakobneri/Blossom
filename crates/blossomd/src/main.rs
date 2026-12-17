@@ -5,6 +5,7 @@ mod cli;
 mod config;
 mod legal;
 mod setup;
+mod update;
 mod web;
 
 use std::{
@@ -173,6 +174,13 @@ async fn run(
     );
     backup::spawn_scheduler(Arc::clone(&backup_ctx));
     app = app.merge(backup::router(Arc::clone(&backup_ctx)));
+    app = app.merge(update::router(update::UpdateCtx::new(
+        Arc::clone(&service),
+        config.update.check,
+        config.update.repo.clone(),
+        std::env::var("BLOSSOM_UPDATER_URL").ok(),
+        std::env::var("BLOSSOM_UPDATER_TOKEN").ok(),
+    )));
     match (secrets.google(), config.server.public_url.as_deref()) {
         (Some((id, secret)), Some(public_url)) => {
             let public_url = public_url.trim_end_matches('/');

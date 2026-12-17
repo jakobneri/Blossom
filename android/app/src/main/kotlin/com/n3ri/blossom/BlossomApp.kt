@@ -8,6 +8,7 @@ import com.n3ri.blossom.data.BlossomApi
 import com.n3ri.blossom.data.Settings
 import com.n3ri.blossom.data.UserSettings
 import com.n3ri.blossom.outbox.Outbox
+import com.n3ri.blossom.update.AppUpdater
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.HttpTimeout
@@ -36,6 +37,7 @@ class AppContainer(context: Context) {
     val api = BlossomApi(http, settings, auth)
     val outbox = Outbox(context)
     val userSettings = UserSettings(settings, api)
+    val updater = AppUpdater(context.applicationContext, http)
 }
 
 val Context.container: AppContainer get() = (applicationContext as BlossomApp).container

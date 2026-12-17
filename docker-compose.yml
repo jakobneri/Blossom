@@ -12,6 +12,30 @@ services:
     volumes:
       - blossom-data:/data
     mem_limit: 900m
+    labels:
+      # Nur dieser Container darf vom Updater (Profil "updater") ersetzt werden.
+      com.centurylinklabs.watchtower.enable: "true"
+    environment:
+      # Leer = kein Update-Knopf (Einstellungen → Update zeigt dann nur den Befehl).
+      BLOSSOM_UPDATER_URL: "${BLOSSOM_UPDATER_URL:-}"
+      BLOSSOM_UPDATER_TOKEN: "${BLOSSOM_UPDATER_TOKEN:-}"
+
+  # Optional: `docker compose --profile updater up -d` (setup.sh richtet es auf Wunsch ein).
+  # Zieht auf Knopfdruck in Einstellungen → Update das neue Image und startet Blossom neu. Hat
+  # Zugriff auf den Docker-Socket (Root-Äquivalent auf dem Host); nur Blossom ist freigegeben,
+  # der Port ist nicht veröffentlicht. Läuft nie von selbst (keine Abfrage-Schleife).
+  updater:
+    profiles: ["updater"]
+    image: nickfedor/watchtower:latest
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_HTTP_API_UPDATE: "true"
+      WATCHTOWER_HTTP_API_TOKEN: "${BLOSSOM_UPDATER_TOKEN:?run setup.sh or set BLOSSOM_UPDATER_TOKEN in .env}"
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    mem_limit: 128m
 
 volumes:
   blossom-data:

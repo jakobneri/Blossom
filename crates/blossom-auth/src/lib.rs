@@ -27,7 +27,7 @@ pub use util::{cookie, read_cookie};
 use pending::Pending;
 
 /// HTTP-Client für ausgehende Aufrufe (Google, Client-Metadaten). TLS mit rustls + ring.
-pub(crate) fn http_agent(timeout: Duration) -> ureq::Agent {
+pub fn http_agent(timeout: Duration) -> ureq::Agent {
     // ring statt aws-lc (baut ohne cmake). Post-Quantum-Kex fehlt dort; für kurze
     // Aufrufe an Google und Client-Metadaten vertretbar.
     #[allow(deprecated)]
