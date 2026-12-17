@@ -5,10 +5,11 @@
 import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import type { Graph, GraphEdge, GraphNode } from '../api.ts'
 import { useI18n } from '../i18n.tsx'
+import { Camera2D, clamp } from './canvasCamera.ts'
+import { UNASSIGNED, buildClusterTree } from './clusterTree.ts'
 import type { Highlight } from './Scene.tsx'
 
 const DAY = 864e5
-const UNASSIGNED = -1
 
 interface Branch {
   cid: number
@@ -61,7 +62,6 @@ function rng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
-const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 const hsl = (h: number, s: number, l: number, a = 1) => `hsla(${h},${s}%,${l}%,${a})`
 
 /** Nach oben gerichteten Winkel erzwingen (Äste wachsen nie in die Erde). */
@@ -86,48 +86,17 @@ function buildGarden(
   root: string | null,
   unassignedLabel: string,
 ): Model {
-  const cl = new Map(clusters.map((c) => [c.id, c]))
-  const rootNode = root ? (nodes.find((n) => n.id === root) ?? null) : null
-  const clusterOf = new Map<string, number>()
-  const own = new Map<number, GraphNode[]>()
+  const tree = buildClusterTree(nodes, clusters, root, unassignedLabel)
+  const { rootNode, clusterOf, own, kids, total } = tree
+  const planted = tree.tops
   const now = Date.now()
-  for (const n of nodes) {
-    if (n.id === rootNode?.id) continue
-    const raw = n.topic_path?.length ? n.topic_path[n.topic_path.length - 1] : n.cluster
-    let cid = raw != null && cl.has(raw) ? raw : n.cluster != null && cl.has(n.cluster) ? n.cluster : UNASSIGNED
-    if (cid !== UNASSIGNED && cl.get(cid)?.center) cid = UNASSIGNED
-    clusterOf.set(n.id, cid)
-    const list = own.get(cid) ?? []
-    list.push(n)
-    own.set(cid, list)
-  }
-  const kids = new Map<number, number[]>()
-  const tops: number[] = []
-  for (const c of clusters) {
-    if (c.center) continue
-    if (c.parent != null && cl.has(c.parent) && !cl.get(c.parent)?.center) {
-      const l = kids.get(c.parent) ?? []
-      l.push(c.id)
-      kids.set(c.parent, l)
-    } else tops.push(c.id)
-  }
-  if ((own.get(UNASSIGNED)?.length ?? 0) > 0) tops.push(UNASSIGNED)
-  const total = new Map<number, number>()
-  const sizeOf = (cid: number): number => {
-    const v = (own.get(cid)?.length ?? 0) + (kids.get(cid) ?? []).reduce((s, k) => s + sizeOf(k), 0)
-    total.set(cid, v)
-    return v
-  }
-  tops.forEach(sizeOf)
-  // Nur Themen mit Inhalt anpflanzen, größte zuerst in die Mitte-nahe Reihenfolge
-  const planted = tops.filter((c) => (total.get(c) ?? 0) > 0).sort((a, b) => (total.get(b) ?? 0) - (total.get(a) ?? 0))
 
   const branches: Branch[] = []
   const blooms: Bloom[] = []
   const tips: Model['tips'] = new Map()
   const rootX = new Map<number, number>()
   const treeInfo: Model['tops'] = []
-  const labelOf = (cid: number) => (cid === UNASSIGNED ? unassignedLabel : (cl.get(cid)?.label ?? ''))
+  const labelOf = tree.labelOf
 
   const grow = (cid: number, x: number, y: number, ang: number, w0: number, hue: number, topLevel: boolean) => {
     const r = rng(hash('c' + cid))
@@ -198,7 +167,7 @@ function buildGarden(
     const half = clamp(220 + Math.sqrt(sz) * 38, 260, 640)
     const x = cursor + half
     cursor += half * 2
-    const hue = cid === UNASSIGNED ? 220 : (hash('h' + cid) % 360)
+    const hue = tree.hueOf(cid)
     rootX.set(cid, x)
     treeInfo.push({ cid, x, label: labelOf(cid), hue })
     grow(cid, x, 0, -Math.PI / 2 + (i % 2 ? 0.05 : -0.05), 22, hue, true)
@@ -236,12 +205,6 @@ function buildGarden(
   const topY = Math.min(0, ...branches.map((b) => Math.min(b.y1, b.cy)))
   const bounds = { x0: -120, x1: width + 120, y0: Math.min(topY, moon.y) - 120, y1: 240 }
   return { branches, blooms, tips, roots, rootX, tops: treeInfo, moon, rootNode, clusterOf, bounds }
-}
-
-interface View {
-  x: number
-  y: number
-  k: number
 }
 
 export function Garden({
@@ -282,13 +245,9 @@ export function Garden({
     if (!ctx) return
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
     const font = getComputedStyle(canvas).fontFamily || 'sans-serif'
-    const v: View = { x: 0, y: 0, k: 0.3 }
-    let W = 0
-    let H = 0
-    let dpr = 1
-    let dirty = true
+    const cam = new Camera2D(canvas, wrap, { minK: 0.06, maxK: 6, onTap: (w) => tap(w) })
+    const v = cam.v
     let raf = 0
-    let tween: { from: View; to: View; t0: number; ms: number } | null = null
     const stars = Array.from({ length: 90 }, (_, i) => {
       const r = rng(i + 11)
       return { x: r(), y: r() * 0.85, s: r() * 1.4 + 0.3, p: r() * 6 }
@@ -296,113 +255,21 @@ export function Garden({
 
     const fit = () => {
       const b = live.current.model.bounds
-      const k = clamp(Math.min((W - 40) / (b.x1 - b.x0), (H - 120) / (b.y1 - b.y0)), 0.06, 1.2)
+      const k = clamp(Math.min((cam.W - 40) / (b.x1 - b.x0), (cam.H - 120) / (b.y1 - b.y0)), 0.06, 1.2)
       // Auf schmalen Bildschirmen nicht auf Briefmarkengröße schrumpfen: Mitte zeigen, wischen.
-      const kk = W < 700 ? Math.max(k, 0.3) : k
+      const kk = cam.W < 700 ? Math.max(k, 0.3) : k
       const m = live.current.model
-      const cx = W < 700 ? m.moon.x : (b.x0 + b.x1) / 2
+      const cx = cam.W < 700 ? m.moon.x : (b.x0 + b.x1) / 2
       v.k = kk
-      v.x = W / 2 - cx * kk
-      v.y = H * 0.7
-      if (W >= 700) v.y = H / 2 - ((b.y0 + b.y1) / 2) * kk
-      dirty = true
+      v.x = cam.W / 2 - cx * kk
+      v.y = cam.H * 0.7
+      if (cam.W >= 700) v.y = cam.H / 2 - ((b.y0 + b.y1) / 2) * kk
+      cam.dirty = true
     }
     centerRef.current = fit
-    const resize = () => {
-      const r = wrap.getBoundingClientRect()
-      dpr = Math.min(window.devicePixelRatio || 1, 2)
-      W = r.width
-      H = r.height
-      canvas.width = Math.round(W * dpr)
-      canvas.height = Math.round(H * dpr)
-      dirty = true
-    }
-    resize()
     fit()
-    const ro = new ResizeObserver(resize)
-    ro.observe(wrap)
 
-    const zoomAt = (sx: number, sy: number, f: number) => {
-      const nk = clamp(v.k * f, 0.06, 6)
-      const r = nk / v.k
-      v.x = sx - (sx - v.x) * r
-      v.y = sy - (sy - v.y) * r
-      v.k = nk
-      dirty = true
-    }
-    const flyTo = (wx: number, wy: number, k: number) => {
-      const kk = clamp(k, 0.06, 6)
-      tween = {
-        from: { ...v },
-        to: { k: kk, x: W / 2 - wx * kk, y: (W < 700 ? H * 0.32 : H * 0.5) - wy * kk },
-        t0: performance.now(),
-        ms: 650,
-      }
-    }
-    const toWorld = (sx: number, sy: number) => ({ x: (sx - v.x) / v.k, y: (sy - v.y) / v.k })
-
-    // Zeiger: ein Finger zieht, zwei zoomen, Tippen wählt
-    const ptrs = new Map<number, { x: number; y: number }>()
-    let moved = 0
-    let multi = false
-    const onDown = (e: PointerEvent) => {
-      canvas.setPointerCapture(e.pointerId)
-      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY })
-      moved = 0
-      multi = ptrs.size > 1
-      tween = null
-    }
-    const onMove = (e: PointerEvent) => {
-      const p = ptrs.get(e.pointerId)
-      if (!p) return
-      const rect = canvas.getBoundingClientRect()
-      if (ptrs.size === 1) {
-        const dx = e.clientX - p.x
-        const dy = e.clientY - p.y
-        moved += Math.abs(dx) + Math.abs(dy)
-        if (moved > 4) {
-          v.x += dx
-          v.y += dy
-          dirty = true
-        }
-      } else if (ptrs.size === 2) {
-        const other = [...ptrs.entries()].find(([id]) => id !== e.pointerId)?.[1]
-        if (other) {
-          const d0 = Math.hypot(p.x - other.x, p.y - other.y)
-          const d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y)
-          if (d0 > 0) zoomAt((e.clientX + other.x) / 2 - rect.left, (e.clientY + other.y) / 2 - rect.top, d1 / d0)
-          moved += 10
-        }
-      }
-      p.x = e.clientX
-      p.y = e.clientY
-    }
-    const onUp = (e: PointerEvent) => {
-      if (!ptrs.has(e.pointerId)) return
-      const single = ptrs.size === 1 && !multi
-      ptrs.delete(e.pointerId)
-      if (ptrs.size === 0) {
-        if (single && moved <= 6 && e.type === 'pointerup') {
-          const rect = canvas.getBoundingClientRect()
-          tap(e.clientX - rect.left, e.clientY - rect.top)
-        }
-        multi = false
-      }
-    }
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault()
-      const rect = canvas.getBoundingClientRect()
-      tween = null
-      zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)))
-    }
-    canvas.addEventListener('pointerdown', onDown)
-    canvas.addEventListener('pointermove', onMove)
-    canvas.addEventListener('pointerup', onUp)
-    canvas.addEventListener('pointercancel', onUp)
-    canvas.addEventListener('wheel', onWheel, { passive: false })
-
-    const tap = (sx: number, sy: number) => {
-      const w = toWorld(sx, sy)
+    const tap = (w: { x: number; y: number }) => {
       const { model: m, onSelect: select } = live.current
       let best: { node: GraphNode; x: number; y: number; d: number } | null = null
       const lim = Math.max(18 / v.k, 0)
@@ -415,9 +282,9 @@ export function Garden({
       }
       if (best) {
         select(best.node)
-        flyTo(best.x, best.y, Math.max(v.k, best.node.id === m.rootNode?.id ? 0.3 : 1.6))
+        cam.flyTo(best.x, best.y, Math.max(v.k, best.node.id === m.rootNode?.id ? 0.3 : 1.6))
       } else select(null)
-      dirty = true
+      cam.dirty = true
     }
 
     const drawBloom = (c: CanvasRenderingContext2D, b: Bloom, sway: number, simple: boolean) => {
@@ -508,6 +375,7 @@ export function Garden({
 
     const draw = (time: number) => {
       const { model: m, highlight: hl, selectedId: sel } = live.current
+      const { W, H, dpr } = cam
       const k = v.k
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       const sky = ctx.createLinearGradient(0, 0, 0, H)
@@ -673,29 +541,16 @@ export function Garden({
 
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop)
-      if (tween) {
-        const p = clamp((performance.now() - tween.t0) / tween.ms, 0, 1)
-        const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2
-        v.k = tween.from.k * Math.pow(tween.to.k / tween.from.k, e)
-        v.x = tween.from.x + (tween.to.x - tween.from.x) * e
-        v.y = tween.from.y + (tween.to.y - tween.from.y) * e
-        if (p >= 1) tween = null
-        dirty = true
-      }
-      if (dirty || !reduce) {
-        dirty = false
+      cam.step()
+      if (cam.dirty || !reduce) {
+        cam.dirty = false
         draw(now / 1000)
       }
     }
     raf = requestAnimationFrame(loop)
     return () => {
       cancelAnimationFrame(raf)
-      ro.disconnect()
-      canvas.removeEventListener('pointerdown', onDown)
-      canvas.removeEventListener('pointermove', onMove)
-      canvas.removeEventListener('pointerup', onUp)
-      canvas.removeEventListener('pointercancel', onUp)
-      canvas.removeEventListener('wheel', onWheel)
+      cam.dispose()
     }
   }, [centerRef])
 

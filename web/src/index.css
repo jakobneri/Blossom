@@ -2633,14 +2633,16 @@ td.mono {
 }
 
 .graph-mode {
-  display: inline-flex;
-  height: 32px;
+  display: flex;
+  height: 34px;
+  margin-bottom: 0.75rem;
   border: 1px solid var(--border-hi);
   background: var(--panel);
 }
 
 .graph-mode button {
-  min-width: 44px;
+  flex: 1;
+  min-width: 0;
   padding: 0 0.7rem;
   background: transparent;
   border: 0;

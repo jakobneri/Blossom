@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Graph, type GraphNode, type NodeKind, type SettingsValues } from '../api.ts'
 import { Garden } from '../graph/Garden.tsx'
+import { GraphMap } from '../graph/GraphMap.tsx'
+import type { GraphMode } from '../graph/graphMode.ts'
 import { GraphCenterButton, GraphControls, Scene, type Highlight } from '../graph/Scene.tsx'
 import GraphConfigSidebar from '../components/GraphConfigSidebar.tsx'
 import GraphNodeSheet from '../components/GraphNodeSheet.tsx'
@@ -20,11 +22,11 @@ const KIND_KEYS: Record<NodeKind, TranslationKey> = {
 }
 const FIXED_LAYERS = 'notes,knowledge,entities,code'
 
-type GraphMode = 'graph' | 'garden'
 const MODE_KEY = 'blossom.graphMode'
 function loadMode(): GraphMode {
   try {
-    return localStorage.getItem(MODE_KEY) === 'garden' ? 'garden' : 'graph'
+    const v = localStorage.getItem(MODE_KEY)
+    return v === 'garden' || v === 'map' ? v : 'graph'
   } catch {
     return 'graph'
   }
@@ -180,7 +182,7 @@ export default function GraphView() {
   const [configOpen, setConfigOpen] = useState(false)
   const [wasdEnabled, setWasdEnabled] = useState(false)
   const [mode, setModeState] = useState<GraphMode>(loadMode)
-  const garden = mode === 'garden'
+  const flat = mode !== 'graph'
   const centerRef = useRef(() => {})
   // Der Root-Knoten wird im Server bestimmt: bei Änderung neu laden.
   const rootSetting = values.graph.topics.root
@@ -245,38 +247,23 @@ export default function GraphView() {
   return (
     <div className="graph-page has-config-sidebar">
       <div className="graph-stage">
-        <GraphControls settling={settling && !garden} truncated={data?.truncated} loading={loading} onReload={reload}>
-          <div className="graph-mode" role="group" aria-label={t('graph.modeAria')}>
-            {(['graph', 'garden'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                className={mode === m ? 'active' : ''}
-                aria-pressed={mode === m}
-                onClick={() => setMode(m)}
-              >
-                {t(m === 'graph' ? 'graph.modeGraph' : 'graph.modeGarden')}
-              </button>
-            ))}
-          </div>
-          {!garden && (
-            <button
-              type="button"
-              className={`graph-icon-btn${configOpen ? ' active' : ''}`}
-              onClick={() => setConfigOpen((o) => !o)}
-              aria-label={configOpen ? t('graphConfig.closeTip') : t('graphConfig.openTip')}
-              aria-expanded={configOpen}
-              data-tip={configOpen ? t('graphConfig.closeTip') : t('graphConfig.openTip')}
-              data-tip-pos="bottom-end"
-            >
-              <SlidersIcon size={16} />
-            </button>
-          )}
+        <GraphControls settling={settling && !flat} truncated={data?.truncated} loading={loading} onReload={reload}>
+          <button
+            type="button"
+            className={`graph-icon-btn${configOpen ? ' active' : ''}`}
+            onClick={() => setConfigOpen((o) => !o)}
+            aria-label={configOpen ? t('graphConfig.closeTip') : t('graphConfig.openTip')}
+            aria-expanded={configOpen}
+            data-tip={configOpen ? t('graphConfig.closeTip') : t('graphConfig.openTip')}
+            data-tip-pos="bottom-end"
+          >
+            <SlidersIcon size={16} />
+          </button>
         </GraphControls>
         {error && <p className="error pad">{error}</p>}
         {!data && !error && <p className="muted pad">{t('common.loading')}</p>}
         {data && data.nodes.length === 0 && <p className="muted pad">{t('graph.noNodes')}</p>}
-        {data && data.nodes.length > 0 && garden && (
+        {data && data.nodes.length > 0 && mode === 'garden' && (
           <Garden
             nodes={data.nodes}
             edges={data.edges}
@@ -288,7 +275,19 @@ export default function GraphView() {
             centerRef={centerRef}
           />
         )}
-        {data && data.nodes.length > 0 && !garden && (
+        {data && data.nodes.length > 0 && mode === 'map' && (
+          <GraphMap
+            nodes={data.nodes}
+            edges={data.edges}
+            clusters={data.clusters}
+            root={data.root ?? null}
+            highlight={highlight}
+            selectedId={selected?.id ?? null}
+            onSelect={setSelected}
+            centerRef={centerRef}
+          />
+        )}
+        {data && data.nodes.length > 0 && mode === 'graph' && (
           <Scene
             nodes={data.nodes}
             edges={data.edges}
@@ -306,7 +305,7 @@ export default function GraphView() {
           <GraphCenterButton
             onCenter={centerView}
             wasdEnabled={wasdEnabled}
-            onToggleWasd={garden ? undefined : () => setWasdEnabled((v) => !v)}
+            onToggleWasd={flat ? undefined : () => setWasdEnabled((v) => !v)}
           />
         )}
         {selected && (() => {
@@ -344,7 +343,7 @@ export default function GraphView() {
           )
         })()}
       </div>
-      <GraphConfigSidebar open={configOpen && !garden} onClose={() => setConfigOpen(false)} />
+      <GraphConfigSidebar open={configOpen} onClose={() => setConfigOpen(false)} viewMode={{ value: mode, onChange: setMode }} />
     </div>
   )
 }
