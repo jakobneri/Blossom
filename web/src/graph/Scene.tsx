@@ -343,6 +343,15 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
       const ti = indexById.get(e.dst)
       return si !== undefined && ti !== undefined ? [{ edge: e, si, ti }] : []
     })
+    // `similar`-Kanten zwischen verschiedenen Wolken sind fast nie echte Bezüge
+    // (die Ähnlichkeitswerte liegen dicht beieinander): sie bleiben für Layout und
+    // Hervorhebung erhalten, werden im Ruhezustand aber nicht gezeichnet.
+    const hideInIdle = resolvedEdges.map(({ edge, si, ti }) => {
+      if (edge.relation !== 'similar') return false
+      const ca = nodes[si].cluster
+      const cb = nodes[ti].cluster
+      return ca != null && cb != null && ca !== cb
+    })
 
     const res = resources.current
     const fil = overlay.current
@@ -573,7 +582,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
       for (let i = 0; i < edgeCount; i++) {
         const { si, ti } = resolvedEdges[i]
         const a = nodes[si]
-        const b = nodes[ti]
+        const b = hideInIdle[i] ? a : nodes[ti]
         const off = i * 6
         basePos[off] = a.x ?? 0
         basePos[off + 1] = a.y ?? 0
@@ -1336,6 +1345,7 @@ export function Scene<N extends SceneNode, E extends SceneEdge>({
         nodes: nodes.map((n) => ({
           id: n.id,
           degree: n.degree,
+          kind: n.kind,
           cluster: n.cluster,
           sub: n.topic_path?.length ? n.topic_path[n.topic_path.length - 1] : n.cluster,
           path: n.topic_path,

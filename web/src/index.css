@@ -2616,3 +2616,52 @@ td.mono {
     grid-template-columns: 1fr;
   }
 }
+
+/* Garten-Ansicht und Modus-Umschalter */
+.garden-wrap {
+  position: absolute;
+  inset: 0;
+  background: #0c0e18;
+}
+
+.garden-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+
+.graph-mode {
+  display: flex;
+  height: 34px;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border-hi);
+  background: var(--panel);
+}
+
+.graph-mode button {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0.7rem;
+  background: transparent;
+  border: 0;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.graph-mode button + button {
+  border-left: 1px solid var(--border-hi);
+}
+
+.graph-mode button.active {
+  background: var(--focus-bg);
+  color: var(--focus);
+}
+
+.graph-mode button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}

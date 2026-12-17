@@ -752,6 +752,9 @@ fn nest_topics(
     }
 }
 
+/// Mindest-Ähnlichkeit, ab der eine `similar`-Kante im Graph erscheint und ins Clustering eingeht.
+const GRAPH_MIN_SIMILAR: f64 = 0.82;
+
 /// Gewicht der `similar`-Kanten zwischen Themen im Themen-Graph (explizite Kanten zählen 1).
 const SIMILAR_TOPIC_WEIGHT: f64 = 0.15;
 
@@ -916,11 +919,19 @@ fn group_by_words(clusters: &mut Vec<GraphCluster>, g: &Grouping<'_>, root_clust
         .map(|&c| clusters[c as usize].label.clone())
         .collect();
     let assigned = (g.assign)(&labels, &g.words);
+    // Ein Thema, das selbst eines der Wörter heißt (z. B. „Projekte“ per `part_of`), ist
+    // schon ein Oberthema und wandert nicht unter ein anderes Wort (z. B. „Gaming“).
+    let is_word = |c: u32| {
+        g.words
+            .iter()
+            .any(|w| clusters[c as usize].label.eq_ignore_ascii_case(w))
+    };
+    let word_parents: HashSet<u32> = cands.iter().copied().filter(|&c| is_word(c)).collect();
     for word in &g.words {
         let members: Vec<u32> = cands
             .iter()
             .zip(&assigned)
-            .filter(|(_, a)| a.as_deref() == Some(word.as_str()))
+            .filter(|(c, a)| a.as_deref() == Some(word.as_str()) && !word_parents.contains(c))
             .map(|(&c, _)| c)
             .collect();
         let existing = cands
@@ -1164,7 +1175,10 @@ pub(crate) fn load_graph(
                 .map(node),
         );
     }
+    // Das Embedding-Modell liefert für fast alle Textpaare 0,7 bis 1,0: schwache
+    // `similar`-Kanten verbinden dann beliebige Themen und verwischen die Wolken.
     let mut all_edges = edges;
+    all_edges.retain(|e| e.relation != REL_SIMILAR || e.weight >= GRAPH_MIN_SIMILAR);
     if tags_ok {
         let mut seen = HashSet::new();
         for (n, tag, name) in &note_tags {
@@ -1810,6 +1824,39 @@ mod tests {
         assert_ne!(nodes[0].cluster, nodes[8].cluster);
         // Ein einzelnes Thema bekommt kein eigenes Oberthema.
         assert!(clusters.iter().all(|c| c.label != "Projekte"));
+    }
+
+    /// Ein Thema, das selbst ein Gruppenwort ist, bleibt oben, auch wenn das Embedding es
+    /// einem anderen Wort zuordnet.
+    #[test]
+    fn word_topic_is_not_nested_under_other_word() {
+        let mut nodes: Vec<GraphNode> = (0..8)
+            .map(|i| gnode(NodeKind::Note, &format!("N{i}")))
+            .collect();
+        let ents: Vec<GraphNode> = ["Projekte", "Gaming"]
+            .iter()
+            .map(|n| gnode(NodeKind::Entity, n))
+            .collect();
+        let mut edges: Vec<GraphEdge> = Vec::new();
+        for (k, g) in [0usize, 4].into_iter().enumerate() {
+            for i in g..g + 4 {
+                for j in (i + 1)..g + 4 {
+                    edges.push(edge(&nodes[i], &nodes[j], REL_SIMILAR, 0.9));
+                }
+                edges.push(edge(&nodes[i], &ents[k], REL_MENTIONS, 1.0));
+            }
+        }
+        nodes.extend(ents);
+        let assign = |labels: &[String], _: &[String]| -> Vec<Option<String>> {
+            labels.iter().map(|_| Some("Gaming".to_string())).collect()
+        };
+        let g = Grouping {
+            words: vec!["Projekte".into(), "Gaming".into()],
+            assign: &assign,
+        };
+        let clusters = cluster_with(&mut nodes, &edges, None, Some(&g));
+        let p = clusters.iter().find(|c| c.label == "Projekte").unwrap();
+        assert!(p.parent.is_none());
     }
 
     /// Ein Zyklus in `part_of` wird ignoriert, nichts hängt sich selbst auf.
