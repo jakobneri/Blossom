@@ -1,9 +1,13 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../i18n.tsx'
+import { GRAPH_MODES } from '../graph/graphMode.ts'
 import { useSettings } from '../settings.tsx'
 import GraphPresets from './GraphPresets.tsx'
 import { CloseIcon, RotateResetIcon } from './Icons.tsx'
 import { SettingsSectionsList, isGraphSectionKey } from './SettingsSections.tsx'
+import type { GraphMode } from '../graph/graphMode.ts'
+
+const MODE_LABEL = { graph: 'graph.modeGraph', garden: 'graph.modeGarden', map: 'graph.modeMap' } as const
 
 const MIN_WIDTH = 280
 const MAX_WIDTH = 720
@@ -15,10 +19,13 @@ export default function GraphConfigSidebar({
   open,
   onClose,
   defaultOpenSections = DEFAULT_OPEN_SECTIONS,
+  viewMode,
 }: {
   open: boolean
   onClose: () => void
   defaultOpenSections?: Record<string, boolean>
+  /** Ansichtswechsel ganz oben (nur Hauptgraph). Außerhalb des 3D-Modus entfallen die Physik-Einstellungen. */
+  viewMode?: { value: GraphMode; onChange: (m: GraphMode) => void }
 }) {
   const { values, schema, changed, pendingKeys, errors, saving, preview, reset } = useSettings()
   const { t } = useI18n()
@@ -106,6 +113,25 @@ export default function GraphConfigSidebar({
       </header>
 
       <div className="graph-config-body">
+        {viewMode && (
+          <div className="graph-mode" role="group" aria-label={t('graph.modeAria')}>
+            {GRAPH_MODES.map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={viewMode.value === m ? 'active' : ''}
+                aria-pressed={viewMode.value === m}
+                onClick={() => viewMode.onChange(m)}
+              >
+                {t(MODE_LABEL[m])}
+              </button>
+            ))}
+          </div>
+        )}
+        {viewMode && viewMode.value !== 'graph' ? (
+          <p className="muted">{t('graphConfig.modeOnly')}</p>
+        ) : (
+          <>
         <GraphPresets />
 
         <div className="graph-config-filter">
@@ -141,6 +167,8 @@ export default function GraphConfigSidebar({
               onReset={(keys) => void reset(keys)}
             />
           </div>
+        )}
+          </>
         )}
       </div>
     </aside>
