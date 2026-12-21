@@ -33,6 +33,9 @@ import CodesView from './views/CodesView.tsx'
 import KnowledgeView from './views/KnowledgeView.tsx'
 import MaintenanceView from './views/MaintenanceView.tsx'
 import SettingsView from './views/SettingsView.tsx'
+import TeamsView from './views/TeamsView.tsx'
+import WorkspaceSwitcher from './components/WorkspaceSwitcher.tsx'
+import { WorkspaceProvider, useWorkspace } from './workspace.tsx'
 import StatsView from './views/StatsView.tsx'
 import TrashView from './views/TrashView.tsx'
 import SetupView from './views/SetupView.tsx'
@@ -125,7 +128,9 @@ function WebApp() {
     )
   return (
     <SettingsProvider>
-      <Shell session={state.session} />
+      <WorkspaceProvider userId={state.session.user_id} instanceRole={state.session.role}>
+        <Shell session={state.session} />
+      </WorkspaceProvider>
     </SettingsProvider>
   )
 }
@@ -283,6 +288,8 @@ function routeBreadcrumb(route: Route, t: (key: TranslationKey, vars?: Record<st
       return t('crumb.stats')
     case 'settings':
       return t('crumb.settings')
+    case 'teams':
+      return t('crumb.teams')
     case 'trash':
       return t('crumb.trash')
   }
@@ -310,6 +317,8 @@ function routeContext(route: Route, t: (key: TranslationKey, vars?: Record<strin
       return t('ctx.stats')
     case 'settings':
       return t('ctx.settings')
+    case 'teams':
+      return t('ctx.teams')
     case 'trash':
       return t('ctx.trash')
   }
@@ -324,6 +333,9 @@ function Shell({ session }: { session: Session }) {
   // Ordnerbaum nach Änderungen (neue Notiz, verschoben, gelöscht) neu laden.
   const [treeVersion, setTreeVersion] = useState(0)
   const refreshTree = useCallback(() => setTreeVersion((v) => v + 1), [])
+  // Workspace-Wechsel: Seitenleiste und Seite werden per key neu aufgebaut (kein Mischen alter Daten).
+  const ws = useWorkspace()
+  const wsKey = ws.active?.id ?? 'personal'
   const [maintenanceReport, setMaintenanceReport] = useState<MaintenanceReport | null>(null)
   const [dismissSeq, setDismissSeq] = useState(0)
   const refreshMaintenance = useCallback(() => {
@@ -540,6 +552,7 @@ function Shell({ session }: { session: Session }) {
             <SearchIcon size={13} />
             <kbd className="kbd-hint">Ctrl+K</kbd>
           </button>
+          <WorkspaceSwitcher />
           <span className="user" data-tip={t('app.loggedInAs', { email: session.email })} data-tip-pos="bottom-end">
             <UserIcon size={13} />
             <span>{session.name ?? session.email}</span>
@@ -555,13 +568,15 @@ function Shell({ session }: { session: Session }) {
         />
       )}
       <Sidebar
+        key={wsKey}
         route={route}
         version={treeVersion}
         maintenanceBadge={maintenanceBadge}
         fsUi={fsUi}
       />
 
-      <main className="content">
+      <main className={`content${ws.readOnly ? ' ws-readonly' : ''}`} key={wsKey}>
+        {ws.readOnly && <p className="banner ws-guest-banner">{t('ws.guestBanner')}</p>}
         <Page
           route={route}
           treeVersion={treeVersion}
@@ -697,5 +712,7 @@ function Page({
       return <StatsView />
     case 'settings':
       return <SettingsView />
+    case 'teams':
+      return <TeamsView />
   }
 }

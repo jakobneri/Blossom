@@ -13,6 +13,7 @@ export type Route =
   | { page: 'maintenance' }
   | { page: 'stats' }
   | { page: 'settings' }
+  | { page: 'teams' }
   | { page: 'trash' }
 
 export type NavState = { from?: 'codes' | 'graph' } | null
@@ -40,7 +41,7 @@ export function parse(pathname: string, search = ''): Route {
     case 'stats':
       return { page: 'stats' }
     case 'settings':
-      return { page: 'settings' }
+      return tail === 'teams' ? { page: 'teams' } : { page: 'settings' }
     case 'trash':
       return { page: 'trash' }
     case 'f':
@@ -71,6 +72,8 @@ export function href(r: Route): string {
       return '/stats'
     case 'settings':
       return '/settings'
+    case 'teams':
+      return '/settings/teams'
     case 'trash':
       return '/trash'
     case 'folder':

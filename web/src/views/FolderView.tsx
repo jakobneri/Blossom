@@ -234,7 +234,7 @@ export default function FolderView({
           </button>
           <button
             type="button"
-            className="button primary folder-desktop-action"
+            className="button primary folder-desktop-action write-action"
             onClick={() => fsUi.startCreate('note', path, 'folder')}
             data-tip={t('folder.newNoteTip')}
             data-tip-pos="bottom-end"
