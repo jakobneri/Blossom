@@ -1,0 +1,10 @@
+[Unit]
+Description=Blossom: Update aus dem Browser angefordert
+
+[Path]
+# Schreibt blossomd (Einstellungen → Update, Auto-Update), startet blossom-update.service.
+PathChanged=/var/lib/blossom/update-request
+Unit=blossom-update.service
+
+[Install]
+WantedBy=multi-user.target

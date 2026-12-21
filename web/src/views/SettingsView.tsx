@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, formatTime, type AuditEntry, type BackupStatus, type Client, type Health, type MergeSuggestion, type UpdateStatus } from '../api.ts'
+import { api, formatTime, type AuditEntry, type BackupStatus, type Client, type Health, type MergeSuggestion, type Schedules, type ScheduleSlot, type UpdateStatus } from '../api.ts'
 import { useI18n } from '../i18n.tsx'
 import { linkProps } from '../router.ts'
 import { LogoutIcon } from '../components/Icons.tsx'
@@ -27,6 +27,7 @@ export default function SettingsView() {
       <LanguageCard />
       <Status />
       <UpdateCard />
+      <ScheduleCard />
       <BackupCard />
       <Clients />
       <Suggestions />
@@ -136,7 +137,7 @@ function UpdateCard() {
               {t('update.notes')}
             </a>
           </p>
-          {st.mode === 'updater' ? (
+          {st.mode !== 'manual' ? (
             <p>
               <button
                 className="button"
@@ -180,7 +181,100 @@ function UpdateCard() {
           {st.checked_at && <span className="muted">{t('update.checkedAt', { time: formatTime(st.checked_at, locale) })}</span>}
         </p>
       )}
-      <p className="muted">{st.mode === 'updater' ? t('update.updaterNote') : t('update.noUpdaterNote')}</p>
+      {st.auto_last && <p className="muted">{t('update.autoLast', { time: formatTime(st.auto_last.at, locale), message: st.auto_last.message })}</p>}
+      <p className="muted">{st.mode !== 'manual' ? t('update.updaterNote') : t('update.noUpdaterNote')}</p>
+    </section>
+  )
+}
+
+function SlotEditor({ slot, onChange, label, note }: { slot: ScheduleSlot; onChange: (s: ScheduleSlot) => void; label: string; note?: string }) {
+  const { t } = useI18n()
+  const days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+  const hh = String(Math.floor(slot.minute / 60)).padStart(2, '0')
+  const mm = String(slot.minute % 60).padStart(2, '0')
+  return (
+    <div className="schedule-row">
+      <label>
+        <input type="checkbox" checked={slot.enabled} onChange={(e) => onChange({ ...slot, enabled: e.target.checked })} /> {label}
+      </label>
+      {slot.enabled && (
+        <p>
+          <select value={slot.every} aria-label={t('schedule.every')} onChange={(e) => onChange({ ...slot, every: e.target.value as ScheduleSlot['every'] })}>
+            <option value="daily">{t('schedule.daily')}</option>
+            <option value="weekly">{t('schedule.weekly')}</option>
+          </select>{' '}
+          {slot.every === 'weekly' && (
+            <select value={slot.weekday} aria-label={t('schedule.weekday')} onChange={(e) => onChange({ ...slot, weekday: Number(e.target.value) })}>
+              {days.map((d, i) => (
+                <option key={d} value={i}>
+                  {t(`schedule.${d}`)}
+                </option>
+              ))}
+            </select>
+          )}{' '}
+          <input
+            type="time"
+            value={`${hh}:${mm}`}
+            aria-label={t('schedule.time')}
+            onChange={(e) => {
+              const [h, m] = e.target.value.split(':').map(Number)
+              if (Number.isFinite(h) && Number.isFinite(m)) onChange({ ...slot, minute: h * 60 + m })
+            }}
+          />
+        </p>
+      )}
+      {note && <p className="muted">{note}</p>}
+    </div>
+  )
+}
+
+function ScheduleCard() {
+  const { t } = useI18n()
+  const [sched, setSched] = useState<Schedules | null>(null)
+  const [update, setUpdate] = useState<UpdateStatus | null>(null)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  useEffect(() => {
+    api.schedule().then(setSched).catch(() => setSched(null))
+    api.update().then(setUpdate).catch(() => setUpdate(null))
+  }, [])
+  if (!sched) return null
+  const canAuto = update ? update.mode !== 'manual' && update.check_enabled : false
+  return (
+    <section className="card">
+      <h3>{t('schedule.title')}</h3>
+      <p className="muted">{t('schedule.desc')}</p>
+      <SlotEditor
+        label={t('schedule.backup')}
+        slot={sched.backup}
+        onChange={(backup) => (setSaved(false), setSched({ ...sched, backup }))}
+      />
+      <SlotEditor
+        label={t('schedule.update')}
+        slot={sched.update}
+        onChange={(u) => (setSaved(false), setSched({ ...sched, update: u }))}
+        note={canAuto ? t('schedule.updateNote') : t('schedule.updateNoUpdater')}
+      />
+      {error && <p className="error">{error}</p>}
+      <p>
+        <button
+          className="button"
+          onClick={async () => {
+            setError('')
+            try {
+              // Ortszeit des Browsers festhalten; der Server rechnet damit in UTC um.
+              setSched(await api.saveSchedule({ ...sched, utc_offset_min: -new Date().getTimezoneOffset() }))
+              setSaved(true)
+            } catch (e) {
+              setError(e instanceof Error ? e.message : String(e))
+            }
+          }}
+        >
+          {t('schedule.save')}
+        </button>{' '}
+        {saved && <span className="ok">{t('schedule.saved')}</span>}
+      </p>
+      <p className="muted">{t('schedule.tzNote')}</p>
     </section>
   )
 }

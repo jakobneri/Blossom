@@ -21,21 +21,22 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
-use blossom_service::{Error, SESSION_COOKIE, Service, domain::Scope};
+use blossom_service::Service;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
+use crate::schedule::{ScheduleStore, next_run_after};
+
 const SCRIPT: &str = include_str!("../../../deploy/backup/blossom-backup.sh");
 const REPOSITORY: &str = "rclone:gdrive:blossom-backup";
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const RETRY_MS: i64 = 6 * 60 * 60 * 1000;
 const MIN_PASSWORD: usize = 12;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
-struct LastRun {
+pub(crate) struct LastRun {
     /// Letzter Versuch (ms seit Epoche).
     at: i64,
-    ok: bool,
+    pub(crate) ok: bool,
     message: String,
     /// Letzter erfolgreicher Lauf.
     last_ok_at: Option<i64>,
@@ -52,6 +53,7 @@ pub struct BackupCtx {
     client_id: String,
     client_secret: String,
     oidc: Option<Arc<blossom_auth::GoogleOidc>>,
+    schedule: Arc<ScheduleStore>,
     last: Mutex<LastRun>,
     running: AtomicBool,
     wake: Notify,
@@ -73,6 +75,7 @@ impl BackupCtx {
         config_path: Option<PathBuf>,
         client_id: String,
         client_secret: String,
+        schedule: Arc<ScheduleStore>,
     ) -> Arc<Self> {
         let dir = data_dir.join("backup");
         let last = std::fs::read_to_string(dir.join("status.json"))
@@ -88,6 +91,7 @@ impl BackupCtx {
         });
         Arc::new(Self {
             oidc,
+            schedule,
             service,
             snapshot_dir: snapshot_dir.unwrap_or_else(|| data_dir.join("snapshots")),
             dir,
@@ -119,7 +123,7 @@ impl BackupCtx {
     fn password_set(&self) -> bool {
         self.password_file().is_file()
     }
-    fn ready(&self) -> bool {
+    pub(crate) fn ready(&self) -> bool {
         self.drive_connected() && self.password_set() && have("restic") && have("rclone")
     }
     fn last(&self) -> LastRun {
@@ -160,7 +164,7 @@ impl BackupCtx {
     }
 
     /// Führt das Backup-Skript aus. `None`, wenn schon eines läuft.
-    async fn run_backup(&self) -> Option<LastRun> {
+    pub(crate) async fn run_backup(&self) -> Option<LastRun> {
         if self.running.swap(true, Ordering::SeqCst) {
             return None;
         }
@@ -338,19 +342,34 @@ impl blossom_auth::BackupSink for DriveSink {
     }
 }
 
-/// Nächtlicher Lauf ohne Polling: schläft bis zur Fälligkeit, wacht bei Konfigurationsänderung.
+/// Lauf nach Zeitplan (Einstellungen → Zeitpläne) ohne Polling: schläft bis zur Fälligkeit, wacht
+/// bei Konfigurations- und Zeitplanänderung. Verpasste Läufe (Server war aus) holt er sofort nach.
 pub fn spawn_scheduler(ctx: Arc<BackupCtx>) {
     tokio::spawn(async move {
+        let mut changed = ctx.schedule.subscribe();
         loop {
+            let sched = ctx.schedule.get();
+            if !sched.backup.enabled {
+                tokio::select! {
+                    _ = changed.changed() => {}
+                    () = ctx.wake.notified() => {}
+                }
+                continue;
+            }
             if !ctx.ready() {
                 // Bis Drive und Passwort gesetzt sind (Einrichtung weckt uns), sonst stündlich
                 // prüfen, ob restic/rclone inzwischen installiert wurden.
-                let _ = tokio::time::timeout(Duration::from_secs(3600), ctx.wake.notified()).await;
+                tokio::select! {
+                    _ = changed.changed() => {}
+                    _ = tokio::time::timeout(Duration::from_secs(3600), ctx.wake.notified()) => {}
+                }
                 continue;
             }
             let last = ctx.last();
             let now = blossom_service::domain::now();
-            let mut due = last.last_ok_at.map_or(now + 5 * 60_000, |t| t + DAY_MS);
+            let mut due = last.last_ok_at.map_or(now + 5 * 60_000, |t| {
+                next_run_after(&sched, &sched.backup, t)
+            });
             if !last.ok && last.at > 0 {
                 due = due.max(last.at + RETRY_MS);
             }
@@ -361,6 +380,7 @@ pub fn spawn_scheduler(ctx: Arc<BackupCtx>) {
                         tracing::info!(ok = run.ok, "scheduled backup finished");
                     }
                 }
+                _ = changed.changed() => {}
                 () = ctx.wake.notified() => {}
             }
         }
@@ -376,40 +396,10 @@ pub fn router(ctx: Arc<BackupCtx>) -> Router {
         .with_state(ctx)
 }
 
-fn err(status: StatusCode, code: &str, message: &str) -> Response {
-    (
-        status,
-        Json(serde_json::json!({ "error": code, "message": message })),
-    )
-        .into_response()
-}
+use crate::guard::err;
 
-/// Admin-Session; bei Schreibzugriffen zusätzlich CSRF-Token.
 async fn authorize(ctx: &BackupCtx, headers: &HeaderMap, write: bool) -> Result<(), Response> {
-    let service = Arc::clone(&ctx.service);
-    let cookie = blossom_auth::read_cookie(headers, SESSION_COOKIE);
-    let csrf = headers
-        .get("x-csrf-token")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned);
-    let ok = tokio::task::spawn_blocking(move || -> Result<(), Error> {
-        let auth = service.authenticate_session(&cookie.ok_or(Error::Unauthorized)?)?;
-        let csrf_ok = !write || csrf.as_deref() == Some(auth.csrf.as_str());
-        if csrf_ok && auth.actor.scopes.contains(&Scope::Admin) {
-            Ok(())
-        } else {
-            Err(Error::Unauthorized)
-        }
-    })
-    .await;
-    match ok {
-        Ok(Ok(())) => Ok(()),
-        _ => Err(err(
-            StatusCode::UNAUTHORIZED,
-            "unauthorized",
-            "Nicht berechtigt.",
-        )),
-    }
+    crate::guard::authorize(&ctx.service, headers, write).await
 }
 
 #[derive(Serialize)]

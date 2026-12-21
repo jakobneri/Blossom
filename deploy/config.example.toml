@@ -47,6 +47,7 @@ snapshot_dir = "/var/lib/blossom/snapshots"
 [update]
 check = true                    # Einstellungen → Update fragt GitHub-Releases ab (nur auf Klick, höchstens alle 6 h)
 # repo = "jakobneri/Blossom"    # Quelle der Releases server-v<Version>
+# trigger_file = "/var/lib/blossom/update-request"   # Update-Knopf im Browser (Unit blossom-update.path, deploy/README.md)
 
 [limits]
 requests_per_minute = 600       # pro Client-Token bzw. IP; 0 = aus

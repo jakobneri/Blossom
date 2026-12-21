@@ -6,6 +6,7 @@
 //! `docker-compose.yml`, Profil `updater`) auf. Ohne Sidecar zeigt die Webapp den passenden Befehl.
 
 use std::{
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -17,8 +18,14 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use blossom_service::{Error, SESSION_COOKIE, Service, domain::Scope};
+use blossom_service::Service;
 use serde::{Deserialize, Serialize};
+
+use crate::{
+    backup::BackupCtx,
+    guard::err,
+    schedule::{ScheduleStore, next_run_after},
+};
 
 const TTL_MS: i64 = 6 * 60 * 60 * 1000;
 const MIN_REFRESH_MS: i64 = 60 * 1000;
@@ -41,13 +48,26 @@ struct Cached {
     error: Option<String>,
 }
 
+/// Ergebnis des letzten automatischen Updates (Zeitplan), für die Anzeige.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutoRun {
+    pub at: i64,
+    pub message: String,
+}
+
 pub struct UpdateCtx {
     service: Arc<Service>,
     check: bool,
     repo: String,
     /// Updater-Sidecar: Basis-URL und Token (aus der Umgebung, nie aus der Datenbank).
     updater: Option<(String, String)>,
+    /// Anforderungsdatei für die systemd-Unit `blossom-update.path` (nativer Betrieb).
+    trigger: Option<PathBuf>,
     cache: Mutex<Cached>,
+    schedule: Arc<ScheduleStore>,
+    backup: Arc<BackupCtx>,
+    auto_file: PathBuf,
+    auto: Mutex<Option<AutoRun>>,
 }
 
 impl std::fmt::Debug for UpdateCtx {
@@ -59,13 +79,22 @@ impl std::fmt::Debug for UpdateCtx {
 }
 
 impl UpdateCtx {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         service: Arc<Service>,
+        data_dir: &Path,
         check: bool,
         repo: String,
         updater_url: Option<String>,
         updater_token: Option<String>,
+        trigger: Option<PathBuf>,
+        schedule: Arc<ScheduleStore>,
+        backup: Arc<BackupCtx>,
     ) -> Arc<Self> {
+        let auto_file = data_dir.join("update-auto.json");
+        let auto = std::fs::read_to_string(&auto_file)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok());
         let updater = match (updater_url, updater_token) {
             (Some(u), Some(t))
                 if (u.starts_with("http://") || u.starts_with("https://")) && !t.is_empty() =>
@@ -79,8 +108,67 @@ impl UpdateCtx {
             check,
             repo,
             updater,
+            trigger,
             cache: Mutex::new(Cached::default()),
+            schedule,
+            backup,
+            auto_file,
+            auto: Mutex::new(auto),
         })
+    }
+
+    /// `updater`: Sidecar-Container, `trigger`: systemd-Unit, `manual`: nur Befehl anzeigen.
+    fn mode(&self) -> &'static str {
+        if self.updater.is_some() {
+            "updater"
+        } else if self.trigger.is_some() {
+            "trigger"
+        } else {
+            "manual"
+        }
+    }
+
+    fn auto_last(&self) -> Option<AutoRun> {
+        self.auto.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn save_auto(&self, message: String) {
+        let run = AutoRun {
+            at: blossom_service::domain::now(),
+            message,
+        };
+        if let Ok(text) = serde_json::to_string(&run) {
+            let _ = std::fs::write(&self.auto_file, text);
+        }
+        *self.auto.lock().unwrap_or_else(|e| e.into_inner()) = Some(run);
+    }
+
+    /// Stößt das Update auf `version` an: Sidecar (HTTP) oder Anforderungsdatei. Kehrt sofort
+    /// zurück; der Ersatz des Servers passiert außerhalb dieses Prozesses.
+    fn apply_now(&self, version: &str) -> Result<(), String> {
+        if let Some((url, token)) = self.updater.clone() {
+            // Im Hintergrund: Der Updater ersetzt diesen Container, die Verbindung bricht meist ab.
+            tokio::task::spawn_blocking(move || {
+                let agent = blossom_auth::http_agent(Duration::from_secs(600));
+                match agent
+                    .post(&format!("{url}/v1/update"))
+                    .header("Authorization", &format!("Bearer {token}"))
+                    .send_empty()
+                {
+                    Ok(r) => tracing::info!(status = %r.status(), "updater called"),
+                    Err(e) => tracing::info!(error = %e, "updater call ended"),
+                }
+            });
+            return Ok(());
+        }
+        if let Some(path) = &self.trigger {
+            // Nur ein gültiger Tag landet in der Datei; die Unit prüft ihn noch einmal.
+            parse_version(version).ok_or("invalid version")?;
+            std::fs::write(path, format!("{TAG_PREFIX}{version}\n")).map_err(|e| e.to_string())?;
+            tracing::info!(%version, "update requested via trigger file");
+            return Ok(());
+        }
+        Err("no updater configured".into())
     }
 
     fn cached(&self) -> Cached {
@@ -200,40 +288,8 @@ pub fn router(ctx: Arc<UpdateCtx>) -> Router {
         .with_state(ctx)
 }
 
-fn err(status: StatusCode, code: &str, message: &str) -> Response {
-    (
-        status,
-        Json(serde_json::json!({ "error": code, "message": message })),
-    )
-        .into_response()
-}
-
-/// Admin-Session; bei Schreibzugriffen zusätzlich CSRF-Token.
 async fn authorize(ctx: &UpdateCtx, headers: &HeaderMap, write: bool) -> Result<(), Response> {
-    let service = Arc::clone(&ctx.service);
-    let cookie = blossom_auth::read_cookie(headers, SESSION_COOKIE);
-    let csrf = headers
-        .get("x-csrf-token")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned);
-    let ok = tokio::task::spawn_blocking(move || -> Result<(), Error> {
-        let auth = service.authenticate_session(&cookie.ok_or(Error::Unauthorized)?)?;
-        let csrf_ok = !write || csrf.as_deref() == Some(auth.csrf.as_str());
-        if csrf_ok && auth.actor.scopes.contains(&Scope::Admin) {
-            Ok(())
-        } else {
-            Err(Error::Unauthorized)
-        }
-    })
-    .await;
-    match ok {
-        Ok(Ok(())) => Ok(()),
-        _ => Err(err(
-            StatusCode::UNAUTHORIZED,
-            "unauthorized",
-            "Nicht berechtigt.",
-        )),
-    }
+    crate::guard::authorize(&ctx.service, headers, write).await
 }
 
 #[derive(Serialize)]
@@ -244,8 +300,10 @@ struct Status {
     update_available: bool,
     checked_at: Option<i64>,
     error: Option<String>,
-    /// `updater`: Button löst das Update aus; `manual`: nur Befehl anzeigen.
+    /// `updater`/`trigger`: Button löst das Update aus; `manual`: nur Befehl anzeigen.
     mode: &'static str,
+    /// Letzter automatischer Lauf nach Zeitplan.
+    auto_last: Option<AutoRun>,
     /// Läuft in einem Container (Befehl `docker compose …` statt `update.sh`).
     docker: bool,
 }
@@ -261,11 +319,8 @@ fn status_of(ctx: &UpdateCtx, c: Cached) -> Status {
         update_available,
         checked_at: (c.checked_at > 0).then_some(c.checked_at),
         error: c.error,
-        mode: if ctx.updater.is_some() {
-            "updater"
-        } else {
-            "manual"
-        },
+        mode: ctx.mode(),
+        auto_last: ctx.auto_last(),
         docker: std::path::Path::new("/.dockerenv").exists(),
     }
 }
@@ -292,37 +347,94 @@ async fn status(
         .into_response()
 }
 
-/// Stößt den Updater-Sidecar an. Der Aufruf läuft im Hintergrund: Der Updater ersetzt diesen
-/// Container, die Verbindung bricht dabei meist ab. Die Webapp wartet auf `/health`.
+/// Stößt das Update an. Die Webapp wartet danach auf `/health` mit der neuen Version.
 async fn apply(State(ctx): State<Arc<UpdateCtx>>, headers: HeaderMap) -> Response {
     if let Err(r) = authorize(&ctx, &headers, true).await {
         return r;
     }
-    let Some((url, token)) = ctx.updater.clone() else {
+    if ctx.mode() == "manual" {
         return err(
             StatusCode::CONFLICT,
             "no_updater",
             "Kein Updater eingerichtet. Update per Befehl, siehe Einstellungen → Update.",
         );
+    }
+    let latest = ctx.refresh(false).await.latest;
+    let Some(latest) = latest else {
+        return err(
+            StatusCode::CONFLICT,
+            "no_release",
+            "Keine Version gefunden. Bitte zuerst prüfen.",
+        );
     };
-    tokio::task::spawn_blocking(move || {
-        let agent = blossom_auth::http_agent(Duration::from_secs(600));
-        match agent
-            .post(&format!("{url}/v1/update"))
-            .header("Authorization", &format!("Bearer {token}"))
-            .send_empty()
-        {
-            Ok(r) => tracing::info!(status = %r.status(), "updater called"),
-            // Erwartet, wenn der Container mitten in der Antwort ersetzt wird.
-            Err(e) => tracing::info!(error = %e, "updater call ended"),
-        }
-    });
+    if let Err(e) = ctx.apply_now(&latest.version) {
+        tracing::warn!(error = %e, "update request failed");
+        return err(
+            StatusCode::CONFLICT,
+            "not_writable",
+            "Update konnte nicht angefordert werden.",
+        );
+    }
     (
         StatusCode::ACCEPTED,
         [(header::CACHE_CONTROL, "no-store")],
         Json(serde_json::json!({ "started": true })),
     )
         .into_response()
+}
+
+/// Auto-Update nach Zeitplan: schläft bis zur Fälligkeit, ohne Polling. Vorher läuft ein Backup,
+/// wenn eines eingerichtet ist; scheitert es, wird nicht aktualisiert.
+pub fn spawn_scheduler(ctx: Arc<UpdateCtx>) {
+    tokio::spawn(async move {
+        let mut changed = ctx.schedule.subscribe();
+        loop {
+            let sched = ctx.schedule.get();
+            if !sched.update.enabled || !ctx.check || ctx.mode() == "manual" {
+                let _ = changed.changed().await;
+                continue;
+            }
+            // Zählt ab Speichern des Zeitplans bzw. dem letzten Lauf, nie rückwirkend.
+            let last = ctx.auto_last().map_or(0, |a| a.at).max(sched.saved_at);
+            let now = blossom_service::domain::now();
+            let due = next_run_after(&sched, &sched.update, last.max(1));
+            let wait = (due - now).max(0) as u64;
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_millis(wait)) => run_auto(&ctx).await,
+                _ = changed.changed() => {}
+            }
+        }
+    });
+}
+
+async fn run_auto(ctx: &Arc<UpdateCtx>) {
+    let c = ctx.refresh(true).await;
+    let newer = status_of(ctx, c.clone());
+    if !newer.update_available {
+        let msg = match c.error {
+            Some(e) => format!("Prüfung fehlgeschlagen: {e}"),
+            None => format!("Kein Update nötig (Version {CURRENT})."),
+        };
+        ctx.save_auto(msg);
+        return;
+    }
+    let Some(latest) = c.latest else { return };
+    if ctx.backup.ready() {
+        match ctx.backup.run_backup().await {
+            Some(run) if !run.ok => {
+                ctx.save_auto(format!(
+                    "Auto-Update {} übersprungen: Backup vorher fehlgeschlagen.",
+                    latest.version
+                ));
+                return;
+            }
+            _ => {}
+        }
+    }
+    match ctx.apply_now(&latest.version) {
+        Ok(()) => ctx.save_auto(format!("Update auf {} angefordert.", latest.version)),
+        Err(e) => ctx.save_auto(format!("Update auf {} fehlgeschlagen: {e}", latest.version)),
+    }
 }
 
 #[cfg(test)]

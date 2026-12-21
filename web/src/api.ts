@@ -662,8 +662,25 @@ export interface UpdateStatus {
   update_available: boolean
   checked_at?: Ts | null
   error?: string | null
-  mode: 'updater' | 'manual'
+  mode: 'updater' | 'trigger' | 'manual'
+  auto_last?: { at: Ts; message: string } | null
   docker: boolean
+}
+
+export interface ScheduleSlot {
+  enabled: boolean
+  every: 'daily' | 'weekly'
+  /** 0 = Montag … 6 = Sonntag */
+  weekday: number
+  /** Minuten seit Mitternacht, Ortszeit */
+  minute: number
+}
+
+export interface Schedules {
+  backup: ScheduleSlot
+  update: ScheduleSlot
+  utc_offset_min: number
+  saved_at?: number
 }
 
 export interface SetupStatus {
@@ -754,6 +771,8 @@ export const api = {
   backupPassword: (password: string) => request<BackupStatus>('POST', '/backup/password', { password }),
   backupRun: () => request<{ started: boolean }>('POST', '/backup/run'),
   update: (refresh = false) => request<UpdateStatus>('GET', `/update${refresh ? '?refresh=true' : ''}`),
+  schedule: () => request<Schedules>('GET', '/schedule'),
+  saveSchedule: (s: Schedules) => request<Schedules>('PUT', '/schedule', s),
   updateApply: () => request<{ started: boolean }>('POST', '/update/apply'),
   backupDisconnect: () => request<BackupStatus>('DELETE', '/backup/drive'),
   loginWithPassword: (email: string, password: string) =>

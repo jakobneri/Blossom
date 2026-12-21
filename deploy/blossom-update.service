@@ -1,0 +1,13 @@
+[Unit]
+Description=Blossom: angefordertes Update einspielen
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Platzhalter @DEPLOY_USER@ (Benutzer mit Repo-Klon und sudo für update.sh) und @REPO@
+# ersetzt die Installation (deploy/README.md). Das Skript liegt root-eigen außerhalb des Klons.
+Environment=BLOSSOM_DEPLOY_USER=@DEPLOY_USER@
+Environment=BLOSSOM_REPO=@REPO@
+ExecStart=/usr/local/lib/blossom/update-request.sh
+TimeoutStartSec=45min

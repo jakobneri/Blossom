@@ -132,16 +132,15 @@ private fun MainScreen() {
     LaunchedEffect(Unit) {
         c.api.serverVersion()?.let { if (ServerVersion.isTooOld(it)) oldServer = it }
     }
-    // Höchstens einmal am Tag nach einer neuen App-Version fragen (kein Hintergrund-Job).
+    // Nach der gewählten Häufigkeit (Mehr → App-Update), beim Start, kein Hintergrund-Job.
     val updateState by c.updater.state.collectAsState()
     var updateHint by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        val last = c.settings.getString("update_checked")?.toLongOrNull() ?: 0L
-        if (System.currentTimeMillis() - last > 24 * 60 * 60 * 1000L) {
-            c.updater.check()
-            c.settings.putString("update_checked", System.currentTimeMillis().toString())
-            if (c.updater.state.value is UpdateState.Available) updateHint = true
-        }
+        if (!c.updatePrefs.due()) return@LaunchedEffect
+        c.updater.check()
+        c.updatePrefs.markChecked()
+        val found = c.updater.state.value as? UpdateState.Available ?: return@LaunchedEffect
+        if (c.updatePrefs.autoInstall) c.updater.install(found.release) else updateHint = true
     }
     if (updateHint) (updateState as? UpdateState.Available)?.let { u ->
         AlertDialog(

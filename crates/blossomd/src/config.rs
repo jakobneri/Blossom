@@ -180,6 +180,9 @@ pub struct Update {
     pub check: bool,
     /// GitHub-Repository mit den Releases `server-v<Version>`.
     pub repo: String,
+    /// Anforderungsdatei für die systemd-Unit `blossom-update.path` (deploy/README.md). Ohne
+    /// sie (und ohne Updater-Container) zeigt die Webapp nur den Befehl.
+    pub trigger_file: Option<PathBuf>,
 }
 
 impl Default for Update {
@@ -187,6 +190,7 @@ impl Default for Update {
         Self {
             check: true,
             repo: "jakobneri/Blossom".into(),
+            trigger_file: None,
         }
     }
 }
