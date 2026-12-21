@@ -10,6 +10,7 @@ mod note;
 mod path;
 mod serde_util;
 mod time;
+mod workspace;
 
 pub use actor::{Actor, Scope};
 pub use code_graph::{
@@ -33,3 +34,4 @@ pub use note::{
 };
 pub use path::{FolderPath, INBOX, NotePath, slugify};
 pub use time::{Timestamp, now};
+pub use workspace::{WorkspaceCtx, WorkspaceRole};

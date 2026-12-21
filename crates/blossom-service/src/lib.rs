@@ -27,6 +27,7 @@ mod stats;
 mod suggestions;
 mod tokens;
 mod users;
+mod workspaces;
 
 pub use audit::AuditEntry;
 pub use blossom_domain as domain;

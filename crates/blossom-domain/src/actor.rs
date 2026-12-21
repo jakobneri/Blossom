@@ -59,6 +59,12 @@ pub struct Actor {
 }
 
 impl Actor {
+    /// Workspace, auf dem der Actor arbeitet. Solange es nur persönliche Workspaces gibt (B0),
+    /// ist das die ID des Nutzers; `owner_id` der Inhaltstabellen ist die `workspace_id`.
+    pub fn workspace_id(&self) -> Id {
+        self.owner_id
+    }
+
     pub fn has(&self, scope: Scope) -> bool {
         self.scopes.contains(&scope) || self.scopes.contains(&Scope::Admin)
     }
