@@ -15,21 +15,40 @@ on:
   workflow_dispatch:
 
 # Nie zwei Deploys gleichzeitig; ein neuer Push wartet, statt einen laufenden abzubrechen.
-concurrency:
-  group: deploy
-  cancel-in-progress: false
-
-# Kein Checkout, keine API-Aufrufe: der Job braucht kein GITHUB_TOKEN-Recht.
+# Mehrere Merges kurz hintereinander werden gebündelt: Der Job `quiet` wartet auf Ruhe und wird
+# von jedem neuen Push abgebrochen (eigene Gruppe, cancel-in-progress). Erst nach der Ruhezeit
+# läuft `deploy` einmal und baut den dann aktuellen main.
 permissions: {}
 
 jobs:
-  deploy:
+  quiet:
     # Nur main (auch bei „Run workflow“ auf einem anderen Branch). Ausschalten ohne
     # Server-Zugriff: Repo-Variable AUTODEPLOY=off. Fremde Workflows auf dem Runner
     # blockt der Pre-Job-Hook deploy/runner/job-guard.sh, nicht diese Zeile.
     if: github.ref == 'refs/heads/main' && vars.AUTODEPLOY != 'off'
     runs-on: [self-hosted, blossom-deploy]
+    timeout-minutes: 30
+    concurrency:
+      group: deploy-quiet
+      cancel-in-progress: true
+    steps:
+      # Ruhezeit in Minuten: Repo-Variable AUTODEPLOY_QUIET_MINUTES (Standard 2, 0 = sofort).
+      - name: Wait for quiet period
+        env:
+          QUIET: ${{ vars.AUTODEPLOY_QUIET_MINUTES || '2' }}
+        run: |
+          [[ "$QUIET" =~ ^[0-9]{1,2}$ ]] || { echo "::error::AUTODEPLOY_QUIET_MINUTES muss eine Zahl sein"; exit 1; }
+          echo "Warte $QUIET min auf weitere Merges (ein neuer Push startet die Wartezeit neu)."
+          sleep "$((QUIET * 60))"
+
+  deploy:
+    needs: quiet
+    if: github.ref == 'refs/heads/main' && vars.AUTODEPLOY != 'off'
+    runs-on: [self-hosted, blossom-deploy]
     timeout-minutes: 45
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
     steps:
       # Kein Checkout: update.sh baut im Deploy-Klon des Servers (BLOSSOM_REPO).
       - name: Deploy main
