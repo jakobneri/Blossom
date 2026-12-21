@@ -103,3 +103,136 @@ fn content_does_not_leak_between_workspaces() {
         .unwrap();
     assert!(!hits.is_empty());
 }
+
+fn plain_user(svc: &Service, email: &str) -> Actor {
+    // Google-Login legt Konten mit Rolle `user` an (kein Instanz-Admin).
+    svc.login_google(
+        &blossom_service::GoogleIdentity {
+            sub: format!("sub-{email}"),
+            email: email.into(),
+            email_verified: true,
+            name: None,
+        },
+        &[email.to_string()],
+    )
+    .unwrap();
+    actor_for(svc, email)
+}
+
+fn note(title: &str) -> NewNote {
+    NewNote {
+        title: title.into(),
+        body_md: title.into(),
+        ..NewNote::default()
+    }
+}
+
+#[test]
+fn teams_roles_and_isolation() {
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let admin = actor_for(&svc, "admin@example.com");
+    let bob = plain_user(&svc, "bob@example.com");
+    let eve = plain_user(&svc, "eve@example.com");
+
+    // Nur Instanz-Admins legen Teams an.
+    assert!(matches!(
+        svc.create_team(&bob, "Bobs Team"),
+        Err(Error::Forbidden(_))
+    ));
+    let team = svc.create_team(&admin, "Marketing Team").unwrap();
+    assert_eq!(team.slug, "marketing-team");
+    assert_eq!(
+        svc.create_team(&admin, "Marketing Team").unwrap().slug,
+        "marketing-team-2"
+    );
+    assert_eq!(team.role, WorkspaceRole::Owner);
+
+    // Mitglieder: bob schreibt, eve liest nur, andere sehen das Team nicht.
+    svc.set_member(&admin, team.id, "bob@example.com", WorkspaceRole::Member)
+        .unwrap();
+    svc.set_member(&admin, team.id, "eve@example.com", WorkspaceRole::Guest)
+        .unwrap();
+    assert!(matches!(
+        svc.set_member(&bob, team.id, "eve@example.com", WorkspaceRole::Member),
+        Err(Error::Forbidden(_))
+    ));
+
+    let in_team = |a: &Actor| svc.scoped_actor(a, Some(&team.id.to_string())).unwrap();
+    let (admin_t, bob_t, eve_t) = (in_team(&admin), in_team(&bob), in_team(&eve));
+    let team_note = svc.create_note(&bob_t, note("Kampagne")).unwrap();
+    assert!(matches!(
+        svc.create_note(&eve_t, note("Gast schreibt")),
+        Err(Error::Forbidden(_))
+    ));
+    // Gast liest, Slug funktioniert wie ID.
+    assert_eq!(
+        svc.get_note(&eve_t, team_note.id).unwrap().title,
+        "Kampagne"
+    );
+    let by_slug = svc.scoped_actor(&bob, Some("marketing-team")).unwrap();
+    assert_eq!(by_slug.owner_id, team.id);
+    assert!(
+        svc.list_notes(&admin_t, &NoteQuery::default())
+            .unwrap()
+            .len()
+            == 1
+    );
+
+    // Persönliche Workspaces und Team bleiben getrennt.
+    assert!(
+        svc.list_notes(&bob, &NoteQuery::default())
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        svc.get_note(&bob, team_note.id),
+        Err(Error::NotFound)
+    ));
+    svc.create_note(&bob, note("Privat")).unwrap();
+    assert_eq!(
+        svc.list_notes(&bob_t, &NoteQuery::default()).unwrap().len(),
+        1
+    );
+    assert!(
+        svc.list_notes(&admin, &NoteQuery::default())
+            .unwrap()
+            .is_empty()
+    );
+
+    // Wer nicht Mitglied ist, bekommt NotFound.
+    let outsider = plain_user(&svc, "mallory@example.com");
+    assert!(matches!(
+        svc.scoped_actor(&outsider, Some("marketing-team")),
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        svc.list_members(&outsider, team.id),
+        Err(Error::NotFound)
+    ));
+
+    // Mitglied entfernen: danach kein Zugriff mehr.
+    svc.remove_member(&admin, team.id, bob.owner_id).unwrap();
+    assert!(matches!(
+        svc.scoped_actor(&bob, Some("marketing-team")),
+        Err(Error::NotFound)
+    ));
+    // Der letzte Owner bleibt.
+    assert!(matches!(
+        svc.remove_member(&admin, team.id, admin.owner_id),
+        Err(Error::Conflict { .. })
+    ));
+    assert!(matches!(
+        svc.set_member(&admin, team.id, "admin@example.com", WorkspaceRole::Member),
+        Err(Error::Conflict { .. })
+    ));
+    // Persönliche Workspaces haben keine Mitglieder.
+    assert!(matches!(
+        svc.set_member(
+            &admin,
+            admin.owner_id,
+            "bob@example.com",
+            WorkspaceRole::Member
+        ),
+        Err(Error::Conflict { .. })
+    ));
+}

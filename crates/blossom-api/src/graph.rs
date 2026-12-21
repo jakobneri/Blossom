@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::{
     AppState,
-    auth::Auth,
+    auth::WsAuth,
     blocking,
     error::{ApiResult, ErrorBody},
 };
@@ -36,7 +36,7 @@ pub struct SearchParams {
     responses((status = 200, body = Vec<SearchHit>), (status = 422, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn search(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Query(p): Query<SearchParams>,
 ) -> ApiResult<Json<Vec<SearchHit>>> {
     let q = SearchQuery {
@@ -58,7 +58,7 @@ pub async fn search(
     responses((status = 200, body = EntityDetail), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn entity(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<String>,
 ) -> ApiResult<Json<EntityDetail>> {
     Ok(Json(
@@ -71,7 +71,7 @@ pub async fn entity(
     responses((status = 200, body = Graph), (status = 422, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn graph(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Query(q): Query<GraphQuery>,
 ) -> ApiResult<Json<Graph>> {
     Ok(Json(blocking(&s, move |svc| svc.graph(&a, &q)).await?))
@@ -90,7 +90,7 @@ pub struct NeighborParams {
     responses((status = 200, body = Graph), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn neighbors(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path((kind, id)): Path<(NodeKind, Id)>,
     Query(p): Query<NeighborParams>,
 ) -> ApiResult<Json<Graph>> {
@@ -105,7 +105,7 @@ pub async fn neighbors(
     responses((status = 200, body = Vec<MergeSuggestion>)), security(("bearer" = [])))]
 pub async fn suggestions(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
 ) -> ApiResult<Json<Vec<MergeSuggestion>>> {
     Ok(Json(
         blocking(&s, move |svc| svc.entity_suggestions(&a)).await?,
@@ -126,7 +126,7 @@ pub struct MergeBody {
     security(("bearer" = [])))]
 pub async fn merge(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
     Json(b): Json<MergeBody>,
 ) -> ApiResult<Json<Entity>> {

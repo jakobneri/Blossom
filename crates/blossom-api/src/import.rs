@@ -16,7 +16,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     AppState,
-    auth::Auth,
+    auth::WsAuth,
     blocking,
     error::{ApiResult, ErrorBody},
 };
@@ -52,7 +52,7 @@ pub struct VaultParams {
 )]
 pub async fn vault(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Query(q): Query<VaultParams>,
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
@@ -78,7 +78,7 @@ pub async fn vault(
 )]
 pub async fn backup(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Query(q): Query<VaultParams>,
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
@@ -121,7 +121,7 @@ pub struct BlossomBody {
 )]
 pub async fn blossom(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Json(b): Json<BlossomBody>,
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
     // Ausgehende Aufrufe an fremde Adressen nur mit Admin-Recht.
@@ -176,7 +176,7 @@ fn to_value<T: serde::Serialize>(v: &T) -> serde_json::Value {
 
 #[utoipa::path(get, path = "/import", tag = "import",
     responses((status = 200, body = Vec<ImportJob>)), security(("bearer" = [])))]
-pub async fn list(State(s): State<AppState>, Auth(a): Auth) -> ApiResult<Json<Vec<ImportJob>>> {
+pub async fn list(State(s): State<AppState>, WsAuth(a): WsAuth) -> ApiResult<Json<Vec<ImportJob>>> {
     Ok(Json(
         blocking(&s, move |svc| svc.list_import_jobs(&a)).await?,
     ))
@@ -187,7 +187,7 @@ pub async fn list(State(s): State<AppState>, Auth(a): Auth) -> ApiResult<Json<Ve
     security(("bearer" = [])))]
 pub async fn get(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<ImportJob>> {
     Ok(Json(

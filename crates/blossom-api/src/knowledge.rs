@@ -10,7 +10,7 @@ use blossom_service::{
 
 use crate::{
     AppState,
-    auth::Auth,
+    auth::WsAuth,
     blocking,
     error::{ApiResult, ErrorBody},
     notes::VersionQuery,
@@ -20,7 +20,7 @@ use crate::{
     responses((status = 200, body = Vec<KnowledgeDetail>)), security(("bearer" = [])))]
 pub async fn list(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Query(q): Query<KnowledgeQuery>,
 ) -> ApiResult<Json<Vec<KnowledgeDetail>>> {
     Ok(Json(
@@ -35,7 +35,7 @@ pub async fn list(
         (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn create(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Json(input): Json<NewKnowledge>,
 ) -> ApiResult<(StatusCode, Json<AddedKnowledge>)> {
     let k = blocking(&s, move |svc| svc.add_knowledge(&a, input)).await?;
@@ -51,7 +51,7 @@ pub async fn create(
     responses((status = 200, body = KnowledgeDetail), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn get(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<KnowledgeDetail>> {
     Ok(Json(
@@ -64,7 +64,7 @@ pub async fn get(
     security(("bearer" = [])))]
 pub async fn update(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
     Json(p): Json<KnowledgePatch>,
 ) -> ApiResult<Json<Knowledge>> {
@@ -79,7 +79,7 @@ pub async fn update(
     security(("bearer" = [])))]
 pub async fn delete(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
     Query(v): Query<VersionQuery>,
 ) -> ApiResult<Json<Knowledge>> {
@@ -92,7 +92,7 @@ pub async fn delete(
     responses((status = 200, body = [Revision<Knowledge>]), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn revisions(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Vec<Revision<Knowledge>>>> {
     Ok(Json(
@@ -106,7 +106,7 @@ pub async fn revisions(
     security(("bearer" = [])))]
 pub async fn restore(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path((id, rev)): Path<(Id, i64)>,
     Query(v): Query<VersionQuery>,
 ) -> ApiResult<Json<Knowledge>> {

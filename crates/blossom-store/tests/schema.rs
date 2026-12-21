@@ -90,6 +90,12 @@ fn constraints_and_fts_work() {
         [&user[..]],
     )
     .unwrap();
+    conn.execute(
+        "INSERT INTO workspace (id, kind, name, slug, owner_user_id, created_at)
+         VALUES (?1, 'personal', 'a', 'a', ?1, 0)",
+        [&user[..]],
+    )
+    .unwrap();
 
     let insert_note = |id: u8, path: &str, deleted: Option<i64>| {
         conn.execute(
@@ -249,6 +255,7 @@ fn degree_backfill_fills_code_graphs_imported_before_0008() {
         let conn = Connection::open(&path).unwrap();
         conn.execute("UPDATE code_node SET degree = 0", []).unwrap();
         // Migration 13 läuft beim Nachziehen erneut, daher ihre Tabellen vorher entfernen.
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
         conn.execute_batch("DROP TABLE identity; DROP TABLE membership; DROP TABLE workspace;")
             .unwrap();
         conn.pragma_update(None, "user_version", 8).unwrap();
@@ -309,4 +316,79 @@ fn migration_13_backfills_personal_workspaces_and_google_identities() {
         1
     );
     assert_eq!(count("SELECT count(*) FROM identity"), 1);
+}
+
+#[test]
+fn content_tables_reference_workspace_and_data_survives_migration_14() {
+    let path = temp_db("workspace-fk");
+    drop(Store::open(&path).unwrap());
+    let conn = Connection::open(&path).unwrap();
+    conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+    for table in [
+        "note",
+        "folder",
+        "knowledge",
+        "entity",
+        "edge",
+        "revision",
+        "audit",
+        "code_graph",
+    ] {
+        let sql: String = conn
+            .query_row(
+                "SELECT sql FROM sqlite_schema WHERE name = ?1",
+                [table],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            sql.contains("REFERENCES workspace (id)"),
+            "{table} still references user"
+        );
+        assert!(
+            !sql.contains("REFERENCES user (id)"),
+            "{table} still references user"
+        );
+    }
+    let client_sql: String = conn
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE name = 'client'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(client_sql.contains("REFERENCES user (id)"));
+
+    // Ein Team-Workspace (ohne Nutzer-Zeile) darf Inhalte besitzen.
+    let team = [9u8; 16];
+    conn.execute(
+        "INSERT INTO workspace (id, kind, name, slug, created_at) VALUES (?1, 'team', 'T', 't', 0)",
+        [&team[..]],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO note (id, owner_id, path, title, source, created_at, updated_at)
+         VALUES (?1, ?2, 'Inbox/t.md', 't', 'web', 0, 0)",
+        params![&[5u8; 16][..], &team[..]],
+    )
+    .unwrap();
+    // Unbekannter Workspace: Fremdschlüssel greift weiter.
+    assert!(
+        conn.execute(
+            "INSERT INTO note (id, owner_id, path, title, source, created_at, updated_at)
+             VALUES (?1, ?2, 'Inbox/x.md', 't', 'web', 0, 0)",
+            params![&[6u8; 16][..], &[7u8; 16][..]],
+        )
+        .is_err()
+    );
+    let check: String = conn
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+    let violations: i64 = conn
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
 }

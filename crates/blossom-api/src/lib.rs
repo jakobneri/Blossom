@@ -17,6 +17,7 @@ pub mod metrics;
 mod notes;
 mod session;
 mod settings;
+mod workspaces;
 
 use std::sync::Arc;
 
@@ -66,6 +67,8 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         session::info, session::login_token, session::login_password, session::logout,
         session::setup_status, session::setup,
         settings::get, settings::schema, settings::update,
+        workspaces::list, workspaces::create, workspaces::members, workspaces::set_member,
+        workspaces::remove_member,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -77,6 +80,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         (name = "code-graphs", description = "Importierte Code-Graphen (Graphify)"),
         (name = "import", description = "Import aus Fremdquellen (Obsidian, Markdown-ZIP)"),
         (name = "settings", description = "Nutzer-Einstellungen (TOML-Datei, ADR 0012)"),
+        (name = "workspaces", description = "Teams, Mitglieder und Rollen (ADR 0021); Workspace-Wahl per Header X-Workspace"),
         (name = "system", description = "Status, Audit, Clients"),
     )
 )]
@@ -175,6 +179,18 @@ pub fn router(service: AppState) -> Router {
         .route("/import/{id}", get(import::get))
         .route("/settings", get(settings::get).patch(settings::update))
         .route("/settings/schema", get(settings::schema))
+        .route(
+            "/workspaces",
+            get(workspaces::list).post(workspaces::create),
+        )
+        .route(
+            "/workspaces/{id}/members",
+            get(workspaces::members).put(workspaces::set_member),
+        )
+        .route(
+            "/workspaces/{id}/members/{user_id}",
+            axum::routing::delete(workspaces::remove_member),
+        )
         .route("/session", get(session::info))
         .route("/session/token", post(session::login_token))
         .route("/session/login", post(session::login_password))

@@ -23,7 +23,7 @@ pub use import::{ImportJobRow, ImportMapRow};
 
 #[path = "repo_workspace.rs"]
 mod workspace;
-pub use workspace::{MembershipRow, WorkspaceRow};
+pub use workspace::{MemberRow, MembershipRow, WorkspaceRow};
 
 #[path = "repo_code_graph.rs"]
 mod code_graph;

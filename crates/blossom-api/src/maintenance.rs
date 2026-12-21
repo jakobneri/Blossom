@@ -3,7 +3,7 @@ use blossom_service::MaintenanceReport;
 
 use crate::{
     AppState,
-    auth::Auth,
+    auth::WsAuth,
     blocking,
     error::{ApiResult, ErrorBody},
 };
@@ -15,7 +15,7 @@ use crate::{
     security(("bearer" = [])))]
 pub async fn report(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
 ) -> ApiResult<Json<MaintenanceReport>> {
     Ok(Json(
         blocking(&s, move |svc| svc.maintenance_report(&a)).await?,

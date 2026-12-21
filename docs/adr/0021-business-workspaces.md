@@ -36,3 +36,11 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 - Die Fremdschlüssel `owner_id → user(id)` bleiben vorerst. Mit den Team-Workspaces (B3) müssen sie durch eine Tabellen-Neuanlage auf `workspace(id)` zeigen; das gehört in die Migration von B3.
 - `user.google_sub` wird nicht mehr gelesen, Google-Logins laufen über `identity` (Provider `google`). Die Spalte bleibt bis zur Neuanlage der Tabelle `user` stehen.
 - `Service::workspace_ctx` prüft die Membership und liefert `WorkspaceCtx`; ein fremder Workspace ist `NotFound`. Die bestehenden Service-Methoden filtern weiter über `actor.workspace_id()`. Sie auf `WorkspaceCtx` umzustellen ist Teil von B3, sobald es mehr als einen Workspace pro Nutzer gibt.
+
+## Umsetzung B3a/B3b (Teams im Server)
+
+- Migration 14 stellt die Fremdschlüssel `owner_id` der Inhaltstabellen (note, folder, knowledge, chunk, entity, edge, tag, note_tag, revision, audit, import_job, import_map, code_graph, code_node, code_edge) von `user` auf `workspace` um. Das geschieht über `writable_schema` (nur der Text der FK-Klausel ändert sich, keine Zeile), wie in der SQLite-Doku für inhaltsneutrale Schemaänderungen beschrieben. `client`, `oauth_*`, `web_session`, `user_settings` und `credential` gehören einem Nutzer und behalten den FK auf `user`.
+- Teams legen nur Instanz-Admins an (`user.role = admin`). Der Ersteller wird Owner. Mitglieder sind bestehende Konten der Instanz (Hinzufügen per E-Mail); Einladungslinks folgen.
+- Rollen: guest liest, member schreibt Notizen und Wissen, admin und owner verwalten Mitglieder und behalten den Scope `admin`. Ein Team braucht immer mindestens einen Owner. Admins dürfen keine Owner anlegen oder ändern.
+- Workspace-Wahl: Header `X-Workspace` (ID oder Slug) bei den Inhalts-Endpunkten (Notizen, Ordner, Wissen, Graph, Suche, Code-Graphen, Wartung, Import). `Service::scoped_actor` prüft die Membership und setzt `owner_id` auf den Workspace; die bestehende Fachlogik arbeitet unverändert darin. Fremde Workspaces sind 404. Einstellungen, Statistik, Audit und Clients bleiben persönlich.
+- Noch offen in B3: `visibility = private` für einzelne Notizen im Team (F5), Einladungslinks, Teilen/Verschieben zwischen Workspaces (B4), Team-Standard für Einstellungen.

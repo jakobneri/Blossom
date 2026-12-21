@@ -12,7 +12,7 @@ use utoipa::IntoParams;
 
 use crate::{
     AppState,
-    auth::Auth,
+    auth::WsAuth,
     blocking,
     error::{ApiResult, ErrorBody},
 };
@@ -35,7 +35,7 @@ pub struct PathQuery {
     security(("bearer" = [])))]
 pub async fn list(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Query(q): Query<NoteQuery>,
 ) -> ApiResult<Json<Vec<NoteSummary>>> {
     Ok(Json(blocking(&s, move |svc| svc.list_notes(&a, &q)).await?))
@@ -47,7 +47,7 @@ pub async fn list(
     security(("bearer" = [])))]
 pub async fn create(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Json(input): Json<NewNote>,
 ) -> ApiResult<(StatusCode, Json<Note>)> {
     let note = blocking(&s, move |svc| svc.create_note(&a, input)).await?;
@@ -59,7 +59,7 @@ pub async fn create(
     security(("bearer" = [])))]
 pub async fn by_path(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Query(q): Query<PathQuery>,
 ) -> ApiResult<Json<Note>> {
     Ok(Json(
@@ -72,7 +72,7 @@ pub async fn by_path(
     security(("bearer" = [])))]
 pub async fn get(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Note>> {
     Ok(Json(blocking(&s, move |svc| svc.get_note(&a, id)).await?))
@@ -83,7 +83,7 @@ pub async fn get(
     security(("bearer" = [])))]
 pub async fn update(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
     Json(p): Json<NotePatch>,
 ) -> ApiResult<Json<Note>> {
@@ -104,7 +104,7 @@ pub struct RenameBody {
     security(("bearer" = [])))]
 pub async fn rename(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
     Json(b): Json<RenameBody>,
 ) -> ApiResult<Json<Note>> {
@@ -119,7 +119,7 @@ pub async fn rename(
     security(("bearer" = [])))]
 pub async fn delete(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
     Query(v): Query<VersionQuery>,
 ) -> ApiResult<Json<Note>> {
@@ -133,7 +133,7 @@ pub async fn delete(
     security(("bearer" = [])))]
 pub async fn revisions(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Vec<Revision<Note>>>> {
     Ok(Json(
@@ -148,7 +148,7 @@ pub async fn revisions(
     security(("bearer" = [])))]
 pub async fn suggestions(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<NoteSuggestions>> {
     Ok(Json(
@@ -163,7 +163,7 @@ pub async fn suggestions(
     security(("bearer" = [])))]
 pub async fn restore(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path((id, rev)): Path<(Id, i64)>,
     Query(v): Query<VersionQuery>,
 ) -> ApiResult<Json<Note>> {

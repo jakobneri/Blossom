@@ -74,6 +74,7 @@ pub use stats::{
 };
 pub use suggestions::{FolderSuggestion, LinkSuggestion, NoteSuggestions, TagSuggestion};
 pub use tokens::{Client, ClientKind};
+pub use workspaces::{Member, WorkspaceInfo};
 
 use std::{
     collections::HashMap,
