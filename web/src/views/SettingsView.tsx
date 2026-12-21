@@ -33,6 +33,14 @@ export default function SettingsView() {
       <Audit />
       <ImportSettings />
       <section className="card">
+        <h3>{t('settings.teamsTitle')}</h3>
+        <p className="muted">{t('settings.teamsHint')}</p>
+        <a className="button small" {...linkProps({ page: 'teams' })}>
+          {t('settings.teamsLink')}
+        </a>
+      </section>
+
+      <section className="card">
         <h3>{t('settings.importExportTitle')}</h3>
         <p className="muted">{t('settings.importExportDesc')}</p>
       </section>

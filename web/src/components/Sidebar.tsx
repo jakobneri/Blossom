@@ -174,7 +174,7 @@ export default function Sidebar({
         <div className="sidebar-actions">
           <button
             type="button"
-            className="button primary sidebar-new-note"
+            className="button primary sidebar-new-note write-action"
             onClick={() => fsUi.startCreate('note', targetFolder, 'tree')}
             data-tip={t('nav.newNoteTip', { folder: targetFolder || 'Inbox' })}
             data-tip-pos="right"

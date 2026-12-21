@@ -546,6 +546,23 @@ export interface Stats {
   history: { day: Ts; requests: number; errors: number }[]
 }
 
+export type WorkspaceRole = 'guest' | 'member' | 'admin' | 'owner'
+
+export interface Workspace {
+  id: Id
+  kind: 'personal' | 'team'
+  name: string
+  slug: string
+  role: WorkspaceRole
+}
+
+export interface WorkspaceMember {
+  user_id: Id
+  email: string
+  name?: string | null
+  role: WorkspaceRole
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -563,6 +580,24 @@ let csrf = ''
 
 export function setCsrf(token: string) {
   csrf = token
+}
+
+let workspaceId: string | null = null
+let workspaceReadOnly = false
+
+/** Aktiver Team-Workspace (null = persönlich). Nur Inhalts-Endpunkte bekommen X-Workspace (ADR 0021). */
+export function setWorkspace(id: string | null, readOnly = false) {
+  workspaceId = id
+  workspaceReadOnly = readOnly
+}
+
+const WORKSPACE_SCOPED = /^\/(notes|folders|knowledge|graph|search|code-graphs|entities|maintenance|import)(\/|$)/
+
+/** Setzt X-Workspace für Inhalts-Endpunkte; Gäste bekommen Schreibzugriffe schon hier abgelehnt. */
+function applyWorkspace(headers: Record<string, string>, path: string, method: string) {
+  if (!workspaceId || !WORKSPACE_SCOPED.test(path)) return
+  if (workspaceReadOnly && method !== 'GET') throw new ApiError(403, 'guest_read_only', t('ws.guestReadOnly'))
+  headers['X-Workspace'] = workspaceId
 }
 
 type Query = Record<string, string | number | boolean | undefined | null>
@@ -584,6 +619,7 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && csrf) headers['X-CSRF-Token'] = csrf
   if (appBridge) headers['Authorization'] = `Bearer ${appBridge.token()}`
+  applyWorkspace(headers, path, method)
   const res = await fetch(url(path, query), {
     method,
     headers,
@@ -673,6 +709,7 @@ async function uploadVault<T>(file: File, folder: string, dryRun: boolean, kind:
   }
   if (csrf) headers['X-CSRF-Token'] = csrf
   if (appBridge) headers['Authorization'] = `Bearer ${appBridge.token()}`
+  applyWorkspace(headers, `/import/${kind}`, 'POST')
   const res = await fetch(url(`/import/${kind}`, { dry_run: dryRun, folder }), {
     method: 'POST',
     headers,
@@ -725,6 +762,14 @@ export const api = {
   loginWithToken: (token: string) => request<Session>('POST', '/session/token', { token }),
   logout: () => request<void>('POST', '/session/logout'),
   health: () => request<Health>('GET', '/health'),
+
+  workspaces: () => request<Workspace[]>('GET', '/workspaces'),
+  createWorkspace: (name: string) => request<Workspace>('POST', '/workspaces', { name }),
+  workspaceMembers: (id: Id) => request<WorkspaceMember[]>('GET', `/workspaces/${enc(id)}/members`),
+  setWorkspaceMember: (id: Id, email: string, role: WorkspaceRole) =>
+    request<void>('PUT', `/workspaces/${enc(id)}/members`, { email, role }),
+  removeWorkspaceMember: (id: Id, userId: Id) =>
+    request<void>('DELETE', `/workspaces/${enc(id)}/members/${enc(userId)}`),
 
   folders: () => request<FolderEntry[]>('GET', '/folders'),
   folder: (path: string) => request<FolderListing>('GET', '/folders/list', undefined, { path }),

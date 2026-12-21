@@ -2665,3 +2665,88 @@ td.mono {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
+
+/* Workspaces und Teams (ADR 0021) */
+.ws-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  min-width: 0;
+}
+.ws-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #0d0f15;
+  background: hsl(var(--ws-hue, 340) 70% 72%);
+}
+.ws-select {
+  max-width: 180px;
+  min-width: 0;
+}
+.ws-role {
+  font-size: 0.72rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+.ws-guest-banner {
+  margin: 0 0 8px;
+}
+.ws-readonly .write-action {
+  display: none !important;
+}
+.teams-form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 8px 0;
+}
+.teams-form input {
+  flex: 1 1 200px;
+}
+.teams-team-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.teams-members {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.teams-member {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.teams-member-who {
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+}
+.teams-leave {
+  margin-top: 8px;
+}
+@media (max-width: 640px) {
+  .ws-role {
+    display: none;
+  }
+  .ws-select {
+    max-width: 120px;
+  }
+}
