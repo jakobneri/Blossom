@@ -23,6 +23,9 @@ const TABLES: &[&str] = &[
     "code_graph",
     "code_node",
     "code_edge",
+    "workspace",
+    "membership",
+    "identity",
 ];
 
 fn temp_db(name: &str) -> std::path::PathBuf {
@@ -245,6 +248,9 @@ fn degree_backfill_fills_code_graphs_imported_before_0008() {
     {
         let conn = Connection::open(&path).unwrap();
         conn.execute("UPDATE code_node SET degree = 0", []).unwrap();
+        // Migration 13 läuft beim Nachziehen erneut, daher ihre Tabellen vorher entfernen.
+        conn.execute_batch("DROP TABLE identity; DROP TABLE membership; DROP TABLE workspace;")
+            .unwrap();
         conn.pragma_update(None, "user_version", 8).unwrap();
     }
     Store::open(&path).unwrap();
@@ -261,4 +267,46 @@ fn degree_backfill_fills_code_graphs_imported_before_0008() {
         degrees,
         vec![("a".into(), 2), ("b".into(), 1), ("c".into(), 1)]
     );
+}
+
+#[test]
+fn migration_13_backfills_personal_workspaces_and_google_identities() {
+    let path = temp_db("workspaces-backfill");
+    drop(Store::open(&path).unwrap());
+    let conn = Connection::open(&path).unwrap();
+    // Zustand vor Migration 13 nachstellen.
+    conn.execute_batch("DROP TABLE identity; DROP TABLE membership; DROP TABLE workspace;")
+        .unwrap();
+    conn.pragma_update(None, "user_version", 12).unwrap();
+    let (a, b) = ([1u8; 16], [2u8; 16]);
+    for (id, email, sub) in [
+        (&a, "a@example.com", Some("sub-a")),
+        (&b, "b@example.com", None),
+    ] {
+        conn.execute(
+            "INSERT INTO user (id, google_sub, email, created_at) VALUES (?1, ?2, ?3, 5)",
+            params![&id[..], sub, email],
+        )
+        .unwrap();
+    }
+    drop(conn);
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+    drop(store);
+    let conn = Connection::open(&path).unwrap();
+    let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(
+        count("SELECT count(*) FROM workspace WHERE kind = 'personal' AND id = owner_user_id"),
+        2
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM membership WHERE role = 'owner' AND workspace_id = user_id"),
+        2
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM identity WHERE provider = 'google' AND subject = 'sub-a'"),
+        1
+    );
+    assert_eq!(count("SELECT count(*) FROM identity"), 1);
 }

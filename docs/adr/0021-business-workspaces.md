@@ -1,6 +1,6 @@
 # 0021: Blossom Business: Workspaces, Memberships und mehrere Login-Methoden
 
-- Status: vorgeschlagen
+- Status: angenommen (B0 umgesetzt, 2026-12-21)
 - Datum: 2026-12-11
 
 Herkunft: von Claude (KI-Agent) nach Vorgaben und Entscheidungen von Jakob verfasst; Umsetzer starten bei B0 (siehe business-spec.md, „Einstieg für Umsetzer“).
@@ -29,3 +29,10 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 - Mehr Auth-Code und ein Risiko für Datenlecks zwischen Workspaces: Leck-Tests und ein erzwungener `WorkspaceCtx` sind Pflicht in B0.
 - Effizienz-Budget (Spec §6) darf im Single-User-Betrieb nicht schlechter werden; Messung in B0.
 - Umsetzung in Phasen B0 bis B5 (siehe business-spec.md §11).
+
+## Umsetzung B0 (Abweichungen von der Spec)
+
+- Der persönliche Workspace trägt **dieselbe ID wie der Nutzer**. Die Spalten `owner_id` der Inhaltstabellen enthalten damit schon die `workspace_id`; es wird nichts umgeschrieben und nichts umbenannt. `owner_id` bedeutet ab Migration 13 „Workspace“.
+- Die Fremdschlüssel `owner_id → user(id)` bleiben vorerst. Mit den Team-Workspaces (B3) müssen sie durch eine Tabellen-Neuanlage auf `workspace(id)` zeigen; das gehört in die Migration von B3.
+- `user.google_sub` wird nicht mehr gelesen, Google-Logins laufen über `identity` (Provider `google`). Die Spalte bleibt bis zur Neuanlage der Tabelle `user` stehen.
+- `Service::workspace_ctx` prüft die Membership und liefert `WorkspaceCtx`; ein fremder Workspace ist `NotFound`. Die bestehenden Service-Methoden filtern weiter über `actor.workspace_id()`. Sie auf `WorkspaceCtx` umzustellen ist Teil von B3, sobald es mehr als einen Workspace pro Nutzer gibt.

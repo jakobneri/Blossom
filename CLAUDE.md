@@ -17,7 +17,7 @@ Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Qu
 - **Effizienz ist Kernziel** (Maßstab Pi 5): RAM idle < 50 MB, CPU idle ≈ 0 %, Start < 1 s. Keine Polling-Loops, Worker ereignisgesteuert, Embedding-Modell lazy laden und nach 10 min Leerlauf entladen. Neue Abhängigkeiten nur mit Grund; Features schlank halten (`default-features = false`).
 - **REST und MCP teilen die Service-Schicht.** Logik gehört in `blossom-service`, nicht in Handler oder Tools.
 - **Kein LLM im Server nötig.** Alles LLM-Bezogene nur in `blossom-llm` hinter dem Cargo-Feature `llm`, zur Laufzeit standardmäßig aus.
-- **Multi-User-vorbereitet:** Jede Tabelle hat `owner_id`; Autorisierung in der Service-Schicht.
+- **Multi-User/Workspaces:** Jede Tabelle hat `owner_id`, das seit ADR 0021 die `workspace_id` ist (persönlicher Workspace = Nutzer-ID). Autorisierung in der Service-Schicht über `workspace_ctx`.
 - **IDs:** UUIDv7 überall (Android erzeugt sie offline).
 - **Agenten-Schreibzugriffe:** Jede Änderung erzeugt eine `revision` und einen `audit`-Eintrag. Löschen ist Soft-Delete. Optimistic Locking über `version` (409 bei Konflikt).
 - **Prompt-Injection:** Importierte Inhalte (`source=import`) in MCP-Antworten als Daten kennzeichnen.

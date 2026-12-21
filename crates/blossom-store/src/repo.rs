@@ -21,6 +21,10 @@ pub use metrics::{MetricDailyRow, MetricRow};
 mod import;
 pub use import::{ImportJobRow, ImportMapRow};
 
+#[path = "repo_workspace.rs"]
+mod workspace;
+pub use workspace::{MembershipRow, WorkspaceRow};
+
 #[path = "repo_code_graph.rs"]
 mod code_graph;
 pub use code_graph::CodeSymbolSearchRow;
@@ -266,7 +270,7 @@ impl Repo<'_> {
     }
 
     pub fn user_by_google_sub(&self, sub: &str) -> Result<Option<UserRow>> {
-        self.user_where("google_sub = ?1", sub)
+        self.user_by_identity("google", sub)
     }
 
     pub fn user_by_id(&self, id: Id) -> Result<Option<UserRow>> {
@@ -290,9 +294,15 @@ impl Repo<'_> {
 
     pub fn set_user_google(&self, id: Id, sub: &str, name: Option<&str>) -> Result<()> {
         self.conn.execute(
-            "UPDATE user SET google_sub = ?2, name = COALESCE(?3, name) WHERE id = ?1",
-            params![blob(&id), sub, name],
+            "UPDATE user SET name = COALESCE(?2, name) WHERE id = ?1",
+            params![blob(&id), name],
         )?;
+        let email: String =
+            self.conn
+                .query_row("SELECT email FROM user WHERE id = ?1", [blob(&id)], |r| {
+                    r.get(0)
+                })?;
+        self.link_identity(id, "google", sub, Some(&email), true, blossom_domain::now())?;
         Ok(())
     }
 
@@ -434,7 +444,8 @@ impl Repo<'_> {
             "INSERT INTO user (id, email, role, created_at) VALUES (?1, ?2, ?3, ?4)",
             params![blob(&id), email, role, now],
         )?;
-        Ok(())
+        // Jeder Nutzer bekommt seinen persönlichen Workspace (ADR 0021).
+        self.insert_personal_workspace(id, email, now)
     }
 
     // ---- client / oauth -----------------------------------------------------
