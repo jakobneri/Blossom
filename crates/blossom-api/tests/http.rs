@@ -72,6 +72,35 @@ impl App {
         )
     }
 
+    async fn call_ws(
+        &self,
+        method: Method,
+        uri: &str,
+        token: &str,
+        workspace: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header("x-workspace", workspace);
+        let req = match body {
+            Some(b) => req
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        let res = self.router.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = to_bytes(res.into_body(), 4 * 1024 * 1024).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
     async fn admin(&self, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
         self.call(method, uri, Some(&self.admin.clone()), body)
             .await
@@ -1179,4 +1208,76 @@ async fn vault_import_runs_as_job_and_is_repeatable() {
     assert_eq!(again["unchanged"], 2);
     let (status, _) = app.admin(Method::GET, "/api/v1/import", None).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn teams_and_workspace_header() {
+    let app = app();
+    let (status, personal) = app.admin(Method::GET, "/api/v1/workspaces", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(personal.as_array().unwrap().len(), 1);
+    assert_eq!(personal[0]["kind"], "personal");
+
+    let (status, team) = app
+        .admin(
+            Method::POST,
+            "/api/v1/workspaces",
+            Some(json!({"name": "Support"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(team["slug"], "support");
+    assert_eq!(team["role"], "owner");
+
+    // Ohne Header landet die Notiz im persönlichen, mit Header im Team-Workspace.
+    let (status, _) = app
+        .admin(
+            Method::POST,
+            "/api/v1/notes",
+            Some(json!({"title": "Privat", "body_md": "x"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = app
+        .call_ws(
+            Method::POST,
+            "/api/v1/notes",
+            &app.admin,
+            "support",
+            Some(json!({"title": "Team", "body_md": "y"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, mine) = app.admin(Method::GET, "/api/v1/notes", None).await;
+    let (_, shared) = app
+        .call_ws(Method::GET, "/api/v1/notes", &app.admin, "support", None)
+        .await;
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+    assert_eq!(mine[0]["title"], "Privat");
+    assert_eq!(shared.as_array().unwrap().len(), 1);
+    assert_eq!(shared[0]["title"], "Team");
+
+    // Unbekannter Workspace: 404.
+    let (status, _) = app
+        .call_ws(
+            Method::GET,
+            "/api/v1/notes",
+            &app.admin,
+            "gibt-es-nicht",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let id = team["id"].as_str().unwrap();
+    let (status, members) = app
+        .admin(
+            Method::GET,
+            &format!("/api/v1/workspaces/{id}/members"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(members[0]["email"], "jakob@example.com");
+    assert_eq!(members[0]["role"], "owner");
 }

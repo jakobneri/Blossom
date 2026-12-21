@@ -1,7 +1,7 @@
 //! Workspace-Zugriff (ADR 0021): jede Fachlogik geht über einen geprüften `WorkspaceCtx`.
 
-use blossom_domain::{Actor, Id, WorkspaceCtx, WorkspaceRole};
-use blossom_store::WorkspaceRow;
+use blossom_domain::{Actor, Id, Scope, ValidationError, WorkspaceCtx, WorkspaceRole, now};
+use blossom_store::{MemberRow, WorkspaceRow};
 
 use crate::{Error, Result, Service};
 
@@ -57,6 +57,227 @@ impl Service {
                 });
             }
             Ok(out)
+        })
+    }
+}
+
+/// Mitglied eines Workspaces.
+#[derive(Debug, Clone)]
+pub struct Member {
+    pub user_id: Id,
+    pub email: String,
+    pub name: Option<String>,
+    pub role: WorkspaceRole,
+}
+
+fn member(m: MemberRow) -> Option<Member> {
+    Some(Member {
+        user_id: m.user_id,
+        email: m.email,
+        name: m.name,
+        role: WorkspaceRole::parse(&m.role)?,
+    })
+}
+
+/// Kleinbuchstaben und Ziffern, Rest wird zu `-` (für URLs und den Header `X-Workspace`).
+fn url_slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let slug: String = out.trim_end_matches('-').chars().take(40).collect();
+    if slug.is_empty() { "team".into() } else { slug }
+}
+
+const MAX_WORKSPACE_NAME_LEN: usize = 80;
+
+/// Scopes eines Actors im Workspace: Gäste lesen nur, Mitglieder schreiben Inhalte,
+/// nur Admins und Owner behalten `admin`.
+fn scopes_for(actor: &Actor, role: WorkspaceRole) -> Vec<Scope> {
+    const READ: [Scope; 3] = [Scope::NotesRead, Scope::KnowledgeRead, Scope::StatsRead];
+    const MEMBER: [Scope; 5] = [
+        Scope::NotesRead,
+        Scope::NotesWrite,
+        Scope::KnowledgeRead,
+        Scope::KnowledgeWrite,
+        Scope::StatsRead,
+    ];
+    let allowed: &[Scope] = match role {
+        WorkspaceRole::Guest => &READ,
+        WorkspaceRole::Member => &MEMBER,
+        WorkspaceRole::Admin | WorkspaceRole::Owner => return actor.scopes.clone(),
+    };
+    allowed.iter().copied().filter(|s| actor.has(*s)).collect()
+}
+
+impl Service {
+    /// Wechselt in einen Workspace (ID oder Slug): derselbe Actor, aber `owner_id` ist der
+    /// Workspace und die Scopes folgen der Rolle. Alle Fachlogik arbeitet danach in diesem
+    /// Workspace. Fremde Workspaces sind `NotFound`.
+    pub fn scoped_actor(&self, actor: &Actor, workspace: Option<&str>) -> Result<Actor> {
+        let Some(key) = workspace.map(str::trim).filter(|k| !k.is_empty()) else {
+            return Ok(actor.clone());
+        };
+        let id = match key.parse::<Id>() {
+            Ok(id) => id,
+            Err(_) => {
+                self.store
+                    .read(|repo| repo.workspace_by_slug(key))?
+                    .ok_or(Error::NotFound)?
+                    .id
+            }
+        };
+        let ctx = self.workspace_ctx(actor, Some(id))?;
+        Ok(Actor {
+            owner_id: ctx.workspace_id,
+            scopes: scopes_for(actor, ctx.role),
+            ..actor.clone()
+        })
+    }
+
+    /// Legt einen Team-Workspace an. Nur Instanz-Admins; der Ersteller wird Owner.
+    pub fn create_team(&self, actor: &Actor, name: &str) -> Result<WorkspaceInfo> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > MAX_WORKSPACE_NAME_LEN {
+            return Err(ValidationError::new("name", "must be 1-80 characters").into());
+        }
+        let ts = now();
+        let id = Id::new();
+        self.store.write(|repo| {
+            let user = repo
+                .user_by_id(actor.owner_id)?
+                .ok_or(Error::Unauthorized)?;
+            if user.role != "admin" {
+                return Err(Error::Forbidden(Scope::Admin));
+            }
+            let base = url_slug(name);
+            let mut slug = base.clone();
+            let mut n = 1;
+            while repo.workspace_by_slug(&slug)?.is_some() {
+                n += 1;
+                slug = format!("{base}-{n}");
+            }
+            repo.insert_team_workspace(id, name, &slug, user.id, ts)?;
+            repo.insert_audit(
+                id,
+                actor.client_id,
+                "workspace.create",
+                &format!("workspace:{id}"),
+                ts,
+            )?;
+            Ok::<_, Error>(WorkspaceInfo {
+                id,
+                kind: "team".into(),
+                name: name.into(),
+                slug,
+                role: WorkspaceRole::Owner,
+            })
+        })
+    }
+
+    fn require_workspace_admin(&self, actor: &Actor, workspace: Id) -> Result<WorkspaceCtx> {
+        let ctx = self.workspace_ctx(actor, Some(workspace))?;
+        if ctx.role < WorkspaceRole::Admin {
+            return Err(Error::Forbidden(Scope::Admin));
+        }
+        Ok(ctx)
+    }
+
+    fn team_only(&self, workspace: Id) -> Result<()> {
+        let ws = self
+            .store
+            .read(|repo| repo.workspace_by_id(workspace))?
+            .ok_or(Error::NotFound)?;
+        if ws.kind != "team" {
+            return Err(Error::conflict("only team workspaces have members", None));
+        }
+        Ok(())
+    }
+
+    pub fn list_members(&self, actor: &Actor, workspace: Id) -> Result<Vec<Member>> {
+        self.workspace_ctx(actor, Some(workspace))?;
+        let rows = self.store.read(|repo| repo.members_of(workspace))?;
+        Ok(rows.into_iter().filter_map(member).collect())
+    }
+
+    /// Fügt ein bestehendes Konto (E-Mail) hinzu oder ändert dessen Rolle. Admins dürfen
+    /// bis `admin` vergeben, `owner` nur Owner.
+    pub fn set_member(
+        &self,
+        actor: &Actor,
+        workspace: Id,
+        email: &str,
+        role: WorkspaceRole,
+    ) -> Result<()> {
+        let ctx = self.require_workspace_admin(actor, workspace)?;
+        self.team_only(workspace)?;
+        if role == WorkspaceRole::Owner && ctx.role != WorkspaceRole::Owner {
+            return Err(Error::Forbidden(Scope::Admin));
+        }
+        let email = email.trim().to_lowercase();
+        let ts = now();
+        self.store.write(|repo| {
+            let user = repo.user_by_email(&email)?.ok_or(Error::NotFound)?;
+            if let Some(current) = repo.membership(workspace, user.id)? {
+                let current = WorkspaceRole::parse(&current.role);
+                if current == Some(WorkspaceRole::Owner) && ctx.role != WorkspaceRole::Owner {
+                    return Err(Error::Forbidden(Scope::Admin));
+                }
+                if current == Some(WorkspaceRole::Owner)
+                    && role != WorkspaceRole::Owner
+                    && repo.count_owners(workspace)? <= 1
+                {
+                    return Err(Error::conflict(
+                        "a workspace needs at least one owner",
+                        None,
+                    ));
+                }
+            }
+            repo.upsert_membership(workspace, user.id, role.as_str(), ts)?;
+            repo.insert_audit(
+                workspace,
+                actor.client_id,
+                "workspace.member.set",
+                &format!("user:{}:{}", user.id, role.as_str()),
+                ts,
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Entfernt ein Mitglied; man darf sich selbst verlassen, solange ein Owner bleibt.
+    pub fn remove_member(&self, actor: &Actor, workspace: Id, user: Id) -> Result<()> {
+        self.team_only(workspace)?;
+        let ctx = self.workspace_ctx(actor, Some(workspace))?;
+        if user != ctx.user_id && ctx.role < WorkspaceRole::Admin {
+            return Err(Error::Forbidden(Scope::Admin));
+        }
+        let ts = now();
+        self.store.write(|repo| {
+            let target = repo.membership(workspace, user)?.ok_or(Error::NotFound)?;
+            let is_owner = target.role == "owner";
+            if is_owner && ctx.role != WorkspaceRole::Owner {
+                return Err(Error::Forbidden(Scope::Admin));
+            }
+            if is_owner && repo.count_owners(workspace)? <= 1 {
+                return Err(Error::conflict(
+                    "a workspace needs at least one owner",
+                    None,
+                ));
+            }
+            repo.delete_membership(workspace, user)?;
+            repo.insert_audit(
+                workspace,
+                actor.client_id,
+                "workspace.member.remove",
+                &format!("user:{user}"),
+                ts,
+            )?;
+            Ok(())
         })
     }
 }

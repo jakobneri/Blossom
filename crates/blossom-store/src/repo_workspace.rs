@@ -146,3 +146,95 @@ impl Repo<'_> {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberRow {
+    pub user_id: Id,
+    pub email: String,
+    pub name: Option<String>,
+    pub role: String,
+    pub status: String,
+}
+
+impl Repo<'_> {
+    pub fn workspace_by_slug(&self, slug: &str) -> Result<Option<WorkspaceRow>> {
+        let id: Option<Vec<u8>> = self
+            .conn
+            .query_row("SELECT id FROM workspace WHERE slug = ?1", [slug], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        match id.as_deref().and_then(Id::from_slice) {
+            Some(id) => self.workspace_by_id(id),
+            None => Ok(None),
+        }
+    }
+
+    pub fn insert_team_workspace(
+        &self,
+        id: Id,
+        name: &str,
+        slug: &str,
+        creator: Id,
+        now: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO workspace (id, kind, name, slug, owner_user_id, created_at)
+             VALUES (?1, 'team', ?2, ?3, NULL, ?4)",
+            params![blob(&id), name, slug, now],
+        )?;
+        self.upsert_membership(id, creator, "owner", now)
+    }
+
+    pub fn upsert_membership(
+        &self,
+        workspace: Id,
+        user: Id,
+        role: &str,
+        now: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO membership (workspace_id, user_id, role, status, joined_at)
+             VALUES (?1, ?2, ?3, 'active', ?4)
+             ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = excluded.role,
+                 status = 'active'",
+            params![blob(&workspace), blob(&user), role, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_membership(&self, workspace: Id, user: Id) -> Result<bool> {
+        let n = self.conn.execute(
+            "DELETE FROM membership WHERE workspace_id = ?1 AND user_id = ?2",
+            params![blob(&workspace), blob(&user)],
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn count_owners(&self, workspace: Id) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM membership
+             WHERE workspace_id = ?1 AND role = 'owner' AND status = 'active'",
+            [blob(&workspace)],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn members_of(&self, workspace: Id) -> Result<Vec<MemberRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT u.id, u.email, u.name, m.role, m.status FROM membership m
+             JOIN user u ON u.id = m.user_id
+             WHERE m.workspace_id = ?1 ORDER BY m.joined_at, u.email",
+        )?;
+        let rows = stmt.query_map([blob(&workspace)], |r| {
+            Ok(MemberRow {
+                user_id: id_at(r, 0)?,
+                email: r.get(1)?,
+                name: r.get(2)?,
+                role: r.get(3)?,
+                status: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}

@@ -13,7 +13,7 @@ use utoipa::IntoParams;
 
 use crate::{
     AppState,
-    auth::Auth,
+    auth::WsAuth,
     blocking,
     error::{ApiResult, ErrorBody},
     notes::VersionQuery,
@@ -47,7 +47,7 @@ pub struct ImportCodeGraphParams {
 )]
 pub async fn import(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Query(q): Query<ImportCodeGraphParams>,
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<CodeGraph>)> {
@@ -97,7 +97,7 @@ pub struct ImportRepoBody {
 )]
 pub async fn import_repo(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Json(b): Json<ImportRepoBody>,
 ) -> ApiResult<(StatusCode, Json<CodeGraph>)> {
     let graph = blocking(&s, move |svc| {
@@ -119,7 +119,7 @@ pub async fn import_repo(
     responses((status = 200, body = Vec<CodeGraph>), (status = 401, body = ErrorBody)),
     security(("bearer" = []))
 )]
-pub async fn list(State(s): State<AppState>, Auth(a): Auth) -> ApiResult<Json<Vec<CodeGraph>>> {
+pub async fn list(State(s): State<AppState>, WsAuth(a): WsAuth) -> ApiResult<Json<Vec<CodeGraph>>> {
     Ok(Json(
         blocking(&s, move |svc| svc.list_code_graphs(&a)).await?,
     ))
@@ -135,7 +135,7 @@ pub async fn list(State(s): State<AppState>, Auth(a): Auth) -> ApiResult<Json<Ve
 )]
 pub async fn get(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<CodeGraph>> {
     Ok(Json(
@@ -154,7 +154,7 @@ pub async fn get(
 )]
 pub async fn delete(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
     Query(v): Query<VersionQuery>,
 ) -> ApiResult<Json<CodeGraph>> {
@@ -185,7 +185,7 @@ pub struct SearchCodeSymbolsParams {
 )]
 pub async fn symbols(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Query(q): Query<SearchCodeSymbolsParams>,
 ) -> ApiResult<Json<Vec<CodeSymbolHit>>> {
     Ok(Json(
@@ -207,7 +207,7 @@ pub async fn symbols(
 )]
 pub async fn graph(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Path(id): Path<Id>,
     Query(q): Query<CodeGraphViewQuery>,
 ) -> ApiResult<Json<CodeGraphView>> {

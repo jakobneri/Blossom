@@ -1,0 +1,126 @@
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use blossom_service::domain::{Id, WorkspaceRole};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::{
+    AppState,
+    auth::Auth,
+    blocking,
+    error::{ApiResult, ErrorBody},
+};
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WorkspaceDto {
+    pub id: String,
+    /// `personal` oder `team`.
+    pub kind: String,
+    pub name: String,
+    pub slug: String,
+    /// Eigene Rolle im Workspace.
+    pub role: WorkspaceRole,
+}
+
+impl From<blossom_service::WorkspaceInfo> for WorkspaceDto {
+    fn from(w: blossom_service::WorkspaceInfo) -> Self {
+        Self {
+            id: w.id.to_string(),
+            kind: w.kind,
+            name: w.name,
+            slug: w.slug,
+            role: w.role,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MemberDto {
+    pub user_id: String,
+    pub email: String,
+    pub name: Option<String>,
+    pub role: WorkspaceRole,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewTeam {
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SetMember {
+    /// E-Mail eines bestehenden Kontos dieser Instanz.
+    pub email: String,
+    pub role: WorkspaceRole,
+}
+
+#[utoipa::path(get, path = "/workspaces", tag = "workspaces",
+    responses((status = 200, body = Vec<WorkspaceDto>)), security(("bearer" = [])))]
+pub async fn list(State(s): State<AppState>, Auth(a): Auth) -> ApiResult<Json<Vec<WorkspaceDto>>> {
+    let list = blocking(&s, move |svc| svc.list_workspaces(&a)).await?;
+    Ok(Json(list.into_iter().map(Into::into).collect()))
+}
+
+/// Legt ein Team an (nur Instanz-Admins). Der Ersteller wird Owner.
+#[utoipa::path(post, path = "/workspaces", tag = "workspaces", request_body = NewTeam,
+    responses((status = 201, body = WorkspaceDto), (status = 403, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn create(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Json(body): Json<NewTeam>,
+) -> ApiResult<(StatusCode, Json<WorkspaceDto>)> {
+    let ws = blocking(&s, move |svc| svc.create_team(&a, &body.name)).await?;
+    Ok((StatusCode::CREATED, Json(ws.into())))
+}
+
+#[utoipa::path(get, path = "/workspaces/{id}/members", tag = "workspaces",
+    responses((status = 200, body = Vec<MemberDto>), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn members(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Vec<MemberDto>>> {
+    let list = blocking(&s, move |svc| svc.list_members(&a, id)).await?;
+    Ok(Json(
+        list.into_iter()
+            .map(|m| MemberDto {
+                user_id: m.user_id.to_string(),
+                email: m.email,
+                name: m.name,
+                role: m.role,
+            })
+            .collect(),
+    ))
+}
+
+/// Fügt ein Mitglied hinzu oder ändert seine Rolle (Admin/Owner des Teams).
+#[utoipa::path(put, path = "/workspaces/{id}/members", tag = "workspaces", request_body = SetMember,
+    responses((status = 204), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn set_member(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+    Json(body): Json<SetMember>,
+) -> ApiResult<StatusCode> {
+    blocking(&s, move |svc| {
+        svc.set_member(&a, id, &body.email, body.role)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(delete, path = "/workspaces/{id}/members/{user_id}", tag = "workspaces",
+    responses((status = 204), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn remove_member(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path((id, user_id)): Path<(Id, Id)>,
+) -> ApiResult<StatusCode> {
+    blocking(&s, move |svc| svc.remove_member(&a, id, user_id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

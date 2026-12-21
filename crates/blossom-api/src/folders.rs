@@ -12,7 +12,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     AppState,
-    auth::Auth,
+    auth::WsAuth,
     blocking,
     error::{ApiResult, ErrorBody},
 };
@@ -45,7 +45,10 @@ pub struct NotesMove {
 /// Ganzer Ordnerbaum als flache, sortierte Liste.
 #[utoipa::path(get, path = "/folders", tag = "folders",
     responses((status = 200, body = Vec<FolderEntry>)), security(("bearer" = [])))]
-pub async fn tree(State(s): State<AppState>, Auth(a): Auth) -> ApiResult<Json<Vec<FolderEntry>>> {
+pub async fn tree(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+) -> ApiResult<Json<Vec<FolderEntry>>> {
     Ok(Json(blocking(&s, move |svc| svc.folder_tree(&a)).await?))
 }
 
@@ -54,7 +57,7 @@ pub async fn tree(State(s): State<AppState>, Auth(a): Auth) -> ApiResult<Json<Ve
     responses((status = 200, body = FolderListing), (status = 422, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn list(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Query(q): Query<FolderQuery>,
 ) -> ApiResult<Json<FolderListing>> {
     Ok(Json(
@@ -67,7 +70,7 @@ pub async fn list(
     responses((status = 201, body = FolderPath), (status = 422, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn create(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Json(q): Json<FolderQuery>,
 ) -> ApiResult<(StatusCode, Json<FolderPath>)> {
     let path = blocking(&s, move |svc| svc.create_folder(&a, &q.path)).await?;
@@ -79,7 +82,7 @@ pub async fn create(
     responses((status = 204), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)), security(("bearer" = [])))]
 pub async fn delete(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Query(q): Query<FolderQuery>,
 ) -> ApiResult<StatusCode> {
     if q.recursive {
@@ -96,7 +99,7 @@ pub async fn delete(
     security(("bearer" = [])))]
 pub async fn move_folder(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Json(m): Json<FolderMove>,
 ) -> ApiResult<Json<FolderOpResult>> {
     Ok(Json(
@@ -110,7 +113,7 @@ pub async fn move_folder(
     security(("bearer" = [])))]
 pub async fn move_notes(
     State(s): State<AppState>,
-    Auth(a): Auth,
+    WsAuth(a): WsAuth,
     Json(m): Json<NotesMove>,
 ) -> ApiResult<Json<Vec<Note>>> {
     Ok(Json(

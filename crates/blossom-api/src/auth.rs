@@ -62,6 +62,32 @@ impl FromRequestParts<AppState> for Auth {
     }
 }
 
+/// Header, mit dem ein Client den Workspace wählt (ID oder Slug). Ohne ihn gilt der
+/// persönliche Workspace des Nutzers.
+pub const WORKSPACE_HEADER: &str = "x-workspace";
+
+/// Wie [`Auth`], aber der Actor arbeitet im per `X-Workspace` gewählten Workspace
+/// (Mitgliedschaft geprüft, Scopes nach Rolle). Für alle Inhalts-Endpunkte.
+pub struct WsAuth(pub Actor);
+
+impl FromRequestParts<AppState> for WsAuth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let Auth(actor) = Auth::from_request_parts(parts, state).await?;
+        let Some(ws) = parts
+            .headers
+            .get(WORKSPACE_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+        else {
+            return Ok(WsAuth(actor));
+        };
+        let scoped = crate::blocking(state, move |svc| svc.scoped_actor(&actor, Some(&ws))).await?;
+        Ok(WsAuth(scoped))
+    }
+}
+
 /// Für die Statistik: wer die Anfrage gestellt hat (siehe `metrics::layer`).
 fn note_actor(parts: &Parts, actor: &blossom_service::domain::Actor) {
     if let Some(slot) = parts.extensions.get::<blossom_service::ActorSlot>() {
