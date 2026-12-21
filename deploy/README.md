@@ -67,7 +67,7 @@ Pausieren, z. B. während ein anderer Agent über Nacht viel auf `main` mergt:
 - auf dem Server: `touch ~/.blossom-autodeploy-pause` (fortsetzen: `rm ~/.blossom-autodeploy-pause`); Läufe werden dann als übersprungen beendet,
 - oder ohne Server-Zugriff: Repo-Variable `AUTODEPLOY=off` (Settings → Secrets and variables → Actions → Variables).
 
-Mehrere Merges kurz hintereinander ergeben einen Deploy: Der Job `quiet` wartet erst auf Ruhe (Standard 5 Minuten, Repo-Variable `AUTODEPLOY_QUIET_MINUTES`, `0` = sofort), und jeder neue Push startet die Wartezeit neu; danach baut `deploy` einmal den dann aktuellen `main`. Ein einzelner Merge geht dadurch entsprechend später live. Die Wartezeit belegt den Runner (läuft dort ohne Actions-Minuten), andere Runner-Jobs wie das Image-Release warten so lange.
+Mehrere Merges kurz hintereinander ergeben einen Deploy: Der Job `quiet` wartet erst auf Ruhe (Standard 2 Minuten, Repo-Variable `AUTODEPLOY_QUIET_MINUTES`, `0` = sofort), und jeder neue Push startet die Wartezeit neu; danach baut `deploy` einmal den dann aktuellen `main`. Ein einzelner Merge geht dadurch entsprechend später live. Die Wartezeit belegt den Runner (läuft dort ohne Actions-Minuten), andere Runner-Jobs wie das Image-Release warten so lange.
 
 `update.sh` hält während Deploy und Rollback eine Sperre (`/tmp/blossom-update.lock`), damit ein manueller Lauf und der Auto-Deploy nicht gleichzeitig bauen. Schlägt der Health-Check fehl, rollt `update.sh` wie gewohnt zurück und der Job wird rot. Der Runner ist nur an dieses Repo gebunden; PR-Workflows laufen weiter auf `ubuntu-latest`, und alles außer `deploy.yml` von `main` weist der Hook ab.
 

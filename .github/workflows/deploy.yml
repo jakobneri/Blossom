@@ -32,10 +32,10 @@ jobs:
       group: deploy-quiet
       cancel-in-progress: true
     steps:
-      # Ruhezeit in Minuten: Repo-Variable AUTODEPLOY_QUIET_MINUTES (Standard 5, 0 = sofort).
+      # Ruhezeit in Minuten: Repo-Variable AUTODEPLOY_QUIET_MINUTES (Standard 2, 0 = sofort).
       - name: Wait for quiet period
         env:
-          QUIET: ${{ vars.AUTODEPLOY_QUIET_MINUTES || '5' }}
+          QUIET: ${{ vars.AUTODEPLOY_QUIET_MINUTES || '2' }}
         run: |
           [[ "$QUIET" =~ ^[0-9]{1,2}$ ]] || { echo "::error::AUTODEPLOY_QUIET_MINUTES muss eine Zahl sein"; exit 1; }
           echo "Warte $QUIET min auf weitere Merges (ein neuer Push startet die Wartezeit neu)."
