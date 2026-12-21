@@ -36,6 +36,25 @@ sudo systemctl daemon-reload && sudo systemctl enable --now blossomd
 
 Update: `deploy/update.sh [main|<tag>]` baut aus dem Repo-Klon, sichert die Datenbank mit `blossomd snapshot` (`VACUUM INTO`), tauscht das Binary, startet neu und rollt bei fehlgeschlagenem Health-Check automatisch zurück (`--rollback` manuell, `--status` zum Prüfen). Migrationen laufen beim Start. Für einen Claude-Code-Deploy-Worker auf dem Server: `deploy/ops/CLAUDE.md`.
 
+## Update im Browser (systemd, optional)
+
+Einstellungen → Update und das Auto-Update (Einstellungen → Zeitpläne) können auch einen nativen Server aktualisieren. `blossomd` läuft ohne Rechte und schreibt dafür nur eine Anforderungsdatei (`server-v<Version>`); eine Path-Unit startet daraufhin `update.sh <Tag>` (mit Snapshot, Health-Check und Rollback). Das Release `server-v<Version>` legt `release-image.yml` an.
+
+Einrichten (einmal; `$USER` = Benutzer mit Repo-Klon und `sudo` für `update.sh`, `$REPO` = Klon):
+
+```bash
+REPO=~/src/Blossom
+sudo install -d -m 0755 /usr/local/lib/blossom
+sudo install -o root -g root -m 0755 $REPO/deploy/update-request.sh /usr/local/lib/blossom/update-request.sh
+sed -e "s|@DEPLOY_USER@|$USER|" -e "s|@REPO@|$REPO|" $REPO/deploy/blossom-update.service | sudo tee /etc/systemd/system/blossom-update.service >/dev/null
+sudo install -m 0644 $REPO/deploy/blossom-update.path /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now blossom-update.path
+# In /etc/blossom/config.toml:  [update]  trigger_file = "/var/lib/blossom/update-request"
+sudo systemctl restart blossomd
+```
+
+Prüfen: Einstellungen → Update zeigt dann „Jetzt aktualisieren“. Ohne `trigger_file` (und ohne Updater-Container bei Docker) zeigt die Seite nur den Befehl. Das Skript liegt root-eigen unter `/usr/local/lib/blossom/`, nach Änderungen daran den `install`-Befehl wiederholen. Neben Auto-Deploy von `main` ist das der Weg für Releases; beide nutzen dieselbe Sperre in `update.sh`.
+
 ## Auto-Deploy (optional)
 
 `.github/workflows/deploy.yml` rollt jeden Push auf `main`, der Code ändert (`crates/`, `web/`, `Cargo.*`, `update.sh`), mit `update.sh main` aus. Der Job läuft auf einem self-hosted Runner mit Label `blossom-deploy` auf dem Server selbst; das kostet keine Actions-Minuten und braucht keine eingehende Verbindung. Ohne Runner bleibt der Job wartend und es passiert nichts. Manuell anstoßen: Actions → Deploy → „Run workflow“.

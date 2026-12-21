@@ -13,12 +13,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -111,6 +115,26 @@ fun SettingsScreen(nav: Nav) {
                     UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Installing -> Unit
                     else -> TextButton(onClick = { scope.launch { c.updater.check() } }) { Text("Prüfen") }
                 }
+            },
+            colors = colors,
+        )
+        var every by remember { mutableStateOf(c.updatePrefs.every) }
+        var autoInstall by remember { mutableStateOf(c.updatePrefs.autoInstall) }
+        ListItem(
+            headlineContent = { Text("Auf Updates prüfen") },
+            supportingContent = { Text("Beim Start der App, nie im Hintergrund", color = Muted) },
+            trailingContent = {
+                TextButton(onClick = { c.updatePrefs.every = c.updatePrefs.next(); every = c.updatePrefs.every }) { Text(every.label) }
+            },
+            colors = colors,
+        )
+        ListItem(
+            headlineContent = { Text("Updates selbst installieren") },
+            supportingContent = {
+                Text("Lädt neue Versionen von selbst und startet die Installation. Android fragt trotzdem noch einmal nach.", color = Muted)
+            },
+            trailingContent = {
+                Switch(checked = autoInstall, onCheckedChange = { c.updatePrefs.autoInstall = it; autoInstall = it })
             },
             colors = colors,
         )

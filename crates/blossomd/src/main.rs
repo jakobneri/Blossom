@@ -3,7 +3,9 @@
 mod backup;
 mod cli;
 mod config;
+mod guard;
 mod legal;
+mod schedule;
 mod setup;
 mod update;
 mod web;
@@ -164,6 +166,7 @@ async fn run(
         .google()
         .map(|(i, s)| (i.to_owned(), s.to_owned()))
         .unwrap_or_default();
+    let schedule = schedule::ScheduleStore::load(&config.storage.data_dir);
     let backup_ctx = backup::BackupCtx::new(
         Arc::clone(&service),
         &config.storage.data_dir,
@@ -171,16 +174,24 @@ async fn run(
         config_path.clone(),
         g_id,
         g_secret,
+        Arc::clone(&schedule),
     );
     backup::spawn_scheduler(Arc::clone(&backup_ctx));
     app = app.merge(backup::router(Arc::clone(&backup_ctx)));
-    app = app.merge(update::router(update::UpdateCtx::new(
+    let update_ctx = update::UpdateCtx::new(
         Arc::clone(&service),
+        &config.storage.data_dir,
         config.update.check,
         config.update.repo.clone(),
         std::env::var("BLOSSOM_UPDATER_URL").ok(),
         std::env::var("BLOSSOM_UPDATER_TOKEN").ok(),
-    )));
+        config.update.trigger_file.clone(),
+        Arc::clone(&schedule),
+        Arc::clone(&backup_ctx),
+    );
+    update::spawn_scheduler(Arc::clone(&update_ctx));
+    app = app.merge(update::router(update_ctx));
+    app = app.merge(schedule::router(Arc::clone(&service), schedule));
     match (secrets.google(), config.server.public_url.as_deref()) {
         (Some((id, secret)), Some(public_url)) => {
             let public_url = public_url.trim_end_matches('/');
