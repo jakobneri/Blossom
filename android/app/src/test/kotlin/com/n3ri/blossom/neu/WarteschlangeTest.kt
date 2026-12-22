@@ -41,3 +41,64 @@ class WarteschlangeTest {
         assertThrows(IllegalArgumentException::class.java) { queue().add(NewEntry(text = "x")) }
     }
 }
+
+class FlushTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun queue(vararg entries: NewEntry) = Warteschlange(File(folder.root, "queue.json")).also { q -> entries.forEach(q::add) }
+    private fun entry(id: String, target: Target? = null) = NewEntry(id = id, text = "Text $id", target = target)
+    private fun run(q: Warteschlange, save: suspend (NewEntry) -> Unit) = kotlinx.coroutines.runBlocking { flush(q, save) }
+
+    @Test
+    fun sendsEverythingAndEmptiesTheQueue() {
+        val sent = mutableListOf<String>()
+        val q = queue(entry("a"), entry("b"))
+        assertEquals(Flush.Done, run(q) { sent += it.id!! })
+        assertEquals(listOf("a", "b"), sent)
+        assertEquals(0, q.size())
+    }
+
+    @Test
+    fun aMissingTargetFilesTheEntryWithoutOne() {
+        val received = mutableListOf<NewEntry>()
+        val q = queue(entry("a", Target(topic = "gone")))
+        val result = run(q) { if (it.target != null) throw ApiError(422) else received += it }
+        assertEquals(Flush.Done, result)
+        assertEquals(listOf<Target?>(null), received.map { it.target })
+        assertEquals(0, q.size())
+    }
+
+    @Test
+    fun anEntryTheServerRefusesStaysInTheQueue() {
+        val q = queue(entry("a", Target(topic = "gone")), entry("b"))
+        val sent = mutableListOf<String>()
+        val result = run(q) { if (it.id == "a") throw ApiError(400) else sent += it.id!! }
+        assertEquals("the next entry still goes out", listOf("b"), sent)
+        assertEquals(Flush.Done, result)
+        assertEquals(listOf("a"), q.all().map { it.id })
+        assertEquals(1, q.size())
+    }
+
+    @Test
+    fun anEntryWithoutTargetThatIsRefusedStays() {
+        val q = queue(entry("a"))
+        run(q) { throw ApiError(404) }
+        assertEquals(listOf("a"), q.all().map { it.id })
+    }
+
+    @Test
+    fun signedOutAndOfflineKeepEverythingAndStop() {
+        val q = queue(entry("a"), entry("b"))
+        assertEquals(Flush.SignedOut, run(q) { throw ApiError(401) })
+        assertEquals(Flush.Retry, run(q) { throw ApiError(ApiError.OFFLINE) })
+        assertEquals(Flush.Retry, run(q) { throw ApiError(503) })
+        assertEquals(2, q.size())
+    }
+
+    @Test
+    fun conflictMeansArrived() {
+        val q = queue(entry("a"))
+        assertEquals(Flush.Done, run(q) { throw ApiError(409) })
+        assertEquals(0, q.size())
+    }
+}

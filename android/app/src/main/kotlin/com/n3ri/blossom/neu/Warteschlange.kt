@@ -29,6 +29,8 @@ class Warteschlange(private val file: File) {
         write(read().filter { it.id != entry.id } + entry)
     }
 
+    fun size() = all().size
+
     fun remove(id: String) = synchronized(lock) { write(read().filter { it.id != id }) }
 
     private fun read(): List<NewEntry> =
@@ -57,24 +59,55 @@ class Warteschlange(private val file: File) {
     }
 }
 
-/** Sendet die Warteschlange, sobald Netz da ist. Was der Server ablehnt, bleibt nicht liegen. */
-class WarteschlangeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val queue = Warteschlange.of(applicationContext)
-        val api = applicationContext.container.neuApi
-        for (entry in queue.all()) {
+/** Was [flush] erreicht hat. */
+enum class Flush {
+    /** Alles gesendet, oder was bleibt, wartet auf den Nutzer. */
+    Done,
+    /** Später noch einmal versuchen: kein Netz oder Fehler im Server. */
+    Retry,
+    /** Nicht angemeldet; nach der Anmeldung wird erneut angestoßen. */
+    SignedOut,
+}
+
+/**
+ * Sendet die Einträge der Reihe nach. Ein Eintrag geht nie verloren: Lehnt der Server ihn ab, weil das Ziel
+ * fehlt, kommt er ohne Ziel an, sonst bleibt er liegen und wird gemeldet ([Warteschlange.size]).
+ */
+suspend fun flush(queue: Warteschlange, save: suspend (NewEntry) -> Unit): Flush {
+    for (entry in queue.all()) {
+        val id = entry.id ?: continue
+        try {
             try {
-                api.save(entry)
-                queue.remove(entry.id!!)
+                save(entry)
             } catch (e: ApiError) {
-                when {
-                    e.status == 409 -> queue.remove(entry.id!!)
-                    e.status == 401 -> return Result.failure() // nach der Anmeldung erneut angestoßen
-                    e.status == ApiError.OFFLINE || e.status >= 500 || e.status == 408 || e.status == 429 -> return Result.retry()
-                    else -> queue.remove(entry.id!!) // 4xx wird nicht besser
-                }
+                // Das Ziel gibt es nicht mehr, etwa ein inzwischen gelöschtes Thema: ohne Ziel ablegen.
+                if (entry.target == null || !isRejected(e)) throw e
+                save(entry.copy(target = null))
+            }
+            queue.remove(id)
+        } catch (e: ApiError) {
+            when {
+                e.status == 409 -> queue.remove(id) // schon angekommen
+                e.status == 401 -> return Flush.SignedOut
+                e.status == ApiError.OFFLINE || e.status == ApiError.UNREADABLE || e.status >= 500 || e.status == 408 || e.status == 429 -> return Flush.Retry
+                // Abgelehnt, und es hilft kein zweiter Versuch: liegen lassen, die Leiste meldet es.
+                else -> Unit
             }
         }
-        return Result.success()
+    }
+    return Flush.Done
+}
+
+private fun isRejected(e: ApiError) = e.status in 400..499 && e.status !in setOf(401, 408, 409, 429)
+
+/** Sendet die Warteschlange, sobald Netz da ist. */
+class WarteschlangeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val api = applicationContext.container.neuApi
+        return when (flush(Warteschlange.of(applicationContext)) { api.save(it) }) {
+            Flush.Done -> Result.success()
+            Flush.Retry -> Result.retry()
+            Flush.SignedOut -> Result.failure()
+        }
     }
 }

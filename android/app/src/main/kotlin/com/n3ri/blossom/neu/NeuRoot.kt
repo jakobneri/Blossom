@@ -413,6 +413,9 @@ private class Finder(query: MutableState<String>) {
         val current = results.takeIf { answer?.first == wanted }
         val loose = results?.groups?.find { it.field == null }?.takeIf { it.hits.isNotEmpty() }
         val notice = notice.takeIf { wanted.isEmpty() }
+        // Was noch nicht gesendet ist, steht in der leeren Leiste, bis es angekommen ist.
+        val context = LocalContext.current
+        val waiting = remember(this.notice, busy) { Warteschlange.of(context).size() }
         val note = notice?.let { noticeLine(it, resources) }
         return Search(
             value = query,
@@ -420,6 +423,7 @@ private class Finder(query: MutableState<String>) {
             message = error?.let { resources.failure(R.string.neu_search, it) }
                 ?: note
                 ?: if (busy) stringResource(R.string.neu_saving)
+                else if (wanted.isEmpty() && waiting > 0) pluralStringResource(R.plurals.neu_waiting, waiting, waiting)
                 else if (current != null && current.groups.all { it.hits.isEmpty() }) stringResource(R.string.neu_nothing_found) else "",
             groups = listOfNotNull(
                 noticeGroup(notice, resources, go),
