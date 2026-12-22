@@ -1,10 +1,11 @@
 // Schriften: Auswahl mit eigenen Schriften und Hochladen (`/fonts`). Eigene Schriften gelten als `upload:<id>`.
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { ApiError, errorText } from '../kern/api.ts'
+import { loadUploadedFont } from '../kern/eigene-schriften.ts'
 import { text, type TextKey } from '../texte/index.ts'
 import type { SettingsApi } from './daten.ts'
 import { isMissing } from './fehlt.ts'
-import { fontUrl, listFonts, mocked, removeFont, uploadFont } from './netz.ts'
+import { listFonts, mocked, removeFont, uploadFont } from './netz.ts'
 import { current, Row } from './Regler.tsx'
 import type { Font } from './s1b-typen.ts'
 
@@ -12,28 +13,10 @@ import type { Font } from './s1b-typen.ts'
 type Fonts = [fonts: Font[], reload: () => Promise<void>, missing: boolean]
 export const FontsContext = createContext<Fonts>([[], async () => undefined, false])
 
-const FAMILY = (id: string) => `Blossom Upload ${id}`
-const loaded = new Set<string>()
-
-/** Lädt eine eigene Schrift als `FontFace`, damit Auswahl und Vorschau sie zeigen. */
+/** Lädt eine eigene Schrift, damit Auswahl und Vorschau sie zeigen. Die Seiten selbst laden sie über `kern/schriften.ts`. */
 export async function loadUpload(font: Font): Promise<void> {
-  if (loaded.has(font.id) || mocked()) return
-  const face = new FontFace(FAMILY(font.id), `url(${fontUrl(font.id)})`)
-  document.fonts.add(await face.load())
-  loaded.add(font.id)
-}
-
-/** Setzt die Schriftfamilie der Seite auf die gewählten eigenen Schriften (kern/tokens.ts kennt sie noch nicht). */
-export function useUploadedFonts(c: SettingsApi, fonts: Font[]) {
-  const { heading, body, code } = c.ui.fonts
-  useEffect(() => {
-    const root = document.documentElement
-    for (const [value, variable] of [[heading, '--font-heading'], [body, '--font-body'], [code, '--font-code']] as const) {
-      const id = value.startsWith('upload:') ? value.slice(7) : null
-      const font = fonts.find((f) => f.id === id)
-      if (font) void loadUpload(font).then(() => root.style.setProperty(variable, `'${FAMILY(font.id)}', sans-serif`), () => undefined)
-    }
-  }, [heading, body, code, fonts])
+  if (mocked()) return
+  await loadUploadedFont(font.id)
 }
 
 export function useFonts(): Fonts {

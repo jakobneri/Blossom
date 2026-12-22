@@ -3,6 +3,7 @@ import type { UiConfig } from './api-typen.ts'
 import { ApiError, createApi, errorText, type NeuApi } from './kern/api.ts'
 import { Context } from './kern/kontext.ts'
 import { usePath } from './kern/router.ts'
+import { loadUploadedFonts } from './kern/eigene-schriften.ts'
 import { applyTokens, cssTokens } from './kern/tokens.ts'
 import { isDark, isEvening } from './kern/zeit.ts'
 import { findPage } from './registry.ts'
@@ -46,6 +47,7 @@ function Shell({ api, ui }: { api: NeuApi; ui: UiConfig }) {
 
   useEffect(() => {
     applyTokens(document.documentElement, cssTokens(ui, dark, systemReduced), dark)
+    loadUploadedFonts(ui.fonts)
   }, [ui, dark, systemReduced])
 
   const page = findPage(usePath())

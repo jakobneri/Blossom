@@ -1,5 +1,6 @@
 import type { Motion, UiConfig } from '../api-typen.ts'
 import { parseColor, readableText } from './farben.ts'
+import { uploadFamily, uploadId } from './eigene-schriften.ts'
 import { BODY_FONTS, CODE_FONTS, HEADING_FONTS } from './schriften.ts'
 
 const MOVES = {
@@ -21,9 +22,19 @@ export function cssTokens(ui: UiConfig, dark: boolean, systemReduced: boolean): 
   const color = (value: string, fallback: string) => parseColor(value) ?? fallback
   const dot = dark ? color(ui.colors.dot_dark, '#f4f1ea') : color(ui.colors.dot, '#0a0a0a')
   const fresh = dark ? color(ui.colors.new_dark, '#f4f1ea') : color(ui.colors.new, '#ffffff')
-  const heading = HEADING_FONTS[ui.fonts.heading] ?? HEADING_FONTS.heros
-  const body = BODY_FONTS[ui.fonts.body] ?? BODY_FONTS.atkinson
-  const code = CODE_FONTS[ui.fonts.code] ?? CODE_FONTS['atkinson-mono']
+  const headingUpload = uploadId(ui.fonts.heading)
+  const bodyUpload = uploadId(ui.fonts.body)
+  const codeUpload = uploadId(ui.fonts.code)
+  // Eine eigene Schrift bringt ihre Stärke und Laufweite selbst mit; bis sie geladen ist, gilt die Ersatzschrift.
+  const heading = headingUpload
+    ? { ...HEADING_FONTS.heros, family: `'${uploadFamily(headingUpload)}', ${HEADING_FONTS.heros.family}`, weight: 400, spacing: 0 }
+    : (HEADING_FONTS[ui.fonts.heading as keyof typeof HEADING_FONTS] ?? HEADING_FONTS.heros)
+  const body = bodyUpload
+    ? { family: `'${uploadFamily(bodyUpload)}', ${BODY_FONTS.atkinson.family}` }
+    : (BODY_FONTS[ui.fonts.body as keyof typeof BODY_FONTS] ?? BODY_FONTS.atkinson)
+  const code = codeUpload
+    ? { family: `'${uploadFamily(codeUpload)}', ${CODE_FONTS['atkinson-mono'].family}` }
+    : (CODE_FONTS[ui.fonts.code as keyof typeof CODE_FONTS] ?? CODE_FONTS['atkinson-mono'])
   const still = reducesMotion(ui.motion, systemReduced)
   const ms = (duration: number) => `${still ? 0 : Math.round((duration * 100) / ui.motion.speed)}ms`
 
