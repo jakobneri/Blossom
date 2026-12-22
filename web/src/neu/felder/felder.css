@@ -316,41 +316,116 @@
   display: none;
 }
 
-.fluss .hit-title,
-.fluss .hit-best-title,
-.fluss .hit-text {
+/* Befehl im Treffer: Antippen kopiert ihn. */
+.fluss .zeile .code {
+  position: relative;
+  height: auto;
+  padding: 0.16em 0.5em 0.2em;
+  background: var(--dot);
+  color: var(--dot-ink);
+  font: 500 0.9em / 1.2 var(--font-code);
+  letter-spacing: -0.03em;
+}
+
+.code[data-done] {
+  color: transparent;
+}
+
+.code[data-done]::after {
+  content: attr(data-done);
   position: absolute;
-  margin: 0;
-  padding: 0;
-  background: none;
-  border: 0;
-  text-align: left;
-  white-space: pre;
-  color: inherit;
-  font: inherit;
-  font-size: inherit;
+  inset: 0.16em 0.5em auto;
+  overflow: hidden;
+  color: var(--dot-ink);
 }
 
-.fluss .hit-title,
-.fluss .hit-best-title {
+.zeile .nr {
+  display: inline-block;
   font-family: var(--font-heading);
+  font-size: 1.36em;
   font-weight: 700;
-}
-
-.fluss .hit-text {
-  font-family: var(--font-body);
+  letter-spacing: var(--heading-spacing);
+  line-height: 0;
 }
 
 .fluss mark {
+  display: inline-block;
+  line-height: 1.06;
   background: var(--dot);
   color: var(--dot-ink);
   font-weight: inherit;
-  padding: 0 0.08em;
-  margin: 0 -0.08em;
+  padding: 0 0.065em 0.06em 0.075em;
+  margin: 0 -0.065em 0 -0.075em;
 }
 
-.fluss button.hit-title,
-.fluss button.hit-best-title,
-.fluss button.hit-text {
-  cursor: pointer;
+/* Treffer, die in keinem Feld liegen, stehen in der Leiste. */
+.gruppe {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(22px * var(--s));
+  height: calc(48px * var(--s));
+  margin-right: calc(24px * var(--s));
+  font-size: calc(19px * var(--s));
+  white-space: nowrap;
+}
+
+.gruppe > span {
+  flex: none;
+  opacity: 0.7;
+}
+
+.leiste .gruppe button {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  font-size: inherit;
+  text-overflow: ellipsis;
+}
+
+.leiste .gruppe button:hover,
+.leiste .gruppe .rest {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.leiste .gruppe .rest {
+  flex: none;
+  font-weight: 500;
+}
+
+.gruppe.code .eins {
+  font-family: var(--font-code);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+
+/* Seiten ohne Feld: auf der Fläche des Punkts, Code auf dem Grund der Seite. */
+.buehne.auf-punkt,
+.seite.auf-punkt {
+  background: var(--dot);
+  color: var(--dot-ink);
+}
+
+.buehne.grund,
+.seite.grund {
+  background: var(--ground);
+  color: var(--ink);
+}
+
+.auf-punkt :focus-visible {
+  outline-color: currentColor;
+}
+
+@media (max-width: 900px) {
+  .gruppe {
+    gap: calc(12px * var(--s));
+    height: calc(44px * var(--s));
+    margin-right: calc(12px * var(--s));
+    font-size: calc(16px * var(--s));
+  }
 }

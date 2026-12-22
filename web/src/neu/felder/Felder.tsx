@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Field, FieldSearch, FieldsResponse } from '../api-typen.ts'
 import { useNeu } from '../kern/kontext.ts'
 import { BODY_FONTS, CODE_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
@@ -8,6 +8,7 @@ import {
   OPEN_SHARE,
   area,
   areaShares,
+  cutouts,
   dragFrame,
   ease,
   fieldAt,
@@ -31,12 +32,17 @@ import Leiste, { type Pill } from './Leiste.tsx'
 import { useMeasure } from './messen.ts'
 import { useSaving } from './speichern.ts'
 import { barSize, type Bar } from './suche.ts'
-import { biggest, buildScene, circle, type Box, type Mode, type Scene, type Typing } from './szene.ts'
+import { biggest, buildScene, circle, type Box, type Mode, type Scene, type Typing, type TypingGroup } from './szene.ts'
 import { lineNode, rowNode } from './zeichnen.ts'
 import { draftTargets, isNote, mustAsk, pickTargets, splitNote } from './ziele.ts'
 import { navigate as goTo } from '../kern/router.ts'
 import { useDebounced, useSuggest } from './zeit.ts'
+import type { CodeHit } from '../kern/api.ts'
+import { copyText } from '../eintrag/text.tsx'
+import Lose from '../eintrag/Lose.tsx'
 import './felder.css'
+
+const Code = lazy(() => import('../eintrag/Code.tsx'))
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
@@ -56,6 +62,9 @@ function useSize(ref: React.RefObject<HTMLElement | null>): Size {
   }, [ref])
   return size
 }
+
+/** `myFunction`, `Store::open`, `main.rs` oder `run()`: So schreibt man nur Code. */
+const looksLikeCode = (q: string) => /[a-z][A-Z]|_|\(|::|^\w+\.\w+$/.test(q)
 
 /** Wartet, bis die Schriften geladen sind, und meldet es einmal. */
 function useFontsReady(families: string[]): boolean {
@@ -98,15 +107,20 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const [route, setRoute] = useState<Route>(() => (history.state as { neu?: Route } | null)?.neu ?? START)
   const fieldIndex = route.field === null ? -1 : fields.findIndex((f) => f.id === route.field)
   const pick = fieldIndex < 0 ? (route.pick ?? null) : null
-  const searching = fieldIndex < 0 && !pick && !!route.search
+  /** Eine Seite ohne Feld: nicht zugeordnete Einträge oder Code. */
+  const paged = fieldIndex < 0 && !pick && (!!route.loose || !!route.code)
+  const searching = fieldIndex < 0 && !pick && !paged && !!route.search
   const typing = searching || !!pick
   const mode = useMemo<Mode>(
-    () => (fieldIndex >= 0 ? { kind: 'open', index: fieldIndex } : pick ? { kind: 'pick' } : searching ? { kind: 'search' } : { kind: 'start' }),
-    [fieldIndex, searching, pick],
+    () => (fieldIndex >= 0 ? { kind: 'open', index: fieldIndex } : pick ? { kind: 'pick' } : paged ? { kind: 'page' } : searching ? { kind: 'search' } : { kind: 'start' }),
+    [fieldIndex, searching, pick, paged],
   )
   const [notice, setNotice] = useState<Notice | null>(null)
+  const queryNow = useRef('')
   /** Neue Ansicht; „Zurück“ im Browser und Escape gehen einen Schritt zurück. */
   const navigate = useCallback((next: Route) => {
+    const now = (history.state as { neu?: Route } | null)?.neu
+    if (now?.search) history.replaceState({ neu: { ...now, query: queryNow.current } }, '', location.href)
     history.pushState({ neu: next }, '', location.href)
     setNotice(null)
     setRoute(next)
@@ -115,7 +129,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   /** Ziel nach Speichern und Zuordnen: „Zurück“ soll nicht wieder in die Zielwahl führen. */
   const finish = useCallback((next: Route) => {
     const now = (history.state as { neu?: Route } | null)?.neu
-    if (now?.pick) {
+    if (now?.pick && !now.pick.loose) {
       landing.current = next
       history.back()
       return
@@ -125,7 +139,10 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }, [])
   const [hover, setHover] = useState(-1)
   const [dragging, setDragging] = useState(false)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(route.query ?? '')
+  useEffect(() => {
+    queryNow.current = query
+  }, [query])
   const [results, setResults] = useState<FieldSearch | null>(null)
   const inputEl = useRef<HTMLTextAreaElement>(null)
   const barEl = useRef<HTMLFormElement>(null)
@@ -155,6 +172,19 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       live = false
     }
   }, [api, searching, wanted])
+  const [codeHits, setCodeHits] = useState<CodeHit[]>([])
+  useEffect(() => {
+    if (!searching || wanted.length < 3 || /\s/.test(wanted) || isNote(wanted)) {
+      setCodeHits([])
+      return
+    }
+    let live = true
+    // Ohne Code-Graph oder ohne Recht darauf fehlen nur diese Treffer.
+    api.symbols(wanted.replace(/\(\)?$/, '')).then((h) => live && setCodeHits(h), () => live && setCodeHits([]))
+    return () => {
+      live = false
+    }
+  }, [api, searching, wanted])
   const { suggest, pending } = useSuggest(api, pick ? (pick.draft ?? pick.title) : searching ? query : '')
   useEffect(() => {
     if (typing) inputEl.current?.focus()
@@ -163,9 +193,29 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     setChosen(null)
   }, [typing, pick])
 
-  const saving = useSaving({ api, route, notice, setNotice, open: navigate, finish, onChanged: () => onChanged?.() })
+  const saving = useSaving({ api, fields, route, notice, setNotice, open: navigate, finish, onChanged: () => onChanged?.() })
   /** Das Getippte wird ein Eintrag: ein Satz, oder ein Wort ohne Treffer. */
-  const drafting = searching && !!query.trim() && (note || (!!results && !results.groups.length))
+  const drafting = searching && !!query.trim() && (note || (!!results && !results.groups.length && !codeHits.length))
+  const inField = !!results?.groups.some((g) => g.field)
+  // Code zeigt sich, wenn die Eingabe danach aussieht, genau so heißt oder sonst nichts zu finden ist.
+  const showsCode = codeHits.length > 0 && (looksLikeCode(wanted) || !results?.groups.length || codeHits[0].name.toLowerCase() === wanted.toLowerCase())
+  const groups = useMemo(() => {
+    const list: TypingGroup[] = []
+    if (!searching || note || !query.trim()) return list
+    const most = compact ? 1 : 3
+    const loose = results?.groups.find((g) => g.field === null)
+    if (loose) {
+      const items = loose.hits.slice(0, most).map((h) => ({ label: h.title, route: { ...START, loose: true, entry: { kind: h.kind, id: h.id } } }))
+      const rest = loose.total - items.length
+      list.push({ label: text('suche.loose'), code: false, items, more: rest > 0 ? { label: text('suche.more', { count: rest }), route: { ...START, loose: true } } : null })
+    }
+    if (showsCode) {
+      const items = codeHits.slice(0, most).map((h) => ({ label: h.name, route: { ...START, code: { graph: h.graph, key: h.key } } }))
+      const rest = codeHits.length - items.length
+      list.push({ label: text('suche.code'), code: true, items, more: rest > 0 ? { label: text('suche.more', { count: rest }), route: { ...START, code: { query: wanted } } } : null })
+    }
+    return list
+  }, [searching, note, query, compact, results, showsCode, codeHits, wanted])
   const targetTexts = useMemo(() => ({ here: text('ziel.here'), fresh: (topic: string) => text('ziel.fresh', { topic }) }), [])
   const suggestedField = fields.findIndex((f) => f.id === suggest?.suggestion?.field)
   const targets = useMemo(() => {
@@ -192,8 +242,10 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }
   const onEnter = (force: boolean) => {
     const best = results?.best
-    if (searching && !drafting && !force && best?.placement) {
-      navigate({ field: best.placement.field, topic: null, entry: { kind: best.kind, id: best.id } })
+    if (searching && !drafting && !force && showsCode && (looksLikeCode(wanted) || !best)) {
+      navigate({ ...START, code: { graph: codeHits[0].graph, key: codeHits[0].key } })
+    } else if (searching && !drafting && !force && best) {
+      navigate({ field: best.placement?.field ?? null, topic: null, entry: { kind: best.kind, id: best.id }, loose: !best.placement })
     } else submit()
   }
 
@@ -242,7 +294,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     ))
   const value = pick ? filter : query
   const bar = barSize(
-    { value, buttons: [side?.label, main?.label].filter((l) => l !== undefined), line: !!line, picking: !!pick },
+    { value, buttons: [side?.label, main?.label].filter((l) => l !== undefined), line: !!line, picking: !!pick, groups: groups.length },
     size,
     compact,
     scale,
@@ -251,7 +303,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
 
   const typed = useMemo<Typing>(() => {
     const share = (f: Field) => results?.groups.find((g) => g.field === f.id)?.share ?? 0
-    const found = !!results?.groups.some((g) => g.field)
+    const found = inField
     const weights = targets?.weights ?? (found ? fields.map((f) => (share(f) ? 0.14 + 0.72 * share(f) : 0.045)) : parts)
     const lead = targets?.lead ?? (found ? weights.indexOf(Math.max(...weights)) : -1)
     return {
@@ -260,10 +312,13 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       lead,
       results: found ? results : null,
       targets,
+      groups,
       fan: compact && lead >= 0 && !!targets && (!pick || !filter.trim() || !!targets.aim?.fresh),
     }
-  }, [bar.w, bar.h, bar.lines, results, targets, fields, parts, compact, pick, filter])
+  }, [bar.w, bar.h, bar.lines, results, inField, targets, groups, fields, parts, compact, pick, filter])
 
+  const unassigned = data.unassigned.entries
+  const hint = unassigned > 0 ? text('kern.unassigned', { count: unassigned }) : ''
   /** Namen und Text für einen Zustand. Die Lage hängt nicht vom Zeiger ab, darum wächst nur die Fläche. */
   const sceneFor = useCallback(
     (m: Mode): Scene =>
@@ -278,8 +333,9 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         side: ui.side,
         typing: typed,
         freshText: (count) => text('kern.new_count', { count }),
+        hint,
       }),
-    [fields, size, measure, compact, scale, ui.fonts.size, parts, ui.side, typed],
+    [fields, size, measure, compact, scale, ui.fonts.size, parts, ui.side, typed, hint],
   )
   /** Startseite mit gewachsenem Feld unter dem Zeiger. */
   const startWith = useCallback(
@@ -309,7 +365,12 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
             pageEl.current.style.clipPath = `polygon(${biggestPart.map((q) => `${q[0].toFixed(1)}px ${q[1].toFixed(1)}px`).join(',')})`
         }
       })
-      if (m.kind === 'open' && pageEl.current) {
+      if (m.kind === 'page' && pageEl.current) {
+        const from = frame.bounds[fields.length]
+        const rest = biggest(cutouts(frame.dot, size, from, Math.max(from, frame.bounds[0] + Math.PI * 2)))
+        pageEl.current.style.clipPath = `polygon(${rest ? rest.map((q) => `${q[0].toFixed(1)}px ${q[1].toFixed(1)}px`).join(',') : '0 0'})`
+      }
+      if ((m.kind === 'open' || m.kind === 'page') && pageEl.current) {
         // Oberkante des Fächers: höchster Punkt, an dem eine Grenze den Fensterrand trifft.
         let top = size.height
         for (const b of frame.bounds) {
@@ -423,12 +484,12 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const modeRef = useRef<Mode>(mode)
   useLayoutEffect(() => {
     if (!fontsReady || size.width === 0) return
-    const key = `${size.width}x${size.height}|${dark}|${evening}|${fields.map((f) => `${f.id}${f.name}${f.new_entries}${f.usage}${f.newest.map((n) => n.id).join()}`).join()}|${ui.side}|${heading.family}`
+    const key = `${hint}|${size.width}x${size.height}|${dark}|${evening}|${fields.map((f) => `${f.id}${f.name}${f.new_entries}${f.usage}${f.newest.map((n) => n.id).join()}`).join()}|${ui.side}|${heading.family}`
     const modeChanged = modeRef.current !== mode
     const before = modeRef.current.kind
     modeRef.current = mode
     const scene = sceneFor(mode)
-    if (modeChanged && current.current) go(scene, mode, mode.kind === 'open' ? 'open' : mode.kind !== 'start' || before !== 'open' ? 'morph' : 'close', true)
+    if (modeChanged && current.current) go(scene, mode, mode.kind === 'open' || mode.kind === 'page' ? 'open' : mode.kind !== 'start' || (before !== 'open' && before !== 'page') ? 'morph' : 'close', true)
     else if (key !== lastKey.current || !current.current) {
       go(scene, mode, 'release', false)
       showLines(scene, true)
@@ -436,7 +497,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     lastKey.current = key
     // Ohne Hover und Ziehen: die gehören nicht zum Zustand.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, fontsReady, size, dark, evening, fields, ui.side, heading.family])
+  }, [mode, fontsReady, size, dark, evening, fields, hint, ui.side, heading.family])
 
   // Neue Treffer oder Ziele: Felder wachsen oder schrumpfen. Wächst nur die Leiste, bleibt der Text stehen.
   const shown = useRef<Typing | null>(null)
@@ -445,7 +506,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     if (before === typed) return
     shown.current = typed
     if ((mode.kind !== 'search' && mode.kind !== 'pick') || !current.current || !fontsReady) return
-    const same = before && before.targets === typed.targets && before.results === typed.results && before.fan === typed.fan
+    const same = before && before.targets === typed.targets && before.results === typed.results && before.groups.length === typed.groups.length && before.fan === typed.fan
     const scene = sceneFor(mode)
     go(scene, mode, 'morph', !same)
     if (same) showLines(scene, true)
@@ -535,8 +596,10 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         setRoute(next)
         return
       }
+      const now = (history.state as { neu?: Route } | null)?.neu ?? START
       setNotice(null)
-      setRoute((history.state as { neu?: Route } | null)?.neu ?? START)
+      setRoute(now)
+      if (now.search) setQuery(now.query ?? '')
     }
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && (history.state as { neu?: Route } | null)?.neu) history.back()
@@ -567,7 +630,14 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     } else if (mode.kind !== 'open' || index !== mode.index) openField(index)
   }
 
-  const run = (act: Act, index: number) => {
+  const run = async (act: Act, index: number, el: HTMLElement) => {
+    if ('copy' in act) {
+      if (el.dataset.done || !(await copyText(act.copy))) return
+      // Der Befehl selbst meldet es, ohne dass sich die Zeile verschiebt.
+      el.dataset.done = text('suche.copied')
+      setTimeout(() => delete el.dataset.done, 900)
+      return
+    }
     if ('open' in act) navigate({ field: fields[index].id, topic: null, entry: act.open })
     else if ('target' in act && !saving.busy) void (pick ? saving.choose(pick, act.target) : saving.save(query, act.target))
   }
@@ -576,7 +646,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     if (suppressClick.current || !current.current) return
     const hit = e.target as HTMLElement
     const act = hit.closest<HTMLElement>('[data-act]')
-    if (act) return run(JSON.parse(act.dataset.act!) as Act, Number(act.closest<HTMLElement>('.fluss')!.dataset.field))
+    if (act) return void run(JSON.parse(act.dataset.act!) as Act, Number(act.closest<HTMLElement>('.fluss')!.dataset.field), act)
     if (hit.closest('button, a, .seite, form')) return
     tapField(fieldAt(current.current.frame, pointOf(e)))
   }
@@ -598,12 +668,11 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }
 
   const open = mode.kind === 'open' ? fields[mode.index] : null
-  const unassigned = data.unassigned.entries
 
   return (
     <main
       ref={stage}
-      className={`buehne${dragging ? ' zieht' : ''}${open ? ' offen' : ''}${typing ? ' suchen' : ''}`}
+      className={`buehne${dragging ? ' zieht' : ''}${open || paged ? ' offen' : ''}${paged ? (route.code ? ' grund' : ' auf-punkt') : ''}${typing ? ' suchen' : ''}`}
       aria-label={text('kern.fields')}
       onClick={onStageClick}
       onPointerMove={onStageMove}
@@ -637,7 +706,35 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
             onRead={() => onChanged?.()}
             notice={notice}
             actions={saving.actions}
+            loose={saving.loose}
+            busy={saving.busy}
           />
+        </section>
+      )}
+      {paged && (
+        <section ref={pageEl} className={`seite ${route.code ? 'grund' : 'auf-punkt'}`} aria-label={text(route.code ? 'suche.code' : 'lose.title')}>
+          {route.code ? (
+            <Suspense fallback={null}>
+              <Code code={route.code} go={navigate} />
+            </Suspense>
+          ) : route.entry ? (
+            <OffeneSeite
+              field={null}
+              fields={fields}
+              route={route}
+              go={navigate}
+              size={size}
+              compact={compact}
+              scale={scale}
+              onRead={() => onChanged?.()}
+              notice={notice}
+              actions={saving.actions}
+              loose={saving.loose}
+              busy={saving.busy}
+            />
+          ) : (
+            <Lose fields={fields} count={unassigned} go={navigate} notice={notice} actions={saving.actions} loose={saving.loose} busy={saving.busy} />
+          )}
         </section>
       )}
       <button
@@ -670,6 +767,8 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
           side={side}
           main={main}
           busy={saving.busy}
+          groups={groups}
+          onOpen={navigate}
           onChange={(next) => {
             saving.clearError()
             if (pick) setFilter(next)
@@ -678,9 +777,9 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
           onEnter={onEnter}
         />
       )}
-      {unassigned > 0 && !open && !typing && (
-        <button ref={hintEl} type="button" className="hinweis" hidden={dragging}>
-          {text('kern.unassigned', { count: unassigned })}
+      {hint && !open && !typing && !paged && (
+        <button ref={hintEl} type="button" className="hinweis" hidden={dragging} onClick={() => navigate({ ...START, loose: true })}>
+          {hint}
         </button>
       )}
     </main>

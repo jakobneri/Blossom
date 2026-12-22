@@ -1,12 +1,14 @@
 // Eine Szene: Lage der Felder, des Punkts und aller Namen und Zeilen für einen Zustand der Bühne.
 import type { Field, FieldSearch, UiConfig } from '../api-typen.ts'
-import { area, cutouts, openFrame, startFrame, wedges, type Frame, type Polygon, type Size } from './engine.ts'
+import { area, cutouts, openFrame, pageFrame, startFrame, wedges, type Frame, type Polygon, type Size } from './engine.ts'
 import { flowMargins, type Row } from './fluss.ts'
-import { fitField, fitHits, fitName, type Line, type Measure } from './satz.ts'
-import { hitBlocks, searchLayout, type Bar, type BarSize } from './suche.ts'
+import { fitField, fitName, type Line, type Measure, type Rect } from './satz.ts'
+import { searchLayout, type Bar, type BarSize } from './suche.ts'
+import { fitHits, hitsOf } from './treffer.ts'
+import type { Route } from '../eintrag/route.ts'
 import { fitTargets, type TargetView } from './ziele.ts'
 
-export type Mode = { kind: 'start' } | { kind: 'open'; index: number } | { kind: 'search' } | { kind: 'pick' }
+export type Mode = { kind: 'start' } | { kind: 'open'; index: number } | { kind: 'search' } | { kind: 'pick' } | { kind: 'page' }
 
 export interface Box {
   x: number
@@ -24,6 +26,14 @@ export interface Scene {
   rows: Row[][]
 }
 
+/** Eine Zeile unter dem Getippten: Treffer, die in keinem Feld liegen. */
+export interface TypingGroup {
+  label: string
+  code: boolean
+  items: { label: string; route: Route }[]
+  more: { label: string; route: Route } | null
+}
+
 /** Was die Leiste gerade zeigt. */
 export interface Typing {
   bar: BarSize
@@ -32,6 +42,8 @@ export interface Typing {
   results: FieldSearch | null
   /** Themen als Ziele; `null`, solange gesucht wird. */
   targets: TargetView | null
+  /** Treffer unter dem Text in der Leiste. */
+  groups: TypingGroup[]
   /** Am Handy: ein Feld groß, die anderen als Fächer. */
   fan: boolean
 }
@@ -49,7 +61,22 @@ export interface SceneInput {
   side: UiConfig['side']
   typing: Typing
   freshText: (count: number) => string
+  /** Hinweis am Punkt; leer = keiner. */
+  hint: string
 }
+
+/** Platz des Hinweises am Punkt; Text läuft daran vorbei. Maße wie `.hinweis` in felder.css. */
+export function hintBox(frame: Frame, { hint, size, measure, textScale, scale }: Pick<SceneInput, 'hint' | 'size' | 'measure' | 'textScale' | 'scale'>): Rect | undefined {
+  if (!hint) return undefined
+  const w = (measure.body(hint, true) * 18 * textScale) / scale / 100 + 36
+  const h = 44
+  const gap = 10
+  const under = frame.dot[1] + frame.radius + gap
+  const y = under + h < size.height ? under : frame.dot[1] - frame.radius - gap - h
+  return { x: Math.min(Math.max(8, frame.dot[0] - w / 2), size.width - w - 8), y: Math.max(8, y), w, h }
+}
+
+const TAU = Math.PI * 2
 
 export const biggest = (parts: Polygon[]): Polygon | null =>
   parts.reduce<Polygon | null>((a, b) => (!a || area(b) > area(a) ? b : a), null)
@@ -62,9 +89,10 @@ export function buildScene(mode: Mode, input: SceneInput): Scene {
     mode.kind === 'search' || mode.kind === 'pick'
       ? searchLayout(typing.weights, typing.lead, typing.fan, typing.bar, size, compact, scale)
       : null
-  const frame = layout?.frame ?? (mode.kind === 'open' ? openFrame(mode.index, fields.length, size) : startFrame(input.parts, size, input.side))
+  const frame = layout?.frame ?? (mode.kind === 'open' ? openFrame(mode.index, fields.length, size) : mode.kind === 'page' ? pageFrame(fields.length, size) : startFrame(input.parts, size, input.side))
   const box = layout?.bar ?? circle(frame)
   const air = (compact ? 12 : 34) * scale
+  const paged = mode.kind === 'open' || mode.kind === 'page'
   const barRect = layout && {
     x: box.x - box.w / 2 - air,
     y: box.y - box.h / 2 - air,
@@ -78,10 +106,10 @@ export function buildScene(mode: Mode, input: SceneInput): Scene {
     scale,
     keepout: {
       center: frame.dot,
-      radius: mode.kind === 'open' || layout ? 0 : frame.radius + (compact ? 8 : 18) * scale,
-      rect: barRect ?? undefined,
+      radius: paged || layout ? 0 : frame.radius + (compact ? 8 : 18) * scale,
+      rect: barRect ?? (mode.kind === 'start' ? hintBox(frame, input) : undefined),
     },
-    margins: mode.kind === 'open' ? { edge: 8 * scale, neighbour: 8 * scale } : { edge: compact ? 18 : 40, neighbour: compact ? 15 : 30 },
+    margins: paged ? { edge: 8 * scale, neighbour: 8 * scale } : { edge: compact ? 18 : 40, neighbour: compact ? 15 : 30 },
   }
   const polygons = wedges(frame, size).map(biggest)
   const names: Box[] = []
@@ -97,7 +125,7 @@ export function buildScene(mode: Mode, input: SceneInput): Scene {
   fields.forEach((f, i) => {
     const polygon = polygons[i]
     if (!polygon) return put(null)
-    if (mode.kind === 'open' || (typing.fan && layout && i !== typing.lead)) {
+    if (paged || (typing.fan && layout && i !== typing.lead)) {
       if (mode.kind === 'open' && i === mode.index) return put(null)
       return put(fitName(polygon, f.name, { ...common, margins: { edge: 8 * scale, neighbour: 8 * scale }, align: middle(polygon) > size.width / 2 ? 'right' : 'left' }))
     }
@@ -116,8 +144,23 @@ export function buildScene(mode: Mode, input: SceneInput): Scene {
       )
     }
     if (layout && typing.results) {
-      const blocks = hitBlocks(typing.results, f.id)
-      return put(blocks.length ? fitHits(polygon, { name: f.name, hits: blocks }, common) : fitName(polygon, f.name, { ...common, fsMax: (compact ? 26 : 40) * scale }))
+      const from = ((frame.bounds[i] % TAU) + TAU) % TAU
+      const spans = from < 1e-3 || from + frame.bounds[i + 1] - frame.bounds[i] >= TAU + Math.PI
+      const { width, height } = size
+      const deep: Polygon | null = !compact && spans ? [[0, frame.dot[1]], [width, frame.dot[1]], [width, height], [0, height]] : null
+      return put(
+        fitHits(cutouts(frame.dot, size, frame.bounds[i], frame.bounds[i + 1]), deep, f.name, hitsOf(typing.results, f.id), i === typing.lead, {
+          size,
+          measure,
+          compact,
+          scale,
+          textScale: input.textScale,
+          obstacles: [barRect!],
+          bar: barRect!,
+          margins: flowMargins(compact, scale),
+          floor: layout.floor,
+        }),
+      )
     }
     put(
       fitField(

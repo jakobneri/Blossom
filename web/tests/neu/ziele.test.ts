@@ -75,11 +75,11 @@ test('freie Strecke: Hindernis lässt die breitere Seite', () => {
 
 test('Leiste wächst mit dem Text und bleibt im Fenster', () => {
   const desk = { width: 1280, height: 800 }
-  const one = barSize({ value: 'zelt', buttons: ['Speichern'], line: false, picking: false }, desk, false, 1, measure)
-  const many = barSize({ value: 'wort '.repeat(80), buttons: ['Speichern'], line: false, picking: false }, desk, false, 1, measure)
+  const one = barSize({ value: 'zelt', buttons: ['Speichern'], line: false, picking: false, groups: 0 }, desk, false, 1, measure)
+  const many = barSize({ value: 'wort '.repeat(80), buttons: ['Speichern'], line: false, picking: false, groups: 0 }, desk, false, 1, measure)
   assert.deepEqual([one.w, one.h, one.lines], [760, 92, 1])
   assert.ok(many.h > one.h && many.w <= 1200 && many.lines === 8)
-  const phone = barSize({ value: 'zelt', buttons: [], line: false, picking: false }, { width: 390, height: 844 }, true, 1, measure)
+  const phone = barSize({ value: 'zelt', buttons: [], line: false, picking: false, groups: 0 }, { width: 390, height: 844 }, true, 1, measure)
   assert.deepEqual([phone.w, phone.h], [374, 110])
 })
 
@@ -87,7 +87,7 @@ for (const [size, compact] of [[{ width: 1280, height: 800 }, false], [{ width: 
   test(`Ziele bleiben im Fenster und neben der Leiste, ${size.width} px`, () => {
     const scale = e.scaleOf(size)
     const view = draftTargets(fields, { suggestion: hint(), alternatives: [] }, [1, 1, 1], texts)
-    const bar = barSize({ value: 'Plane: vier Meter', buttons: ['woanders', 'in Bahn speichern'], line: false, picking: false }, size, compact, scale, measure)
+    const bar = barSize({ value: 'Plane: vier Meter', buttons: ['woanders', 'in Bahn speichern'], line: false, picking: false, groups: 0 }, size, compact, scale, measure)
     const layout = searchLayout(view.weights, view.lead, compact, bar, size, compact, scale)
     const box = { x: layout.bar.x - layout.bar.w / 2, y: layout.bar.y - layout.bar.h / 2, w: layout.bar.w, h: layout.bar.h }
     fields.forEach((f, i) => {

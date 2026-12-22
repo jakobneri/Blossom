@@ -13,6 +13,8 @@ export interface Pick {
   here: { field: FieldId; topic: Id | null }[]
   /** Feld, das zuerst offen liegt. */
   field: FieldId | null
+  /** Kommt aus der Liste der nicht zugeordneten; „Zurück“ führt danach wieder dorthin. */
+  loose?: boolean
 }
 
 /** Kurze Wörter suchen, Sätze sollen gespeichert werden. */

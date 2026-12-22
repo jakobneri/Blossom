@@ -22,6 +22,8 @@ import type {
   TopicRef,
   UiConfig,
 } from '../api-typen.ts'
+import { beispielAnsicht } from '../code/beispiel.ts'
+import { stellenSuchen } from '../code/modell.ts'
 import { ApiError, type EntryQuery, type NeuApi } from './api.ts'
 import { fieldTones } from './farben.ts'
 import { UNASSIGNED, sampleFields, type SampleEntry, type SampleField } from './mock-daten.ts'
@@ -252,29 +254,34 @@ function search(store: Store, ui: UiConfig, q: string): FieldSearch {
       const score = hits.length ? hits.length / ws.length + (e.title.toLowerCase().includes(ws[0]) ? 0.5 : 0) : 0
       return { e, score }
     })
-    .filter((x) => x.score > 0 && x.score >= 0.99 * 0 + (ws.length > 1 ? 0.5 : 0))
+    .filter((x) => x.score > 0 && (ws.length === 1 || x.score >= 0.5))
     .sort((a, b) => b.score - a.score)
   const by = new Map<string | null, typeof scored>()
   for (const s of scored) by.set(s.e.placement?.field ?? null, [...(by.get(s.e.placement?.field ?? null) ?? []), s])
-  const total = scored.reduce((sum, s) => sum + s.score, 0) || 1
-  const groups: FieldHits[] = ui.fields
+  const placed = scored.filter((s) => s.e.placement)
+  const total = placed.reduce((sum, s) => sum + s.score, 0) || 1
+  const group = (field: string | null): FieldHits => {
+    const list = by.get(field)!
+    return {
+      field,
+      share: field ? list.reduce((sum, s) => sum + s.score, 0) / total : 0,
+      total: list.length,
+      more: list.length > 3,
+      hits: list.slice(0, 3).map((s): EntryHit => {
+        const at = s.e.text.toLowerCase().indexOf(ws[0])
+        // Auszug ab dem Satz oder Schritt, in dem das Wort steht.
+        const from = at < 0 ? 0 : Math.max(s.e.text.lastIndexOf('. ', at) + 1, s.e.text.lastIndexOf('\n', at) + 1)
+        const end = /[.!?](\s|$)/.exec(s.e.text.slice(Math.max(at, from) + 1))
+        const snippet = s.e.text.slice(from, end ? Math.max(at, from) + 2 + end.index : undefined).trim()
+        return { ...summary(s.e, store), snippet: mark(snippet, ws), score: s.score }
+      }),
+    }
+  }
+  const groups = ui.fields
     .filter((f) => by.has(f.id))
-    .map((f) => {
-      const list = by.get(f.id)!
-      return {
-        field: f.id,
-        share: list.reduce((sum, s) => sum + s.score, 0) / total,
-        total: list.length,
-        more: false,
-        hits: list.slice(0, 3).map((s): EntryHit => {
-          const at = s.e.text.toLowerCase().indexOf(ws[0])
-          const from = Math.max(0, at - 40)
-          const snippet = at < 0 ? s.e.preview : `${from ? '… ' : ''}${s.e.text.slice(from, from + 130)}`
-          return { ...summary(s.e, store), snippet: mark(snippet, ws), score: s.score }
-        }),
-      }
-    })
+    .map((f) => group(f.id))
     .sort((a, b) => b.share - a.share)
+  if (by.has(null)) groups.push(group(null))
   const best = scored[0]?.e ?? null
   return { query: q, groups, best }
 }
@@ -309,7 +316,7 @@ export function mockApi(): NeuApi {
     entry: async (kind, id) => {
       const found = store.entries.find((e) => e.kind === kind && e.id === id)
       if (!found) throw new ApiError(404, { error: 'not_found' })
-      return wait({ ...found, is_new: found.is_new && !store.read.has(found.id) })
+      return wait({ ...found, is_new: found.is_new && !store.read.has(found.id), suggestion: found.placement ? null : suggest(store, found, found.id).suggestion })
     },
     markRead: async (items) => {
       for (const i of items) store.read.add(i.id)
@@ -319,5 +326,7 @@ export function mockApi(): NeuApi {
     save: async (body) => wait(save(store, body)),
     assign: async (body) => wait(assign(store, body)),
     addRule: async (rule) => wait(addRule(store, rule)),
+    symbols: async (q) => wait(stellenSuchen(beispielAnsicht, q).map((s) => ({ ...s, graph: beispielAnsicht.graphId }))),
+    code: async () => wait(beispielAnsicht),
   }
 }

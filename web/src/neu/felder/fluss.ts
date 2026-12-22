@@ -29,6 +29,11 @@ export interface Paragraph {
   act?: Act
   /** Höchstens so viele Zeilen, danach „ …“. */
   cut?: number
+  /** Überschrift: Die Zeilen werden gleichmäßig lang umbrochen. */
+  title?: boolean
+  /** Nummerierter Schritt: Einzug, in dem die Nummer steht. */
+  indent?: number
+  number?: number
 }
 
 export interface Row {
@@ -42,6 +47,8 @@ export interface Row {
   room: number
   /** Letzte Zeile eines gekürzten Absatzes. */
   cut: boolean
+  /** Nummer vor der ersten Zeile eines Schritts. */
+  number?: number
 }
 
 export type Obstacle = Rect | { x: number; y: number; r: number }
@@ -69,6 +76,8 @@ export interface FlowOptions {
   /** Abstand zwischen Name und Text. */
   gap: number
   maxWidth?: number
+  /** Größere Fläche, in der Text unter der Leiste weiterlaufen darf. */
+  deep?: Polygon | null
   /** Gröber suchen, wenn viele Fassungen verglichen werden. */
   rough?: boolean
 }
@@ -87,7 +96,7 @@ export const flowMargins = (compact: boolean, scale: number): FlowMargins =>
 // ---------- Geometrie ----------
 
 /** Halbebene `nx·x + ny·y + d ≥ 0`, schon um den Rand nach innen gerückt. */
-type Edge = [nx: number, ny: number, d: number]
+export type Edge = [nx: number, ny: number, d: number]
 
 function edgesOf(polygon: Polygon, margin: (a: readonly number[], b: readonly number[]) => number): Edge[] {
   const cx = polygon.reduce((s, p) => s + p[0], 0) / polygon.length
@@ -160,15 +169,15 @@ export function wordWidth(word: Word, p: Pick<Paragraph, 'fs' | 'bold'>, measure
 
 const space = (p: Paragraph, measure: Measure) => ((measure.body('n n', !!p.bold) - measure.body('nn', !!p.bold)) / 100) * p.fs
 
-interface Flowed {
+export interface Flowed {
   rows: Row[]
   bottom: number
   /** Zeilen am Absatzende mit nur einem kurzen Wort. */
   widows: number
 }
 
-/** Setzt Absätze ab `y` an die Kante `x0`; `null`, wenn etwas nicht passt. */
-function flow(edges: Edge[], o: FlowOptions, x0: number, y: number, paragraphs: Paragraph[], right: boolean): Flowed | null {
+/** Setzt Absätze ab `y` an die Kante `x0`; `null`, wenn etwas nicht passt oder eine Zeile schmaler als `minWidth` würde. */
+export function flow(edges: Edge[], o: Pick<FlowOptions, 'measure' | 'obstacles' | 'maxWidth'>, x0: number, y: number, paragraphs: Paragraph[], right: boolean, minWidth = 0): Flowed | null {
   const rows: Row[] = []
   let widows = 0
   const maxWidth = o.maxWidth ?? 1e9
@@ -177,6 +186,7 @@ function flow(edges: Edge[], o: FlowOptions, x0: number, y: number, paragraphs: 
     let at = 0
     let count = 0
     let longest = 0
+    const indent = p.indent ?? 0
     const gap = space(p, o.measure)
     const dots = p.cut ? (o.measure.body(' …', !!p.bold) / 100) * p.fs : 0
     while (at < p.words.length) {
@@ -185,7 +195,8 @@ function flow(edges: Edge[], o: FlowOptions, x0: number, y: number, paragraphs: 
         if (p.cut && at > 1) break
         return null
       }
-      const room = Math.min(right ? x0 - span[0] : span[1] - x0, maxWidth) - dots
+      const room = Math.min(right ? x0 - span[0] : span[1] - x0, maxWidth) - dots - indent
+      if (room < minWidth) return null
       let used = 0
       const words: Word[] = []
       while (at < p.words.length) {
@@ -199,7 +210,7 @@ function flow(edges: Edge[], o: FlowOptions, x0: number, y: number, paragraphs: 
         return null
       }
       count++
-      rows.push({ x: x0, y, right, words, p, room, cut: false })
+      rows.push({ x: indent && count > 1 ? x0 + indent : x0, y, right, words, p, room, cut: false, number: count === 1 ? p.number : undefined })
       y += p.lh
       longest = Math.max(longest, used)
       if (at === p.words.length && used < longest * 0.3) widows++
@@ -210,26 +221,80 @@ function flow(edges: Edge[], o: FlowOptions, x0: number, y: number, paragraphs: 
   return { rows, bottom: y, widows }
 }
 
+const lengthOf = (words: Word[], p: Paragraph, measure: Measure) =>
+  words.reduce((sum, w) => sum + wordWidth(w, p, measure), 0) + space(p, measure) * (words.length - 1)
+
+/** Überschriften gleichmäßig umbrechen, im Text kein einzelnes kurzes Wort am Ende. Zeilen werden nur schmaler. */
+export function balance(rows: Row[], measure: Measure): Row[] {
+  const groups = new Map<Paragraph, Row[]>()
+  for (const row of rows) if (!row.p.cut) groups.set(row.p, [...(groups.get(row.p) ?? []), row])
+  for (const [p, list] of groups) {
+    if (list.length < 2) continue
+    if (p.title) {
+      const words = list.flatMap((r) => r.words)
+      const longest = Math.max(...list.map((r) => lengthOf(r.words, p, measure)))
+      const breakAt = (max: number): Word[][] | null => {
+        let at = 0
+        const out: Word[][] = []
+        for (const row of list) {
+          const line: Word[] = []
+          while (at < words.length && (!line.length || lengthOf([...line, words[at]], p, measure) <= Math.min(row.room, max))) line.push(words[at++])
+          if (!line.length || lengthOf(line, p, measure) > row.room + 0.5) return null
+          out.push(line)
+        }
+        return at === words.length ? out : null
+      }
+      for (const part of [0.5, 0.56, 0.62, 0.68, 0.74, 0.8, 0.86, 0.93]) {
+        const found = breakAt(longest * part)
+        if (!found) continue
+        list.forEach((row, i) => (row.words = found[i]))
+        break
+      }
+      continue
+    }
+    const last = list[list.length - 1]
+    const above = list[list.length - 2]
+    const moved = above.words[above.words.length - 1]
+    if (last.words.length === 1 && !last.words[0].look && last.words[0].t.length < 14 && above.words.length > 2 && !moved.look && lengthOf([moved, last.words[0]], p, measure) <= last.room) {
+      above.words = above.words.slice(0, -1)
+      last.words = [moved, ...last.words]
+    }
+  }
+  return rows
+}
+
 // ---------- Name samt Text ----------
 
+/** Setzt den Text unter den Namen: ab `x`, `y`, höchstens bis `bottom`. `deep` gilt unterhalb der Leiste. */
+export type Arrange = (edges: Edge[], x: number, y: number, bottom: number, right: boolean, deep: Edge[] | null) => Flowed | null
+
+interface Found extends Block {
+  top: number
+  bottom: number
+}
+
+type PrepareOptions = Pick<FlowOptions, 'size' | 'measure' | 'compact' | 'scale' | 'obstacles' | 'margins' | 'floor' | 'gap' | 'deep'>
+
 /**
- * Größter Name mit allen Absätzen in einem Feld. Bewertet wird die Fläche des Namens, dazu ein
- * Aufschlag für Lagen an den Außenkanten. `null`, wenn der Text nicht hineinpasst.
+ * Bereitet ein Feld vor. Die Antwort sucht für eine Größe des Namens den besten Platz: Bewertet wird die
+ * Fläche des Namens, dazu ein Aufschlag für Lagen an den Außenkanten. `null`, wenn der Text nicht passt.
  */
-export function fitBlock(polygon: Polygon, name: string, paragraphs: Paragraph[], o: FlowOptions): Block | null {
-  if (polygon.length < 3) return null
+export function prepare(polygon: Polygon, name: string, o: PrepareOptions): (fs: number, steps: number, arrange: Arrange | null) => Found | null {
+  if (polygon.length < 3) return () => null
   const { width, height } = o.size
   const m = o.margins ?? flowMargins(o.compact, o.scale)
   const floor = o.floor ?? height
   const touches = { left: false, right: false, top: false, bottom: false }
   const on = (a: readonly number[], b: readonly number[], axis: 0 | 1, value: number) =>
     Math.abs(a[axis] - value) < 0.5 && Math.abs(b[axis] - value) < 0.5
-  const edges = edgesOf(polygon, (a, b) => {
+  const inset = (count: boolean) => (a: readonly number[], b: readonly number[]) => {
     const side = on(a, b, 0, 0) ? 'left' : on(a, b, 0, width) ? 'right' : on(a, b, 1, 0) ? 'top' : on(a, b, 1, height) ? 'bottom' : null
     if (!side) return m.inner
-    if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 90 * o.scale) touches[side] = true
+    if (count && Math.hypot(a[0] - b[0], a[1] - b[1]) > 90 * o.scale) touches[side] = true
     return m[side] + (side === 'bottom' ? height - floor : 0)
-  })
+  }
+  const deep = o.deep ? edgesOf(o.deep, inset(false)) : null
+  const edges = edgesOf(polygon, inset(true))
   const right = o.compact && touches.right && !touches.left
   const ys = polygon.map((p) => p[1])
   const top = Math.max(Math.min(...ys), 0) + (touches.top ? m.top : 0)
@@ -238,11 +303,7 @@ export function fitBlock(polygon: Polygon, name: string, paragraphs: Paragraph[]
   const nameWidth = o.measure.name(name) / 100
   const cap = INK_BOTTOM - INK_TOP
 
-  interface Found extends Block {
-    top: number
-    bottom: number
-  }
-  const probe = (fs: number, steps: number): Found | null => {
+  return (fs, steps, arrange) => {
     const w = nameWidth * fs
     const h = cap * fs
     const tail = descends ? 0.2 * fs : 0
@@ -254,14 +315,17 @@ export function fitBlock(polygon: Polygon, name: string, paragraphs: Paragraph[]
       const free = span[1] - span[0] - w
       for (const u of right ? [1] : free < 2 ? [0] : steps < 6 ? [0, 0.5, 1] : [0, 0.17, 0.33, 0.5, 0.67, 0.83, 1]) {
         const x = span[0] + free * u
-        const text = paragraphs.length
-          ? flow(edges, o, right ? span[1] : x, y + h + gap, paragraphs, right)
+        const text = arrange
+          ? arrange(edges, right ? span[1] : x, y + h + gap, bottom + 6, right, deep)
           : { rows: [], bottom: y + h + tail, widows: 0 }
         if (!text || text.bottom > bottom + 6) continue
+        // Name und Text sollen beieinander stehen.
+        const leap = text.rows.length ? Math.max(0, text.rows[0].y - y - h - gap - 4) : 0
         const value =
           w *
           h *
           (1 - 0.03 * text.rows.length - 0.08 * text.widows) *
+          (1 - Math.min(0.6, (leap / height) * 1.6)) *
           (1 +
             (touches.left && Math.abs(x - m.left) < 1 ? 0.14 : 0) +
             (touches.top && Math.abs(y - m.top) < 1 ? 0.14 : 0) +
@@ -278,7 +342,13 @@ export function fitBlock(polygon: Polygon, name: string, paragraphs: Paragraph[]
     }
     return best
   }
+}
 
+/** Größter Name mit allen Absätzen in einem Feld; `null`, wenn der Text nicht hineinpasst. */
+export function fitBlock(polygon: Polygon, name: string, paragraphs: Paragraph[], o: FlowOptions): Block | null {
+  const place = prepare(polygon, name, o)
+  const arrange: Arrange | null = paragraphs.length ? (edges, x, y, _bottom, right) => flow(edges, o, x, y, paragraphs, right) : null
+  const probe = (fs: number, steps: number) => place(fs, steps, arrange)
   const steps = o.rough ? 5 : 12
   if (!probe(o.fsMin, steps)) return null
   let low = o.fsMin
@@ -295,5 +365,7 @@ export function fitBlock(polygon: Polygon, name: string, paragraphs: Paragraph[]
     const found = probe(Math.max(o.fsMin, low * q), steps * 2)
     if (found && (!best || found.value > best.value)) best = found
   }
-  return best ?? probe(low, steps)
+  best ??= probe(low, steps)
+  if (best) balance(best.rows, o.measure)
+  return best
 }

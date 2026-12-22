@@ -1,5 +1,5 @@
 // Inhalt eines geöffneten Felds: Feld mit Themen und Einträgen, oder ein einzelner Eintrag.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { EntryDetail, EntryLink, EntrySummary, Field, Page } from '../api-typen.ts'
 import { errorText } from '../kern/api.ts'
 import { useNeu } from '../kern/kontext.ts'
@@ -7,12 +7,15 @@ import { BODY_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
 import { useMeasure } from '../felder/messen.ts'
 import { currentLocale, text } from '../texte/index.ts'
 import { Body, Inline, plain, type TextContext } from './text.tsx'
+import { useLoad } from './laden.ts'
+import { Vorschlag, type LooseActions } from './Lose.tsx'
 import Meldung, { type NoticeActions } from './Meldung.tsx'
-import type { Notice, Route } from './route.ts'
+import { START, type Notice, type Route } from './route.ts'
 import './seiten.css'
 
 interface Props {
-  field: Field
+  /** `null`: ein Eintrag, der nicht zugeordnet ist. */
+  field: Field | null
   fields: Field[]
   route: Route
   go: (route: Route) => void
@@ -22,29 +25,15 @@ interface Props {
   onRead: () => void
   notice: Notice | null
   actions: NoticeActions
-}
-
-/** Lädt, wenn sich `key` ändert; ändert sich nur `stamp`, bleibt der alte Stand bis zur Antwort stehen. */
-function useLoad<T>(load: () => Promise<T>, key: string, stamp: string | number = 0): { data: T | null; error: unknown } {
-  const [state, setState] = useState<{ key: string; data: T | null; error: unknown }>({ key: '', data: null, error: null })
-  useEffect(() => {
-    let active = true
-    load().then(
-      (data) => active && setState({ key, data, error: null }),
-      (error: unknown) => active && setState({ key, data: null, error }),
-    )
-    return () => {
-      active = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, stamp])
-  return state.key === key ? state : { data: null, error: null }
+  loose: LooseActions
+  busy: boolean
 }
 
 const date = (ts: number) => new Date(ts).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long' })
 
 export default function OffeneSeite(props: Props) {
-  return props.route.entry ? <EintragSeite {...props} /> : <FeldSeite {...props} />
+  if (props.route.entry) return <EintragSeite {...props} />
+  return props.field && <FeldSeite {...props} field={props.field} />
 }
 
 /** Größte Schrift bis `cap`, bei der die Zeile (`wrap` false) oder das längste Wort in `max` passt. */
@@ -59,8 +48,8 @@ function useHeadingFit(value: string, max: number, cap: number, wrap = false) {
 
 // ---------- Feld ----------
 
-function FeldSeite({ field, fields, route, go, size, compact, scale, notice, actions }: Props) {
-  const { api, dark } = useNeu()
+function FeldSeite({ field, fields, route, go, size, compact, scale, notice, actions }: Props & { field: Field }) {
+  const { api } = useNeu()
   const topic = field.topics.find((t) => t.id === route.topic) ?? null
   const { data, error } = useLoad<Page<EntrySummary>>(
     () => api.entries({ field: field.id, topic: topic?.id, limit: 100 }),
@@ -93,7 +82,7 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
       <div className="kopf">
         <h1 style={{ fontSize: fs }}>{title}</h1>
         <p className={`stat${notice ? ' da' : ''}`}>
-          {notice ? <Meldung notice={notice} fields={fields} field={field.id} dark={dark} actions={actions} /> : text('eintrag.stat', {
+          {notice ? <Meldung notice={notice} fields={fields} field={field.id} actions={actions} /> : text('eintrag.stat', {
             entries: text(count === 1 ? 'eintrag.count_one' : 'eintrag.count_other', { count }),
             fresh: fresh ? text('eintrag.fresh', { count: fresh }) : text('eintrag.all_read'),
           })}
@@ -149,8 +138,8 @@ function Karte({ e, kind, onOpen }: { e: EntrySummary; kind: 'gross' | 'mittel' 
 
 // ---------- Eintrag ----------
 
-function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, notice, actions }: Props) {
-  const { api, dark } = useNeu()
+function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, notice, actions, loose, busy }: Props) {
+  const { api } = useNeu()
   const ref = route.entry!
   const { data, error } = useLoad<EntryDetail>(() => api.entry(ref.kind, ref.id), `${ref.kind}/${ref.id}`, notice?.kind)
   const topic = data?.placement?.topic ?? null
@@ -167,11 +156,11 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
   const ctx: TextContext = useMemo(
     () => ({
       links: data?.links ?? [],
-      field: data?.placement?.field ?? field.id,
+      field: data?.placement?.field ?? null,
       colorOf: (id) => fields.find((f) => f.id === id)?.tones.day,
-      onLink: (l: EntryLink) => go({ field: l.field ?? field.id, topic: null, entry: { kind: l.kind, id: l.id } }),
+      onLink: (l: EntryLink) => go({ field: l.field, topic: null, entry: { kind: l.kind, id: l.id }, loose: l.field === null }),
     }),
-    [data, field.id, fields, go],
+    [data, fields, go],
   )
 
   if (error) return <div className="seitenkopf"><p role="alert">{errorText(text('kern.load'), error)}</p></div>
@@ -185,19 +174,40 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
   return (
     <div className="seitenkopf">
       <div className="weg">
-        <button type="button" onClick={() => go({ field: field.id, topic: null, entry: null })}>
-          {field.name}
-        </button>
-        {topic && (
+        {field ? (
+          <button type="button" onClick={() => go({ field: field.id, topic: null, entry: null })}>
+            {field.name}
+          </button>
+        ) : (
+          <button type="button" onClick={() => go({ ...START, loose: true })}>
+            {text('lose.title')}
+          </button>
+        )}
+        {field && topic && (
           <button type="button" onClick={() => go({ field: field.id, topic: topic.id, entry: null })}>
             {topic.name}
           </button>
         )}
-        {notice && <Meldung notice={notice} fields={fields} field={field.id} dark={dark} actions={actions} />}
+        {notice && <Meldung notice={notice} fields={fields} field={field?.id ?? null} actions={actions} />}
       </div>
       <h1 className="titel" style={{ fontSize: fs }}>
         {data.title}
       </h1>
+      {!data.placement && (
+        <div className="lose-ziel">
+          {data.suggestion && (
+            <Vorschlag
+              suggestion={data.suggestion}
+              fields={fields}
+              disabled={busy}
+              onTap={() => loose.assign([{ kind: data.kind, id: data.id, version: data.version, target: data.suggestion!.topic ? { topic: data.suggestion!.topic.id } : { field: data.suggestion!.field } }])}
+            />
+          )}
+          <button type="button" className="mehr" disabled={busy} onClick={() => loose.choose([data])}>
+            {text(data.suggestion ? 'suche.elsewhere' : 'lose.where')}
+          </button>
+        </div>
+      )}
       <div className="ein">
         <div className={`leib${data.expired ? ' alt' : ''}`}>
           <Body source={data.text} ctx={ctx} />
@@ -206,7 +216,7 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
           <p>{who}</p>
           {data.replaces && (
             <p>
-              <Inline source={`[[${data.replaces.title}]]`} ctx={{ ...ctx, links: [{ ...data.replaces, field: field.id, relation: 'links_to' }] }} />
+              <Inline source={`[[${data.replaces.title}]]`} ctx={{ ...ctx, links: [{ ...data.replaces, field: field?.id ?? null, relation: 'links_to' }] }} />
             </p>
           )}
           {data.links.length > 0 && (

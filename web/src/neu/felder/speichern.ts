@@ -1,6 +1,6 @@
 // Speichern, zuordnen und zurücknehmen: ruft den Server und führt danach dorthin, wo der Eintrag liegt.
 import { useCallback, useState } from 'react'
-import type { AssignRequest, AssignResponse, Suggestion, Target } from '../api-typen.ts'
+import type { AssignItem, AssignRequest, AssignResponse, Field, Suggestion, Target } from '../api-typen.ts'
 import { START, type Movable, type Notice, type Route } from '../eintrag/route.ts'
 import { ApiError, errorText, type NeuApi } from '../kern/api.ts'
 import { text } from '../texte/index.ts'
@@ -8,6 +8,7 @@ import { splitNote, type Pick } from './ziele.ts'
 
 interface Options {
   api: NeuApi
+  fields: Field[]
   route: Route
   notice: Notice | null
   setNotice: (n: Notice | null) => void
@@ -21,7 +22,7 @@ interface Options {
 
 const asTarget = (s: Suggestion): Target => (s.topic ? { topic: s.topic.id } : { field: s.field })
 
-export function useSaving({ api, route, notice, setNotice, open, finish, onChanged }: Options) {
+export function useSaving({ api, fields, route, notice, setNotice, open, finish, onChanged }: Options) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -60,7 +61,7 @@ export function useSaving({ api, route, notice, setNotice, open, finish, onChang
     onChanged()
     const place = res.items[0]?.placement
     const single = res.items.length === 1 ? { kind: res.items[0].kind, id: res.items[0].id } : null
-    leave(place ? { field: place.field, topic: single ? null : (place.topic?.id ?? null), entry: single } : START)
+    leave(place ? { field: place.field, topic: single ? null : (place.topic?.id ?? null), entry: single } : { ...START, loose: true, entry: single })
     setNotice(next)
   }
 
@@ -91,6 +92,21 @@ export function useSaving({ api, route, notice, setNotice, open, finish, onChang
     )
   }
 
+  /** In der Liste der nicht zugeordneten: Man bleibt dort und arbeitet weiter ab. */
+  const assign = (items: AssignItem[]) =>
+    void run(
+      text('ziel.assign'),
+      async () => {
+        const res = await api.assign({ items })
+        const places = new Set(res.items.map((i) => i.placement?.topic?.name ?? i.placement?.field))
+        const next: Notice = { kind: 'moved', count: res.items.length, undo: res.undo, offer: res.rule_offer }
+        if (route.entry) return arrived(res, finish, next)
+        onChanged()
+        setNotice({ ...next, place: places.size === 1 ? (res.items[0].placement?.topic?.name ?? fields.find((f) => f.id === res.items[0].placement?.field)?.name ?? null) : null })
+      },
+      failed,
+    )
+
   const failed = (message: string) => setNotice({ kind: 'failed', message })
   const replace = (r: Route) => finish(r)
 
@@ -100,6 +116,10 @@ export function useSaving({ api, route, notice, setNotice, open, finish, onChang
     clearError: () => setError(null),
     save,
     choose,
+    loose: {
+      assign,
+      choose: (entries: Movable[]) => open(pickRoute(entries, null, true)),
+    },
     actions: {
       rather: (s: Suggestion) => {
         if (notice?.kind !== 'saved') return
@@ -113,7 +133,8 @@ export function useSaving({ api, route, notice, setNotice, open, finish, onChang
       },
       undo: () => {
         if (notice?.kind !== 'moved') return
-        void run(text('meldung.undo'), async () => arrived(await api.assign(notice.undo), replace, { kind: 'undone' }), failed)
+        const listed = !!route.loose && !route.entry
+        void run(text('meldung.undo'), async () => arrived(await api.assign(notice.undo), listed ? () => {} : replace, { kind: 'undone' }), failed)
       },
       always: () => {
         if (notice?.kind !== 'moved' || !notice.offer) return
@@ -123,7 +144,7 @@ export function useSaving({ api, route, notice, setNotice, open, finish, onChang
           async () => {
             await api.addRule(offer)
             onChanged()
-            setNotice({ kind: 'rule', word: offer.words[0] })
+            setNotice({ kind: 'rule', word: offer.words[0], place: notice.place })
           },
           failed,
         )
@@ -133,7 +154,7 @@ export function useSaving({ api, route, notice, setNotice, open, finish, onChang
 }
 
 /** Ansicht „Wohin mit …?“ für vorhandene Einträge. */
-export function pickRoute(entries: Movable[], field: string | null): Route {
+export function pickRoute(entries: Movable[], field: string | null, loose = false): Route {
   return {
     ...START,
     pick: {
@@ -142,6 +163,7 @@ export function pickRoute(entries: Movable[], field: string | null): Route {
       items: entries.map((e) => ({ kind: e.kind, id: e.id, version: e.version })),
       here: entries.flatMap((e) => (e.placement ? [{ field: e.placement.field, topic: e.placement.topic?.id ?? null }] : [])),
       field: field ?? null,
+      loose,
     },
   }
 }

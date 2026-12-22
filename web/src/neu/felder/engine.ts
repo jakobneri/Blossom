@@ -259,6 +259,15 @@ export function openFrame(open: number, count: number, size: Size): Frame {
   return { dot, radius: (compact ? 31 : 34) * scale, bounds: fanBounds(dot, open, count, width, height, fan) }
 }
 
+/**
+ * Eine Seite ohne Feld (nicht zugeordnet, Code): Alle Felder liegen im Fächer, darüber bleibt die Fläche
+ * zwischen der letzten und der ersten Grenze frei.
+ */
+export function pageFrame(count: number, size: Size): Frame {
+  const frame = openFrame(count, count + 1, size)
+  return { ...frame, bounds: frame.bounds.slice(0, count + 1) }
+}
+
 // ---------- Bewegung ----------
 
 function keepInside(dot: Point, radius: number, size: Size): Point {

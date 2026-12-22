@@ -1,5 +1,7 @@
 // Die Leiste: Suchen, Speichern und das Ziel wählen. Größe und Lage setzt die Bühne.
 import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode, Ref } from 'react'
+import type { Route } from '../eintrag/route.ts'
+import type { TypingGroup } from './szene.ts'
 
 export interface Pill {
   label: string
@@ -26,6 +28,9 @@ interface Props {
   side: Pill | null
   main: Pill | null
   busy: boolean
+  /** Treffer, die in keinem Feld liegen. */
+  groups: TypingGroup[]
+  onOpen: (route: Route) => void
   onChange: (value: string) => void
   /** Eingabetaste; `force` mit Strg oder Cmd. */
   onEnter: (force: boolean) => void
@@ -79,6 +84,21 @@ export default function Leiste(p: Props) {
         {p.side && button({ ...p.side, quiet: true }, 'anders')}
         {p.main && button(p.main, 'tun')}
       </div>
+      {p.groups.map((g) => (
+        <div key={g.label} className={`gruppe${g.code ? ' code' : ''}`} role="group" aria-label={g.label}>
+          <span>{g.label}</span>
+          {g.items.map((item, i) => (
+            <button key={i} type="button" className="eins" onClick={() => p.onOpen(item.route)}>
+              {item.label}
+            </button>
+          ))}
+          {g.more && (
+            <button type="button" className="rest" onClick={() => p.onOpen(g.more!.route)}>
+              {g.more.label}
+            </button>
+          )}
+        </div>
+      ))}
     </form>
   )
 }

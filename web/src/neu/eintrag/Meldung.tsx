@@ -1,6 +1,7 @@
 // Rückmeldung nach Speichern und Zuordnen, mit den Wegen zum Korrigieren.
 import type { CSSProperties } from 'react'
 import type { Field, Suggestion } from '../api-typen.ts'
+import { useNeu } from '../kern/kontext.ts'
 import { text } from '../texte/index.ts'
 import type { Notice } from './route.ts'
 
@@ -16,12 +17,21 @@ interface Props {
   notice: Notice
   fields: Field[]
   /** Offenes Feld: Ziele darin sind unterstrichen, andere stehen in ihrer Farbe. */
-  field: string
-  dark: boolean
+  field: string | null
   actions: NoticeActions
 }
 
-export default function Meldung({ notice, fields, field, dark, actions }: Props) {
+function moved({ count, place }: Notice & { kind: 'moved' }): string {
+  if (place === undefined) return count === 1 ? text('meldung.moved_one') : text('meldung.moved_many', { count })
+  if (place === null || count > 1) return text('meldung.placed_many', { count })
+  return text('meldung.placed_one', { place })
+}
+
+const ruled = ({ word, place }: Notice & { kind: 'rule' }) =>
+  place ? text('meldung.rule_done_place', { word, place }) : text('meldung.rule_done', { word })
+
+export default function Meldung({ notice, fields, field, actions }: Props) {
+  const { dark } = useNeu()
   const color = (id: string): CSSProperties | undefined => {
     const tones = fields.find((f) => f.id === id)?.tones
     return tones && id !== field
@@ -60,13 +70,15 @@ export default function Meldung({ notice, fields, field, dark, actions }: Props)
     case 'moved':
       return (
         <span className="meldung" role="status">
-          {notice.count === 1 ? text('meldung.moved_one') : text('meldung.moved_many', { count: notice.count })}{' '}
+          {moved(notice)}{' '}
           <button type="button" className="mehr" onClick={actions.undo}>
             {text('meldung.undo')}
           </button>
           {notice.offer && (
             <button type="button" className="mehr auch" onClick={actions.always}>
-              {text('meldung.rule', { word: notice.offer.words[0] })}
+              {notice.place
+                ? text('meldung.rule_place', { word: notice.offer.words[0], place: notice.place })
+                : text('meldung.rule', { word: notice.offer.words[0] })}
             </button>
           )}
         </span>
@@ -74,7 +86,7 @@ export default function Meldung({ notice, fields, field, dark, actions }: Props)
     default:
       return (
         <span className="meldung" role={notice.kind === 'failed' ? 'alert' : 'status'}>
-          {notice.kind === 'undone' ? text('meldung.undone') : notice.kind === 'rule' ? text('meldung.rule_done', { word: notice.word }) : notice.message}
+          {notice.kind === 'undone' ? text('meldung.undone') : notice.kind === 'rule' ? ruled(notice) : notice.message}
         </span>
       )
   }

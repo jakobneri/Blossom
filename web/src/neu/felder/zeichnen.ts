@@ -14,9 +14,8 @@ function appendParts(el: HTMLElement, parts: { t: string; hit: boolean }[]) {
       el.append(part.t)
       continue
     }
-    if (part.t.startsWith(' ')) el.append(' ')
     const mark = node('mark')
-    mark.textContent = part.t.trimStart()
+    mark.textContent = part.t
     el.append(mark)
   }
 }
@@ -28,12 +27,11 @@ function tap(act: Act): HTMLButtonElement {
   return button
 }
 
-/** Zeile aus dem alten Satz (Startseite, Treffer). */
+/** Zeile aus dem alten Satz (Startseite). */
 export function lineNode(l: Line, width: number): HTMLElement {
   const el = l.ref ? tap({ open: l.ref }) : node('p')
-  if (l.parts) appendParts(el, l.parts)
-  else el.textContent = l.text
-  el.className = l.kind === 'new' ? 'neu' : l.kind === 'topics' ? 'themen-zeile' : l.kind
+  el.textContent = l.text
+  el.className = l.kind === 'new' ? 'neu' : 'themen-zeile'
   place(el, l.x, l.y, !!l.right, width, l.fs, l.lh)
   return el
 }
@@ -51,6 +49,12 @@ function place(el: HTMLElement, x: number, y: number, right: boolean, width: num
 export function rowNode(row: Row, width: number): HTMLElement {
   const el = node('div', `zeile${row.p.bold ? ' fett' : ''}`)
   place(el, row.x, row.y, row.right, width, row.p.fs, row.p.lh)
+  if (row.number !== undefined) {
+    const number = node('b', 'nr')
+    number.style.width = `${(row.p.indent ?? 0).toFixed(1)}px`
+    number.textContent = String(row.number)
+    el.append(number)
+  }
   let run: HTMLElement | null = null
   row.words.forEach((word, i) => {
     if (i) (run && !word.act && !word.look ? run : el).append(' ')
@@ -71,7 +75,7 @@ export function rowNode(row: Row, width: number): HTMLElement {
       el.append(own)
       if (word.after && !last) el.append(word.after)
     }
-    if (last) el.append(' …')
+    if (last) (run ?? el).append(' …')
   })
   return el
 }
