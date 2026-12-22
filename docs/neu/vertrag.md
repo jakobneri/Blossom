@@ -74,6 +74,8 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 - `unassigned` nennt die nicht zugeordneten Einträge. Bei `entries: 0` zeigt die Oberfläche keinen Hinweis am Punkt.
 - Einträge, deren Feld in den Einstellungen fehlt, zählen als nicht zugeordnet, bis das Feld wieder da ist.
 - Felder werden über [`PATCH /settings`](konfiguration.md) angelegt, geändert und entfernt.
+- Annahmen der Umsetzung: Ohne geöffnete oder neue Einträge ist `usage` 1 (gleicher Anteil für alle). `tones` rechnet mit `calm = 100`, bis `ui.colors.calm` im Server steht. Teams haben bis W4 keine eigene Datei und zeigen die fünf Startfelder.
+- Eintragszahlen zählen nicht gelöschte Einträge, die der Aufrufer lesen darf (`notes:read`, `knowledge:read`). Neu ist ein Eintrag, dessen aktuelle Version ein Agent geschrieben hat (oder ein neu importierter) und die der Nutzer nicht gelesen hat. Was vor der Einführung zuletzt geändert wurde, gilt als gelesen.
 
 Die vorhandenen Metriken kennen keinen Eintrag. Deshalb zählt das Öffnen über `POST /entries/read`.
 

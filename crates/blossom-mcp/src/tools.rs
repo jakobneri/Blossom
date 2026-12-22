@@ -610,6 +610,29 @@ gruppiert nach Relation und Konfidenz (EXTRACTED/INFERRED/AMBIGUOUS).",
     }
 
     #[tool(
+        description = "Felder (Hauptwörter wie \"Arbeit\") mit ihren Themen und Zahlen: \
+Einträge je Feld und Thema, neue Einträge, nicht zugeordnete Einträge. Die Felder stehen in den \
+Einstellungen und werden nur vom Nutzer geändert; Themen darunter dürfen Agenten verwenden.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_fields(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            let mut v = serde_json::to_value(svc.list_fields(a)?).map_err(Error::internal_task)?;
+            // Farben sind Sache der Oberfläche.
+            for f in v["fields"].as_array_mut().into_iter().flatten() {
+                if let Some(o) = f.as_object_mut() {
+                    o.remove("tones");
+                }
+            }
+            Ok(v)
+        })
+        .await
+    }
+
+    #[tool(
         description = "Blossom-Einstellungen lesen: die TOML-Datei des Nutzers (nur abweichende \
 Werte), Version und wirksame Werte aller Schlüssel (Graph-Physik, Farben, Schriften, Formen, \
 Oberfläche, Editor). Mit schema=true auch Typ, Standard, Grenzen und Erklärung je Schlüssel.",

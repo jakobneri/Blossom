@@ -148,9 +148,15 @@ async fn tools_roundtrip() {
         "graph_insights",
         "get_settings",
         "update_settings",
+        "list_fields",
     ] {
         assert!(names.contains(&n), "missing tool {n}");
     }
+
+    let (err, fields) = t.call(&t.token, "list_fields", json!({})).await;
+    assert!(!err, "{fields}");
+    assert_eq!(fields["fields"].as_array().unwrap().len(), 5);
+    assert!(fields["fields"][0].get("tones").is_none());
 
     let (err, note) = t
         .call(

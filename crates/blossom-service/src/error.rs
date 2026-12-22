@@ -39,6 +39,16 @@ pub enum Error {
     /// Ein Name passt auf mehrere Entitäten. Der Server rät nicht, der Aufrufer nennt eine ID.
     #[error("name matches {} entities, use an id", .candidates.len())]
     Ambiguous { candidates: Vec<EntityCandidate> },
+    /// Nur der Nutzer darf das, kein Agent (z. B. Felder anlegen).
+    #[error("only the user may do this, not an agent")]
+    UserOnly,
+    /// Ein Feld, das verschwinden soll, enthält noch Themen oder Einträge.
+    #[error("field still contains topics or entries")]
+    FieldNotEmpty {
+        field: String,
+        topics: i64,
+        entries: i64,
+    },
     #[error("invalid input: {0}")]
     Validation(#[from] ValidationError),
     #[error("missing scope {}", .0.as_str())]
