@@ -40,19 +40,11 @@
   inset: 0;
   pointer-events: none;
   opacity: 0;
+  transition: opacity var(--motion-text);
 }
 
 .fluss.da {
   opacity: 1;
-  transition: opacity var(--motion-text);
-}
-
-.fluss > p,
-.fluss > button {
-  position: absolute;
-  white-space: nowrap;
-  font-weight: 500;
-  margin: 0;
 }
 
 .fluss button {
@@ -69,8 +61,7 @@
   text-decoration: underline;
 }
 
-.fluss .neu {
-  font-weight: 700;
+.zeile.neu {
   background: var(--new);
   color: var(--new-ink);
   padding: 0 0.32em;
@@ -108,12 +99,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .punkt .strich {
+  .punkt .strich,
+  .hinweis {
     animation: none;
   }
 }
 
 :root[data-still] .punkt .strich,
+:root[data-still] .hinweis,
 .buehne[data-still] .punkt .strich {
   animation: none;
 }
@@ -129,6 +122,14 @@
   color: var(--dot-ink);
   font-weight: 700;
   white-space: nowrap;
+  /* Kommt erst, wenn die Felder stehen. */
+  animation: erscheinen 160ms 420ms both;
+}
+
+@keyframes erscheinen {
+  from {
+    opacity: 0;
+  }
 }
 
 .hinweis[hidden] {
@@ -149,6 +150,16 @@
   overscroll-behavior: contain;
   /* Text läuft an beiden Kanten des Fächers aus; die Verläufe setzt Felder.tsx. */
   mask-composite: intersect;
+  /* Erscheint, wenn die Felder am Ziel sind. */
+  visibility: hidden;
+}
+
+.seite[data-da] {
+  visibility: visible;
+}
+
+.zieht .seite {
+  visibility: hidden;
 }
 
 /* ---------- Suche: Der Punkt wird zur schwarzen Leiste ---------- */

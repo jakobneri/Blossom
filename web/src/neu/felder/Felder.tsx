@@ -32,8 +32,8 @@ import Leiste, { type Pill } from './Leiste.tsx'
 import { useMeasure } from './messen.ts'
 import { useSaving } from './speichern.ts'
 import { barSize, type Bar } from './suche.ts'
-import { biggest, buildScene, circle, type Box, type Mode, type Scene, type Typing, type TypingGroup } from './szene.ts'
-import { lineNode, rowNode } from './zeichnen.ts'
+import { biggest, buildScene, circle, dragScene, type Box, type Mode, type Scene, type SceneInput, type Typing, type TypingGroup } from './szene.ts'
+import { rowNode } from './zeichnen.ts'
 import { draftTargets, isNote, mustAsk, pickTargets, splitNote } from './ziele.ts'
 import { navigate as goTo } from '../kern/router.ts'
 import { useDebounced, useSuggest } from './zeit.ts'
@@ -45,6 +45,18 @@ import './felder.css'
 const Code = lazy(() => import('../eintrag/Code.tsx'))
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+
+/**
+ * Zwischenbild eines Namens. Weite Wege würden sich kreuzen: Dort blendet der Name aus und am Ziel wieder
+ * ein, außer er `stays`.
+ */
+function travel(a: Box, b: Box, t: number, progress: number, far: number, stays: boolean): Box {
+  const out = 1 - progress / 0.3
+  if (!b.o) return { ...a, o: a.o * Math.max(0, out) }
+  if (a.o && (stays || Math.hypot(a.x - b.x, a.y - b.y) < far)) return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), fs: Math.max(1, lerp(a.fs, b.fs, t)), o: lerp(a.o, b.o, t) }
+  if (progress < 0.42 && a.o) return { ...a, o: a.o * Math.max(0, out) }
+  return { ...b, o: b.o * Math.min(1, Math.max(0, (progress - 0.5) / 0.3)) }
+}
 
 function useSize(ref: React.RefObject<HTMLElement | null>): Size {
   const [size, setSize] = useState<Size>({ width: window.innerWidth, height: window.innerHeight })
@@ -350,24 +362,25 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const unassigned = data.unassigned.entries
   const hint = unassigned > 0 ? text('kern.unassigned', { count: unassigned }) : ''
   /** Namen und Text für einen Zustand. Die Lage hängt nicht vom Zeiger ab, darum wächst nur die Fläche. */
-  const sceneFor = useCallback(
-    (m: Mode): Scene =>
-      buildScene(m, {
-        fields,
-        size,
-        visible,
-        measure,
-        compact,
-        scale,
-        textScale: (scale * ui.fonts.size) / 18,
-        parts,
-        side: ui.side,
-        typing: typed,
-        freshText: (count) => text('kern.new_count', { count }),
-        hint,
-      }),
-    [fields, size, visible, measure, compact, scale, ui.fonts.size, parts, ui.side, typed, hint],
+  const sceneInput = useMemo<SceneInput>(
+    () => ({
+      fields,
+      size,
+      visible,
+      measure,
+      compact,
+      scale,
+      textScale: (scale * ui.fonts.size) / 18,
+      parts,
+      side: ui.side,
+      typing: typed,
+      freshText: (count) => text('kern.new_count', { count }),
+      hint,
+      heading: !route.topic && !route.entry,
+    }),
+    [fields, size, visible, measure, compact, scale, ui.fonts.size, parts, ui.side, typed, hint, route.topic, route.entry],
   )
+  const sceneFor = useCallback((m: Mode): Scene => buildScene(m, sceneInput), [sceneInput])
   /** Startseite mit gewachsenem Feld unter dem Zeiger. */
   const startWith = useCallback(
     (hovered: number) => startFrame(hovered >= 0 ? grown(parts, hovered, ui.motion.grow.amount) : parts, size, ui.side),
@@ -411,8 +424,10 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         if (!el) return
         el.style.fontSize = `${b.fs.toFixed(2)}px`
         el.style.transform = `translate(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px)`
-        el.style.opacity = String(b.o)
-        el.style.pointerEvents = b.o > 0.5 ? 'auto' : 'none'
+        // Der Name des offenen Felds steht als Überschrift auf der Seite, sobald sie da ist.
+        const o = m.kind === 'open' && i === m.index && pageEl.current?.dataset.da ? 0 : b.o
+        el.style.opacity = String(o)
+        el.style.pointerEvents = o > 0.5 ? 'auto' : 'none'
       })
       const dot = dotEl.current
       if (dot) {
@@ -443,12 +458,14 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     [size, fields, dark, compact, scale],
   )
 
-  const showLines = useCallback(({ lines, rows }: Scene, visible: boolean) => {
+  const showLines = useCallback(({ rows }: Scene, visible: boolean) => {
     lineEls.current.forEach((el, i) => {
       if (!el) return
-      const width = el.clientWidth
-      el.replaceChildren(...(lines[i] ?? []).map((l) => lineNode(l, width)), ...(rows[i] ?? []).map((r) => rowNode(r, width)))
       el.classList.toggle('da', visible)
+      // Beim Ausblenden bleibt der alte Text stehen, bis er weg ist.
+      if (!visible) return
+      const width = el.clientWidth
+      el.replaceChildren(...(rows[i] ?? []).map((r) => rowNode(r, width)))
     })
   }, [])
 
@@ -462,14 +479,20 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   )
 
   const sceneRef = useRef<Scene | null>(null)
+  /** Nach dem Ziehen geht die nächste Bewegung schneller: Faktor auf ihre Dauer. */
+  const pace = useRef(1)
   const lastKey = useRef('')
 
   /** Fährt von der gezeigten Lage zu `scene`. Text erscheint, wenn die Felder zu 93 % am Ziel sind. */
   const go = useCallback(
-    (scene: Scene, m: Mode, kind: 'open' | 'close' | 'release' | 'grow' | 'morph', lines: boolean) => {
+    (scene: Scene, m: Mode, kind: 'open' | 'close' | 'release' | 'grow' | 'morph', lines: boolean, stays = -1) => {
       cancelAnimationFrame(raf.current)
       const from = current.current ?? { frame: scene.frame, names: scene.names, box: scene.box }
       const motion = motionFor(kind)
+      motion.duration *= current.current ? pace.current : 0
+      pace.current = 1
+      const page = m.kind === 'open' || m.kind === 'page'
+      if (kind === 'open') delete pageEl.current?.dataset.da
       const to = nearest(from.frame, scene.frame)
       const toBox = m.kind === 'search' || m.kind === 'pick' ? scene.box : circle(to)
       const wait = settledAt(motion.curve)
@@ -483,12 +506,10 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         const progress = motion.duration ? Math.min(1, (now - begin) / motion.duration) : 1
         const t = ease(motion.curve, progress)
         const frame = interpolate(from.frame, to, t, size)
-        const names = scene.names.map((b, i) => {
-          const a = from.names[i] ?? b
-          return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), fs: Math.max(1, lerp(a.fs, b.fs, t)), o: lerp(a.o, b.o, Math.min(1, Math.max(0, t))) }
-        })
+        const names = scene.names.map((b, i) => travel(from.names[i] ?? b, b, t, progress, Math.hypot(size.width, size.height) * 0.16, i === stays))
         const mix = (k: keyof Bar) => lerp(from.box[k], toBox[k], t)
         const box: Bar = { x: mix('x'), y: mix('y'), w: mix('w'), h: mix('h'), r: mix('r') }
+        if (progress === 1 && page && pageEl.current) pageEl.current.dataset.da = 'true'
         paint(progress === 1 ? to : frame, progress === 1 ? scene.names : names, m, progress === 1 ? toBox : box)
         if (!shown && lines && progress >= wait) {
           shown = true
@@ -511,10 +532,13 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     if (!fontsReady || size.width === 0) return
     const key = `${hint}|${size.width}x${size.height}|${dark}|${evening}|${fields.map((f) => `${f.id}${f.name}${f.new_entries}${f.usage}${f.newest.map((n) => n.id).join()}`).join()}|${ui.side}|${heading.family}`
     const modeChanged = modeRef.current !== mode
-    const before = modeRef.current.kind
+    const last = modeRef.current
+    const before = last.kind
     modeRef.current = mode
+    // Das geöffnete oder gerade verlassene Feld: Sein Name wandert auch über weite Wege.
+    const stays = mode.kind === 'open' ? mode.index : last.kind === 'open' ? last.index : -1
     const scene = sceneFor(mode)
-    if (modeChanged && current.current) go(scene, mode, mode.kind === 'open' || mode.kind === 'page' ? 'open' : mode.kind !== 'start' || (before !== 'open' && before !== 'page') ? 'morph' : 'close', true)
+    if (modeChanged && current.current) go(scene, mode, mode.kind === 'open' || mode.kind === 'page' ? 'open' : mode.kind !== 'start' || (before !== 'open' && before !== 'page') ? 'morph' : 'close', true, stays)
     else if (key !== lastKey.current || !current.current) {
       go(scene, mode, 'release', false)
       showLines(scene, true)
@@ -555,7 +579,22 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     [mode, startWith, go],
   )
 
-  const drag = useRef<{ id: number; from: Point; moved: boolean; offset: Point } | null>(null)
+  const drag = useRef<{
+    id: number
+    from: Point
+    offset: Point
+    base: Frame
+    /** Aus einem offenen Feld: die Startseite, der man sich beim Ziehen nähert. */
+    home: Frame | null
+    /** Wie weit man ihr schon ist, 0 bis 1. */
+    near: number
+    /** `null`, bis der Finger sich bewegt hat. */
+    to: Point | null
+    last: Point | null
+    movedAt: number
+    textAt: number
+    scene: Scene | null
+  } | null>(null)
 
   const pointOf = (e: { clientX: number; clientY: number }): Point => {
     const r = stage.current!.getBoundingClientRect()
@@ -563,52 +602,98 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }
 
   const onDotDown = (e: React.PointerEvent) => {
-    if (mode.kind !== 'start' || !current.current) return
+    if ((mode.kind !== 'start' && mode.kind !== 'open') || !current.current) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    const dot = current.current.frame.dot
+    const base = current.current.frame
     const p = pointOf(e)
-    drag.current = { id: e.pointerId, from: p, moved: false, offset: [dot[0] - p[0], dot[1] - p[1]] }
-    cancelAnimationFrame(raf.current)
+    drag.current = {
+      id: e.pointerId,
+      from: p,
+      offset: [base.dot[0] - p[0], base.dot[1] - p[1]],
+      base,
+      home: mode.kind === 'open' ? nearest(base, startFrame(parts, size, ui.side)) : null,
+      near: 0,
+      to: null,
+      last: null,
+      movedAt: 0,
+      textAt: 0,
+      scene: null,
+    }
+    if (mode.kind === 'start') cancelAnimationFrame(raf.current)
   }
 
   const onDotMove = (e: React.PointerEvent) => {
     const d = drag.current
-    if (!d || d.id !== e.pointerId || !sceneRef.current) return
+    if (!d || d.id !== e.pointerId) return
     const p = pointOf(e)
-    if (!d.moved && Math.hypot(p[0] - d.from[0], p[1] - d.from[1]) < 6) return
-    if (!d.moved) {
-      d.moved = true
-      setDragging(true)
-      showLines(sceneRef.current, false)
+    if (!d.to && Math.hypot(p[0] - d.from[0], p[1] - d.from[1]) < 6) return
+    const first = !d.to
+    d.to = [p[0] + d.offset[0], p[1] + d.offset[1]]
+    if (!first) return
+    setDragging(true)
+    cancelAnimationFrame(raf.current)
+    raf.current = requestAnimationFrame(follow)
+  }
+
+  /** Läuft, solange gezogen wird: Die Namen folgen weich, Text erscheint, sobald der Finger ruht. */
+  const follow = (now: number) => {
+    const d = drag.current
+    if (!d?.to || !current.current) return
+    const { base, home } = d
+    let frame = dragFrame(base, d.to, size)
+    if (home) {
+      d.near = Math.min(1, Math.max(0, (base.dot[1] - frame.dot[1]) / Math.max(1, Math.abs(base.dot[1] - home.dot[1]))))
+      frame = { ...frame, bounds: base.bounds.map((b, i) => lerp(b, home.bounds[i], d.near)) }
     }
-    const base = startWith(-1)
-    const frame = dragFrame(base, [p[0] + d.offset[0], p[1] + d.offset[1]], size)
-    // Die Namen ziehen mit, damit sie in ihrem Feld bleiben.
-    const dx = frame.dot[0] - base.dot[0]
-    const dy = frame.dot[1] - base.dot[1]
-    paint(frame, sceneRef.current.names.map((b) => ({ ...b, x: b.x + dx, y: b.y + dy })), mode)
+    if (!d.last || Math.hypot(frame.dot[0] - d.last[0], frame.dot[1] - d.last[1]) > 0.5) {
+      d.last = frame.dot
+      d.movedAt = now
+      d.textAt = 0
+      d.scene = dragScene(frame, sceneInput, true)
+      showLines(d.scene, false)
+    } else if (!d.textAt && now - d.movedAt > 130) {
+      d.textAt = now + 170
+      d.scene = dragScene(frame, sceneInput, false)
+      showLines(d.scene, false)
+    } else if (d.textAt && now > d.textAt) {
+      d.textAt = Infinity
+      showLines(d.scene!, true)
+    }
+    const goal = d.scene!.names
+    const names = current.current.names.map((a, i) => {
+      const b = goal[i]
+      const t = d.textAt === Infinity ? 1 : 0.34
+      return a.o ? { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), fs: Math.max(1, lerp(a.fs, b.fs, t)), o: lerp(a.o, b.o, t) } : { ...b, o: b.o * t }
+    })
+    paint(frame, names, { kind: 'start' })
+    raf.current = requestAnimationFrame(follow)
   }
 
   const onDotUp = (e: React.PointerEvent) => {
     const d = drag.current
     if (!d || d.id !== e.pointerId) return
     drag.current = null
-    setDragging(false)
-    const scene = sceneRef.current
-    if (!d.moved) {
-      if (mode.kind === 'start') navigate({ field: null, topic: null, entry: null, search: true })
-      suppressClick.current = true
-      setTimeout(() => (suppressClick.current = false), 0)
-      return
-    }
-    if (!scene || !current.current) return
-    const shares = areaShares(current.current.frame, size)
-    const best = shares.indexOf(Math.max(...shares))
-    if (shares[best] >= OPEN_SHARE) navigate({ field: fields[best].id, topic: null, entry: null })
-    else go(scene, mode, 'release', true)
+    // Nur angetippt: Das übernimmt der Klick.
+    if (!d.to) return
     // Der Klick nach dem Ziehen zählt nicht als Tippen.
     suppressClick.current = true
     setTimeout(() => (suppressClick.current = false), 0)
+    cancelAnimationFrame(raf.current)
+    setDragging(false)
+    if (!current.current) return
+    if (d.home) {
+      if (d.near > 0.28) {
+        pace.current = 460 / 640
+        return navigate(START)
+      }
+      pace.current = 380 / 640
+      return go(sceneFor(mode), mode, 'open', true, mode.kind === 'open' ? mode.index : -1)
+    }
+    const shares = areaShares(current.current.frame, size)
+    const best = shares.indexOf(Math.max(...shares))
+    if (shares[best] < OPEN_SHARE) return go(sceneFor(mode), mode, 'release', true)
+    pace.current = 520 / 640
+    navigate({ field: fields[best].id, topic: null, entry: null })
   }
 
   const suppressClick = useRef(false)
@@ -667,6 +752,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       return
     }
     if ('open' in act) navigate({ field: fields[index].id, topic: null, entry: act.open })
+    else if ('topic' in act) navigate({ field: fields[index].id, topic: act.topic, entry: null })
     else if ('target' in act && !saving.busy) void (pick ? saving.choose(pick, act.target) : saving.save(query, act.target))
   }
 
@@ -776,8 +862,8 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         onPointerMove={onDotMove}
         onPointerUp={onDotUp}
         onPointerCancel={onDotUp}
-        onClick={(e) => {
-          if (e.detail === 0 && mode.kind === 'start') navigate({ field: null, topic: null, entry: null, search: true })
+        onClick={() => {
+          if (!suppressClick.current && !typing) navigate({ field: null, topic: null, entry: null, search: true })
         }}
         tabIndex={typing ? -1 : 0}
       >

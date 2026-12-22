@@ -3,10 +3,10 @@
 // Reine Funktionen ohne DOM; Verfahren und Verhältnisse folgen dem Prototyp.
 import type { EntryRef, Target } from '../api-typen.ts'
 import type { Polygon, Size } from './engine.ts'
-import { INK_BOTTOM, INK_TOP, hasDescender, type Measure, type Rect } from './satz.ts'
+import { DESCENDER, INK_BOTTOM, INK_TOP, hasDescender, type Measure, type Rect } from './satz.ts'
 
 /** Was ein Tipp auf ein Wort oder einen Absatz tut. */
-export type Act = { open: EntryRef } | { target: Target; label: string } | { copy: string }
+export type Act = { open: EntryRef } | { topic: string } | { target: Target; label: string } | { copy: string }
 
 export interface Word {
   t: string
@@ -29,6 +29,12 @@ export interface Paragraph {
   act?: Act
   /** Höchstens so viele Zeilen, danach „ …“. */
   cut?: number
+  /** Gekürzt ohne „ …“, nur das Komma am Ende fällt weg. */
+  quiet?: boolean
+  /** Mehr Zeilen dürfen es nicht werden, sonst passt der Absatz nicht. */
+  most?: number
+  /** Steht auf Weiß: Neues. */
+  fresh?: boolean
   /** Überschrift: Die Zeilen werden gleichmäßig lang umbrochen. */
   title?: boolean
   /** Nummerierter Schritt: Einzug, in dem die Nummer steht. */
@@ -87,6 +93,9 @@ export interface Block {
   rows: Row[]
   value: number
 }
+
+/** Innenabstand der weißen Zeilen in em, links und rechts. */
+export const LABEL_PAD = 0.32
 
 export const flowMargins = (compact: boolean, scale: number): FlowMargins =>
   compact
@@ -188,14 +197,15 @@ export function flow(edges: Edge[], o: Pick<FlowOptions, 'measure' | 'obstacles'
     let longest = 0
     const indent = p.indent ?? 0
     const gap = space(p, o.measure)
-    const dots = p.cut ? (o.measure.body(' …', !!p.bold) / 100) * p.fs : 0
+    const pad = p.fresh ? 2 * LABEL_PAD * p.fs : 0
+    const dots = p.cut && !p.quiet ? (o.measure.body(' …', !!p.bold) / 100) * p.fs : 0
     while (at < p.words.length) {
       const span = freeSpan(edges, y, y + p.lh * 0.86, o.obstacles)
       if (!span || (right ? span[1] < x0 - 0.6 : span[0] > x0 + 0.6)) {
         if (p.cut && at > 1) break
         return null
       }
-      const room = Math.min(right ? x0 - span[0] : span[1] - x0, maxWidth) - dots - indent
+      const room = Math.min(right ? x0 - span[0] : span[1] - x0, maxWidth) - dots - indent - pad
       if (room < minWidth) return null
       let used = 0
       const words: Word[] = []
@@ -214,6 +224,7 @@ export function flow(edges: Edge[], o: Pick<FlowOptions, 'measure' | 'obstacles'
       y += p.lh
       longest = Math.max(longest, used)
       if (at === p.words.length && used < longest * 0.3) widows++
+      if (p.most && at < p.words.length && count >= p.most) return null
       if (p.cut && count >= p.cut) break
     }
     if (p.cut && at < p.words.length && rows.length) rows[rows.length - 1].cut = true
@@ -300,13 +311,15 @@ export function prepare(polygon: Polygon, name: string, o: PrepareOptions): (fs:
   const top = Math.max(Math.min(...ys), 0) + (touches.top ? m.top : 0)
   const bottom = Math.min(Math.max(...ys), floor) - (touches.bottom || floor < height ? m.bottom : 0)
   const descends = hasDescender(name)
-  const nameWidth = o.measure.name(name) / 100
+  const side = o.measure.bearings?.(name) ?? { left: 0, right: 0 }
+  // Die Tinte steht an der Kante, nicht der Kasten des Worts.
+  const nameWidth = (o.measure.name(name) - side.left - side.right) / 100
   const cap = INK_BOTTOM - INK_TOP
 
   return (fs, steps, arrange) => {
     const w = nameWidth * fs
     const h = cap * fs
-    const tail = descends ? 0.2 * fs : 0
+    const tail = descends ? DESCENDER * fs : 0
     const gap = Math.max(o.gap, tail + o.gap * 0.45)
     let best: Found | null = null
     const test = (y: number) => {
@@ -331,7 +344,7 @@ export function prepare(polygon: Polygon, name: string, o: PrepareOptions): (fs:
             (touches.top && Math.abs(y - m.top) < 1 ? 0.14 : 0) +
             (touches.bottom && !touches.top && Math.abs(text.bottom - bottom) < 3 ? 0.1 : 0) +
             (touches.right && !touches.left && Math.abs(x + w - width + m.right) < 1 ? 0.06 : 0))
-        if (!best || value > best.value) best = { value, name: { x, y: y - INK_TOP * fs, fs }, rows: text.rows, top: y, bottom: text.bottom }
+        if (!best || value > best.value) best = { value, name: { x: x - (side.left / 100) * fs, y: y - INK_TOP * fs, fs }, rows: text.rows, top: y, bottom: text.bottom }
       }
     }
     for (let i = 0; i <= steps; i++) test(top + ((bottom - h - top) * i) / steps)

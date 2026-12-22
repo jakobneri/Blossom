@@ -1,6 +1,5 @@
 // Zeilen der Bühne als DOM. Ein Tipp wird an der Bühne abgefangen: `data-act` nennt, was er tut.
 import type { Act, Row, Word } from './fluss.ts'
-import type { Line } from './satz.ts'
 
 const node = <K extends keyof HTMLElementTagNameMap>(tag: K, className = ''): HTMLElementTagNameMap[K] => {
   const el = document.createElement(tag)
@@ -27,15 +26,6 @@ function tap(act: Act): HTMLButtonElement {
   return button
 }
 
-/** Zeile aus dem alten Satz (Startseite). */
-export function lineNode(l: Line, width: number): HTMLElement {
-  const el = l.ref ? tap({ open: l.ref }) : node('p')
-  el.textContent = l.text
-  el.className = l.kind === 'new' ? 'neu' : 'themen-zeile'
-  place(el, l.x, l.y, !!l.right, width, l.fs, l.lh)
-  return el
-}
-
 function place(el: HTMLElement, x: number, y: number, right: boolean, width: number, fs: number, lh: number) {
   if (right) el.style.right = `${(width - x).toFixed(1)}px`
   else el.style.left = `${x.toFixed(1)}px`
@@ -45,9 +35,9 @@ function place(el: HTMLElement, x: number, y: number, right: boolean, width: num
   el.style.height = `${lh.toFixed(1)}px`
 }
 
-/** Zeile aus dem Fluss: Wörter mit derselben Wirkung stehen in einem Knopf. */
+/** Wörter mit derselben Wirkung stehen in einem Knopf. */
 export function rowNode(row: Row, width: number): HTMLElement {
-  const el = node('div', `zeile${row.p.bold ? ' fett' : ''}`)
+  const el = node('div', `zeile${row.p.bold ? ' fett' : ''}${row.p.fresh ? ' neu' : ''}`)
   place(el, row.x, row.y, row.right, width, row.p.fs, row.p.lh)
   if (row.number !== undefined) {
     const number = node('b', 'nr')
@@ -75,7 +65,7 @@ export function rowNode(row: Row, width: number): HTMLElement {
       el.append(own)
       if (word.after && !last) el.append(word.after)
     }
-    if (last) (run ?? el).append(' …')
+    if (last) if (!row.p.quiet) (run ?? el).append(' …')
   })
   return el
 }

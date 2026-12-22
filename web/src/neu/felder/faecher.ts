@@ -1,5 +1,5 @@
-// Namen im Fächer: neben oder unter einem großen Feld liegen die anderen als schmale Keile.
-// Jeder Name steht am Fensterrand und ist so groß, wie der Keil an seiner Stelle hoch ist.
+// Offenes Feld: sein Name als Überschrift, die anderen als schmale Keile in einem Fächer.
+// Dort steht jeder Name am Fensterrand und ist so groß, wie der Keil an seiner Stelle hoch ist.
 import type { Polygon } from './engine.ts'
 import { INK_BOTTOM, INK_TOP, type Measure } from './satz.ts'
 
@@ -50,4 +50,16 @@ export function fitFanName(polygon: Polygon, name: string, { width, floor, measu
     return { name: { x: Math.min(outer, inner) - (side.left / 100) * fs, y: middle - ((INK_TOP + INK_BOTTOM) / 2) * fs, fs } }
   }
   return null
+}
+
+/** Überschrift einer Seite: höchstens `cap` groß, die Tinte passt in `max` und beginnt an der Textkante. */
+export function pageHeading(name: string, topic: boolean, width: number, { compact, scale, textScale, measure }: Omit<FanOptions, 'width' | 'floor'>): { name: { x: number; y: number; fs: number } } {
+  const side = measure.bearings?.(name) ?? { left: 0, right: 0 }
+  const ink = (measure.name(name) - side.left - side.right) / 100
+  const max = compact ? width - 36 * scale : Math.min(width * 0.59, 940 * scale)
+  const cap = (compact ? (topic ? 76 : 104) : topic ? 150 : 212) * scale
+  const fs = Math.max(24, Math.min(cap, ink > 0 ? max / ink : cap))
+  // Ränder von `.seitenkopf` in seiten.css.
+  const [left, top] = compact ? [18, 26] : [64, 40]
+  return { name: { x: left * textScale - (side.left / 100) * fs, y: top * textScale, fs } }
 }
