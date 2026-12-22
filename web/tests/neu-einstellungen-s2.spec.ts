@@ -10,9 +10,9 @@ test('search for "backup" shows the schedule control', async ({ page }) => {
 
 test('maintenance: a duplicate can be resolved', async ({ page }) => {
   await page.goto('/neu/einstellungen/pflege?mock=1')
-  await expect(page.getByText('1 mögliche Duplikate')).toBeVisible()
+  await expect(page.getByText('Mögliche Duplikate: 1')).toBeVisible()
   await page.getByRole('button', { name: 'Linken behalten' }).click()
-  await expect(page.getByText('mögliche Duplikate')).toHaveCount(0)
+  await expect(page.getByText('Mögliche Duplikate')).toHaveCount(0)
 })
 
 test('team: invite and remove a member', async ({ page }) => {
