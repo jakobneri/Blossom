@@ -35,4 +35,11 @@ class ZielTest {
         assertEquals(listOf(Ziel.Start, feld), Ziel.restore(listOf("feld:garten", "unbekannt:1", "eintrag:Bild:1", "eintrag:Note")))
         assertEquals(listOf(Ziel.Start), Ziel.restore(emptyList()))
     }
+
+    @Test
+    fun theChoiceScreenIsNotRestored() {
+        assertEquals(listOf(Ziel.Start, Ziel.Leiste), Ziel.restore(listOf("leiste", "wohin")))
+        assertEquals(listOf(Ziel.Start, Ziel.Leiste, Ziel.Wohin), walk(Ziel.Leiste, Ziel.Wohin))
+        assertEquals(listOf(Ziel.Start, Ziel.Leiste), back(walk(Ziel.Leiste, Ziel.Wohin)))
+    }
 }

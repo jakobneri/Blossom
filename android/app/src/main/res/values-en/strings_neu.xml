@@ -25,4 +25,28 @@
     </plurals>
     <string name="neu_debug_open">New interface with sample data</string>
     <string name="neu_debug_hint">Debug build only. Changes last until restart.</string>
+    <string name="neu_saving">Saving …</string>
+    <string name="neu_save">Save</string>
+    <string name="neu_assign">Assign</string>
+    <string name="neu_undo_action">Undo</string>
+    <string name="neu_saved">Saved.</string>
+    <string name="neu_saved_in">Saved in %1$s.</string>
+    <string name="neu_rather">Rather</string>
+    <string name="neu_elsewhere">elsewhere</string>
+    <string name="neu_moved_one">Now lives here.</string>
+    <string name="neu_placed_one">Now in %1$s.</string>
+    <string name="neu_placed_many">%1$d entries assigned.</string>
+    <string name="neu_undo">Undo</string>
+    <string name="neu_undone">Back in its old place.</string>
+    <string name="neu_rule">Always put everything with “%1$s” here</string>
+    <string name="neu_rule_done">Everything with “%1$s” goes here from now on.</string>
+    <string name="neu_rule_done_place">Everything with “%1$s” goes to %2$s from now on.</string>
+    <string name="neu_queued">No connection. The entry is sent as soon as the network is back.</string>
+    <string name="neu_where">Where to put %1$s?</string>
+    <string name="neu_later">assign later</string>
+    <string name="neu_cancel">cancel</string>
+    <string name="neu_topic_filter">Find a topic or create one</string>
+    <string name="neu_topic_new">%1$s, new topic in %2$s</string>
+    <string name="neu_suggested">suggested</string>
+    <string name="neu_field_only">Only in %1$s</string>
 </resources>
