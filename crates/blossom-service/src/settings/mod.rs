@@ -4,10 +4,15 @@
 
 mod catalog;
 mod fields;
+mod history;
 mod tones;
 
 pub use catalog::{FIELDS, Field, Kind, SECTIONS, SHAPES, Section};
 pub use fields::{FieldConfig, MAX_FIELDS, start_fields};
+pub use history::{
+    HISTORY_MAX_VALUE_BYTES, HISTORY_RETENTION, SettingChange, SettingsAuthor, SettingsChange,
+    SettingsHistory,
+};
 pub use tones::{FieldColors, FieldTones, field_tones};
 
 use blossom_domain::{Actor, Scope, Source, Timestamp, ValidationError, now};

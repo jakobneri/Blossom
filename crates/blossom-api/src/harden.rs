@@ -205,6 +205,7 @@ fn too_many(wait: Duration) -> Response {
             blocked_by: None,
             right: None,
             entries: None,
+            conflicting_keys: None,
         }),
     )
         .into_response();

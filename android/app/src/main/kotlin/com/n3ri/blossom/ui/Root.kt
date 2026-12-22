@@ -144,7 +144,8 @@ private fun MainScreen() {
     val updateState by c.updater.state.collectAsState()
     var updateHint by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!c.updatePrefs.due()) return@LaunchedEffect
+        // Releases gehören zur normalen App, ein Test-Build mit eigener App-ID kann sie nicht installieren.
+        if (BuildConfig.DEBUG || !c.updatePrefs.due()) return@LaunchedEffect
         c.updater.check()
         c.updatePrefs.markChecked()
         val found = c.updater.state.value as? UpdateState.Available ?: return@LaunchedEffect

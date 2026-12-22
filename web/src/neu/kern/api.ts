@@ -224,10 +224,13 @@ const REASONS: Record<number, TextKey> = {
   403: 'kern.reason.forbidden',
   404: 'kern.reason.not_found',
   409: 'kern.reason.conflict',
+  422: 'kern.reason.invalid',
+  423: 'kern.reason.locked',
 }
 
 /** „{Aktion} fehlgeschlagen: {Grund}“ nach dem Glossar. */
 export function errorText(action: string, error: unknown): string {
-  const key = error instanceof ApiError ? (REASONS[error.status] ?? 'kern.reason.server') : 'kern.reason.server'
+  const empty = error instanceof ApiError && (error.body.error === 'field_not_empty' || error.body.error === 'topic_not_empty')
+  const key = empty ? 'kern.reason.not_empty' : error instanceof ApiError ? (REASONS[error.status] ?? 'kern.reason.server') : 'kern.reason.server'
   return text('kern.failed', { action, reason: text(key) })
 }

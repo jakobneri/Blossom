@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
+import com.n3ri.blossom.BuildConfig
 import com.n3ri.blossom.data.BlossomJson
 import com.n3ri.blossom.data.ErrorBody
 import com.n3ri.blossom.data.Registration
@@ -198,7 +199,8 @@ class AuthManager(
             SCOPES.split(' ').filter { supported == null || it in supported }.joinToString(" ").ifEmpty { SCOPES }
 
         private const val PENDING = "pending_login"
-        const val REDIRECT = "com.n3ri.blossom:/oauth/callback"
+        /** Schema ist die App-ID, damit Test-Apps den Rückweg der normalen App nicht abfangen. */
+        const val REDIRECT = BuildConfig.APPLICATION_ID + ":/oauth/callback"
         const val SOFTWARE_ID = "blossom-android"
         const val SCOPES = "notes:read notes:write knowledge:read knowledge:write stats:read"
     }

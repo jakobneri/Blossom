@@ -360,6 +360,14 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }, [bar.w, bar.h, bar.lines, results, inField, targets, groups, fields, parts, compact, pick, filter])
 
   const unassigned = data.unassigned.entries
+  /** Feld im Fächer unter dem Zeiger (Fensterkoordinaten), für das Ziehen zum Verschieben. */
+  const fieldAtPoint = (x: number, y: number): string | null => {
+    if (mode.kind !== 'open' || !current.current || !stage.current) return null
+    const rect = stage.current.getBoundingClientRect()
+    // Alles außerhalb des offenen Keils gehört zum Fächer.
+    const i = fieldAt(current.current.frame, [x - rect.left, y - rect.top])
+    return i === mode.index ? null : (fields[i]?.id ?? null)
+  }
   const hint = unassigned > 0 ? text('kern.unassigned', { count: unassigned }) : ''
   /** Namen und Text für einen Zustand. Die Lage hängt nicht vom Zeiger ab, darum wächst nur die Fläche. */
   const sceneInput = useMemo<SceneInput>(
@@ -824,6 +832,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
             actions={saving.actions}
             loose={saving.loose}
             busy={saving.busy}
+            fieldAtPoint={fieldAtPoint}
           />
         </section>
       )}

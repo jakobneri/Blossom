@@ -290,7 +290,7 @@ export interface ApiErrorBody {
   current_version?: number
   /** Bei `conflict` in einer Sammel-Anfrage. */
   conflicts?: (EntryRef & { current_version: number })[]
-  /** Bei `topic_exists`: das vorhandene Thema, zum Zusammenlegen. */
+  /** Bei `topic_exists`: das vorhandene Thema, zum Zusammenführen. */
   existing?: Topic
   /** Bei `ambiguous`: mit einer dieser IDs wiederholen. */
   candidates?: Candidate[]

@@ -14,6 +14,7 @@
     <string name="neu_new_count">%1$d new</string>
     <string name="neu_unassigned">%1$d not assigned</string>
     <string name="neu_unassigned_title">Not assigned</string>
+    <string name="neu_dot_back">Back to start</string>
     <string name="neu_empty">Nothing here yet.</string>
     <plurals name="neu_entries">
         <item quantity="one">%1$d entry</item>
@@ -21,5 +22,4 @@
     </plurals>
     <string name="neu_debug_open">New interface with sample data</string>
     <string name="neu_debug_hint">Debug build only. Changes last until restart.</string>
-    <string name="neu_debug_close">Back to the old interface</string>
 </resources>

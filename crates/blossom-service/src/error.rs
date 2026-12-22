@@ -51,6 +51,13 @@ pub enum Error {
     /// Sammel-Anfrage: einzelne Einträge haben eine neuere Version; nichts wurde geändert.
     #[error("{} entries changed since they were read", .0.len())]
     Conflicts(Vec<ConflictItem>),
+    /// Zurücknehmen einer Einstellungs-Änderung, deren Schlüssel sich seitdem geändert haben.
+    #[error("conflict: {message}")]
+    UndoConflict {
+        message: String,
+        current_version: i64,
+        conflicting_keys: Vec<String>,
+    },
     /// Ein Name passt auf mehrere Entitäten. Der Server rät nicht, der Aufrufer nennt eine ID.
     #[error("name matches {} entities, use an id", .candidates.len())]
     Ambiguous { candidates: Vec<EntityCandidate> },

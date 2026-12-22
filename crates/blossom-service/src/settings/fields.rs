@@ -270,6 +270,14 @@ pub(super) fn problems_in(doc: &DocumentMut) -> Vec<String> {
     raw_from_doc(doc).map_or_else(Vec::new, |raw| build(&raw).1)
 }
 
+/// Die Feld-Liste, wenn die Datei eine hat (für den Verlauf der Einstellungen).
+pub(super) fn explicit(doc: &DocumentMut) -> Option<Json> {
+    let raw = raw_from_doc(doc)?;
+    let (mut fields, _) = build(&raw);
+    fields.truncate(MAX_FIELDS);
+    serde_json::to_value(fields).ok()
+}
+
 /// Wirksame Felder: die gültigen aus der Datei, sonst die Startfelder. Das zweite ist die
 /// Liste der Probleme, die beim Lesen nachsichtig zu Warnungen werden.
 pub(super) fn effective(doc: &DocumentMut) -> (Vec<FieldConfig>, Vec<String>) {
