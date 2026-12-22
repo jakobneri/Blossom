@@ -2,6 +2,8 @@
 .buehne {
   position: fixed;
   inset: 0;
+  /* Mit Tastatur: dem sichtbaren Ausschnitt folgen, wenn der Browser ihn verschiebt. */
+  top: var(--vv-top, 0px);
   overflow: hidden;
   touch-action: none;
   user-select: none;
