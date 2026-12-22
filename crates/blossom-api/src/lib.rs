@@ -71,7 +71,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         rights::lock, rights::unlock, rights::lock_many, rights::unlock_many,
         session::info, session::login_token, session::login_password, session::logout,
         session::setup_status, session::setup,
-        settings::get, settings::schema, settings::update,
+        settings::get, settings::schema, settings::update, settings::history, settings::undo,
         server_config::get, server_config::update,
         neu::fields, neu::mark_read, neu::entries, neu::entry, neu::search_fields,
         neu::suggest, neu::assign, neu::rules, neu::create_rule, neu::update_rule, neu::delete_rule,
@@ -200,6 +200,8 @@ pub fn router(service: AppState) -> Router {
         .route("/search/fields", get(neu::search_fields))
         .route("/settings", get(settings::get).patch(settings::update))
         .route("/settings/schema", get(settings::schema))
+        .route("/settings/history", get(settings::history))
+        .route("/settings/history/{version}/undo", post(settings::undo))
         .route(
             "/server-config",
             get(server_config::get).patch(server_config::update),

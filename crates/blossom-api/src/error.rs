@@ -31,6 +31,9 @@ pub struct ErrorBody {
     /// Bei `locked`: alle gesperrten Einträge der Anfrage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entries: Option<Vec<blossom_service::LockedEntry>>,
+    /// Bei `conflict` auf dem Zurücknehmen einer Einstellung: Schlüssel, die sich seitdem geändert haben.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conflicting_keys: Option<Vec<String>>,
 }
 
 /// Was ein Feld noch enthält.
@@ -59,6 +62,9 @@ impl IntoResponse for ApiError {
                 current_version, ..
             } => (StatusCode::CONFLICT, "conflict", *current_version),
             Error::Conflicts(_) => (StatusCode::CONFLICT, "conflict", None),
+            Error::UndoConflict {
+                current_version, ..
+            } => (StatusCode::CONFLICT, "conflict", Some(*current_version)),
             Error::Ambiguous { .. } => (StatusCode::CONFLICT, "ambiguous", None),
             Error::FieldNotEmpty { .. } => (StatusCode::CONFLICT, "field_not_empty", None),
             Error::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid", None),
@@ -79,6 +85,12 @@ impl IntoResponse for ApiError {
         };
         let right = match &self.0 {
             Error::RightMissing(r) => Some((*r).to_owned()),
+            _ => None,
+        };
+        let conflicting_keys = match &self.0 {
+            Error::UndoConflict {
+                conflicting_keys, ..
+            } => Some(conflicting_keys.clone()),
             _ => None,
         };
         let (candidates, blocked_by, conflicts, entries) = match self.0 {
@@ -110,6 +122,7 @@ impl IntoResponse for ApiError {
             blocked_by,
             right,
             entries,
+            conflicting_keys,
         };
         let mut res = (status, Json(body)).into_response();
         if status == StatusCode::UNAUTHORIZED {
