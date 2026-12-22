@@ -48,8 +48,20 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("blossom") ?: signingConfigs.getByName("debug")
         }
+        // Eigene App-IDs, damit Test- und Mess-APKs neben der normalen App laufen.
+        debug {
+            applicationIdSuffix = ".neu"
+        }
+        // Misst die Bühne auf einem Gerät: gebaut wie ein Release, aber immer mit Debug-Schlüssel.
+        create("messung") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".messung"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
+    sourceSets.getByName("messung").kotlin.srcDir("src/release/kotlin")
     // Beispieldaten für die FakeApi, nur im Debug-Build.
     sourceSets.getByName("debug").assets.srcDir("../../docs/neu/beispiele")
 

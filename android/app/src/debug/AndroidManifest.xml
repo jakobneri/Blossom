@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <!-- Im Teilen-Menü stehen sonst zwei gleiche Einträge. -->
+        <activity
+            android:name=".CaptureActivity"
+            android:label="Blossom-Notiz (Test)"
+            tools:replace="android:label" />
+    </application>
+</manifest>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Der Debug-Build läuft neben der normalen App und heißt deshalb anders. -->
+<resources>
+    <string name="app_name">Blossom Test</string>
+</resources>
