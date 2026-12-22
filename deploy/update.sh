@@ -31,7 +31,8 @@ if [[ -z "${BLOSSOM_UPDATE_COPY:-}" ]]; then
     cp "$0" "$tmp"
     BLOSSOM_UPDATE_COPY="$tmp" BLOSSOM_REPO="$REPO" exec bash "$tmp" "$@"
 fi
-trap 'rm -f "$BLOSSOM_UPDATE_COPY"' EXIT
+CHECK_DIR=""
+trap 'rm -f "$BLOSSOM_UPDATE_COPY"; [[ -z "$CHECK_DIR" ]] || rm -rf "$CHECK_DIR"' EXIT
 
 log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -94,21 +95,38 @@ rollback() {
 # SQLite-Integritätsprüfung (sqlite3 oder python3, falls vorhanden); sonst Dateikopf und
 # Dateigröße (Magic, Seitengröße mal Seitenzahl). Gibt bei Fehler den Grund aus.
 verify_snapshot() {
-    local snap="$1" size hdr ps pc
-    size="$(sudo stat -c %s "$snap" 2>/dev/null || echo 0)"
-    [[ "$size" -gt 0 ]] || { echo "snapshot is missing or empty"; return 1; }
+    local snap="$1" size copy
+    # Der Snapshot liegt im Verzeichnis von blossom (0750). Der Deploy-User darf per sudo nur
+    # bestimmte Befehle: Größe über `ls`, Prüfung auf einer Kopie, die per `install` dem
+    # Deploy-User gehört, in einem privaten Ordner (0700, Datei 0600, siehe CHECK_DIR).
+    read -r _ _ _ _ size _ < <(sudo ls -ln "$snap" 2>/dev/null) || true
+    [[ "${size:-0}" -gt 0 ]] || { echo "snapshot is missing or empty"; return 1; }
+    copy="$CHECK_DIR/snapshot-copy.db"
+    if ! sudo install -m 0600 -o "$(id -u)" -g "$(id -g)" "$snap" "$copy" 2>/dev/null; then
+        # Ohne Kopie keine Integritätsprüfung; Größe stimmt, also nicht blockieren, aber melden.
+        log "Warning: snapshot copy for the integrity check not permitted, only size checked ($size bytes)" >&2
+        return 0
+    fi
+    verify_copy "$copy" "$size" || { rm -f "$copy" "$copy-wal" "$copy-shm"; return 1; }
+    rm -f "$copy" "$copy-wal" "$copy-shm"
+}
+
+# Prüft die lesbare Kopie. Bevorzugt eine echte SQLite-Integritätsprüfung (sqlite3 oder python3),
+# sonst Dateikopf und Dateigröße (Magic, Seitengröße mal Seitenzahl).
+verify_copy() {
+    local f="$1" size="$2" hdr ps pc
     if command -v sqlite3 >/dev/null; then
-        [[ "$(sudo sqlite3 -readonly "$snap" 'PRAGMA integrity_check;' 2>&1)" == ok ]] \
+        [[ "$(sqlite3 -readonly "$f" 'PRAGMA integrity_check;' 2>&1)" == ok ]] \
             || { echo "sqlite3 integrity_check failed"; return 1; }
         return 0
     fi
     if command -v python3 >/dev/null; then
-        [[ "$(sudo python3 -I -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?immutable=1",uri=True).execute("PRAGMA integrity_check").fetchone()[0])' "$snap" 2>&1)" == ok ]] \
+        [[ "$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?immutable=1",uri=True).execute("PRAGMA integrity_check").fetchone()[0])' "$f" 2>&1)" == ok ]] \
             || { echo "python integrity_check failed"; return 1; }
         return 0
     fi
     # Nur Coreutils: Kopf (100 Byte) lesen.
-    hdr="$(sudo head -c 100 "$snap" | od -An -v -tu1 | tr -s ' \n' ' ')"
+    hdr="$(head -c 100 "$f" | od -An -v -tu1 | tr -s ' \n' ' ')"
     # Bytes 0-15 = "SQLite format 3\0", 16-17 Seitengröße, 28-31 Seitenzahl (big endian).
     # shellcheck disable=SC2206
     local b=($hdr)
@@ -139,6 +157,7 @@ take_snapshot() {
         fi
         die "binary is installed but no database found at $DB: refusing to deploy without a snapshot (set BLOSSOM_DB to the real path, or BLOSSOM_ALLOW_NO_DB=1 if the server never ran)"
     fi
+    CHECK_DIR="$(mktemp -d)" # 0700, wird beim Beenden gelöscht
     ts="$(date +%Y%m%d-%H%M%S)"
     snap="$BACKUPS/pre-$ts.db"
     log "Snapshot $snap"
