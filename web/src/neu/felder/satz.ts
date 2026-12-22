@@ -12,7 +12,15 @@ export interface Rect {
 }
 
 /** Schriftbreiten bei 100 px Schriftgröße; die Breite wächst linear mit der Größe. */
+/** Leerraum neben der Tinte des ersten und letzten Buchstabens bei 100 px, samt Laufweite. */
+export interface Bearings {
+  left: number
+  right: number
+}
+
 export interface Measure {
+  /** Fehlt das, gilt der Kasten des Worts als Tinte. */
+  bearings?: (text: string) => Bearings
   name(text: string): number
   body(text: string, bold: boolean): number
   code?(text: string): number

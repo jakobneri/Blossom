@@ -92,6 +92,15 @@ function build(samples: SampleField[]): Store {
     }
     entry.links = links
   }
+  // Ersetzte Einträge nennen den neueren und umgekehrt.
+  for (const s of samples.flatMap((f) => f.topics.flatMap((t) => t.entries))) {
+    const old = byTitle.get(s.title.toLowerCase())
+    const next = s.replaced_by && byTitle.get(s.replaced_by.toLowerCase())
+    if (!old || !next) continue
+    old.expired = true
+    old.replaced_by = { kind: next.kind, id: next.id, title: next.title }
+    next.replaces = { kind: old.kind, id: old.id, title: old.title }
+  }
   return { topics, entries, read: new Set(), rules: [], tick: 0 }
 }
 

@@ -1,12 +1,12 @@
 // Inhalt eines geöffneten Felds: Feld mit Themen und Einträgen, oder ein einzelner Eintrag.
-import { useEffect, useMemo } from 'react'
-import type { EntryDetail, EntryLink, EntrySummary, Field, Page } from '../api-typen.ts'
+import { useEffect, useMemo, type CSSProperties } from 'react'
+import type { EntryDetail, EntryLink, EntrySummary, EntryTitle, Field, Page } from '../api-typen.ts'
 import { errorText } from '../kern/api.ts'
 import { useNeu } from '../kern/kontext.ts'
 import { BODY_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
 import { useMeasure } from '../felder/messen.ts'
 import { currentLocale, text } from '../texte/index.ts'
-import { Body, Inline, plain, type TextContext } from './text.tsx'
+import { Body, plain, type TextContext } from './text.tsx'
 import { useLoad } from './laden.ts'
 import { Vorschlag, type LooseActions } from './Lose.tsx'
 import Meldung, { type NoticeActions } from './Meldung.tsx'
@@ -36,15 +36,23 @@ export default function OffeneSeite(props: Props) {
   return props.field && <FeldSeite {...props} field={props.field} />
 }
 
-/** Größte Schrift bis `cap`, bei der die Zeile (`wrap` false) oder das längste Wort in `max` passt. */
-function useHeadingFit(value: string, max: number, cap: number, wrap = false) {
+/** Überschrift, deren Tinte an der linken Kante steht: größte Schrift bis `cap`, bei der die Zeile (`wrap`: das längste Wort) in `max` passt. */
+function useHeading(value: string, max: number, cap: number, wrap = false): CSSProperties {
   const { ui } = useNeu()
   const heading = HEADING_FONTS[ui.fonts.heading] ?? HEADING_FONTS.heros
   const body = BODY_FONTS[ui.fonts.body] ?? BODY_FONTS.atkinson
   const measure = useMeasure(heading.family, body.family)
-  const width = wrap ? Math.max(0, ...value.split(/\s+/).map((w) => measure.name(w) / 100)) : measure.name(value) / 100
-  return Math.max(24, Math.min(cap, width > 0 ? max / width : cap))
+  const inked = (t: string) => {
+    const side = measure.bearings?.(t)
+    return (measure.name(t) - (side ? side.left + side.right : 0)) / 100
+  }
+  const width = Math.max(0, ...(wrap ? value.split(/\s+/) : [value]).map(inked))
+  const fontSize = Math.max(24, Math.min(cap, width > 0 ? max / width : cap))
+  return { fontSize, marginLeft: -((measure.bearings?.(value).left ?? 0) * fontSize) / 100 }
 }
+
+/** Bis zehn in Worten: „zwei neu“. */
+const inWords = (n: number) => text('eintrag.numbers').split(' ')[n] ?? String(n)
 
 // ---------- Feld ----------
 
@@ -58,7 +66,7 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
     field.entries * 1000 + field.new_entries,
   )
   const title = topic?.name ?? field.name
-  const fs = useHeadingFit(title, compact ? size.width - 36 : Math.min(size.width * 0.59, 940 * scale), compact ? 120 * scale : 250 * scale)
+  const heading = useHeading(title, compact ? size.width - 36 * scale : Math.min(size.width * 0.59, 940 * scale), (compact ? (topic ? 76 : 104) : topic ? 150 : 212) * scale)
   const count = topic ? topic.entries : field.entries
   const fresh = topic ? topic.new_entries : field.new_entries
   const open = (e: EntrySummary) => go({ ...route, entry: { kind: e.kind, id: e.id } })
@@ -66,7 +74,8 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
   const saved = notice?.kind === 'saved' ? notice.entry.id : null
   const items = (data?.items ?? []).map((e) => (e.id === saved ? { ...e, is_new: true } : e)).sort((a, b) => Number(b.id === saved) - Number(a.id === saved))
   const fresher = items.filter((e) => e.is_new)
-  const rest = items.filter((e) => !e.is_new)
+  // Ersetztes steht zuletzt.
+  const rest = items.filter((e) => !e.is_new).sort((a, b) => Number(a.expired) - Number(b.expired))
   const lead = fresher.length ? fresher : rest.slice(0, 1)
   const others = fresher.length ? rest : rest.slice(1)
 
@@ -80,11 +89,11 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
         </div>
       )}
       <div className="kopf">
-        <h1 style={{ fontSize: fs }}>{title}</h1>
+        <h1 style={heading}>{title}</h1>
         <p className={`stat${notice ? ' da' : ''}`}>
           {notice ? <Meldung notice={notice} fields={fields} field={field.id} actions={actions} /> : text('eintrag.stat', {
             entries: text(count === 1 ? 'eintrag.count_one' : 'eintrag.count_other', { count }),
-            fresh: fresh ? text('eintrag.fresh', { count: fresh }) : text('eintrag.all_read'),
+            fresh: fresh ? text('eintrag.fresh', { count: inWords(fresh) }) : text('eintrag.all_read'),
           })}
         </p>
       </div>
@@ -123,28 +132,41 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
 }
 
 function Karte({ e, kind, onOpen }: { e: EntrySummary; kind: 'gross' | 'mittel' | 'klein'; onOpen: (e: EntrySummary) => void }) {
-  const limit = kind === 'gross' ? 220 : kind === 'mittel' ? 170 : 150
   const body = plain(e.preview)
   return (
     <button type="button" className={`karte ${kind}${e.is_new ? ' neu' : ''}${e.expired ? ' alt' : ''}`} onClick={() => onOpen(e)}>
       <span>
-        <b>{e.title}{body && !/[.!?]$/.test(e.title) ? (/^\p{Ll}/u.test(body) ? ':' : '.') : ''}</b>
+        <b>
+          {e.title}
+          {body && !/[.!?]$/.test(e.title) ? (/^\p{Ll}/u.test(body) ? ':' : '.') : ''}
+        </b>
         {e.is_new && <span className="nur-lesen"> ({text('eintrag.new')})</span>}
-        {body ? ` ${body.length > limit ? `${body.slice(0, limit).replace(/\s+\S*$/, '')} …` : body}` : ''}
+        {body && ` ${short(body, kind === 'gross' ? 320 : 220)}`}
+        {e.expired && ` ${text('eintrag.expired')}`}
       </span>
     </button>
   )
 }
 
+const short = (value: string, limit: number) => (value.length > limit ? `${value.slice(0, limit).replace(/\s+\S*$/, '')} …` : value)
+
 // ---------- Eintrag ----------
 
 function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, notice, actions, loose, busy }: Props) {
-  const { api } = useNeu()
+  const { api, dark } = useNeu()
   const ref = route.entry!
   const { data, error } = useLoad<EntryDetail>(() => api.entry(ref.kind, ref.id), `${ref.kind}/${ref.id}`, notice?.kind)
   const topic = data?.placement?.topic ?? null
-  const long = (data?.title.length ?? 0) > 34
-  const fs = useHeadingFit(data?.title ?? '', compact ? size.width - 38 * scale : size.width * 0.6, (compact ? (long ? 34 : 45) : long ? 67 : 94) * scale, true)
+  const title = data?.title ?? ''
+  // Kurze Titel stehen wie ein Thema da, lange brechen um und sind kleiner.
+  const brief = title.length < 16
+  const long = title.length > 34
+  const heading = useHeading(
+    title,
+    compact ? size.width - 38 * scale : brief ? Math.min(size.width * 0.59, 940 * scale) : size.width * 0.6,
+    (brief ? (compact ? 76 : 150) : compact ? (long ? 42 * 0.8 : 54 * 0.84) : long ? 84 * 0.8 : 112 * 0.84) * scale,
+    !brief,
+  )
 
   // Gelesen, sobald der Text zu sehen ist.
   useEffect(() => {
@@ -157,14 +179,21 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
     () => ({
       links: data?.links ?? [],
       field: data?.placement?.field ?? null,
-      colorOf: (id) => fields.find((f) => f.id === id)?.tones.day,
+      styleOf: (id) => {
+        const tones = fields.find((f) => f.id === id)?.tones
+        return tones && { background: dark ? tones.evening : tones.day, color: dark ? tones.text_evening : tones.text_day }
+      },
       onLink: (l: EntryLink) => go({ field: l.field, topic: null, entry: { kind: l.kind, id: l.id }, loose: l.field === null }),
     }),
-    [data, fields, go],
+    [data, fields, go, dark],
   )
 
   if (error) return <div className="seitenkopf"><p role="alert">{errorText(text('kern.load'), error)}</p></div>
   if (!data) return <div className="seitenkopf"><p className="leise">{text('kern.loading')}</p></div>
+  // Beide liegen im selben Feld, solange der Server nichts anderes sagt.
+  const openTitle = (t: EntryTitle) => go({ field: field?.id ?? null, topic: null, entry: { kind: t.kind, id: t.id }, loose: !field })
+  // Was schon als „Ersetzt“ dasteht, nicht noch einmal nennen.
+  const links = data.links.filter((l) => l.id !== data.replaces?.id && l.id !== data.replaced_by?.id)
   const who =
     data.author.kind === 'agent'
       ? text('eintrag.by_agent', { name: data.author.name ?? 'Agent', date: date(data.created_at) })
@@ -190,7 +219,7 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
         )}
         {notice && <Meldung notice={notice} fields={fields} field={field?.id ?? null} actions={actions} />}
       </div>
-      <h1 className="titel" style={{ fontSize: fs }}>
+      <h1 className={`titel${brief ? ' kurz' : ''}${data.expired ? ' alt' : ''}`} style={heading}>
         {data.title}
       </h1>
       {!data.placement && (
@@ -209,28 +238,52 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
         </div>
       )}
       <div className="ein">
-        <div className={`leib${data.expired ? ' alt' : ''}`}>
-          <Body source={data.text} ctx={ctx} />
+        <div className="leib">
+          {data.expired && (
+            <p className="ersetzt">
+              {data.replaced_by ? <Titled source="eintrag.replaced_by" entry={data.replaced_by} onOpen={openTitle} /> : text('eintrag.expired')}
+            </p>
+          )}
+          <div className={data.expired ? 'alt' : undefined}>
+            <Body source={data.text} ctx={ctx} />
+          </div>
         </div>
         <aside className="rand">
           <p>{who}</p>
           {data.replaces && (
             <p>
-              <Inline source={`[[${data.replaces.title}]]`} ctx={{ ...ctx, links: [{ ...data.replaces, field: field?.id ?? null, relation: 'links_to' }] }} />
+              <Titled source="eintrag.replaces" entry={data.replaces} onOpen={openTitle} />
             </p>
           )}
-          {data.links.length > 0 && (
+          {links.length > 0 && (
             <div className="zusammen">
-              <p>{text('eintrag.related')}</p>
-              {data.links.map((l) => (
-                <button key={l.id} type="button" className="verweis hier" onClick={() => ctx.onLink(l)}>
-                  {l.title}
-                </button>
-              ))}
+              <span>{text('eintrag.related')}</span>
+              {links.map((l) => {
+                const style = l.field !== ctx.field && l.field ? ctx.styleOf(l.field) : undefined
+                return (
+                  <button key={l.id} type="button" className={`verweis${style ? '' : ' hier'}`} style={style} onClick={() => ctx.onLink(l)}>
+                    {l.title}
+                  </button>
+                )
+              })}
             </div>
           )}
         </aside>
       </div>
     </div>
+  )
+}
+
+/** Satz mit dem Titel eines anderen Eintrags als Knopf. */
+function Titled({ source, entry, onOpen }: { source: 'eintrag.replaced_by' | 'eintrag.replaces'; entry: EntryTitle; onOpen: (e: EntryTitle) => void }) {
+  const [before, after] = text(source, { title: '\u0000' }).split('\u0000')
+  return (
+    <>
+      {before}
+      <button type="button" className="verweis hier" onClick={() => onOpen(entry)}>
+        {entry.title}
+      </button>
+      {after}
+    </>
   )
 }

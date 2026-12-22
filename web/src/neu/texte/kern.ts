@@ -72,6 +72,7 @@ const de = {
   'eintrag.count_other': '{count} Einträge',
   'eintrag.stat': '{entries}, {fresh}.',
   'eintrag.fresh': '{count} neu',
+  'eintrag.numbers': 'keiner einer zwei drei vier fünf sechs sieben acht neun zehn',
   'eintrag.all_read': 'alles gelesen',
   'eintrag.topics': 'Themen',
   'eintrag.empty': 'Hier ist noch nichts.',
@@ -81,7 +82,9 @@ const de = {
   'eintrag.by_import': 'Importiert am {date}.',
   'eintrag.related': 'Hängt zusammen mit',
   'eintrag.new': 'neu',
-  'eintrag.replaced': 'ersetzt',
+  'eintrag.replaced_by': 'Ersetzt durch „{title}“.',
+  'eintrag.replaces': 'Ersetzt „{title}“.',
+  'eintrag.expired': 'Gilt nicht mehr.',
   'eintrag.path': 'Pfad',
 }
 
@@ -158,6 +161,7 @@ const en: Record<keyof typeof de, string> = {
   'eintrag.count_other': '{count} entries',
   'eintrag.stat': '{entries}, {fresh}.',
   'eintrag.fresh': '{count} new',
+  'eintrag.numbers': 'none one two three four five six seven eight nine ten',
   'eintrag.all_read': 'all read',
   'eintrag.topics': 'Topics',
   'eintrag.empty': 'Nothing here yet.',
@@ -167,7 +171,9 @@ const en: Record<keyof typeof de, string> = {
   'eintrag.by_import': 'Imported on {date}.',
   'eintrag.related': 'Connected to',
   'eintrag.new': 'new',
-  'eintrag.replaced': 'replaced',
+  'eintrag.replaced_by': 'Replaced by “{title}”.',
+  'eintrag.replaces': 'Replaces “{title}”.',
+  'eintrag.expired': 'No longer valid.',
   'eintrag.path': 'Path',
 }
 

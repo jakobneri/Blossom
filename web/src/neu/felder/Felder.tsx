@@ -187,8 +187,12 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }, [api, searching, wanted])
   const { suggest, pending } = useSuggest(api, pick ? (pick.draft ?? pick.title) : searching ? query : '')
   useEffect(() => {
-    if (typing) inputEl.current?.focus()
-    else setQuery('')
+    const input = inputEl.current
+    if (typing && input) {
+      input.focus()
+      // Der erste Buchstabe kann schon dastehen; weiter geht es dahinter.
+      input.setSelectionRange(input.value.length, input.value.length)
+    } else if (!typing) setQuery('')
     setFilter('')
     setChosen(null)
   }, [typing, pick])
@@ -668,6 +672,8 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }
 
   const open = mode.kind === 'open' ? fields[mode.index] : null
+  /** Ein Pixel des Entwurfs auf den Seiten: Fenstergröße mal Textgröße. */
+  const unit = { '--u': `${((scale * ui.fonts.size) / 18).toFixed(4)}px` } as CSSProperties
 
   return (
     <main
@@ -694,7 +700,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         </div>
       ))}
       {open && (
-        <section ref={pageEl} className="seite" style={{ color: ink(open, dark) }} aria-label={open.name}>
+        <section ref={pageEl} className="seite" style={{ color: ink(open, dark), ...unit }} aria-label={open.name}>
           <OffeneSeite
             field={open}
             fields={fields}
@@ -712,7 +718,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         </section>
       )}
       {paged && (
-        <section ref={pageEl} className={`seite ${route.code ? 'grund' : 'auf-punkt'}`} aria-label={text(route.code ? 'suche.code' : 'lose.title')}>
+        <section ref={pageEl} className={`seite ${route.code ? 'grund' : 'auf-punkt'}`} style={unit} aria-label={text(route.code ? 'suche.code' : 'lose.title')}>
           {route.code ? (
             <Suspense fallback={null}>
               <Code code={route.code} go={navigate} />

@@ -64,3 +64,10 @@ test('search: dot becomes a bar, hits show per field, Escape leaves', async ({ p
   await page.keyboard.press('Escape')
   await expect(page.locator('.leiste')).toHaveCount(0)
 })
+
+test('typing on the start page opens the bar and keeps the order of the letters', async ({ page }) => {
+  await page.goto('/neu?mock=1&felder=5')
+  await expect(page.locator('.punkt')).toBeVisible()
+  await page.keyboard.type('Server')
+  await expect(page.locator('.leiste textarea')).toHaveValue('Server')
+})

@@ -1,6 +1,6 @@
 // Eintragstext (Markdown, soweit die Oberfläche ihn braucht): Absätze, nummerierte Schritte,
 // **fett**, `Befehle` (Tipp kopiert) und [[Verbindungen]] zu anderen Einträgen.
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useState, type CSSProperties, type ReactNode } from 'react'
 import type { EntryLink } from '../api-typen.ts'
 import { text as t } from '../texte/index.ts'
 
@@ -8,7 +8,7 @@ export interface TextContext {
   links: EntryLink[]
   /** Feld, in dem der Eintrag liegt; Verbindungen dorthin sind unterstrichen, andere farbig. */
   field: string | null
-  colorOf: (field: string) => string | undefined
+  styleOf: (field: string) => CSSProperties | undefined
   onLink: (link: EntryLink) => void
 }
 
@@ -27,16 +27,17 @@ function Command({ value }: { value: string }) {
     <button
       type="button"
       className="befehl"
+      // Steht über dem Befehl, damit sich nichts verschiebt.
+      data-done={done ? t('suche.copied') : undefined}
       onClick={async () => {
-        if (await copyText(value)) {
-          setDone(true)
-          setTimeout(() => setDone(false), 1400)
-        }
+        if (!(await copyText(value))) return
+        setDone(true)
+        setTimeout(() => setDone(false), 900)
       }}
     >
       {value}
-      <span className="kopiert" role="status">
-        {done ? t('eintrag.copied') : ''}
+      <span className="nur-lesen" role="status">
+        {done ? t('suche.copied') : ''}
       </span>
     </button>
   )
@@ -53,9 +54,9 @@ export function Inline({ source, ctx }: { source: string; ctx: TextContext }): R
       const link = ctx.links.find((l) => l.title.toLowerCase() === name.toLowerCase())
       if (!link) return <Fragment key={i}>{name}</Fragment>
       const same = link.field === ctx.field
-      const color = !same && link.field ? ctx.colorOf(link.field) : undefined
+      const style = !same && link.field ? ctx.styleOf(link.field) : undefined
       return (
-        <button key={i} type="button" className={`verweis${same ? ' hier' : ''}`} style={color ? { background: color } : undefined} onClick={() => ctx.onLink(link)}>
+        <button key={i} type="button" className={`verweis${style ? '' : ' hier'}`} style={style} onClick={() => ctx.onLink(link)}>
           {name}
         </button>
       )

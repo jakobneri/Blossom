@@ -12,6 +12,8 @@ export interface SampleEntry {
   days?: number
   /** Durch einen neueren Eintrag ersetzt. */
   expired?: boolean
+  /** Titel des neueren Eintrags, der diesen ersetzt. */
+  replaced_by?: string
 }
 
 export interface SampleField {
@@ -76,6 +78,7 @@ const CORE: SampleField[] = [
       ] },
       { name: 'Sicherung', entries: [
         e('Nächtliche Sicherung', 'Die Sicherung läuft jede Nacht um 4 Uhr auf einen zweiten Datenträger. Aufbewahrt werden sieben Tage, vier Wochen und sechs Monate.', { days: 11 }),
+        e('Sicherung von Hand', 'Einmal im Monat alles von Hand auf eine Festplatte kopieren, die danach in den Schrank kommt.', { author: 'user', days: 120, replaced_by: 'Nächtliche Sicherung' }),
         e('Wiederherstellen testen', 'Einmal im Quartal ein Verzeichnis zurückholen und mit dem Original vergleichen: `restic restore latest --target /tmp/probe`. Klappt das, ist die Sicherung brauchbar.', { author: 'agent', days: 18 }),
       ] },
       { name: 'Funknetz', entries: [
