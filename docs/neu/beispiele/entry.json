@@ -1,0 +1,41 @@
+{
+  "kind": "note",
+  "id": "019b4c00-0000-7000-8000-000000000001",
+  "title": "Packliste für das Zelt",
+  "preview": "Heringe, Hammer, Plane, Stirnlampe",
+  "author": { "kind": "agent", "name": "Testagent" },
+  "placement": {
+    "field": "reisen",
+    "topic": { "id": "019b4c00-0000-7000-8000-000000000101", "name": "Italien" },
+    "origin": "suggested",
+    "confidence": 0.86
+  },
+  "suggestion": null,
+  "is_new": true,
+  "expired": false,
+  "updated_at": 1797999940000,
+  "version": 1,
+  "text": "1. Heringe und Hammer einpacken\n2. Plane prüfen\n3. Stirnlampe laden",
+  "tags": [ "packen" ],
+  "path": "Reisen/2026/Packliste.md",
+  "created_at": 1797913540000,
+  "deleted_at": null,
+  "links": [
+    {
+      "kind": "knowledge",
+      "id": "019b4c00-0000-7000-8000-000000000002",
+      "title": "Der Nachtzug fährt nur im Sommer",
+      "field": "reisen",
+      "relation": "similar"
+    },
+    {
+      "kind": "note",
+      "id": "019b4c00-0000-7000-8000-000000000003",
+      "title": "Plane für den Kompost",
+      "field": "garten",
+      "relation": "links_to"
+    }
+  ],
+  "replaces": { "kind": "note", "id": "019b4c00-0000-7000-8000-000000000008", "title": "Packliste, alt" },
+  "replaced_by": null
+}

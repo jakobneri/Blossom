@@ -1,0 +1,5 @@
+{
+  "error": "conflict",
+  "message": "1 of 2 entries changed",
+  "conflicts": [ { "kind": "note", "id": "019b4c00-0000-7000-8000-000000000004", "current_version": 2 } ]
+}

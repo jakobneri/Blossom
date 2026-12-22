@@ -1,0 +1,66 @@
+{
+  "version": 4,
+  "changed": [ "ui.neu_enabled", "ui.fields" ],
+  "warnings": [],
+  "hints": [],
+  "values": {
+    "ui": {
+      "neu_enabled": true,
+      "side": "right",
+      "fields": [
+        {
+          "id": "reisen",
+          "name": "Reisen",
+          "color": "#62b4ff",
+          "color_dark": "auto",
+          "text": "auto",
+          "text_dark": "auto",
+          "weight_day": 1,
+          "weight_evening": 1.4
+        },
+        {
+          "id": "garten",
+          "name": "Garten",
+          "color": "#bfd941",
+          "color_dark": "auto",
+          "text": "auto",
+          "text_dark": "auto",
+          "weight_day": 1,
+          "weight_evening": 1
+        },
+        {
+          "id": "server",
+          "name": "Server",
+          "color": "#1fa97c",
+          "color_dark": "auto",
+          "text": "auto",
+          "text_dark": "auto",
+          "weight_day": 1.3,
+          "weight_evening": 0.8
+        }
+      ],
+      "colors": {
+        "dot": "#0a0a0a",
+        "dot_dark": "#f4f1ea",
+        "new": "#ffffff",
+        "new_dark": "#f4f1ea",
+        "settings": "#0a0a0a",
+        "calm": 100
+      },
+      "time": { "day_from": "07:00", "evening_from": "20:00", "dark": "evening" },
+      "fonts": { "heading": "heros", "body": "atkinson", "code": "atkinson-mono", "size": 18 },
+      "motion": {
+        "reduce": "system",
+        "speed": 100,
+        "open": { "duration_ms": 640, "curve": [ 0.25, 1, 0.5, 1 ] },
+        "close": { "duration_ms": 640, "curve": [ 0.25, 1, 0.5, 1 ] },
+        "search_morph": { "duration_ms": 380, "curve": [ 0.25, 1, 0.5, 1 ] },
+        "release": { "duration_ms": 420, "curve": [ 0.25, 1, 0.5, 1 ] },
+        "drag_follow": { "duration_ms": 120, "curve": [ 0.25, 1, 0.5, 1 ] },
+        "grow": { "duration_ms": 260, "curve": [ 0.25, 1, 0.5, 1 ], "amount": 16 },
+        "text": { "duration_ms": 160, "curve": [ 0.25, 0.1, 0.25, 1 ] },
+        "dot_pulse": { "duration_ms": 1100 }
+      }
+    }
+  }
+}

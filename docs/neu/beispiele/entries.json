@@ -1,0 +1,42 @@
+{
+  "items": [
+    {
+      "kind": "note",
+      "id": "019b4c00-0000-7000-8000-000000000001",
+      "title": "Packliste für das Zelt",
+      "preview": "Heringe, Hammer, Plane, Stirnlampe",
+      "author": { "kind": "agent", "name": "Testagent" },
+      "placement": {
+        "field": "reisen",
+        "topic": { "id": "019b4c00-0000-7000-8000-000000000101", "name": "Italien" },
+        "origin": "suggested",
+        "confidence": 0.86
+      },
+      "suggestion": null,
+      "is_new": true,
+      "expired": false,
+      "updated_at": 1797999940000,
+      "version": 1
+    },
+    {
+      "kind": "knowledge",
+      "id": "019b4c00-0000-7000-8000-000000000002",
+      "title": "Der Nachtzug fährt nur im Sommer",
+      "preview": "Der Nachtzug fährt nur im Sommer.",
+      "author": { "kind": "agent", "name": "Testagent" },
+      "placement": {
+        "field": "reisen",
+        "topic": { "id": "019b4c00-0000-7000-8000-000000000102", "name": "Bahnfahren" },
+        "origin": "agent",
+        "confidence": null
+      },
+      "suggestion": null,
+      "is_new": false,
+      "expired": false,
+      "updated_at": 1797999880000,
+      "version": 2
+    }
+  ],
+  "total": 9,
+  "next_cursor": "MDE5YjRjMDA"
+}

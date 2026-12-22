@@ -30,7 +30,7 @@ Jeder Merge auf `main` geht live. Der Umbau muss deshalb neben der alten Oberfl�
 ### 3. Themen
 
 - Ein Thema ist eine Entität. Das Feld steht in einer eigenen Zuordnung Thema → Feld-ID, damit das Umbenennen eines Felds nichts verschiebt.
-- Die Kante `part_of` (ADR 0017) bleibt die Eingabe für Agenten: `link(Thema, Feldname, "part_of")` ordnet ein Thema einem Feld zu. Zeigt `part_of` auf ein anderes Thema, gilt dessen Feld.
+- Die Kante `part_of` (ADR 0017) bleibt die Eingabe für Agenten: `link(Thema, Feldname, "part_of")` ordnet ein Thema einem Feld zu. Zeigt `part_of` auf ein anderes Thema, gilt dessen Feld. Themennamen sind nur je Feld eindeutig. Ist ein Name mehrdeutig, verlangen API und MCP-Tools das Feld oder die ID, statt zu raten.
 - Umbenennen, Verschieben und Zusammenlegen eines Themas erzeugen Revision und Audit und prüfen `version`.
 
 ### 4. Zuordnung der Einträge
