@@ -134,6 +134,7 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
                         }
                     Ziel.Einstellungen -> Einstellungen(api, store, ui, ground, go)
                     Ziel.Team -> Team(api, store, ground, ::paint)
+                    Ziel.Agenten -> Agenten(api, store, ui, ground)
                     Ziel.Papierkorb -> Papierkorb(api, store, ground, ::paint)
                     is Ziel.Code -> Code(api, store, target.query, ground)
                     is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint, finder, go, pop)

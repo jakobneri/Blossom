@@ -136,4 +136,23 @@
     <string name="neu_set_color_invalid">This is not a color like #0a0a0a.</string>
     <string name="neu_set_apply">Apply</string>
     <string name="neu_set_reset">Reset to default</string>
+    <string name="neu_agents_title">Agents</string>
+    <string name="neu_agents_only_you">Only you change rights. An agent can neither read nor change them.</string>
+    <string name="neu_agents_open">Agents may change entries and create, rename, move and merge topics, also into other fields. Only you change fields, fixed rules and rights. Only what you lock on the entry itself is locked.</string>
+    <string name="neu_agents_none">No agent is connected yet.</string>
+    <string name="neu_agents_default">New agents</string>
+    <string name="neu_agents_default_hint">Template for every agent that connects from now on. It does not change existing agents.</string>
+    <string name="neu_agents_last_seen">Last seen: %1$s</string>
+    <string name="neu_ago_minutes">%1$d min ago</string>
+    <string name="neu_ago_hours">%1$d h ago</string>
+    <string name="neu_ago_days">%1$d days ago</string>
+    <string name="neu_agents_may">may</string>
+    <string name="neu_agents_read">read</string>
+    <string name="neu_agents_save">save and change</string>
+    <string name="neu_agents_delete">delete</string>
+    <string name="neu_agents_settings">change settings</string>
+    <string name="neu_agents_sees">sees</string>
+    <string name="neu_agents_unassigned">not assigned</string>
+    <string name="neu_agents_hint_fields">What lies outside these fields does not exist for the agent.</string>
+    <string name="neu_agents_saving">Saving the rights</string>
 </resources>

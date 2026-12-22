@@ -11,6 +11,7 @@ sealed interface Ziel {
     data object NichtZugeordnet : Ziel { override val key = "nicht-zugeordnet" }
     data object Einstellungen : Ziel { override val key = "einstellungen" }
     data object Papierkorb : Ziel { override val key = "papierkorb" }
+    data object Agenten : Ziel { override val key = "agenten" }
     data object Team : Ziel { override val key = "team" }
     /** Treffer aus den Code-Graphen für [query]. */
     data class Code(val query: String) : Ziel { override val key = "code:$query" }
@@ -30,6 +31,7 @@ sealed interface Ziel {
                 "papierkorb" -> Papierkorb
                 "wohin" -> Wohin
                 "team" -> Team
+                "agenten" -> Agenten
                 "code" -> key.substringAfter(':').takeIf { it.isNotBlank() }?.let(::Code)
                 else -> null
             }

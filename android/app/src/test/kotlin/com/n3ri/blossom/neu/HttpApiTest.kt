@@ -229,4 +229,23 @@ class HttpApiTest {
         assertEquals(ROLES, grantable("owner"))
         assertTrue(canManage("admin") && !canManage("member"))
     }
+
+    @Test
+    fun fieldVisibilityToggles() {
+        val all = listOf("a", "b", "c")
+        assertEquals(listOf("a", "c"), toggledFields(all, null, "b"))
+        assertEquals(listOf("a", "b", "c"), listOf("a", "c").let { toggledFields(all, it, "b") ?: all })
+        assertEquals(listOf("c"), toggledFields(all, listOf("a", "c"), "a"))
+        val rights = ClientRights(fields = mapOf("w" to listOf("a", "c")))
+        assertEquals(emptyMap<String, List<String>>(), withToggledField(rights, "w", all, "b").fields)
+        assertEquals(mapOf("w" to listOf("a", "c")), withToggledField(ClientRights(), "w", all, "b").fields)
+    }
+
+    @Test
+    fun rightsBodyHoldsOnlyVersionAndRights() {
+        val body = rightsBody(ClientRights(clientId = "x", name = "Claude", version = 2, delete = false, fields = mapOf("w" to listOf("a"))))
+        assertEquals("{\"version\":2,\"read\":true,\"save\":true,\"delete\":false,\"settings\":true,\"fields\":{\"w\":[\"a\"]},\"unassigned\":true}", body)
+        assertEquals('h' to 2L, agoOf(0, 2 * 3_600_000L + 5))
+        assertNull(agoOf(null, 1))
+    }
 }

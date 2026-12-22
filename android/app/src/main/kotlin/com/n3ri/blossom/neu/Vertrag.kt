@@ -525,3 +525,7 @@ data class Member(val userId: String, val email: String, val name: String? = nul
 val ROLES = listOf("guest", "member", "admin", "owner")
 
 fun canManage(role: String) = role == "admin" || role == "owner"
+
+/** Antwort von `GET /clients`: [kind] ist `web`, `android` oder `agent`; [lastSeen] Millisekunden oder Text, `null` = nie. */
+@Serializable
+data class Client(val id: String, val name: String, val kind: String, val lastSeen: JsonElement? = null)

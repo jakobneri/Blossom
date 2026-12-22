@@ -54,4 +54,9 @@ class ZielTest {
     fun teamIsARoute() {
         assertEquals(listOf(Ziel.Start, Ziel.Team), Ziel.restore(listOf("team")))
     }
+
+    @Test
+    fun agentsIsARoute() {
+        assertEquals(listOf(Ziel.Start, Ziel.Agenten), Ziel.restore(listOf("agenten")))
+    }
 }

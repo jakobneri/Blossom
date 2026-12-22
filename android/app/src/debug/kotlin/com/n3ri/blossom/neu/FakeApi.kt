@@ -45,6 +45,8 @@ class FakeApi(
         Member("u3", "gast@example.org", "Gast", "guest"),
     ))
     private val accounts = setOf("ich@example.org", "owner@example.org", "gast@example.org", "neu@example.org")
+    private val clientList = listOf(Client("c1", "Claude", "agent", kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() - 3_600_000)), Client("c2", "Pixel", "android"))
+    private val rightsOf = mutableMapOf<String, ClientRights>()
     private val code = listOf(
         CodeHit("g1", "beispiel", "n1", "load_config", "function", "src/config.rs", "L88", 7, "pub fn load_config(path: &Path) -> Result<Config, ConfigError>", "Reads the file and applies defaults."),
         CodeHit("g1", "beispiel", "n2", "Config", "struct", "src/config.rs", "L12", 4),
@@ -177,6 +179,24 @@ class FakeApi(
         if (old.role == "owner" && list.count { it.role == "owner" } == 1) throw error(409, "conflict", "last owner")
         list.remove(old)
         Unit
+    }
+
+    override suspend fun clients() = answer { clientList }
+
+    override suspend fun rights(client: String?) = answer {
+        val key = client ?: "default"
+        if (client != null && clientList.none { it.id == client }) missing()
+        rightsOf[key] ?: ClientRights(clientId = client)
+    }
+
+    override suspend fun putRights(client: String?, rights: ClientRights) = answer {
+        val key = client ?: "default"
+        if (client != null && clientList.none { it.id == client }) missing()
+        val old = rightsOf[key] ?: ClientRights(clientId = client)
+        if (old.version != rights.version) throw error(409, "conflict", "changed").with(currentVersion = old.version)
+        val next = rights.copy(clientId = client, version = old.version + 1)
+        rightsOf[key] = next
+        next
     }
 
     override suspend fun symbols(query: String, limit: Int) = answer {
