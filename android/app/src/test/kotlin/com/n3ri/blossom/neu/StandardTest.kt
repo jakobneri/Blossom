@@ -27,4 +27,11 @@ class StandardTest {
         assertEquals(DEFAULT_UI.fonts, some.fonts)
         assertEquals(listOf("garten"), some.fields.map { it.id })
     }
+
+    @Test
+    fun colorsAcceptOnlyHex() {
+        assertEquals("#0a0a0a", validColor(" #0A0A0A "))
+        assertEquals(null, validColor("oklch(0.5 0.1 20)"))
+        assertEquals(null, validColor("#fff"))
+    }
 }
