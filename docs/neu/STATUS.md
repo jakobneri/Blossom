@@ -13,7 +13,7 @@ Werte: offen, startklar, in Review, fertig.
 | S1b | Server: Rechte je Agent, Sperre, Einstellungs-Verlauf, Schrift-Upload | S1a | offen |
 | W1 | Web-Kern: Felder, Punkt, Suche, Speichern, Eintrag | Phase 0 | offen |
 | W2 | Web: Bearbeiten, Verschieben, Papierkorb | S1a, W1 | offen |
-| W3a | Web: Einstellungen, erster Teil | Phase 0 | offen |
+| W3a | Web: Einstellungen, erster Teil | Phase 0 | in Review |
 | W3b | Web: Einstellungen, zweiter Teil | W3a, S1b | offen |
 | W4 | Web: Code-Suche und Teams | Phase 0; Signaturen aus S1b | offen |
 | A0 | Android: Felder und Bewegung auf einem echten Gerät gemessen | Phase 0 | offen |

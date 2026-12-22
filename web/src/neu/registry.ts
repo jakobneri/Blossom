@@ -12,6 +12,7 @@ export interface Page {
 
 export const PAGES: Page[] = [
   { path: '', title: 'kern.fields', component: lazy(() => import('./felder/Start.tsx')) },
+  { path: 'einstellungen', title: 'einstellungen.title', component: lazy(() => import('./einstellungen/Einstellungen.tsx')) },
 ]
 
 export function findPage(path: string, pages = PAGES): Page | null {
