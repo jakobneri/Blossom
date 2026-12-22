@@ -21,7 +21,7 @@ export function StellenZeile({ s, onOpen }: { s: Stelle; onOpen: (key: string) =
 export function CodeTreffer({ stellen, onOpen }: { stellen: Stelle[]; onOpen: (key: string) => void }) {
   if (!stellen.length) return <p className="neu-code-leer">{text('code.empty')}</p>
   return (
-    <div className="neu-code-treffer">
+    <div className="neu-code-liste">
       <p className="neu-code-kopf">{stellen.length === 1 ? text('code.hits1') : text('code.hits', { n: stellen.length })}</p>
       {stellen.map((s) => (
         <StellenZeile key={s.key} s={s} onOpen={onOpen} />

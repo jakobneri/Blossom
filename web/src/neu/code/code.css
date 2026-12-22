@@ -8,11 +8,16 @@
   color: var(--c-text);
   font-family: var(--font-body);
   padding: 1.25rem;
+  min-height: 100dvh;
+  box-sizing: border-box;
 }
+.neu-code-liste { display: block; }
+.neu-code-titel { font-family: var(--font-heading); font-size: clamp(2rem, 6vw, 4rem); line-height: 1; margin: 0 0 1rem; letter-spacing: var(--heading-spacing); }
+.neu-code-treffer input[type='search'] { box-sizing: border-box; width: 100%; font: inherit; font-size: 1.25rem; padding: 0.6rem 0.8rem; background: transparent; color: inherit; border: 2px solid currentColor; border-radius: 0; }
 .neu-code-seite code, .neu-code-stelle code, .neu-code-sig {
   font-family: var(--font-code);
 }
-.neu-code-seite h1 { font-family: var(--font-heading); font-size: clamp(2rem, 6vw, 5rem); line-height: 1; margin: 0.25rem 0; overflow-wrap: anywhere; }
+.neu-code-seite h1 { letter-spacing: var(--heading-spacing); font-family: var(--font-heading); font-size: clamp(2rem, 6vw, 5rem); line-height: 1; margin: 0.25rem 0; overflow-wrap: anywhere; }
 .neu-code-art, .neu-code-leise, .neu-code-ort, .neu-code-kopf, .neu-code-gruppe small { color: var(--c-leise); }
 .neu-code-lead { font-size: 1.15rem; max-width: 42rem; }
 .neu-code-spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.5rem; }
@@ -23,8 +28,9 @@
   all: unset; box-sizing: border-box; cursor: pointer; width: 100%;
   display: flex; gap: 0.75rem; justify-content: space-between; align-items: baseline; padding: 0.3rem 0;
 }
-.neu-code-stelle { display: grid; grid-template-columns: auto 1fr; padding: 0.6rem 0; }
-.neu-code-stelle .neu-code-ort { grid-column: 2; justify-self: end; }
+.neu-code-stelle { display: grid; grid-template-columns: minmax(0, auto) 1fr; gap: 0.1rem 1rem; padding: 0.6rem 0; }
+.neu-code-stelle code, .neu-code-ort { overflow-wrap: anywhere; }
+.neu-code-stelle .neu-code-ort { grid-column: 1 / -1; font-size: 0.85rem; }
 .neu-code-gruppe li button span { color: var(--c-leise); font-size: 0.85rem; }
 .neu-code-seite button:focus-visible, .neu-code-stelle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .neu-code-mehr, .neu-code-zurueck, .neu-code-ortknopf { all: unset; cursor: pointer; text-decoration: underline; }

@@ -29,7 +29,7 @@ export default function CodeRoute() {
   }
   return (
     <main className="neu-code-treffer">
-      <h1>{text('code.title')}</h1>
+      <h1 className="neu-code-titel">{text('code.title')}</h1>
       <input
         type="search"
         value={frage}
