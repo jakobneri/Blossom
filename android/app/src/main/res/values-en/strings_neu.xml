@@ -55,4 +55,11 @@
     </plurals>
     <string name="neu_save_ask">Save, where to?</string>
     <string name="neu_save_in">Save in %1$s</string>
+    <string name="neu_move">Move</string>
+    <string name="neu_lock">Lock</string>
+    <string name="neu_unlock">Remove lock</string>
+    <string name="neu_lock_action">Locking</string>
+    <string name="neu_locked">Locked: agents cannot change this entry.</string>
+    <string name="neu_delete">Delete</string>
+    <string name="neu_delete_ask">The entry goes to the trash afterwards and can be restored.</string>
 </resources>

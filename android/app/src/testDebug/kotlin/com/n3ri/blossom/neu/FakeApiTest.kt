@@ -151,4 +151,22 @@ class FakeApiTest {
         api.offline = false
         assertEquals(3, api.fields().fields.size)
     }
+
+    @Test
+    fun lockingCountsTheVersionUpAndDeletingChecksIt() = runBlocking {
+        val first = loose().first()
+        api.lock(first.kind, first.id, first.version)
+        val locked = api.entry(first.kind, first.id)
+        assertTrue(locked.locked)
+        assertEquals(first.version + 1, locked.version)
+        api.lock(first.kind, first.id)
+        assertEquals("already locked stays as it is", locked.version, api.entry(first.kind, first.id).version)
+        api.unlock(first.kind, first.id, locked.version)
+        assertFalse(api.entry(first.kind, first.id).locked)
+        assertEquals(409, failure { api.remove(first.kind, first.id, first.version) }.status)
+        val now = api.entry(first.kind, first.id)
+        api.remove(first.kind, first.id, now.version)
+        assertEquals(404, failure { api.entry(first.kind, first.id) }.status)
+        assertTrue(loose().none { it.id == first.id })
+    }
 }

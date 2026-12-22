@@ -129,7 +129,7 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
                                 Entries(page, ground, go)
                             }
                         }
-                    is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint)
+                    is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint, finder, go, pop)
                     Ziel.Wohin -> {
                         val choice = finder.choice
                         // Nach einem Neustart oder wenn nichts zu wählen ist, bleibt hier nichts zu tun.
@@ -291,6 +291,7 @@ private class Finder(query: MutableState<String>) {
     var notice by mutableStateOf<Notice?>(null)
     var busy by mutableStateOf(false)
     var choice by mutableStateOf<Choice?>(null)
+        private set
     /** Vorschlag und der Text, zu dem er gehört. */
     var suggested by mutableStateOf<Pair<String, SuggestResponse?>?>(null)
 
@@ -357,6 +358,19 @@ private class Finder(query: MutableState<String>) {
     }
 
     private fun targetOf(target: Target) = BlossomJson.encodeToJsonElement(Target.serializer(), target)
+
+    /** „Wohin mit …?“ für [wanted] öffnen. */
+    fun choose(wanted: Choice) { choice = wanted }
+
+    fun clearNotice() { notice = null }
+
+    /** Meldung für die Eintragsseite: nur, was dort geschehen ist, samt Rückgängig und Regel. */
+    fun entryNotice(r: Resources, go: (Ziel) -> Unit): Pair<String, List<BarLink>>? {
+        val n = notice ?: return null
+        if (n is Notice.Saved || n is Notice.Queued || n is Notice.Arrived) return null
+        val group = noticeGroup(n, r, go)
+        return noticeLine(n, r) to (group?.items.orEmpty() + listOfNotNull(group?.more))
+    }
 
     /** Ein Ziel in „Wohin mit …?“ ist gewählt. */
     fun choose(target: Target, leave: () -> Unit) {
@@ -495,7 +509,7 @@ private class Finder(query: MutableState<String>) {
                 BarLink(name) { assigned(AssignRequest(listOf(AssignItem(n.entry.kind, n.entry.id, n.entry.version)), targetOf(target))) }
             }
             val elsewhere = BarLink(r.getString(R.string.neu_elsewhere)) {
-                choice = Choice(n.entry.title, null, listOf(AssignItem(n.entry.kind, n.entry.id, n.entry.version)), null)
+                choose(Choice(n.entry.title, null, listOf(AssignItem(n.entry.kind, n.entry.id, n.entry.version)), null))
                 go(Ziel.Wohin)
             }
             BarGroup(r.getString(R.string.neu_rather).takeIf { rather.isNotEmpty() } ?: "", rather, elsewhere)
@@ -599,18 +613,84 @@ private fun Entries(page: EntryPage, paint: Paint, go: (Ziel) -> Unit) {
 }
 
 @Composable
-private fun Entry(api: NeuApi, store: Vorrat, target: Ziel.Eintrag, ground: Paint, paint: (String?) -> Paint) =
-    Load(store, target.key, ground, { api.entry(target.kind, target.id) }) { entry ->
-        val own = paint(entry.placement?.field)
-        // Gelesen, sobald der Text zu sehen ist. Klappt es nicht, bleibt der Eintrag neu.
-        LaunchedEffect(entry.id, entry.version) {
-            if (entry.isNew) runCatchingApi { api.markRead(listOf(ReadItem(entry.kind, entry.id, entry.version))) }
-        }
-        Page(own) {
-            Title(entry.title, own)
-            Text(entry.text, color = own.ink, fontSize = 17.sp, lineHeight = 25.sp)
+private fun Entry(
+    api: NeuApi,
+    store: Vorrat,
+    target: Ziel.Eintrag,
+    ground: Paint,
+    paint: (String?) -> Paint,
+    finder: Finder,
+    go: (Ziel) -> Unit,
+    pop: () -> Unit,
+) = Load(store, target.key, ground, { api.entry(target.kind, target.id) }) { entry ->
+    val own = paint(entry.placement?.field)
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    var asking by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    // Gelesen, sobald der Text zu sehen ist. Klappt es nicht, bleibt der Eintrag neu.
+    LaunchedEffect(entry.id, entry.version) {
+        if (entry.isNew) runCatchingApi { api.markRead(listOf(ReadItem(entry.kind, entry.id, entry.version))) }
+    }
+    // Die Meldung gehört zu diesem Eintrag und bleibt nicht für den nächsten stehen.
+    DisposableEffect(entry.id) { onDispose { finder.clearNotice() } }
+
+    /** Ruft den Server; ein 409 lädt den Eintrag neu, damit der nächste Versuch mit dem neuen Stand läuft. */
+    fun act(action: Int, work: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                work()
+            } catch (e: ApiError) {
+                error = resources.failure(action, e)
+                if (e.status == 409) store.stamp++
+            } finally {
+                busy = false
+            }
         }
     }
+
+    Page(own) {
+        Title(entry.title, own)
+        Text(entry.text, color = own.ink, fontSize = 17.sp, lineHeight = 25.sp)
+        Column(Modifier.padding(top = 24.dp)) {
+            val notice = finder.entryNotice(resources, go)
+            if (notice != null) {
+                Text(notice.first, Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
+                for (link in notice.second) Line(link.label, own, onClick = link.onTap)
+            }
+            error?.let { Text(it, Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp) }
+            if (entry.locked) Text(stringResource(R.string.neu_locked), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 15.sp)
+            if (asking) {
+                Text(stringResource(R.string.neu_delete_ask), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
+                Line(stringResource(R.string.neu_delete), own) {
+                    asking = false
+                    act(R.string.neu_delete) {
+                        api.remove(entry.kind, entry.id, entry.version)
+                        store.stamp++
+                        pop()
+                    }
+                }
+                Line(stringResource(R.string.neu_cancel), own) { asking = false }
+            } else {
+                Line(stringResource(R.string.neu_move), own) {
+                    finder.choose(Choice(entry.title, null, listOf(AssignItem(entry.kind, entry.id, entry.version)), null))
+                    go(Ziel.Wohin)
+                }
+                Line(stringResource(if (entry.locked) R.string.neu_unlock else R.string.neu_lock), own) {
+                    act(R.string.neu_lock_action) {
+                        if (entry.locked) api.unlock(entry.kind, entry.id, entry.version) else api.lock(entry.kind, entry.id, entry.version)
+                        store.stamp++
+                    }
+                }
+                Line(stringResource(R.string.neu_delete), own) { asking = true }
+            }
+        }
+    }
+}
 
 private suspend fun runCatchingApi(block: suspend () -> Unit) {
     try {
