@@ -32,6 +32,16 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     };
 
+    // Nur lesen: weder Konfiguration noch Migration, damit auch Kopien fremder Schemas geprüft werden.
+    if let Command::Verify { file } = &args.command {
+        Store::verify_file(file).with_context(|| format!("verifying {}", file.display()))?;
+        println!(
+            "integrity_check ok (blossomd {})",
+            env!("CARGO_PKG_VERSION")
+        );
+        return Ok(());
+    }
+
     init_tracing();
     let config = Config::load(args.config.as_deref())?;
 

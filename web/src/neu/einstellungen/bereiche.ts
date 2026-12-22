@@ -18,9 +18,9 @@ export const AREAS: Area[] = [
   { id: 'speichern', title: 'einstellungen.area.speichern' },
   { id: 'suchen', title: 'einstellungen.area.suchen' },
   { id: 'agenten', title: 'einstellungen.area.agenten' },
-  { id: 'sichern', title: 'einstellungen.area.sichern', later: true },
-  { id: 'pflege', title: 'einstellungen.area.pflege', later: true },
-  { id: 'team', title: 'einstellungen.area.team', later: true },
+  { id: 'sichern', title: 'einstellungen.area.sichern' },
+  { id: 'pflege', title: 'einstellungen.area.pflege' },
+  { id: 'team', title: 'einstellungen.area.team' },
   { id: 'server', title: 'einstellungen.area.server' },
   { id: 'datei', title: 'einstellungen.area.datei' },
 ]
@@ -42,6 +42,12 @@ export function summary(id: AreaId, ui: UiConfig, editor: Editor, changed: strin
       return text('einstellungen.sum.speichern')
     case 'suchen':
       return text('einstellungen.sum.suchen', { ms: editor.autosave_ms })
+    case 'sichern':
+      return text('einstellungen.sum.sichern')
+    case 'pflege':
+      return text('einstellungen.sum.pflege')
+    case 'team':
+      return text('einstellungen.sum.team')
     case 'agenten':
       return text('einstellungen.sum.agenten')
     case 'server':

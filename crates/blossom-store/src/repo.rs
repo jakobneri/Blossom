@@ -21,6 +21,10 @@ pub use metrics::{MetricDailyRow, MetricRow};
 mod import;
 pub use import::{ImportJobRow, ImportMapRow};
 
+#[path = "repo_neu.rs"]
+mod neu;
+pub use neu::{EntityBrief, NewestRow, PlacementCount, TopicRow};
+
 #[path = "repo_workspace.rs"]
 mod workspace;
 pub use workspace::{MemberRow, MembershipRow, WorkspaceRow};

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError, errorText } from '../kern/api.ts'
 import { text } from '../texte/index.ts'
 import type { SettingsApi } from './daten.ts'
+import { isMissing } from './fehlt.ts'
 import { describe } from './format.ts'
 import { history, undo } from './netz.ts'
 import type { SettingsChange } from './s1b-typen.ts'
@@ -38,6 +39,7 @@ export default function Verlauf({ c, limit }: { c: SettingsApi; limit?: number }
     }
   }
 
+  if (isMissing(error)) return <p className="quiet">{text('einstellungen.history.missing')}</p>
   if (error) return <p className="hint warn" role="alert">{errorText(text('kern.load'), error)}</p>
   if (!list) return <p className="hint">{text('kern.loading')}</p>
   const shown = limit ? list.filter((x) => !x.undone_by && !x.undo_of).slice(0, limit) : list

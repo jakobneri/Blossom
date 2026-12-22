@@ -14,7 +14,7 @@ Werte: offen, startklar, in Review, fertig.
 | W1 | Web-Kern: Felder, Punkt, Suche, Speichern, Eintrag | Phase 0 | startklar |
 | W2 | Web: Bearbeiten, Verschieben, Papierkorb | S1a, W1 | offen |
 | W3a | Web: Einstellungen, erster Teil | Phase 0 | fertig |
-| W3b | Web: Einstellungen, zweiter Teil | W3a, S1b | offen |
+| W3b | Web: Einstellungen, zweiter Teil | W3a, S1b | in Review |
 | W4 | Web: Code-Suche und Teams | Phase 0; Signaturen aus S1b | fertig |
 | A0 | Android: Felder und Bewegung auf einem echten Gerät gemessen | Phase 0 | startklar |
 | A1 | Android-Kern | A0, S1a | offen |

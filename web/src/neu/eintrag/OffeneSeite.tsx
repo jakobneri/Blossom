@@ -1,0 +1,289 @@
+// Inhalt eines geöffneten Felds: Feld mit Themen und Einträgen, oder ein einzelner Eintrag.
+import { useEffect, useMemo, type CSSProperties } from 'react'
+import type { EntryDetail, EntryLink, EntrySummary, EntryTitle, Field, Page } from '../api-typen.ts'
+import { errorText } from '../kern/api.ts'
+import { useNeu } from '../kern/kontext.ts'
+import { BODY_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
+import { useMeasure } from '../felder/messen.ts'
+import { currentLocale, text } from '../texte/index.ts'
+import { Body, plain, type TextContext } from './text.tsx'
+import { useLoad } from './laden.ts'
+import { Vorschlag, type LooseActions } from './Lose.tsx'
+import Meldung, { type NoticeActions } from './Meldung.tsx'
+import { START, type Notice, type Route } from './route.ts'
+import './seiten.css'
+
+interface Props {
+  /** `null`: ein Eintrag, der nicht zugeordnet ist. */
+  field: Field | null
+  fields: Field[]
+  route: Route
+  go: (route: Route) => void
+  size: { width: number; height: number }
+  compact: boolean
+  scale: number
+  onRead: () => void
+  notice: Notice | null
+  actions: NoticeActions
+  loose: LooseActions
+  busy: boolean
+}
+
+const date = (ts: number) => new Date(ts).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long' })
+
+export default function OffeneSeite(props: Props) {
+  if (props.route.entry) return <EintragSeite {...props} />
+  return props.field && <FeldSeite {...props} field={props.field} />
+}
+
+/** Überschrift, deren Tinte an der linken Kante steht: größte Schrift bis `cap`, bei der die Zeile (`wrap`: das längste Wort) in `max` passt. */
+function useHeading(value: string, max: number, cap: number, wrap = false): CSSProperties {
+  const { ui } = useNeu()
+  const heading = HEADING_FONTS[ui.fonts.heading] ?? HEADING_FONTS.heros
+  const body = BODY_FONTS[ui.fonts.body] ?? BODY_FONTS.atkinson
+  const measure = useMeasure(heading.family, body.family)
+  const inked = (t: string) => {
+    const side = measure.bearings?.(t)
+    return (measure.name(t) - (side ? side.left + side.right : 0)) / 100
+  }
+  const width = Math.max(0, ...(wrap ? value.split(/\s+/) : [value]).map(inked))
+  const fontSize = Math.max(24, Math.min(cap, width > 0 ? max / width : cap))
+  return { fontSize, marginLeft: -((measure.bearings?.(value).left ?? 0) * fontSize) / 100 }
+}
+
+/** Bis zehn in Worten: „zwei neu“. */
+const inWords = (n: number) => text('eintrag.numbers').split(' ')[n] ?? String(n)
+
+// ---------- Feld ----------
+
+function FeldSeite({ field, fields, route, go, size, compact, scale, notice, actions }: Props & { field: Field }) {
+  const { api } = useNeu()
+  const topic = field.topics.find((t) => t.id === route.topic) ?? null
+  const { data, error } = useLoad<Page<EntrySummary>>(
+    () => api.entries({ field: field.id, topic: topic?.id, limit: 100 }),
+    `${field.id}/${topic?.id ?? ''}`,
+    // Neue Zahlen heißt: Es kam etwas dazu, ging weg oder wurde gelesen.
+    field.entries * 1000 + field.new_entries,
+  )
+  const title = topic?.name ?? field.name
+  const heading = useHeading(title, compact ? size.width - 36 * scale : Math.min(size.width * 0.59, 940 * scale), (compact ? (topic ? 76 : 104) : topic ? 150 : 212) * scale)
+  const count = topic ? topic.entries : field.entries
+  const fresh = topic ? topic.new_entries : field.new_entries
+  const open = (e: EntrySummary) => go({ ...route, entry: { kind: e.kind, id: e.id } })
+  // Was gerade gespeichert wurde, steht oben und weiß, bis man weitergeht.
+  const saved = notice?.kind === 'saved' ? notice.entry.id : null
+  const items = (data?.items ?? []).map((e) => (e.id === saved ? { ...e, is_new: true } : e)).sort((a, b) => Number(b.id === saved) - Number(a.id === saved))
+  const fresher = items.filter((e) => e.is_new)
+  // Ersetztes steht zuletzt.
+  const rest = items.filter((e) => !e.is_new).sort((a, b) => Number(a.expired) - Number(b.expired))
+  const lead = fresher.length ? fresher : rest.slice(0, 1)
+  const others = fresher.length ? rest : rest.slice(1)
+
+  return (
+    <div className="seitenkopf">
+      {topic && (
+        <div className="weg">
+          <button type="button" onClick={() => go({ ...route, topic: null })}>
+            {field.name}
+          </button>
+        </div>
+      )}
+      <div className="kopf">
+        <h1 style={heading}>{title}</h1>
+        <p className={`stat${notice ? ' da' : ''}`}>
+          {notice ? <Meldung notice={notice} fields={fields} field={field.id} actions={actions} /> : text('eintrag.stat', {
+            entries: text(count === 1 ? 'eintrag.count_one' : 'eintrag.count_other', { count }),
+            fresh: fresh ? text('eintrag.fresh', { count: inWords(fresh) }) : text('eintrag.all_read'),
+          })}
+        </p>
+      </div>
+      <div className="spalten">
+        <nav className="themen" aria-label={text('eintrag.topics')}>
+          {field.topics.map((t) => (
+            <button key={t.id} type="button" aria-current={t.id === topic?.id ? 'true' : undefined} onClick={() => go({ ...route, topic: t.id === topic?.id ? null : t.id })}>
+              {t.name}
+              <small>{t.entries}</small>
+            </button>
+          ))}
+        </nav>
+        <div className="eintraege">
+          {error ? (
+            <p role="alert">{errorText(text('kern.load'), error)}</p>
+          ) : !data ? (
+            <p className="leise">{text('kern.loading')}</p>
+          ) : items.length === 0 ? (
+            <p className="leise">{text('eintrag.empty')}</p>
+          ) : (
+            <>
+              {lead.map((e, i) => (
+                <Karte key={e.id} e={e} kind={i ? 'mittel' : 'gross'} onOpen={open} />
+              ))}
+              <div className="klein">
+                {others.map((e) => (
+                  <Karte key={e.id} e={e} kind="klein" onOpen={open} />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Karte({ e, kind, onOpen }: { e: EntrySummary; kind: 'gross' | 'mittel' | 'klein'; onOpen: (e: EntrySummary) => void }) {
+  const body = plain(e.preview)
+  return (
+    <button type="button" className={`karte ${kind}${e.is_new ? ' neu' : ''}${e.expired ? ' alt' : ''}`} onClick={() => onOpen(e)}>
+      <span>
+        <b>
+          {e.title}
+          {body && !/[.!?]$/.test(e.title) ? (/^\p{Ll}/u.test(body) ? ':' : '.') : ''}
+        </b>
+        {e.is_new && <span className="nur-lesen"> ({text('eintrag.new')})</span>}
+        {body && ` ${short(body, kind === 'gross' ? 320 : 220)}`}
+        {e.expired && ` ${text('eintrag.expired')}`}
+      </span>
+    </button>
+  )
+}
+
+const short = (value: string, limit: number) => (value.length > limit ? `${value.slice(0, limit).replace(/\s+\S*$/, '')} …` : value)
+
+// ---------- Eintrag ----------
+
+function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, notice, actions, loose, busy }: Props) {
+  const { api, dark } = useNeu()
+  const ref = route.entry!
+  const { data, error } = useLoad<EntryDetail>(() => api.entry(ref.kind, ref.id), `${ref.kind}/${ref.id}`, notice?.kind)
+  const topic = data?.placement?.topic ?? null
+  const title = data?.title ?? ''
+  // Kurze Titel stehen wie ein Thema da, lange brechen um und sind kleiner.
+  const brief = title.length < 16
+  const long = title.length > 34
+  const heading = useHeading(
+    title,
+    compact ? size.width - 38 * scale : brief ? Math.min(size.width * 0.59, 940 * scale) : size.width * 0.6,
+    (brief ? (compact ? 76 : 150) : compact ? (long ? 42 * 0.8 : 54 * 0.84) : long ? 84 * 0.8 : 112 * 0.84) * scale,
+    !brief,
+  )
+
+  // Gelesen, sobald der Text zu sehen ist.
+  useEffect(() => {
+    if (!data || !data.is_new) return
+    api.markRead([{ kind: data.kind, id: data.id, version: data.version }]).then(onRead, () => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.id, data?.version])
+
+  const ctx: TextContext = useMemo(
+    () => ({
+      links: data?.links ?? [],
+      field: data?.placement?.field ?? null,
+      styleOf: (id) => {
+        const tones = fields.find((f) => f.id === id)?.tones
+        return tones && { background: dark ? tones.evening : tones.day, color: dark ? tones.text_evening : tones.text_day }
+      },
+      onLink: (l: EntryLink) => go({ field: l.field, topic: null, entry: { kind: l.kind, id: l.id }, loose: l.field === null }),
+    }),
+    [data, fields, go, dark],
+  )
+
+  if (error) return <div className="seitenkopf"><p role="alert">{errorText(text('kern.load'), error)}</p></div>
+  if (!data) return <div className="seitenkopf"><p className="leise">{text('kern.loading')}</p></div>
+  // Beide liegen im selben Feld, solange der Server nichts anderes sagt.
+  const openTitle = (t: EntryTitle) => go({ field: field?.id ?? null, topic: null, entry: { kind: t.kind, id: t.id }, loose: !field })
+  // Was schon als „Ersetzt“ dasteht, nicht noch einmal nennen.
+  const links = data.links.filter((l) => l.id !== data.replaces?.id && l.id !== data.replaced_by?.id)
+  const who =
+    data.author.kind === 'agent'
+      ? text('eintrag.by_agent', { name: data.author.name ?? 'Agent', date: date(data.created_at) })
+      : data.author.kind === 'import'
+        ? text('eintrag.by_import', { date: date(data.created_at) })
+        : text('eintrag.by_user', { date: date(data.created_at) })
+  return (
+    <div className="seitenkopf">
+      <div className="weg">
+        {field ? (
+          <button type="button" onClick={() => go({ field: field.id, topic: null, entry: null })}>
+            {field.name}
+          </button>
+        ) : (
+          <button type="button" onClick={() => go({ ...START, loose: true })}>
+            {text('lose.title')}
+          </button>
+        )}
+        {field && topic && (
+          <button type="button" onClick={() => go({ field: field.id, topic: topic.id, entry: null })}>
+            {topic.name}
+          </button>
+        )}
+        {notice && <Meldung notice={notice} fields={fields} field={field?.id ?? null} actions={actions} />}
+      </div>
+      <h1 className={`titel${brief ? ' kurz' : ''}${data.expired ? ' alt' : ''}`} style={heading}>
+        {data.title}
+      </h1>
+      {!data.placement && (
+        <div className="lose-ziel">
+          {data.suggestion && (
+            <Vorschlag
+              suggestion={data.suggestion}
+              fields={fields}
+              disabled={busy}
+              onTap={() => loose.assign([{ kind: data.kind, id: data.id, version: data.version, target: data.suggestion!.topic ? { topic: data.suggestion!.topic.id } : { field: data.suggestion!.field } }])}
+            />
+          )}
+          <button type="button" className="mehr" disabled={busy} onClick={() => loose.choose([data])}>
+            {text(data.suggestion ? 'suche.elsewhere' : 'lose.where')}
+          </button>
+        </div>
+      )}
+      <div className="ein">
+        <div className="leib">
+          {data.expired && (
+            <p className="ersetzt">
+              {data.replaced_by ? <Titled source="eintrag.replaced_by" entry={data.replaced_by} onOpen={openTitle} /> : text('eintrag.expired')}
+            </p>
+          )}
+          <div className={data.expired ? 'alt' : undefined}>
+            <Body source={data.text} ctx={ctx} />
+          </div>
+        </div>
+        <aside className="rand">
+          <p>{who}</p>
+          {data.replaces && (
+            <p>
+              <Titled source="eintrag.replaces" entry={data.replaces} onOpen={openTitle} />
+            </p>
+          )}
+          {links.length > 0 && (
+            <div className="zusammen">
+              <span>{text('eintrag.related')}</span>
+              {links.map((l) => {
+                const style = l.field !== ctx.field && l.field ? ctx.styleOf(l.field) : undefined
+                return (
+                  <button key={l.id} type="button" className={`verweis${style ? '' : ' hier'}`} style={style} onClick={() => ctx.onLink(l)}>
+                    {l.title}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+/** Satz mit dem Titel eines anderen Eintrags als Knopf. */
+function Titled({ source, entry, onOpen }: { source: 'eintrag.replaced_by' | 'eintrag.replaces'; entry: EntryTitle; onOpen: (e: EntryTitle) => void }) {
+  const [before, after] = text(source, { title: '\u0000' }).split('\u0000')
+  return (
+    <>
+      {before}
+      <button type="button" className="verweis hier" onClick={() => onOpen(entry)}>
+        {entry.title}
+      </button>
+      {after}
+    </>
+  )
+}

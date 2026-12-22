@@ -163,3 +163,14 @@ test('text waits until the fields are 93 % there and stay there', () => {
     for (let t = from; t <= 1; t += 0.01) near(e.ease(curve, t), 1, 0.071, `settled ${curve}`)
   }
 })
+
+test('page without a field: all fields share the fan, the rest stays free', () => {
+  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }])
+    for (const count of [1, 5, 8, 12]) {
+      const frame = e.pageFrame(count, size)
+      assert.equal(frame.bounds.length, count + 1)
+      const used = e.areaShares(frame, size)
+      assert.ok(used.every((s) => s > 0))
+      assert.ok(used.reduce((a, b) => a + b, 0) < 0.5, `${count} fields`)
+    }
+})

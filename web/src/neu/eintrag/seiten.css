@@ -1,0 +1,545 @@
+/* Inhalt eines offenen Felds, Maße aus dem Prototyp. `--u` ist ein Pixel des Entwurfs:
+   Fenstergröße mal Textgröße, gesetzt in Felder.tsx. */
+.seitenkopf {
+  min-height: 100%;
+  max-width: calc(1560 * var(--u));
+  padding: calc(40 * var(--u)) calc(64 * var(--u)) calc(240 * var(--u));
+  font-size: calc(18 * var(--u));
+}
+
+.seitenkopf button {
+  min-height: 0;
+  text-align: left;
+}
+
+.seitenkopf .mehr {
+  text-decoration: underline;
+  text-decoration-thickness: 0.07em;
+  text-underline-offset: 0.18em;
+}
+
+.seitenkopf .leise {
+  opacity: 0.72;
+}
+
+.nur-lesen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Pfad über der Überschrift. Deren Schrift reicht über ihre Zeile hinaus und würde Tipps abfangen. */
+.weg {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6em;
+  margin-bottom: calc(8 * var(--u));
+  font-size: calc(22 * var(--u));
+  font-weight: 600;
+}
+
+.weg > button {
+  font-weight: 600;
+  /* Größere Fläche zum Antippen, ohne die Zeile zu dehnen. */
+  padding-block: 0.3em;
+  margin-block: -0.3em;
+}
+
+.weg > button:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
+.weg .meldung {
+  margin-left: 0.5em;
+}
+
+/* Überschrift und Lage */
+.seitenkopf .kopf {
+  display: flex;
+  align-items: last baseline;
+  gap: calc(40 * var(--u));
+}
+
+.seitenkopf .kopf h1 {
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.stat {
+  position: relative;
+  z-index: 1;
+  max-width: 20em;
+  font-size: calc(22 * var(--u));
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.meldung {
+  font-weight: 500;
+}
+
+.meldung button {
+  font-weight: 600;
+  padding-block: 0.5em;
+  margin-block: -0.5em;
+}
+
+.meldung .verweis:not(.hier) {
+  padding-block: 0.05em;
+  margin-block: 0;
+}
+
+.meldung .auch {
+  margin-left: 1.1em;
+}
+
+/* Feld: links die Themen, rechts die Einträge */
+.seitenkopf .spalten {
+  display: grid;
+  grid-template-columns: calc(300 * var(--u)) minmax(0, 1fr);
+  gap: calc(56 * var(--u));
+  margin-top: calc(26 * var(--u));
+}
+
+.themen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.themen button {
+  font: 700 calc(29 * var(--u)) / 1.3 var(--font-heading);
+  letter-spacing: calc(var(--heading-spacing) * 0.62);
+}
+
+.themen button[aria-current='true'] {
+  text-decoration: underline;
+  text-decoration-thickness: 0.07em;
+  text-underline-offset: 0.14em;
+}
+
+.themen small {
+  display: inline-block;
+  margin-left: 0.45em;
+  font: 500 calc(16 * var(--u)) / 1 var(--font-body);
+  letter-spacing: 0;
+  vertical-align: 0.1em;
+}
+
+.karte {
+  display: block;
+  break-inside: avoid;
+  text-wrap: pretty;
+}
+
+.karte b {
+  font-weight: 750;
+}
+
+.karte.gross {
+  max-width: 23em;
+  margin-bottom: calc(28 * var(--u));
+  font-size: calc(37 * var(--u));
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.karte.mittel {
+  max-width: 32em;
+  margin-bottom: calc(34 * var(--u));
+  font-size: calc(23 * var(--u));
+  font-weight: 550;
+  line-height: 1.5;
+}
+
+.eintraege > .klein {
+  columns: 2;
+  column-gap: calc(48 * var(--u));
+}
+
+.karte.klein {
+  max-width: 34em;
+  margin-bottom: calc(20 * var(--u));
+  font-size: calc(18 * var(--u));
+  line-height: 1.5;
+}
+
+/* Neues steht auf Weiß, Zeile für Zeile. */
+.karte.neu {
+  line-height: 1.42;
+}
+
+.karte.neu > span {
+  margin-left: -0.02em;
+  padding: 0.13em 0.3em 0.15em;
+  background: var(--new);
+  color: var(--new-ink);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* Ersetzt oder abgelaufen: blass, der Titel durchgestrichen. */
+.seitenkopf .alt {
+  opacity: var(--replaced);
+}
+
+.karte.alt b,
+.titel.alt {
+  text-decoration: line-through;
+  text-decoration-thickness: 0.08em;
+}
+
+/* Einzelner Eintrag */
+.seitenkopf .titel {
+  max-width: 9.6em;
+  line-height: 0.98;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+.seitenkopf .titel.kurz {
+  max-width: none;
+  line-height: 1;
+}
+
+.ein {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(300 * var(--u));
+  gap: calc(72 * var(--u));
+  margin-top: calc(30 * var(--u));
+}
+
+.leib p {
+  max-width: 34em;
+  margin-top: calc(18 * var(--u));
+  font-size: calc(20 * var(--u));
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.leib p.lead {
+  max-width: 31em;
+  margin-top: 0;
+  font-size: calc(26 * var(--u));
+  font-weight: 500;
+  line-height: 1.42;
+}
+
+.leib p.ersetzt {
+  margin: 0 0 calc(18 * var(--u));
+  font-size: calc(22 * var(--u));
+  font-weight: 700;
+}
+
+.schritte {
+  max-width: calc(860 * var(--u));
+  margin: calc(30 * var(--u)) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schritte li {
+  display: grid;
+  grid-template-columns: calc(62 * var(--u)) minmax(0, 1fr);
+  align-items: baseline;
+  margin-bottom: calc(20 * var(--u));
+  font-size: calc(24 * var(--u));
+  line-height: 1.36;
+}
+
+.schritte li > b {
+  font: 700 calc(42 * var(--u)) / 0.8 var(--font-heading);
+  letter-spacing: calc(var(--heading-spacing) * 0.62);
+}
+
+.befehl {
+  position: relative;
+  max-width: 100%;
+  padding: 0.16em 0.5em 0.2em;
+  background: var(--dot);
+  color: var(--dot-ink);
+  font: 500 0.9em / 1.35 var(--font-code);
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+
+.schritte .befehl {
+  display: block;
+  width: fit-content;
+  margin-top: calc(9 * var(--u));
+  padding: calc(9 * var(--u)) calc(18 * var(--u)) calc(11 * var(--u));
+  font-size: calc(20 * var(--u));
+}
+
+.befehl[data-done] {
+  color: transparent;
+}
+
+.befehl[data-done]::after {
+  content: attr(data-done);
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  overflow: hidden;
+  color: var(--dot-ink);
+  white-space: nowrap;
+}
+
+.verweis {
+  font: inherit;
+  font-weight: 600;
+  margin: 0 -0.04em;
+  padding: 0.04em 0.22em 0.08em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.verweis.hier {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  font-weight: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.17em;
+}
+
+.rand {
+  font-size: calc(18 * var(--u));
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.rand > * + * {
+  margin-top: calc(24 * var(--u));
+}
+
+.zusammen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(9 * var(--u));
+}
+
+/* Mit dem Finger braucht jedes Ziel mehr Höhe. */
+@media (pointer: coarse) {
+  .themen button,
+  .zusammen .verweis.hier {
+    min-height: var(--touch);
+  }
+}
+
+/* Nicht zugeordnete Einträge */
+.kopf .lose-titel {
+  line-height: 1.15;
+  font-size: clamp(40px, 8vw, 112px);
+}
+
+.lose-tun,
+.lose-ziel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  font-weight: 700;
+}
+
+.lose-tun {
+  margin-top: 26px;
+  min-height: var(--touch);
+}
+
+.titel + .lose-ziel {
+  margin-top: 20px;
+}
+
+.lose .lose-tun button,
+.lose-ziel button {
+  min-height: var(--touch);
+  font-weight: 700;
+}
+
+.lose-tun .voll,
+.vorschlag {
+  padding: 0 1.1em;
+  border-radius: 999px;
+  background: var(--dot-ink);
+  color: var(--dot);
+}
+
+.lose-liste {
+  list-style: none;
+  max-width: 1180px;
+  margin-top: 14px;
+  padding: 0;
+}
+
+.lose-liste li {
+  display: grid;
+  grid-template-columns: var(--touch) minmax(0, 1fr) auto;
+  gap: 4px 18px;
+  align-items: start;
+  padding: 16px 0;
+}
+
+.lose-liste label {
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  margin-left: -10px;
+  cursor: pointer;
+}
+
+.lose-liste input {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.lose-liste input:checked {
+  background: radial-gradient(circle, currentColor 45%, transparent 50%);
+}
+
+.lose-eintrag {
+  text-align: left;
+}
+
+.lose-eintrag b {
+  display: block;
+  font-size: calc(26 * var(--u));
+  line-height: 1.3;
+}
+
+.lose-eintrag span {
+  display: -webkit-box;
+  overflow: hidden;
+  opacity: 0.75;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Code-Seiten liegen über dem Fächer der Felder. */
+.seite .neu-code-seite,
+.seite .neu-code-treffer {
+  padding-bottom: 180px;
+}
+
+@media (max-width: 900px) {
+  .lose-liste li {
+    grid-template-columns: var(--touch) minmax(0, 1fr);
+  }
+  .lose-liste .lose-ziel {
+    grid-column: 2;
+  }
+  .lose-eintrag b {
+    font-size: calc(21 * var(--u));
+  }
+  .seitenkopf {
+    padding: calc(26 * var(--u)) calc(18 * var(--u)) calc(230 * var(--u));
+  }
+  .weg {
+    margin-bottom: calc(6 * var(--u));
+    font-size: calc(17 * var(--u));
+  }
+  .weg .meldung {
+    flex: 1 0 100%;
+    margin: 0;
+  }
+  .meldung .auch {
+    display: block;
+    margin: 0;
+  }
+  .seitenkopf .kopf {
+    display: block;
+  }
+  /* Am Handy steht hier nur, was gerade passiert ist. */
+  .stat {
+    display: none;
+  }
+  .stat.da {
+    display: block;
+    margin-top: calc(10 * var(--u));
+    font-size: calc(17 * var(--u));
+  }
+  .seitenkopf .spalten {
+    display: flex;
+    flex-direction: column;
+    gap: calc(18 * var(--u));
+    margin-top: calc(14 * var(--u));
+  }
+  .themen {
+    flex-flow: row wrap;
+    gap: 0 0.62em;
+    font-size: calc(20 * var(--u));
+  }
+  .themen button {
+    font-size: calc(20 * var(--u));
+    line-height: 1.42;
+  }
+  .themen small {
+    margin-left: 0.25em;
+    font-size: calc(13 * var(--u));
+  }
+  .karte.gross {
+    margin-bottom: calc(18 * var(--u));
+    font-size: calc(23 * var(--u));
+  }
+  .karte.mittel {
+    margin-bottom: calc(18 * var(--u));
+    font-size: calc(19 * var(--u));
+  }
+  .eintraege > .klein {
+    columns: 1;
+  }
+  .karte.klein {
+    margin-bottom: calc(17 * var(--u));
+    font-size: calc(17 * var(--u));
+    line-height: 1.48;
+  }
+  .ein {
+    display: block;
+    margin-top: calc(16 * var(--u));
+  }
+  .leib p {
+    font-size: calc(18 * var(--u));
+  }
+  .leib p.lead {
+    font-size: calc(19 * var(--u));
+    line-height: 1.45;
+  }
+  .leib p.ersetzt {
+    font-size: calc(17 * var(--u));
+  }
+  .schritte {
+    margin-top: calc(22 * var(--u));
+  }
+  .schritte li {
+    grid-template-columns: calc(40 * var(--u)) minmax(0, 1fr);
+    margin-bottom: calc(15 * var(--u));
+    font-size: calc(18 * var(--u));
+    line-height: 1.4;
+  }
+  .schritte li > b {
+    font-size: calc(28 * var(--u));
+  }
+  .schritte .befehl {
+    margin-top: calc(7 * var(--u));
+    padding: calc(8 * var(--u)) calc(13 * var(--u)) calc(10 * var(--u));
+    font-size: calc(16 * var(--u));
+  }
+  .rand {
+    margin-top: calc(34 * var(--u));
+    font-size: calc(17 * var(--u));
+  }
+}

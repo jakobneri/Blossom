@@ -1,6 +1,6 @@
 // Einstellungen der neuen Oberfläche: Übersicht in Worten, zehn Bereiche, Suche nach Reglern, Vorschau der Felder.
 import { useEffect, useState, type ReactNode } from 'react'
-import { ApiError, errorText } from '../kern/api.ts'
+import { errorText } from '../kern/api.ts'
 import { navigate, usePath } from '../kern/router.ts'
 import { applyTokens, cssTokens, reducesMotion } from '../kern/tokens.ts'
 import { isDark, isEvening } from '../kern/zeit.ts'
@@ -9,13 +9,20 @@ import { AREAS, isArea, summary, type Area } from './bereiche.ts'
 import { useSettings, type SettingsApi } from './daten.ts'
 import Agenten from './Agenten.tsx'
 import Datei from './Datei.tsx'
+import { onlyUnknownKeys } from './fehlt.ts'
 import Felder from './Felder.tsx'
 import { ITEMS, type AreaId, type Item } from './posten.tsx'
 import { findItems } from './suche.ts'
 import Server, { loadHealth, serverSummary, type Health } from './Server.tsx'
 import { FontsContext, useFonts, useUploadedFonts } from './Schriften.tsx'
+import Pflege from './Pflege.tsx'
+import Sichern from './Sichern.tsx'
 import Speichern from './Speichern.tsx'
+import Team from './Team.tsx'
+import { statSentences } from './statistik.ts'
+import { stats } from './netz2.ts'
 import Verlauf from './Verlauf.tsx'
+import type { Stats } from './s2-typen.ts'
 import Vorschau from './Vorschau.tsx'
 import './einstellungen.css'
 
@@ -107,7 +114,7 @@ export default function Einstellungen() {
 function SaveLine({ c }: { c: SettingsApi }) {
   let line: string | null = null
   if (c.conflict) line = text('einstellungen.conflict')
-  else if (c.save === 'error' && c.error instanceof ApiError && c.error.status === 422) line = errorText(text('einstellungen.saving'), c.error)
+  else if (c.save === 'error' && onlyUnknownKeys(c.error)) line = text('einstellungen.unknown_key')
   else if (c.save === 'error') line = errorText(text('einstellungen.saving'), c.error)
   else if (c.save === 'saving') line = text('einstellungen.saving_now')
   else if (c.save === 'saved') line = text('einstellungen.saved')
@@ -120,8 +127,19 @@ function SaveLine({ c }: { c: SettingsApi }) {
 
 function Overview({ c, health }: { c: SettingsApi; health: Health | null }) {
   const serverLine = health ? serverSummary(health) : ''
+  const [numbers, setNumbers] = useState<Stats | null>(null)
+  useEffect(() => {
+    let active = true
+    stats().then((s) => active && setNumbers(s), () => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
   return (
     <nav className="overview" aria-label={text('einstellungen.title')}>
+      {numbers && (
+        <p className="stats">{statSentences(numbers).join(' ')}</p>
+      )}
       <div className="recent">
         <Verlauf c={c} limit={2} />
       </div>
@@ -175,6 +193,12 @@ function AreaView({ c, area }: { c: SettingsApi; area: Area }) {
       return <Server />
     case 'agenten':
       return <Agenten c={c} />
+    case 'sichern':
+      return <Sichern c={c} />
+    case 'pflege':
+      return <Pflege />
+    case 'team':
+      return <Team />
     case 'datei':
       return (
         <>
