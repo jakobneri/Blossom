@@ -49,4 +49,8 @@
     <string name="neu_topic_new">%1$s, new topic in %2$s</string>
     <string name="neu_suggested">suggested</string>
     <string name="neu_field_only">Only in %1$s</string>
+    <plurals name="neu_waiting">
+        <item quantity="one">%1$d entry is waiting to be sent.</item>
+        <item quantity="other">%1$d entries are waiting to be sent.</item>
+    </plurals>
 </resources>

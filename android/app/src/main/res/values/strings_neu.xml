@@ -50,4 +50,8 @@
     <string name="neu_topic_new">%1$s, neues Thema in %2$s</string>
     <string name="neu_suggested">Vorschlag</string>
     <string name="neu_field_only">Nur in %1$s</string>
+    <plurals name="neu_waiting">
+        <item quantity="one">%1$d Eintrag wartet auf das Senden.</item>
+        <item quantity="other">%1$d Einträge warten auf das Senden.</item>
+    </plurals>
 </resources>

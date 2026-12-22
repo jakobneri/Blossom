@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.lifecycleScope
+import com.n3ri.blossom.neu.Warteschlange
 import com.n3ri.blossom.ui.BlossomRoot
 import com.n3ri.blossom.ui.theme.BlossomTheme
 import kotlinx.coroutines.launch
@@ -35,6 +36,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Farben aus der Einstellungs-Datei (ADR 0012): Agenten oder die Webapp können sie geändert haben.
         if (container.auth.tokens.value != null) lifecycleScope.launch { container.userSettings.refresh() }
+        // Was ohne Netz oder vor einer Abmeldung liegen blieb, geht beim Start und nach der Anmeldung hinaus.
+        if (container.auth.tokens.value != null && Warteschlange.of(this).size() > 0) Warteschlange.schedule(this)
     }
 
     override fun onNewIntent(intent: Intent) {
