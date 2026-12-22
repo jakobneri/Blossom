@@ -248,22 +248,6 @@ mod memory_tests {
         trim_heap();
         let after = rss_bytes().unwrap();
         eprintln!("rss base {base} peak {peak} held {held} after {after}");
-        if true {
-            for f in [
-                "/sys/kernel/mm/transparent_hugepage/enabled",
-                "/proc/self/smaps_rollup",
-                "/proc/self/status",
-            ] {
-                eprintln!("DIAG {f}: {:?}", std::fs::read_to_string(f));
-            }
-            eprintln!(
-                "DIAG env {:?}",
-                std::env::vars()
-                    .filter(|(k, _)| k.contains("MALLOC"))
-                    .collect::<Vec<_>>()
-            );
-            eprintln!("DIAG cpus {:?}", std::thread::available_parallelism());
-        }
         assert!(
             held - after > 40 << 20,
             "trim freed too little: {held} -> {after}"
