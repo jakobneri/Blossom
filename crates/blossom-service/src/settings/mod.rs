@@ -153,6 +153,10 @@ impl Service {
                 None => apply(&current, &patch.set, &patch.reset)?,
             };
             check_fields_change(repo, actor, &current, &next)?;
+            if fields_in(Some(&current)) != fields_in(Some(&next)) {
+                // Neue oder umbenannte Felder: Ableitung für die noch offenen Einträge.
+                crate::derive::run(repo, actor, &fields_in(Some(&next)))?;
+            }
             if next.len() > MAX_SETTINGS_BYTES {
                 return Err(invalid(format!(
                     "settings file larger than {MAX_SETTINGS_BYTES} bytes"
