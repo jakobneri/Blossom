@@ -10,7 +10,7 @@ Werte: offen, startklar, in Review, fertig.
 |---|---|---|---|
 | Phase 0 | Entscheidung, Vertrag, Konfiguration, Web-Gerüst, Engine, Android-Vorlage | – | fertig |
 | S1a | Server-Kern: gelesen, Treffer je Feld, Vorschläge, Themen, Ableitung | Phase 0 | startklar |
-| S1b | Server: Rechte je Agent, Sperre, Einstellungs-Verlauf, Schrift-Upload | S1a | offen |
+| S1b | Server: Rechte je Agent, Sperre, Sichtbarkeit je Feld, Einstellungs-Verlauf, Schrift-Upload, Code-Signaturen (Server 0.6.2) | S1a | fertig |
 | W1 | Web-Kern: Felder, Punkt, Suche, Speichern, Eintrag | Phase 0 | startklar |
 | W2 | Web: Bearbeiten, Verschieben, Papierkorb | S1a, W1 | offen |
 | W3a | Web: Einstellungen, erster Teil | Phase 0 | fertig |
