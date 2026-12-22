@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-api"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "axum",
  "blossom-service",
@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-auth"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -219,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-domain"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-embed"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "ort",
  "thiserror",
@@ -240,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-ingest"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "base64 0.23.1",
  "blossom-domain",
@@ -255,11 +255,11 @@ dependencies = [
 
 [[package]]
 name = "blossom-llm"
-version = "0.6.1"
+version = "0.6.2"
 
 [[package]]
 name = "blossom-mcp"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "axum",
  "blossom-service",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-service"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "blossom-store"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "blossom-domain",
  "rusqlite",
@@ -306,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "blossomd"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "anyhow",
  "axum",

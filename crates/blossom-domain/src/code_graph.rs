@@ -65,6 +65,12 @@ pub struct CodeNode {
     pub source_file: Option<String>,
     pub source_location: Option<String>,
     pub community: Option<i64>,
+    /// Signatur des Symbols (eine Zeile), wenn der Graph sie kennt.
+    #[serde(default)]
+    pub signature: Option<String>,
+    /// Erste Zeile der Dokumentation, wenn der Graph sie kennt.
+    #[serde(default)]
+    pub doc: Option<String>,
 }
 
 /// Eine gerichtete Kante innerhalb eines Code-Graphen.

@@ -163,8 +163,8 @@ impl Repo<'_> {
 
         let mut node_stmt = self.conn.prepare(
             "INSERT INTO code_node (graph_id, owner_id, key, label, kind, source_file,
-                                    source_location, community, degree)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                                    source_location, community, degree, signature, doc)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )?;
         for n in nodes {
             let deg = degrees.get(n.key.as_str()).copied().unwrap_or(0);
@@ -178,6 +178,8 @@ impl Repo<'_> {
                 n.source_location,
                 n.community,
                 i64::from(deg),
+                n.signature,
+                n.doc,
             ])?;
         }
 
@@ -240,7 +242,7 @@ impl Repo<'_> {
     /// Alle Knoten eines Code-Graphen (sortiert nach Key für deterministische Ergebnisse).
     pub fn load_code_nodes(&self, owner: Id, graph_id: Id) -> Result<Vec<CodeNode>> {
         let mut stmt = self.conn.prepare(
-            "SELECT key, label, kind, source_file, source_location, community
+            "SELECT key, label, kind, source_file, source_location, community, signature, doc
              FROM code_node
              WHERE graph_id = ?1 AND owner_id = ?2
              ORDER BY key",
@@ -254,6 +256,8 @@ impl Repo<'_> {
                     source_file: r.get(3)?,
                     source_location: r.get(4)?,
                     community: r.get(5)?,
+                    signature: r.get(6)?,
+                    doc: r.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -299,7 +303,7 @@ impl Repo<'_> {
 
         let mut stmt = self.conn.prepare(
             "SELECT g.id, g.name, n.key, n.label, n.kind, n.source_file, n.source_location,
-                    n.community, n.degree,
+                    n.community, n.degree, n.signature, n.doc,
                     CASE
                         WHEN n.label LIKE ?3 ESCAPE '\\' THEN 0
                         WHEN n.label LIKE ?4 ESCAPE '\\' THEN 1
@@ -337,6 +341,8 @@ impl Repo<'_> {
                             source_file: r.get(5)?,
                             source_location: r.get(6)?,
                             community: r.get(7)?,
+                            signature: r.get(9)?,
+                            doc: r.get(10)?,
                         },
                         degree: r.get::<_, i64>(8)?.max(0) as u32,
                     })

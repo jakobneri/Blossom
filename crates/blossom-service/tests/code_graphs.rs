@@ -868,3 +868,48 @@ fn reimport_replaces_graph_by_url_or_case_insensitive_name() {
     svc.delete_code_graph_by_query(&a, "JACKDAWN").unwrap();
     assert!(svc.list_code_graphs(&a).unwrap().is_empty());
 }
+
+#[test]
+fn symbols_carry_signature_and_first_doc_line() {
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let a = actor(&svc, "jakob@example.com", vec![Scope::Admin]);
+    let long = "x".repeat(500);
+    let json = serde_json::json!({
+        "schema_version": 1,
+        "nodes": [
+            {"id": "a", "label": "load_config", "file_type": "function", "source_file": "src/c.rs",
+             "signature": "pub fn load_config(path: &Path) -> Result<Config, ConfigError>",
+             "doc": "\n  Reads the file and applies defaults.\n\nMore text on a second line."},
+            {"id": "b", "label": "load_other", "file_type": "function", "source_file": "src/c.rs",
+             "signature": long, "docstring": "Only the docstring key."},
+            {"id": "c", "label": "load_plain", "file_type": "function", "source_file": "src/c.rs"}
+        ],
+        "links": []
+    });
+    svc.import_code_graph(
+        &a,
+        ImportCodeGraph {
+            name: "Sig",
+            repo_url: None,
+            project: None,
+            built_at_commit: None,
+            json: json.to_string().as_bytes(),
+        },
+    )
+    .unwrap();
+    let hits = svc.search_code_symbols(&a, "load_", None, None).unwrap();
+    let by = |k: &str| hits.iter().find(|h| h.key == k).unwrap();
+    assert_eq!(
+        by("a").signature.as_deref(),
+        Some("pub fn load_config(path: &Path) -> Result<Config, ConfigError>")
+    );
+    assert_eq!(
+        by("a").doc.as_deref(),
+        Some("Reads the file and applies defaults.")
+    );
+    assert_eq!(by("b").signature.as_ref().unwrap().chars().count(), 300);
+    assert_eq!(by("b").doc.as_deref(), Some("Only the docstring key."));
+    assert!(by("c").signature.is_none() && by("c").doc.is_none());
+    let v = serde_json::to_value(by("c")).unwrap();
+    assert!(v["signature"].is_null() && v["doc"].is_null(), "{v}");
+}

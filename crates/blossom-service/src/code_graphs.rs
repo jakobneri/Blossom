@@ -50,6 +50,10 @@ pub struct CodeSymbolHit {
     pub source_file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_location: Option<String>,
+    /// Signatur des Symbols; `null`, wenn der Graph sie nicht kennt.
+    pub signature: Option<String>,
+    /// Erste Zeile der Dokumentation; `null`, wenn der Graph sie nicht kennt.
+    pub doc: Option<String>,
     pub degree: u32,
 }
 
@@ -465,6 +469,8 @@ impl Service {
                 label: r.node.label,
                 source_file: r.node.source_file,
                 source_location: r.node.source_location,
+                signature: r.node.signature,
+                doc: r.node.doc,
                 degree: r.degree,
             })
             .collect())
@@ -1160,6 +1166,8 @@ mod tests {
             source_file: Some(file.to_owned()),
             source_location: None,
             community: Some(community),
+            signature: None,
+            doc: None,
         }
     }
 
