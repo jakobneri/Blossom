@@ -395,6 +395,14 @@ export function mockApi(): NeuApi {
       e.version += 1
       await wait(null)
     },
+    purge: async (kind, id, version) => {
+      const e = find(store, kind, id)
+      if (!e.deleted_at) throw new ApiError(409, { error: 'conflict' })
+      if (version !== e.version) throw new ApiError(409, { error: 'conflict' })
+      store.entries.splice(store.entries.indexOf(e), 1)
+      store.history.delete(e.id)
+      await wait(null)
+    },
     createTopic: async (body) => {
       if (store.topics.some((t) => t.field === body.field && t.name.toLowerCase() === body.name.trim().toLowerCase())) throw new ApiError(409, { error: 'topic_exists' })
       const topic: MockTopic = { id: uuid(2, 500 + ++store.tick), name: body.name.trim(), field: body.field, version: 1 }

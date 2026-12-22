@@ -60,6 +60,9 @@ const de = {
   'ziehen.merge_ask': '„{from}“ mit „{into}“ zusammenlegen?',
   'ziehen.merge_yes': 'Zusammenlegen',
   'ziehen.merge_no': 'Abbrechen',
+  'papierkorb.purge': 'Endgültig löschen',
+  'papierkorb.purge_ask': 'Danach gibt es „{title}“ nicht mehr. Das lässt sich nicht zurücknehmen.',
+  'papierkorb.purge_failed': 'Endgültig löschen fehlgeschlagen',
 }
 
 const en: typeof de = {
@@ -123,6 +126,9 @@ const en: typeof de = {
   'ziehen.merge_ask': 'Merge “{from}” into “{into}”?',
   'ziehen.merge_yes': 'Merge',
   'ziehen.merge_no': 'Cancel',
+  'papierkorb.purge': 'Delete for good',
+  'papierkorb.purge_ask': '“{title}” will be gone afterwards. This cannot be undone.',
+  'papierkorb.purge_failed': 'Deleting for good failed',
 }
 
 export default { de, en }

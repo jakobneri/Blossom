@@ -83,3 +83,16 @@ test('cancelling the delete question keeps the entry', async ({ page }) => {
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1, name: 'Fahrzeugschein und Versicherung' })).toBeVisible()
 })
+
+test('trash: delete for good asks first and then removes the entry', async ({ page }) => {
+  await openFirstEntry(page)
+  await page.getByRole('button', { name: 'Löschen', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Löschen' }).click()
+  await page.getByRole('link', { name: 'Papierkorb' }).click()
+  await page.getByRole('button', { name: 'Endgültig löschen' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(page.getByText('Fahrzeugschein und Versicherung')).toBeVisible()
+  await page.getByRole('button', { name: 'Endgültig löschen' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Endgültig löschen' }).click()
+  await expect(page.getByText('Der Papierkorb ist leer.')).toBeVisible()
+})
