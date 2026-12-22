@@ -13,6 +13,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
 import java.io.IOException
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonElement
 
 /**
@@ -66,6 +68,11 @@ class HttpApi(
 
     override suspend fun unlock(kind: EntryKind, id: String, version: Long?) {
         call(HttpMethod.Post, "/entries/${segment(kind)}/$id/unlock", versionBody(version))
+    }
+
+    override suspend fun update(kind: EntryKind, id: String, version: Long, title: String?, text: String) {
+        val (path, body) = updateRequest(kind, id, version, title, text)
+        call(HttpMethod.Patch, path, body)
     }
 
     override suspend fun remove(kind: EntryKind, id: String, version: Long) {
@@ -125,4 +132,16 @@ class HttpApi(
         }
         return res.status.value to res.bodyAsText()
     }
+}
+
+/** Pfad und Inhalt von `PATCH`: Notizen tragen Titel und `body_md`, Wissen nur `content`. */
+internal fun updateRequest(kind: EntryKind, id: String, version: Long, title: String?, text: String): Pair<String, String> {
+    val body = buildJsonObject {
+        put("version", version)
+        if (kind == EntryKind.Note) {
+            if (title != null) put("title", title)
+            put("body_md", text)
+        } else put("content", text)
+    }
+    return "/${if (kind == EntryKind.Note) "notes" else "knowledge"}/$id" to body.toString()
 }

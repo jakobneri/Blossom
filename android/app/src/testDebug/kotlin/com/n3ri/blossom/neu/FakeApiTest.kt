@@ -169,4 +169,16 @@ class FakeApiTest {
         assertEquals(404, failure { api.entry(first.kind, first.id) }.status)
         assertTrue(loose().none { it.id == first.id })
     }
+
+    @Test
+    fun editingChecksTheVersionAndKeepsKnowledgeTitles() = runBlocking {
+        val first = loose().first()
+        api.update(first.kind, first.id, first.version, if (first.kind == EntryKind.Note) "Neuer Titel" else null, "Neuer Text")
+        val changed = api.entry(first.kind, first.id)
+        assertEquals("Neuer Text", changed.text)
+        assertEquals(first.version + 1, changed.version)
+        assertEquals(if (first.kind == EntryKind.Note) "Neuer Titel" else first.title, changed.title)
+        assertEquals(409, failure { api.update(first.kind, first.id, first.version, null, "Alt") }.status)
+        assertEquals(422, failure { api.update(first.kind, first.id, changed.version, null, " ") }.status)
+    }
 }

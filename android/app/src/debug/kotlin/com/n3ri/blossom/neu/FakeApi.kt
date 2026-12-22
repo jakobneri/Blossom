@@ -154,6 +154,18 @@ class FakeApi(
 
     override suspend fun unlock(kind: EntryKind, id: String, version: Long?) = answer { setLocked(kind, id, version, false) }
 
+    override suspend fun update(kind: EntryKind, id: String, version: Long, title: String?, text: String) = answer {
+        val entry = find(kind, id)
+        if (entry.version != version) throw error(409, "conflict", "changed").with(currentVersion = entry.version)
+        if (text.isBlank()) invalid("text is empty")
+        if (title != null && title.isBlank()) invalid("title is empty")
+        entries[id] = entry.copy(
+            title = if (kind == EntryKind.Note && title != null) title else entry.title,
+            text = text, preview = preview(text), version = entry.version + 1, updatedAt = now(),
+        )
+        Unit
+    }
+
     override suspend fun remove(kind: EntryKind, id: String, version: Long) = answer {
         val entry = find(kind, id)
         if (entry.version != version) throw error(409, "conflict", "changed").with(currentVersion = entry.version)

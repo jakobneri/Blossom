@@ -44,6 +44,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -653,6 +654,48 @@ private fun Entry(
         }
     }
 
+    var editing by rememberSaveable(entry.id) { mutableStateOf(false) }
+    var draftTitle by rememberSaveable(entry.id) { mutableStateOf(entry.title) }
+    var draftText by rememberSaveable(entry.id) { mutableStateOf(entry.text) }
+    // Gegen diese Fassung wird gespeichert; nach einem Konflikt ist es die inzwischen gültige.
+    var base by rememberSaveable(entry.id) { mutableLongStateOf(entry.version) }
+    var conflict by remember { mutableStateOf<EntryDetail?>(null) }
+    BackHandler(enabled = editing) { editing = false; conflict = null }
+
+    fun saveEdit() = act(R.string.neu_edit_action) {
+        try {
+            api.update(entry.kind, entry.id, base, if (entry.kind == EntryKind.Note) draftTitle.trim() else null, draftText)
+            store.stamp++
+            editing = false
+        } catch (e: ApiError) {
+            if (e.status != 409) throw e
+            conflict = api.entry(entry.kind, entry.id)
+        }
+    }
+
+    if (editing) {
+        Page(own) {
+            if (entry.kind == EntryKind.Note) {
+                TextInput(draftTitle, { draftTitle = it }, stringResource(R.string.neu_edit_title), own, bold = true, singleLine = true)
+            }
+            TextInput(draftText, { draftText = it }, stringResource(R.string.neu_edit_text), own, bold = false, singleLine = false)
+            error?.let { Text(it, Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp) }
+            val other = conflict
+            if (other != null) {
+                Text(stringResource(R.string.neu_edit_conflict), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
+                Line(stringResource(R.string.neu_edit_reload), own) {
+                    draftTitle = other.title; draftText = other.text; base = other.version; conflict = null
+                }
+                Line(stringResource(R.string.neu_edit_keep), own) { base = other.version; conflict = null; saveEdit() }
+            } else {
+                val empty = draftText.isBlank() || (entry.kind == EntryKind.Note && draftTitle.isBlank())
+                if (!empty) Line(stringResource(if (busy) R.string.neu_saving else R.string.neu_save), own) { saveEdit() }
+            }
+            Line(stringResource(R.string.neu_cancel), own) { editing = false; conflict = null }
+        }
+        return@Load
+    }
+
     Page(own) {
         Title(entry.title, own)
         Text(entry.text, color = own.ink, fontSize = 17.sp, lineHeight = 25.sp)
@@ -676,6 +719,10 @@ private fun Entry(
                 }
                 Line(stringResource(R.string.neu_cancel), own) { asking = false }
             } else {
+                Line(stringResource(R.string.neu_edit), own) {
+                    draftTitle = entry.title; draftText = entry.text; base = entry.version; conflict = null; error = null
+                    editing = true
+                }
                 Line(stringResource(R.string.neu_move), own) {
                     finder.choose(Choice(entry.title, null, listOf(AssignItem(entry.kind, entry.id, entry.version)), null))
                     go(Ziel.Wohin)
@@ -691,6 +738,29 @@ private fun Entry(
         }
     }
 }
+
+/** Eingabefeld für Titel und Text beim Ändern. */
+@Composable
+private fun TextInput(value: String, onChange: (String) -> Unit, label: String, paint: Paint, bold: Boolean, singleLine: Boolean) =
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = 12.dp).semantics { contentDescription = label },
+        textStyle = LocalTextStyle.current.copy(
+            color = paint.ink,
+            fontSize = if (bold) 24.sp else 17.sp,
+            lineHeight = if (bold) 28.sp else 25.sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+        ),
+        cursorBrush = SolidColor(paint.ink),
+        singleLine = singleLine,
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxWidth()) {
+                if (value.isEmpty()) Text(label, color = paint.ink.copy(alpha = 0.6f), fontSize = if (bold) 24.sp else 17.sp)
+                inner()
+            }
+        },
+    )
 
 private suspend fun runCatchingApi(block: suspend () -> Unit) {
     try {

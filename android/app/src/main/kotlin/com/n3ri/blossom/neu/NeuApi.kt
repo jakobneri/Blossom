@@ -28,6 +28,11 @@ interface NeuApi {
     /** Sperrt oder entsperrt einen Eintrag für Agenten; zählt `version` hoch. Nur der Nutzer darf das. */
     suspend fun lock(kind: EntryKind, id: String, version: Long? = null)
     suspend fun unlock(kind: EntryKind, id: String, version: Long? = null)
+    /**
+     * Ändert Titel (nur bei Notizen, sonst [title] `null`) und Text gegen [version]. 409 heißt: inzwischen geändert.
+     * Danach stimmt die gezeigte Fassung nicht mehr, der Eintrag ist neu zu laden.
+     */
+    suspend fun update(kind: EntryKind, id: String, version: Long, title: String?, text: String)
     /** In den Papierkorb. 409, wenn der Eintrag inzwischen geändert wurde. */
     suspend fun remove(kind: EntryKind, id: String, version: Long)
 }
