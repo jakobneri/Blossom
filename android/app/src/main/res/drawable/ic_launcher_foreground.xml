@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo „Blüte“, Vorlage: docs/neu/logo/android-vordergrund.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="17.52" android:translateY="16.95" android:scaleX="0.285" android:scaleY="0.285">
+        <group android:translateX="128" android:translateY="130" android:rotation="0" android:scaleX="1.2" android:scaleY="1.2">
+            <path android:fillColor="#b4c3d0" android:pathData="M0 0C-30-18-42-66-17-90L0-77L17-90C42-66 30-18 0 0Z" />
+        </group>
+        <group android:translateX="128" android:translateY="130" android:rotation="72" android:scaleX="1.2" android:scaleY="1.2">
+            <path android:fillColor="#ff5a36" android:pathData="M0 0C-30-18-42-66-17-90L0-77L17-90C42-66 30-18 0 0Z" />
+        </group>
+        <group android:translateX="128" android:translateY="130" android:rotation="144" android:scaleX="1.2" android:scaleY="1.2">
+            <path android:fillColor="#1fa97c" android:pathData="M0 0C-30-18-42-66-17-90L0-77L17-90C42-66 30-18 0 0Z" />
+        </group>
+        <group android:translateX="128" android:translateY="130" android:rotation="216" android:scaleX="1.2" android:scaleY="1.2">
+            <path android:fillColor="#b79fff" android:pathData="M0 0C-30-18-42-66-17-90L0-77L17-90C42-66 30-18 0 0Z" />
+        </group>
+        <group android:translateX="128" android:translateY="130" android:rotation="288" android:scaleX="1.2" android:scaleY="1.2">
+            <path android:fillColor="#f7bccb" android:pathData="M0 0C-30-18-42-66-17-90L0-77L17-90C42-66 30-18 0 0Z" />
+        </group>
+        <path android:fillColor="#f4f1ea" android:pathData="M113 130a15 15 0 1 0 30 0a15 15 0 1 0 -30 0Z" />
+    </group>
+</vector>
