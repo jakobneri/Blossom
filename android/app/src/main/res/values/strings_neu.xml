@@ -70,4 +70,10 @@
     <string name="neu_edit_conflict">Dieser Eintrag wurde inzwischen geändert.</string>
     <string name="neu_edit_reload">Neu laden</string>
     <string name="neu_edit_keep">Meine Fassung speichern</string>
+    <string name="neu_trash_title">Papierkorb</string>
+    <string name="neu_trash_empty">Der Papierkorb ist leer.</string>
+    <string name="neu_trash_deleted">gelöscht am %1$s</string>
+    <string name="neu_trash_restore">Wiederherstellen</string>
+    <string name="neu_trash_purge">Endgültig löschen</string>
+    <string name="neu_trash_purge_ask">Danach gibt es „%1$s“ nicht mehr. Das lässt sich nicht zurücknehmen.</string>
 </resources>

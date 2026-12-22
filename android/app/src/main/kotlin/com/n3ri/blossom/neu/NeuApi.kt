@@ -33,6 +33,12 @@ interface NeuApi {
      * Danach stimmt die gezeigte Fassung nicht mehr, der Eintrag ist neu zu laden.
      */
     suspend fun update(kind: EntryKind, id: String, version: Long, title: String?, text: String)
+    /** Frühere Fassungen, neueste zuerst; eine Fassung, in der der Eintrag gelöscht ist, trägt [Fassung.deleted]. */
+    suspend fun versions(kind: EntryKind, id: String): List<Fassung>
+    /** Setzt den Eintrag auf [fassung] zurück; aus dem Papierkorb heißt das Wiederherstellen. [version] ist der heutige Stand. */
+    suspend fun restoreVersion(kind: EntryKind, id: String, fassung: Long, version: Long)
+    /** Löscht endgültig, nur aus dem Papierkorb. */
+    suspend fun purge(kind: EntryKind, id: String, version: Long)
     /** In den Papierkorb. 409, wenn der Eintrag inzwischen geändert wurde. */
     suspend fun remove(kind: EntryKind, id: String, version: Long)
 }
@@ -43,6 +49,8 @@ data class EntryQuery(
     val topic: String? = null,
     val unassigned: Boolean = false,
     val new: Boolean = false,
+    /** Der Papierkorb. */
+    val deleted: Boolean = false,
     val limit: Int = 50,
     val cursor: String? = null,
 )

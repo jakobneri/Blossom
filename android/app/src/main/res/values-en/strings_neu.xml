@@ -69,4 +69,10 @@
     <string name="neu_edit_conflict">This entry has changed in the meantime.</string>
     <string name="neu_edit_reload">Reload</string>
     <string name="neu_edit_keep">Save my version</string>
+    <string name="neu_trash_title">Trash</string>
+    <string name="neu_trash_empty">The trash is empty.</string>
+    <string name="neu_trash_deleted">deleted on %1$s</string>
+    <string name="neu_trash_restore">Restore</string>
+    <string name="neu_trash_purge">Delete permanently</string>
+    <string name="neu_trash_purge_ask">Afterwards “%1$s” is gone. This cannot be undone.</string>
 </resources>

@@ -130,6 +130,7 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
                                 Entries(page, ground, go)
                             }
                         }
+                    Ziel.Papierkorb -> Papierkorb(api, store, ground, ::paint)
                     is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint, finder, go, pop)
                     Ziel.Wohin -> {
                         val choice = finder.choice
@@ -459,6 +460,8 @@ private class Finder(query: MutableState<String>) {
                 else if (current != null && current.groups.all { it.hits.isEmpty() }) stringResource(R.string.neu_nothing_found) else "",
             groups = listOfNotNull(
                 noticeGroup(notice, resources, go),
+                // Mit leerer Leiste stehen die Befehle da.
+                if (wanted.isEmpty() && notice == null) BarGroup("", listOf(BarLink(resources.getString(R.string.neu_trash_title)) { go(Ziel.Papierkorb) }), null) else null,
                 loose?.let { group ->
                     val hit = group.hits.first()
                     BarGroup(
@@ -738,6 +741,65 @@ private fun Entry(
         }
     }
 }
+
+/** Der Papierkorb: wiederherstellen oder endgültig löschen. */
+@Composable
+private fun Papierkorb(api: NeuApi, store: Vorrat, ground: Paint, paint: (String?) -> Paint) =
+    Load(store, "entries:trash", ground, { api.entries(EntryQuery(deleted = true, limit = 100)) }) { page ->
+        val resources = LocalResources.current
+        val scope = rememberCoroutineScope()
+        var busy by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf<String?>(null) }
+        var asking by remember { mutableStateOf<EntrySummary?>(null) }
+        val day = remember { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) }
+
+        fun act(action: Int, work: suspend () -> Unit) {
+            if (busy) return
+            busy = true
+            error = null
+            scope.launch {
+                try {
+                    work()
+                    store.stamp++
+                } catch (e: ApiError) {
+                    error = resources.failure(action, e)
+                    if (e.status == 409) store.stamp++
+                } finally {
+                    busy = false
+                }
+            }
+        }
+
+        Page(ground) {
+            Title(stringResource(R.string.neu_trash_title), ground)
+            error?.let { Text(it, Modifier.padding(vertical = 6.dp), color = ground.ink, fontSize = 17.sp) }
+            if (page.items.isEmpty()) Text(stringResource(R.string.neu_trash_empty), color = ground.ink, fontSize = 17.sp)
+            for (entry in page.items) {
+                val own = paint(entry.placement?.field)
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(own.ground).padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    Text(entry.title, color = own.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.neu_trash_deleted, day.format(java.util.Date(entry.updatedAt))), color = own.ink.copy(alpha = 0.75f), fontSize = 15.sp)
+                    if (asking?.id == entry.id) {
+                        Text(stringResource(R.string.neu_trash_purge_ask, entry.title), Modifier.padding(top = 6.dp), color = own.ink, fontSize = 17.sp)
+                        Line(stringResource(R.string.neu_trash_purge), own) {
+                            asking = null
+                            act(R.string.neu_trash_purge) { api.purge(entry.kind, entry.id, entry.version) }
+                        }
+                        Line(stringResource(R.string.neu_cancel), own) { asking = null }
+                    } else {
+                        Line(stringResource(R.string.neu_trash_restore), own) {
+                            act(R.string.neu_trash_restore) {
+                                // Zurück auf die letzte Fassung vor dem Löschen.
+                                val newest = api.versions(entry.kind, entry.id).firstOrNull { !it.deleted }
+                                if (newest != null) api.restoreVersion(entry.kind, entry.id, newest.version, entry.version)
+                            }
+                        }
+                        Line(stringResource(R.string.neu_trash_purge), own) { asking = entry }
+                    }
+                }
+            }
+        }
+    }
 
 /** Eingabefeld für Titel und Text beim Ändern. */
 @Composable
