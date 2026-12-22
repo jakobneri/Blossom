@@ -169,6 +169,8 @@ export interface Field {
   usage: number
   entries: number
   new_entries: number
+  /** Titel der neuesten neuen Einträge, neuester zuerst, höchstens 2; leer, wenn nichts neu ist. */
+  newest: EntryTitle[]
   tones: FieldTones
   topics: Topic[]
 }

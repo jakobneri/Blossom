@@ -192,6 +192,8 @@ data class Field(
     val usage: Double,
     val entries: Long,
     val newEntries: Long,
+    /** Titel der neuesten neuen Einträge, neuester zuerst, höchstens 2. */
+    val newest: List<EntryTitle> = emptyList(),
     val tones: FieldTones,
     val topics: List<Topic> = emptyList(),
 )

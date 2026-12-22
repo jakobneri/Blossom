@@ -48,6 +48,7 @@ export function mockFields(ui: UiConfig): Field[] {
       usage: 1,
       entries: topics.length * 3,
       new_entries: fresh,
+      newest: [],
       tones: fieldTones(config, ui.colors.calm),
       topics: topics.map((name, k) => ({
         id: id(i * 10 + k + 1),

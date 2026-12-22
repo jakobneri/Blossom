@@ -8,6 +8,13 @@
       "usage": 1.12,
       "entries": 9,
       "new_entries": 1,
+      "newest": [
+        {
+          "kind": "knowledge",
+          "id": "019b4c00-0000-7000-8000-000000000001",
+          "title": "Packliste für das Zelt"
+        }
+      ],
       "tones": {
         "day": "#62b4ff",
         "day_large": "#a1cffb",
@@ -45,6 +52,7 @@
       "usage": 0.94,
       "entries": 7,
       "new_entries": 0,
+      "newest": [],
       "tones": {
         "day": "#bfd941",
         "day_large": "#cadb8e",
@@ -82,6 +90,13 @@
       "usage": 0.81,
       "entries": 4,
       "new_entries": 1,
+      "newest": [
+        {
+          "kind": "knowledge",
+          "id": "019b4c00-0000-7000-8000-000000000004",
+          "title": "Sicherung läuft nachts"
+        }
+      ],
       "tones": {
         "day": "#1fa97c",
         "day_large": "#8ed2b0",
@@ -103,6 +118,9 @@
       ]
     }
   ],
-  "unassigned": { "entries": 2, "new_entries": 0 },
+  "unassigned": {
+    "entries": 2,
+    "new_entries": 0
+  },
   "settings_version": 4
 }
