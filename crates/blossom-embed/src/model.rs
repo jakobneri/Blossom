@@ -1,5 +1,8 @@
 use std::{
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -45,7 +48,8 @@ struct Slot {
 /// zu [`EmbedModel::idle_deadline`] auf, ohne Polling.
 pub struct EmbedModel {
     loader: Loader,
-    idle: Duration,
+    /// Leerlauf in Millisekunden (0 = nie), zur Laufzeit änderbar.
+    idle_ms: AtomicU64,
     slot: Mutex<Slot>,
     listener: Option<Listener>,
 }
@@ -53,7 +57,7 @@ pub struct EmbedModel {
 impl std::fmt::Debug for EmbedModel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("EmbedModel")
-            .field("idle", &self.idle)
+            .field("idle", &self.idle())
             .field("state", &self.state())
             .finish()
     }
@@ -66,7 +70,7 @@ impl EmbedModel {
     ) -> Self {
         Self {
             loader: Box::new(loader),
-            idle,
+            idle_ms: AtomicU64::new(idle.as_millis() as u64),
             slot: Mutex::new(Slot {
                 model: None,
                 last_used: Instant::now(),
@@ -74,6 +78,18 @@ impl EmbedModel {
             }),
             listener: None,
         }
+    }
+
+    /// Aktuelle Leerlauf-Frist; `Duration::ZERO` = nie entladen.
+    pub fn idle(&self) -> Duration {
+        Duration::from_millis(self.idle_ms.load(Ordering::Relaxed))
+    }
+
+    /// Ändert die Leerlauf-Frist im Betrieb. Der Aufrufer weckt den Worker, damit er die
+    /// neue Frist übernimmt.
+    pub fn set_idle(&self, idle: Duration) {
+        self.idle_ms
+            .store(idle.as_millis() as u64, Ordering::Relaxed);
     }
 
     /// Meldet Laden und Entladen (z. B. an die Statistik).
@@ -151,20 +167,22 @@ impl EmbedModel {
 
     /// Wann das Modell spätestens entladen werden soll (nur wenn geladen).
     pub fn idle_deadline(&self) -> Option<Instant> {
-        if self.idle.is_zero() {
+        let idle = self.idle();
+        if idle.is_zero() {
             return None;
         }
         let slot = self.lock();
-        slot.model.as_ref().map(|_| slot.last_used + self.idle)
+        slot.model.as_ref().map(|_| slot.last_used + idle)
     }
 
     /// Entlädt, wenn das Modell seit `idle` nicht benutzt wurde. `true` = entladen.
     pub fn unload_if_idle(&self) -> bool {
-        if self.idle.is_zero() {
+        let idle = self.idle();
+        if idle.is_zero() {
             return false;
         }
         let mut slot = self.lock();
-        if slot.model.is_some() && slot.last_used.elapsed() >= self.idle {
+        if slot.model.is_some() && slot.last_used.elapsed() >= idle {
             slot.model = None;
             drop(slot);
             crate::release_memory();
@@ -202,6 +220,20 @@ mod tests {
 
     use super::*;
     use crate::HashEmbedder;
+
+    #[test]
+    fn idle_can_change_at_runtime() {
+        let m = EmbedModel::new(Duration::from_secs(3600), || Ok(Box::new(HashEmbedder)));
+        m.embed(&["a"], Kind::Query).unwrap();
+        assert!(!m.unload_if_idle());
+        let first = m.idle_deadline().unwrap();
+        m.set_idle(Duration::from_millis(10));
+        assert!(m.idle_deadline().unwrap() < first);
+        std::thread::sleep(Duration::from_millis(15));
+        assert!(m.unload_if_idle());
+        m.set_idle(Duration::ZERO);
+        assert!(m.idle_deadline().is_none());
+    }
 
     #[test]
     fn lazy_load_and_idle_unload() {

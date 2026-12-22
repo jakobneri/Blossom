@@ -5,6 +5,7 @@ mod cli;
 mod config;
 mod guard;
 mod legal;
+mod live_config;
 mod schedule;
 mod setup;
 mod update;
@@ -73,17 +74,27 @@ async fn run(
     let service_ref: Arc<OnceLock<Weak<Service>>> = Arc::new(OnceLock::new());
     let flush = Arc::new(MetricsWake::default());
     let secrets = config::Secrets::load(config.auth.secrets_file.as_deref())?;
-    let mut service = open_service(&config)?.with_metrics(
-        MetricsConfig {
-            enabled: config.metrics.enabled,
-            retention_days: config.metrics.retention_days,
-            store_queries: config.metrics.store_queries,
-        },
-        {
-            let flush = Arc::clone(&flush);
-            move |full| flush.wake(full)
-        },
-    );
+    let harden = blossom_api::harden::Harden::new(harden_config(&config)?);
+    let live_config = Arc::new(live_config::LiveConfig::new(
+        &config,
+        config_path.clone(),
+        harden.clone(),
+        Arc::clone(&service_ref),
+        Arc::clone(&notify),
+    ));
+    let mut service = open_service(&config)?
+        .with_server_config(live_config)
+        .with_metrics(
+            MetricsConfig {
+                enabled: config.metrics.enabled,
+                retention_days: config.metrics.retention_days,
+                store_queries: config.metrics.store_queries,
+            },
+            {
+                let flush = Arc::clone(&flush);
+                move |full| flush.wake(full)
+            },
+        );
     if config.code.enabled {
         service = service.with_repo_importer(blossom_service::RepoImporter {
             git_bin: config.code.git_bin.clone(),
@@ -256,7 +267,6 @@ async fn run(
         blossom_api::metrics::layer,
     ));
 
-    let harden = blossom_api::harden::Harden::new(harden_config(&config)?);
     app = app.layer(axum::middleware::from_fn_with_state(
         harden,
         blossom_api::harden::layer,

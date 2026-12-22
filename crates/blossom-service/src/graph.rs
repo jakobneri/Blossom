@@ -595,7 +595,7 @@ impl Service {
                 .and_then(|mut v| v.pop())
                 .map(|v| quantize(&v))
         });
-        let threshold = self.similar.duplicate_threshold;
+        let threshold = self.similar().duplicate_threshold;
         let ts = now();
         let found = self.store.read(|repo| {
             let live = |id: Id| -> Result<Option<Knowledge>> {
@@ -738,8 +738,8 @@ impl Service {
                 }
             }
 
-            let lo = self.similar.related_threshold;
-            let hi = self.similar.duplicate_threshold;
+            let lo = self.similar().related_threshold;
+            let hi = self.similar().duplicate_threshold;
             let mut scored: Vec<(f64, Knowledge, Vec<String>)> = cands
                 .into_iter()
                 .zip(all_vecs)
@@ -850,7 +850,7 @@ impl Service {
             pending.iter().map(|c| (c.owner, c.kind, c.id)).collect();
         touched.sort_by_key(|t| t.2);
         touched.dedup_by_key(|t| t.2);
-        let similar = self.similar;
+        let similar = self.similar();
         self.store.write(|repo| {
             repo.insert_vectors(&rows)?;
             for (owner, kind, id) in &touched {

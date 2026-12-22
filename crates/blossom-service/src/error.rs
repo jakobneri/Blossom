@@ -43,6 +43,9 @@ pub enum Error {
     Validation(#[from] ValidationError),
     #[error("missing scope {}", .0.as_str())]
     Forbidden(Scope),
+    /// Die `config.toml` ist nicht beschreibbar (z. B. im Container).
+    #[error("the config file is read-only")]
+    ReadOnly,
     #[error(transparent)]
     Store(StoreError),
 }

@@ -73,8 +73,8 @@ impl Service {
     pub fn maintenance_report(&self, actor: &Actor) -> Result<MaintenanceReport> {
         require(actor, Scope::KnowledgeRead)?;
         let ts = now();
-        let dup_threshold = self.similar.duplicate_threshold;
-        let rel_threshold = self.similar.related_threshold;
+        let dup_threshold = self.similar().duplicate_threshold;
+        let rel_threshold = self.similar().related_threshold;
         let min_weight = rel_threshold.min(dup_threshold);
 
         let (possible_duplicates, possible_conflicts, expired, orphan_entities) =

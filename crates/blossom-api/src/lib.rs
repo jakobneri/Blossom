@@ -15,6 +15,7 @@ mod knowledge;
 mod maintenance;
 pub mod metrics;
 mod notes;
+mod server_config;
 mod session;
 mod settings;
 mod workspaces;
@@ -67,6 +68,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         session::info, session::login_token, session::login_password, session::logout,
         session::setup_status, session::setup,
         settings::get, settings::schema, settings::update,
+        server_config::get, server_config::update,
         workspaces::list, workspaces::create, workspaces::members, workspaces::set_member,
         workspaces::remove_member,
     ),
@@ -179,6 +181,10 @@ pub fn router(service: AppState) -> Router {
         .route("/import/{id}", get(import::get))
         .route("/settings", get(settings::get).patch(settings::update))
         .route("/settings/schema", get(settings::schema))
+        .route(
+            "/server-config",
+            get(server_config::get).patch(server_config::update),
+        )
         .route(
             "/workspaces",
             get(workspaces::list).post(workspaces::create),

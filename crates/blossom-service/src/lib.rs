@@ -19,6 +19,7 @@ pub mod metrics;
 mod notes;
 pub mod oauth;
 mod recall;
+mod server_config;
 mod session;
 pub mod settings;
 mod setup;
@@ -62,6 +63,9 @@ pub use maintenance::{
 pub use metrics::{ActorSlot, MetricRow, MetricsConfig};
 pub use notes::{NoteQuery, Revision};
 pub use recall::RecallItem;
+pub use server_config::{
+    SPECS as SERVER_CONFIG_SPECS, ServerConfigBackend, ServerConfigItem, ServerConfigPatch,
+};
 pub use session::{
     GoogleIdentity, NewSession, SESSION_COOKIE, SESSION_TTL_MS, SessionAuth, SessionInfo,
 };
@@ -98,7 +102,8 @@ pub struct Service {
     embed: Option<Arc<EmbedModel>>,
     /// Wird nach Änderungen am Suchindex aufgerufen (weckt den Embedding-Worker).
     on_change: Option<Arc<dyn Fn() + Send + Sync>>,
-    similar: SimilarSettings,
+    /// Schwellen und `k`, zur Laufzeit änderbar ([`Service::set_thresholds`]).
+    similar: std::sync::RwLock<SimilarSettings>,
     metrics: Option<Arc<metrics::Recorder>>,
     /// Zuordnung Themenname → Hauptgruppe (ADR 0017), je (Name, Wortliste) einmal berechnet.
     group_cache: Mutex<HashMap<(String, String), Option<String>>>,
@@ -108,6 +113,8 @@ pub struct Service {
     repo_import_lock: Mutex<()>,
     /// Einmal-Token des Browser-Setups, solange es noch keinen Nutzer gibt.
     setup_token: Mutex<Option<String>>,
+    /// Betriebswerte aus der `config.toml` (S1b); `None` = nicht verfügbar.
+    server_config: Option<Arc<dyn ServerConfigBackend>>,
 }
 
 impl std::fmt::Debug for Service {
@@ -146,12 +153,13 @@ impl Service {
             started: Instant::now(),
             embed: None,
             on_change: None,
-            similar: SimilarSettings::default(),
+            similar: std::sync::RwLock::new(SimilarSettings::default()),
             metrics: None,
             group_cache: Mutex::new(HashMap::new()),
             repo_importer: None,
             repo_import_lock: Mutex::new(()),
             setup_token: Mutex::new(None),
+            server_config: None,
         }
     }
 
@@ -162,8 +170,21 @@ impl Service {
 
     pub fn with_embedder(mut self, model: Arc<EmbedModel>, similar: SimilarSettings) -> Self {
         self.embed = Some(model);
-        self.similar = similar;
+        self.similar = std::sync::RwLock::new(similar);
         self
+    }
+
+    /// Aktuelle `similar`-Einstellungen (Kopie).
+    pub(crate) fn similar(&self) -> SimilarSettings {
+        *self.similar.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Ändert die Schwellen im Betrieb; `k` bleibt.
+    pub fn set_thresholds(&self, similar: f64, related: f64, duplicate: f64) {
+        let mut s = self.similar.write().unwrap_or_else(|e| e.into_inner());
+        s.threshold = similar;
+        s.related_threshold = related;
+        s.duplicate_threshold = duplicate;
     }
 
     pub fn with_change_hook(mut self, hook: impl Fn() + Send + Sync + 'static) -> Self {
