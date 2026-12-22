@@ -665,3 +665,19 @@ async fn unassigned_entries_follow_the_unassigned_right() {
     let (_, e) = a.call(Method::GET, "/entries", &a.agent, None).await;
     assert_eq!(e["total"], 2, "{e}");
 }
+
+#[tokio::test]
+async fn agent_can_save_unassigned_entry_even_without_the_unassigned_right() {
+    let a = app();
+    field_setup(&a, false).await;
+    let (st, body) = a
+        .call(
+            Method::POST,
+            "/entries",
+            &a.agent,
+            Some(json!({ "text": "Neue Idee ohne Ziel" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{body}");
+    assert_eq!(body["title"], "Neue Idee ohne Ziel");
+}

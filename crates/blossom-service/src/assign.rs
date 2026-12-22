@@ -617,7 +617,7 @@ impl Service {
                 Ok(())
             }))?;
         }
-        let found = self.summaries_of(actor, &[("note".into(), note.id)], &known, false)?;
+        let found = self.summaries_of_own(actor, &[("note".into(), note.id)], &known)?;
         let entry = found
             .get(&(EntryKind::Note, note.id))
             .cloned()

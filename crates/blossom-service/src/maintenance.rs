@@ -214,6 +214,29 @@ impl Service {
                 ))
             })?;
 
+        // Eingeschränkte Agenten sehen Treffer in unsichtbaren Feldern nicht.
+        let mut possible_duplicates = possible_duplicates;
+        let mut possible_conflicts = possible_conflicts;
+        let mut expired = expired;
+        if let Some(hid) = self.hidden(actor)? {
+            fn drop_hidden<T>(
+                list: &mut MaintenanceList<T>,
+                hid: &crate::visibility::Hidden,
+                ids: impl Fn(&T) -> Vec<Id>,
+            ) {
+                let before = list.items.len();
+                list.items.retain(|x| {
+                    !ids(x)
+                        .iter()
+                        .any(|i| hid.node(blossom_domain::NodeKind::Knowledge, *i))
+                });
+                list.total = list.total.saturating_sub(before - list.items.len());
+            }
+            drop_hidden(&mut possible_duplicates, &hid, |p| vec![p.a.id, p.b.id]);
+            drop_hidden(&mut possible_conflicts, &hid, |p| vec![p.a.id, p.b.id]);
+            drop_hidden(&mut expired, &hid, |k| vec![k.knowledge.id]);
+        }
+
         let mut merge_items = self.compute_entity_suggestions(actor, None)?;
         let merge_total = merge_items.len();
         merge_items.truncate(MAINTENANCE_CAP);

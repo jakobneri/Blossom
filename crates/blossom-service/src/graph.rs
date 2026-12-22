@@ -156,18 +156,27 @@ impl Service {
             .by(Some((actor.owner_id, actor.client_id)));
             self.record_since(row, started);
         }
-        let hidden = self.hidden(actor)?;
-        result.map(|(mut h, _)| {
-            if let Some(hid) = &hidden {
-                h.retain(|x| !hid.node(x.kind, x.id));
-            }
-            h
-        })
+        result.map(|(h, _)| h)
     }
 
     /// Suche plus Anzahl der Treffer, die nur über Vektoren gefunden wurden
     /// (`None`: ohne Vektoren gesucht).
     pub(crate) fn search_inner(
+        &self,
+        actor: &Actor,
+        q: &SearchQuery,
+    ) -> Result<(Vec<SearchHit>, Option<usize>)> {
+        let hidden = self.hidden(actor)?;
+        self.search_unfiltered(actor, q).map(|(mut h, v)| {
+            // Unsichtbare Felder gibt es für eingeschränkte Agenten nicht (auch für `recall`).
+            if let Some(hid) = &hidden {
+                h.retain(|x| !hid.node(x.kind, x.id));
+            }
+            (h, v)
+        })
+    }
+
+    fn search_unfiltered(
         &self,
         actor: &Actor,
         q: &SearchQuery,

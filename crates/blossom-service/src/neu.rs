@@ -184,6 +184,15 @@ impl Service {
             in_fields += f.entries;
             new_in_fields += f.new_entries;
         }
+        // Ein eingeschränkter Agent kennt nur seine Felder und, wenn erlaubt, die nicht
+        // zugeordneten Einträge; Gewichte und Zahlen rechnen nur darüber.
+        let known: Vec<String> = views.iter().map(|f| f.id.clone()).collect();
+        let visible = crate::visibility::visible_for(actor, &known);
+        let mut opened = opened;
+        if let Some(v) = &visible {
+            views.retain(|f| v.fields.contains(&f.id));
+            opened.retain(|(f, _)| v.fields.contains(f));
+        }
         apply_usage(&mut views, &opened);
         for row in newest {
             let Some(f) = views.iter_mut().find(|f| f.id == row.field_id) else {
@@ -206,14 +215,8 @@ impl Service {
             entries: (total - in_fields).max(0),
             new_entries: (total_new - new_in_fields).max(0),
         };
-        // Ein eingeschränkter Agent kennt nur seine Felder und, wenn erlaubt, die nicht
-        // zugeordneten Einträge; Zahlen rechnen nur darüber.
-        let known: Vec<String> = views.iter().map(|f| f.id.clone()).collect();
-        if let Some(v) = crate::visibility::visible_for(actor, &known) {
-            views.retain(|f| v.fields.contains(&f.id));
-            if !v.unassigned {
-                unassigned = Counts::default();
-            }
+        if visible.is_some_and(|v| !v.unassigned) {
+            unassigned = Counts::default();
         }
         Ok(FieldsView {
             fields: views,

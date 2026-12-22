@@ -385,6 +385,28 @@ impl Service {
         known: &[String],
         deleted: bool,
     ) -> Result<HashMap<(EntryKind, Id), EntrySummary>> {
+        self.summaries_impl(actor, items, known, deleted, false)
+    }
+
+    /// Wie `summaries_of`, aber ohne Sichtbarkeitsfilter: für einen Eintrag, den der Aufrufer
+    /// gerade selbst angelegt hat.
+    pub(crate) fn summaries_of_own(
+        &self,
+        actor: &Actor,
+        items: &[(String, Id)],
+        known: &[String],
+    ) -> Result<HashMap<(EntryKind, Id), EntrySummary>> {
+        self.summaries_impl(actor, items, known, false, true)
+    }
+
+    fn summaries_impl(
+        &self,
+        actor: &Actor,
+        items: &[(String, Id)],
+        known: &[String],
+        deleted: bool,
+        unrestricted: bool,
+    ) -> Result<HashMap<(EntryKind, Id), EntrySummary>> {
         if items.is_empty() {
             return Ok(HashMap::new());
         }
@@ -395,6 +417,10 @@ impl Service {
             knowledge,
             known_fields: known.to_vec(),
             only: items.to_vec(),
+            visible: unrestricted.then(|| blossom_store::Visible {
+                fields: known.to_vec(),
+                unassigned: true,
+            }),
             ..EntryFilter::default()
         };
         let (rows, _) = self.rows(actor, &filter, None, items.len() as i64)?;
