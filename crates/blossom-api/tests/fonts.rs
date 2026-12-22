@@ -271,3 +271,81 @@ async fn missing_file_field_is_422() {
     let (st, _, _) = a.send(req).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+impl App {
+    async fn patch_settings(&self, token: &str, body: Value) -> (StatusCode, Value) {
+        let req = Request::builder()
+            .method(Method::PATCH)
+            .uri("/api/v1/settings")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let (st, _, b) = self.send(req).await;
+        (st, serde_json::from_slice(&b).unwrap_or(Value::Null))
+    }
+}
+
+#[tokio::test]
+async fn chosen_fonts_must_exist_and_fall_back_when_deleted() {
+    let a = app();
+    let (_, font) = a.upload(&a.user, Some("Fraunces"), "x.ttf", &ttf()).await;
+    let id = font["id"].as_str().unwrap().to_owned();
+    let (_, theirs) = a.upload(&a.other, Some("Fremd"), "y.ttf", &ttf()).await;
+    let foreign = theirs["id"].as_str().unwrap().to_owned();
+
+    for bad in [
+        format!("upload:{foreign}"),
+        "upload:00000000-0000-7000-8000-000000000000".to_owned(),
+        "upload:nonsense".to_owned(),
+    ] {
+        let (st, body) = a
+            .patch_settings(
+                &a.user,
+                serde_json::json!({ "set": { "ui.fonts.body": bad } }),
+            )
+            .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {body}");
+    }
+    let (st, body) = a
+        .patch_settings(
+            &a.user,
+            serde_json::json!({ "set": { "ui.fonts.body": format!("upload:{id}") } }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["values"]["ui"]["fonts"]["body"],
+        format!("upload:{id}")
+    );
+    assert!(
+        body["hints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|h| h["code"] != "font_missing")
+    );
+
+    let (st, _) = a
+        .json(Method::DELETE, &format!("/api/v1/fonts/{id}"), &a.user)
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, now) = a.json(Method::GET, "/api/v1/settings", &a.user).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(now["values"]["ui"]["fonts"]["body"], "atkinson", "{now}");
+    let hints = now["hints"].as_array().unwrap();
+    assert!(
+        hints
+            .iter()
+            .any(|h| h["code"] == "font_missing" && h["field"] == "ui.fonts.body"),
+        "{now}"
+    );
+    // Eine unabhängige Änderung bleibt möglich, obwohl der Wert noch auf die gelöschte Schrift zeigt.
+    let (st, body) = a
+        .patch_settings(
+            &a.user,
+            serde_json::json!({ "set": { "ui.fonts.size": 20 } }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+}

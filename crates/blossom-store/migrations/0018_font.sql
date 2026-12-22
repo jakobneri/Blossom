@@ -1,6 +1,6 @@
 -- Eigene Schriften je Nutzer (S1b). Die Datei liegt in der Datenbank (höchstens 1 MB),
 -- damit Backup und Snapshot sie mitnehmen. Gespeichert wird unter der ID, nie unter dem Namen.
-CREATE TABLE font (
+CREATE TABLE IF NOT EXISTS font (
     id          BLOB PRIMARY KEY,
     owner_id    BLOB NOT NULL REFERENCES user (id),
     name        TEXT NOT NULL,

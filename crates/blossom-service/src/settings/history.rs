@@ -305,7 +305,9 @@ impl Service {
                 "undo",
                 ts,
             )?;
-            Ok(view(next, new_version, Some(ts)))
+            let mut s = view(next, new_version, Some(ts));
+            super::font_state(repo, actor.owner_id, &mut s)?;
+            Ok(s)
         })
     }
 }
