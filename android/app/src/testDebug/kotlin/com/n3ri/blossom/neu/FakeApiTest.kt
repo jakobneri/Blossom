@@ -257,4 +257,15 @@ class FakeApiTest {
         api.putSchedule(scheduleWith(api.schedule(), 60, enabled = true))
         assertEquals("true", (api.schedule()["backup"] as kotlinx.serialization.json.JsonObject)["enabled"].toString())
     }
+
+    @Test
+    fun aFieldValueChangesOneField() = runBlocking {
+        val before = api.ui().fields
+        api.setSetting("ui.fields.${before[0].id}.name", kotlinx.serialization.json.JsonPrimitive("Umbenannt"))
+        val after = api.ui().fields
+        assertEquals("Umbenannt", after[0].name)
+        assertEquals(before.drop(1), after.drop(1))
+        api.setSetting("ui.fields", fieldsJson(after.reversed()))
+        assertEquals(after.reversed().map { it.id }, api.ui().fields.map { it.id })
+    }
 }

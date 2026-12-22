@@ -64,4 +64,9 @@ class ZielTest {
     fun backupIsARoute() {
         assertEquals(listOf(Ziel.Start, Ziel.Sichern), Ziel.restore(listOf("sichern")))
     }
+
+    @Test
+    fun fieldsIsARoute() {
+        assertEquals(listOf(Ziel.Start, Ziel.Felder), Ziel.restore(listOf("felder")))
+    }
 }

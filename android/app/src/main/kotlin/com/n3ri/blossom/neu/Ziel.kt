@@ -13,6 +13,7 @@ sealed interface Ziel {
     data object Papierkorb : Ziel { override val key = "papierkorb" }
     data object Agenten : Ziel { override val key = "agenten" }
     data object Sichern : Ziel { override val key = "sichern" }
+    data object Felder : Ziel { override val key = "felder" }
     data object Team : Ziel { override val key = "team" }
     /** Treffer aus den Code-Graphen für [query]. */
     data class Code(val query: String) : Ziel { override val key = "code:$query" }
@@ -32,6 +33,7 @@ sealed interface Ziel {
                 "papierkorb" -> Papierkorb
                 "wohin" -> Wohin
                 "team" -> Team
+                "felder" -> Felder
                 "sichern" -> Sichern
                 "agenten" -> Agenten
                 "code" -> key.substringAfter(':').takeIf { it.isNotBlank() }?.let(::Code)

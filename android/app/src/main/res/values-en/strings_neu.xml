@@ -173,4 +173,20 @@
     <string name="neu_backup_time">Time (HH:MM)</string>
     <string name="neu_backup_time_invalid">This is not a time like 04:00.</string>
     <string name="neu_backup_web">Set up Google Drive, the password and restoring in the web app. Only an administrator of this server manages the backup.</string>
+    <string name="neu_fields_title">Fields</string>
+    <string name="neu_fields_count">%1$d of %2$d fields</string>
+    <string name="neu_fields_many">Up to %1$d are recommended. It gets tight on phones.</string>
+    <string name="neu_fields_name">Field name (up to 14 characters)</string>
+    <string name="neu_fields_new_name">Field %1$d</string>
+    <string name="neu_fields_color">Color (#rrggbb)</string>
+    <string name="neu_fields_color_dark">Color, dark (#rrggbb or auto)</string>
+    <string name="neu_fields_weight_day">Size by day</string>
+    <string name="neu_fields_weight_evening">Size in the evening</string>
+    <string name="neu_fields_weight_hint">The higher the weight, the larger the field. Set text colors in the web app.</string>
+    <string name="neu_fields_up">move up</string>
+    <string name="neu_fields_down">move down</string>
+    <string name="neu_fields_remove">Remove field</string>
+    <string name="neu_fields_add">New field</string>
+    <string name="neu_fields_agents">Only you add new fields. Agents add topics below them.</string>
+    <string name="neu_fields_not_empty">Removing the field failed: it still holds topics (%1$d) and entries (%2$d). Move them first.</string>
 </resources>

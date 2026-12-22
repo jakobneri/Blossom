@@ -258,4 +258,17 @@ class HttpApiTest {
         assertNull(parseClock("24:00"))
         assertEquals("04:05", clockOf(245))
     }
+
+    @Test
+    fun fieldHelpersFollowTheServerRules() {
+        assertEquals("gaerten-2", makeId("Gärten", listOf("gaerten")))
+        assertEquals("feld", makeId("!!!", emptyList()))
+        val fields = listOf(FieldConfig("a", "A", "#b4c3d0"), FieldConfig("b", "B", "#ff5a36"))
+        val created = newField(fields, "Neu")
+        assertEquals("#1fa97c", created.color)
+        assertEquals("neu", created.id)
+        assertEquals(listOf("b", "a"), moved(fields, 0, 1).map { it.id })
+        assertEquals(listOf("a", "b"), moved(fields, 0, -1).map { it.id })
+        assertTrue(fieldsJson(fields).toString().startsWith("[{\"id\":\"a\",\"name\":\"A\",\"color\":\"#b4c3d0\",\"color_dark\":\"auto\""))
+    }
 }
