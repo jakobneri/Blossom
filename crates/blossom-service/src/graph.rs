@@ -132,6 +132,7 @@ impl Service {
     }
 
     pub fn search(&self, actor: &Actor, q: &SearchQuery) -> Result<Vec<SearchHit>> {
+        crate::require_right(actor, blossom_domain::Right::Read)?;
         let started = std::time::Instant::now();
         let result = self.search_inner(actor, q);
         if self.metrics_enabled() {
@@ -300,6 +301,7 @@ impl Service {
 
     /// Entität per ID oder Name (inkl. Aliase) mit Wissen, Notizen und Relationen.
     pub fn get_entity(&self, actor: &Actor, name_or_id: &str) -> Result<EntityDetail> {
+        crate::require_right(actor, blossom_domain::Right::Read)?;
         if !actor.has(Scope::NotesRead) && !actor.has(Scope::KnowledgeRead) {
             return Err(Error::Forbidden(Scope::KnowledgeRead));
         }
@@ -356,6 +358,17 @@ impl Service {
             let (dst_kind, dst_id) = resolve_node(repo, actor, dst, ts)?;
             require(actor, write_scope(src_kind))?;
             require(actor, read_scope(dst_kind))?;
+            // Verknüpfungen eines gesperrten Eintrags sind Teil seines Inhalts.
+            let entries: Vec<(crate::neu::EntryKind, Id)> =
+                [(src_kind, src_id), (dst_kind, dst_id)]
+                    .into_iter()
+                    .filter_map(|(k, id)| match k {
+                        NodeKind::Note => Some((crate::neu::EntryKind::Note, id)),
+                        NodeKind::Knowledge => Some((crate::neu::EntryKind::Knowledge, id)),
+                        _ => None,
+                    })
+                    .collect();
+            crate::rights::ensure_unlocked(repo, actor, &entries)?;
             if src_kind == dst_kind && src_id == dst_id {
                 return Err(ValidationError::new("dst", "must differ from src").into());
             }
@@ -1421,6 +1434,7 @@ mod tests {
                 Scope::KnowledgeRead,
                 Scope::KnowledgeWrite,
             ],
+            rights: Default::default(),
         };
         let entity = |name: &str, alias: &str, ts| Entity {
             id: Id::new(),

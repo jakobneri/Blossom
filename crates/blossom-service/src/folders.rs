@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
 
-use blossom_domain::{Actor, FolderPath, Id, NotePath, NoteSummary, Scope, now};
+use blossom_domain::{Actor, FolderPath, Id, NotePath, NoteSummary, Right, Scope, now};
 use blossom_store::NoteFilter;
 use serde::Serialize;
 
-use crate::{Error, MAX_LIMIT, Result, Service, require};
+use crate::{
+    Error, MAX_LIMIT, Result, Service, neu::EntryKind, require, require_right,
+    rights::ensure_unlocked,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct FolderEntry {
@@ -88,6 +91,7 @@ impl Service {
         if notes.is_empty() && explicit.is_empty() {
             return Err(Error::NotFound);
         }
+        self.ensure_notes_unlocked(actor, notes.iter().map(|n| n.id))?;
         let from_prefix = from.prefix();
         for n in &notes {
             let rest = &n.path.as_str()[from_prefix.len()..];
@@ -121,6 +125,7 @@ impl Service {
     /// (wiederherstellbar), leere Unterordner werden entfernt.
     pub fn delete_folder_tree(&self, actor: &Actor, path: &str) -> Result<FolderOpResult> {
         require(actor, Scope::NotesWrite)?;
+        require_right(actor, Right::Delete)?;
         let path = FolderPath::parse(path)?;
         if path.is_root() {
             return Err(blossom_domain::ValidationError::new("path", "must not be empty").into());
@@ -130,6 +135,7 @@ impl Service {
         if notes.is_empty() && explicit.is_empty() {
             return Err(Error::NotFound);
         }
+        self.ensure_notes_unlocked(actor, notes.iter().map(|n| n.id))?;
         for n in &notes {
             self.delete_note(actor, n.id, None)?;
         }
@@ -162,6 +168,11 @@ impl Service {
         require(actor, Scope::NotesWrite)?;
         let folder = FolderPath::parse(folder)?;
         let mut out = Vec::with_capacity(ids.len());
+        // Alle oder keiner: erst prüfen, dann verschieben.
+        for id in ids {
+            self.get_note(actor, *id)?;
+        }
+        self.ensure_notes_unlocked(actor, ids.iter().copied())?;
         for id in ids {
             let note = self.get_note(actor, *id)?;
             let target = folder.join(note.path.file_name())?;
@@ -218,6 +229,7 @@ impl Service {
 
     /// Inhalt eines Ordners: direkte Unterordner und Notizen (Spec §9 `list_folder`).
     pub fn list_folder(&self, actor: &Actor, path: &str) -> Result<FolderListing> {
+        require_right(actor, Right::Read)?;
         let path = FolderPath::parse(path)?;
         let folders = self
             .folder_tree(actor)?
@@ -265,6 +277,7 @@ impl Service {
     /// Entfernt einen leeren Ordner. Ordner mit Notizen sind ein Konflikt.
     pub fn delete_folder(&self, actor: &Actor, path: &str) -> Result<()> {
         require(actor, Scope::NotesWrite)?;
+        require_right(actor, Right::Delete)?;
         let path = FolderPath::parse(path)?;
         let filter = NoteFilter {
             folder: Some(path.clone()),
@@ -288,5 +301,14 @@ impl Service {
             )?;
             Ok(())
         })
+    }
+}
+
+impl Service {
+    /// 423, wenn ein Agent unter den Notizen eine gesperrte anfasst; nennt alle gesperrten.
+    fn ensure_notes_unlocked(&self, actor: &Actor, ids: impl Iterator<Item = Id>) -> Result<()> {
+        let entries: Vec<(EntryKind, Id)> = ids.map(|id| (EntryKind::Note, id)).collect();
+        self.store
+            .read(|repo| ensure_unlocked(repo, actor, &entries))
     }
 }

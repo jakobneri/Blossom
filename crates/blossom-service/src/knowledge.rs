@@ -1,6 +1,6 @@
 use blossom_domain::{
     Actor, AddedKnowledge, Edge, Id, Knowledge, KnowledgeDetail, KnowledgeKind, KnowledgePatch,
-    NewKnowledge, NodeKind, REL_SUPERSEDES, Scope, ValidationError, now,
+    NewKnowledge, NodeKind, REL_SUPERSEDES, Right, Scope, ValidationError, now,
 };
 use blossom_store::{EntityKind, KnowledgeFilter, Repo};
 use serde::Deserialize;
@@ -11,7 +11,9 @@ use crate::{
     clamp_limit,
     error::check_version,
     graph::{audit_edge, index_knowledge, knowledge_detail, origin, set_mentions},
-    require,
+    neu::EntryKind as EntryRef,
+    require, require_right,
+    rights::ensure_unlocked,
 };
 
 const RELATED_HINT: &str = "Falls einer davon durch den neuen Fakt nicht mehr stimmt, ruf \
@@ -281,6 +283,7 @@ impl Service {
         version: Option<i64>,
     ) -> Result<Knowledge> {
         require(actor, Scope::KnowledgeWrite)?;
+        require_right(actor, Right::Delete)?;
         let current = self.get_knowledge(actor, id)?.knowledge;
         if current.deleted_at.is_some() {
             return Ok(current);
@@ -350,6 +353,7 @@ impl Service {
             let mut k = repo
                 .get_knowledge(actor.owner_id, id)?
                 .ok_or(Error::NotFound)?;
+            ensure_unlocked(repo, actor, &[(EntryRef::Knowledge, id)])?;
             check_version(expected, k.version)?;
             let before = k.clone();
             change(repo, &mut k)?;
@@ -418,6 +422,7 @@ mod tests {
             client_id: None,
             source: Source::Agent,
             scopes: vec![Scope::KnowledgeRead, Scope::KnowledgeWrite],
+            rights: Default::default(),
         };
         let ent = vec![EntityRef {
             name: "Blossom".into(),

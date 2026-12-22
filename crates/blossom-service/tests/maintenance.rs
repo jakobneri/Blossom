@@ -35,6 +35,7 @@ fn setup_with_embedder(
             Scope::KnowledgeWrite,
             Scope::Admin,
         ],
+        rights: Default::default(),
     };
     (svc, actor)
 }

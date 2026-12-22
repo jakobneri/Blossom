@@ -16,6 +16,7 @@ fn setup() -> (Service, Actor) {
         client_id: None,
         source: Source::Web,
         scopes: vec![Scope::NotesRead, Scope::NotesWrite],
+        rights: Default::default(),
     };
     (svc, actor)
 }
@@ -232,6 +233,7 @@ fn imports_notes_knowledge_and_entities_from_a_remote_style_source() {
             Scope::KnowledgeRead,
             Scope::KnowledgeWrite,
         ],
+        rights: Default::default(),
     };
     let src = Fake {
         version: std::sync::atomic::AtomicU32::new(1),
@@ -292,6 +294,7 @@ fn backup_snapshot_restores_into_a_fresh_instance_with_original_ids() {
                 Scope::KnowledgeRead,
                 Scope::KnowledgeWrite,
             ],
+            rights: Default::default(),
         };
         (svc, a)
     };

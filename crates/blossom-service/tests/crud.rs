@@ -14,6 +14,7 @@ fn setup() -> (Service, Actor) {
         client_id: None,
         source: Source::Web,
         scopes: vec![Scope::Admin],
+        rights: Default::default(),
     };
     (svc, actor)
 }

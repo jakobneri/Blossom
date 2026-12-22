@@ -202,6 +202,8 @@ fn too_many(wait: Duration) -> Response {
             current_version: None,
             candidates: None,
             blocked_by: None,
+            right: None,
+            entries: None,
         }),
     )
         .into_response();

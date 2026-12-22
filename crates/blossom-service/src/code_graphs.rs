@@ -386,6 +386,7 @@ impl Service {
     /// Löscht einen Code-Graphen per Name (case-insensitiv) oder ID.
     pub fn delete_code_graph_by_query(&self, actor: &Actor, query: &str) -> Result<CodeGraph> {
         require(actor, Scope::NotesWrite)?;
+        crate::require_right(actor, blossom_domain::Right::Delete)?;
         let g = self
             .store
             .read(|repo| resolve_code_graph(repo, actor.owner_id, query))?;
@@ -400,6 +401,7 @@ impl Service {
         version: Option<i64>,
     ) -> Result<CodeGraph> {
         require(actor, Scope::NotesWrite)?;
+        crate::require_right(actor, blossom_domain::Right::Delete)?;
         self.store.write(|repo| {
             let mut graph = repo
                 .get_code_graph(actor.owner_id, id)?

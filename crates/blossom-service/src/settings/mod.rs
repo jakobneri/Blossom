@@ -116,7 +116,7 @@ impl Service {
     }
 
     pub fn get_settings(&self, actor: &Actor) -> Result<Settings> {
-        require(actor, Scope::NotesRead)?;
+        require_settings(actor, Scope::NotesRead)?;
         let row = self.store.read(|repo| repo.get_settings(actor.owner_id))?;
         Ok(match row {
             Some((toml, version, ts)) => view(toml, version, Some(ts)),
@@ -126,7 +126,7 @@ impl Service {
 
     /// Datei ändern; jede Änderung erzeugt Revision und Audit (`settings.update`).
     pub fn update_settings(&self, actor: &Actor, patch: SettingsPatch) -> Result<Settings> {
-        require(actor, Scope::NotesWrite)?;
+        require_settings(actor, Scope::NotesWrite)?;
         let replace = patch.toml.is_some();
         if replace && (!patch.set.is_empty() || !patch.reset.is_empty()) {
             return Err(invalid("either `toml` or `set`/`reset`, not both"));
@@ -207,6 +207,15 @@ fn check_fields_change(
         }
     }
     Ok(())
+}
+
+/// Scope und das Recht `settings`. Die Rechte `read` und `save` gelten hier nicht:
+/// Ein Agent darf Einstellungen auch ohne Einträge zu lesen ändern, und umgekehrt.
+fn require_settings(actor: &Actor, scope: Scope) -> Result<()> {
+    if !actor.has_scope(scope) {
+        return Err(Error::Forbidden(scope));
+    }
+    crate::require_right(actor, blossom_domain::Right::Settings)
 }
 
 fn invalid(message: impl Into<String>) -> Error {

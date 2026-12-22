@@ -37,6 +37,7 @@ fn setup() -> (Service, Actor, Arc<AtomicU32>) {
         client_id: None,
         source: Source::Web,
         scopes: vec![Scope::Admin],
+        rights: Default::default(),
     };
     (svc, actor, calls)
 }
@@ -144,6 +145,7 @@ fn without_model_search_is_fulltext_only() {
         client_id: None,
         source: Source::Web,
         scopes: vec![Scope::Admin],
+        rights: Default::default(),
     };
     svc.create_note(&a, note("A", "hallo welt")).unwrap();
     assert_eq!(svc.embed_pending().unwrap(), 0);

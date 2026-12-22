@@ -324,6 +324,7 @@ async fn graph_analysis_tools_roundtrip_and_mark_imports() {
         client_id: None,
         source: Source::Import,
         scopes: vec![Scope::NotesRead, Scope::NotesWrite, Scope::KnowledgeWrite],
+        rights: Default::default(),
     };
     let imported = t
         .svc
@@ -433,6 +434,7 @@ fn import_sample_code_graph(t: &T) -> blossom_service::domain::CodeGraph {
         client_id: None,
         source: Source::Web,
         scopes: vec![Scope::Admin],
+        rights: Default::default(),
     };
     let payload = json!({
         "schema_version": 1,
@@ -783,4 +785,66 @@ async fn delete_entity_and_cleanup_orphans() {
     assert!(!err);
     assert!(v.as_array().unwrap().is_empty());
     let _ = k;
+}
+
+#[tokio::test]
+async fn mcp_respects_rights_and_locks() {
+    let t = setup();
+    let user = Actor {
+        owner_id: t.owner,
+        client_id: None,
+        source: Source::Web,
+        scopes: vec![Scope::Admin],
+        rights: Default::default(),
+    };
+    let note = t
+        .svc
+        .create_note(
+            &user,
+            NewNote {
+                title: "Gesperrt".into(),
+                body_md: "text".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let (agent, _) = t
+        .svc
+        .list_clients(&user)
+        .map(|c| (c.iter().find(|c| c.name == "agent").unwrap().id, ()))
+        .unwrap();
+    t.svc
+        .lock_entry(
+            &user,
+            blossom_service::LockRef {
+                kind: blossom_service::EntryKind::Note,
+                id: note.id,
+                version: None,
+            },
+        )
+        .unwrap();
+    let (err, text) = t
+        .call(
+            &t.token,
+            "update_note",
+            json!({ "id": note.id.to_string(), "body_md": "x" }),
+        )
+        .await;
+    assert!(err, "{text}");
+    assert!(text.to_string().contains("locked by the user"), "{text}");
+    t.svc
+        .set_client_rights(
+            &user,
+            agent,
+            serde_json::from_value(json!({ "read": false, "delete": false })).unwrap(),
+        )
+        .unwrap();
+    for (tool, args) in [
+        ("search", json!({ "query": "text" })),
+        ("delete_note", json!({ "id": note.id.to_string() })),
+    ] {
+        let (err, text) = t.call(&t.token, tool, args).await;
+        assert!(err, "{tool}: {text}");
+        assert!(text.to_string().contains("no right to"), "{tool}: {text}");
+    }
 }

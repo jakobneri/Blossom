@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{Id, Source};
+use crate::{Id, Right, Rights, Source};
 
 /// Berechtigungen (Spec §11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
@@ -56,6 +56,8 @@ pub struct Actor {
     /// Herkunft neuer Inhalte (web/android/agent).
     pub source: Source,
     pub scopes: Vec<Scope>,
+    /// Rechte eines Agenten; für Nutzer immer offen.
+    pub rights: Rights,
 }
 
 impl Actor {
@@ -65,8 +67,18 @@ impl Actor {
         self.owner_id
     }
 
+    /// Scope vorhanden **und** vom Recht des Clients erlaubt.
     pub fn has(&self, scope: Scope) -> bool {
+        self.has_scope(scope) && Right::for_scope(scope).is_none_or(|r| self.rights.allows(r))
+    }
+
+    /// Nur der Scope, ohne die Rechte des Clients.
+    pub fn has_scope(&self, scope: Scope) -> bool {
         self.scopes.contains(&scope) || self.scopes.contains(&Scope::Admin)
+    }
+
+    pub fn has_right(&self, right: Right) -> bool {
+        self.rights.allows(right)
     }
 }
 
@@ -81,6 +93,7 @@ mod tests {
             client_id: None,
             source: Source::Web,
             scopes: vec![Scope::Admin],
+            rights: Rights::open(),
         };
         assert!(actor.has(Scope::KnowledgeWrite));
     }

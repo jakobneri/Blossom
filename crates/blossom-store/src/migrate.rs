@@ -58,6 +58,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0014_workspace_fk.sql"),
     ),
     ("felder", include_str!("../migrations/0015_felder.sql")),
+    ("rechte", include_str!("../migrations/0017_rechte.sql")),
 ];
 
 /// Schema-Version, die dieses Binary erwartet.
