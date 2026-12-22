@@ -8,6 +8,7 @@ import { backupSentence, clock, inLocalTime, lastGoodBackup, minutes } from './f
 import { Row } from './Regler.tsx'
 import type { ImportJob, ImportReport, ScheduleSlot, Schedules } from './s2-typen.ts'
 import type { SettingsApi } from './daten.ts'
+import { canMerge, importError, leftOut, previewImport, waitForImport } from './zusammenfuehren.ts'
 
 /** Zeitplan der Sicherung; eigener Regler, damit die Suche „backup“ ihn zeigt. */
 export function BackupSchedule({ c }: { c: SettingsApi }) {
@@ -112,52 +113,89 @@ export default function Sichern({ c }: { c: SettingsApi }) {
   )
 }
 
-/** Wiederherstellen aus einer Sicherungsdatei: erst prüfen, dann übernehmen. */
+/** Wiederherstellen aus einer Sicherungsdatei: erst prüfen, dann zusammenführen und auf das Ergebnis warten. */
 function Restore() {
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [report, setReport] = useState<ImportReport | null>(null)
-  const [done, setDone] = useState(false)
-  const [error, setError] = useState<unknown>(null)
+  const [job, setJob] = useState<ImportJob | null>(null)
+  const [busy, setBusy] = useState<'check' | 'merge' | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
   const check = async (f: File) => {
     setFile(f)
     setReport(null)
-    setDone(false)
+    setJob(null)
+    setProblem(null)
+    setBusy('check')
     try {
-      setReport(await importBackup<ImportReport>(f, true))
-      setError(null)
+      setReport(await previewImport(f))
     } catch (e) {
-      setError(e)
+      setProblem(importError(e))
     }
+    setBusy(null)
   }
   const restore = async () => {
     if (!file) return
+    setBusy('merge')
+    setProblem(null)
+    let started: ImportJob | null = null
     try {
-      const job = await importBackup<ImportJob>(file, false)
-      setDone(job.status !== 'failed')
-      setError(job.error ? new Error(job.error) : null)
+      started = await importBackup<ImportJob>(file, false)
+      const done = await waitForImport(started, setJob, () => mounted.current)
+      setJob(done)
+      if (done.status === 'failed') setProblem(importError(new Error(done.error ?? '')))
     } catch (e) {
-      setError(e)
+      // Ist der Auftrag schon gestartet, läuft er auf dem Server weiter.
+      setProblem(started ? text('einstellungen.backup.lost') : importError(e))
     }
+    setReport(null)
+    setBusy(null)
+    if (input.current) input.current.value = ''
   }
+
+  const result = job?.status === 'done' ? job.report : null
   return (
     <div className="fonts">
       <p className="hint">{text('einstellungen.backup.restore_hint')}</p>
       <label className="upload">
         <span className="label">{text('einstellungen.backup.file')}</span>
-        <input ref={input} type="file" onChange={(e) => e.target.files?.[0] && void check(e.target.files[0])} />
+        <input ref={input} type="file" accept=".db,.sqlite,.sqlite3,application/octet-stream" disabled={busy !== null} onChange={(e) => e.target.files?.[0] && void check(e.target.files[0])} />
       </label>
-      {report && (
+      {busy === 'check' && <p role="status">{text('einstellungen.backup.checking')}</p>}
+      {report && busy !== 'merge' && (
         <>
           <p>{text('einstellungen.backup.report', { create: report.create, update: report.update, same: report.unchanged })}</p>
-          {report.local_edit > 0 && <p className="hint warn">{text('einstellungen.backup.local_edit', { count: report.local_edit })}</p>}
-          <div className="actions">
-            <button type="button" className="link strong" onClick={restore}>{text('einstellungen.backup.restore_now')}</button>
-          </div>
+          {leftOut(report).map((line) => <p key={line} className="hint warn">{line}</p>)}
+          {canMerge(report) ? (
+            <div className="actions">
+              <button type="button" className="link strong" onClick={restore}>{text('einstellungen.backup.restore_now')}</button>
+            </div>
+          ) : (
+            <p className="quiet">{text('einstellungen.backup.nothing_new')}</p>
+          )}
         </>
       )}
-      {done && <p role="status">{text('einstellungen.backup.restored')}</p>}
-      {error !== null && <p className="hint warn" role="alert">{errorText(text('einstellungen.backup.restoring'), error)}</p>}
+      {busy === 'merge' && (
+        <p role="status">
+          {text('einstellungen.backup.merging')}
+          {job?.report && job.report.total > 0 && ` ${text('einstellungen.backup.progress', { done: job.report.done, total: job.report.total })}`}
+        </p>
+      )}
+      {result && (
+        <>
+          <p role="status">{text('einstellungen.backup.restored')} {text('einstellungen.backup.report', { create: result.create, update: result.update, same: result.unchanged })}</p>
+          {leftOut(result).map((line) => <p key={line} className="hint warn">{line}</p>)}
+        </>
+      )}
+      {problem && <p className="hint warn" role="alert">{problem}</p>}
     </div>
   )
 }

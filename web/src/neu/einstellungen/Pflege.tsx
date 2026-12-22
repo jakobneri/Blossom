@@ -1,6 +1,6 @@
 // Bereich „Pflege“: Duplikate, Widersprüche und abgelaufene Einträge als Hinweise.
-import { useCallback, useEffect, useState } from 'react'
-import { errorText } from '../kern/api.ts'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError, errorText } from '../kern/api.ts'
 import { text } from '../texte/index.ts'
 import { expire, keepOnly, maintenance, revive } from './netz2.ts'
 import type { Knowledge, Maintenance, Pair } from './s2-typen.ts'
@@ -21,6 +21,7 @@ export default function Pflege() {
   const [report, setReport] = useState<Maintenance | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [later, setLater] = useState(loadLater)
+  const busy = useRef(false)
 
   const load = useCallback(async () => {
     try {
@@ -33,14 +34,18 @@ export default function Pflege() {
     void load()
   }, [load])
 
+  // Nach jeder Aktion neu laden, auch nach einem Fehler: Der Eintrag kann sich inzwischen geändert haben.
   const act = async (action: () => Promise<void>) => {
+    if (busy.current) return
+    busy.current = true
     try {
       await action()
       setError(null)
-      await load()
     } catch (e) {
       setError(e)
     }
+    await load()
+    busy.current = false
   }
   const defer = (id: string) => {
     const next = new Set(later).add(id)
@@ -56,10 +61,11 @@ export default function Pflege() {
   const dups = report.possible_duplicates.items.filter((p) => !later.has(key(p)))
   const conflicts = report.possible_conflicts.items.filter((p) => !later.has(key(p)))
   const expired = report.expired.items.filter((k) => !later.has(k.id))
+  const changed = error instanceof ApiError && error.status === 409
   const none = !dups.length && !conflicts.length && !expired.length
   return (
     <div className="care">
-      {error !== null && <p className="hint warn" role="alert">{errorText(text('einstellungen.care.acting'), error)}</p>}
+      {error !== null && <p className="hint warn" role="alert">{changed ? text('einstellungen.conflict') : errorText(text('einstellungen.care.acting'), error)}</p>}
       {none && <p className="quiet">{text('einstellungen.care.none')}</p>}
       {dups.length > 0 && <h2>{text('einstellungen.care.duplicates', { count: dups.length })}</h2>}
       {dups.map((p) => (
