@@ -53,6 +53,8 @@ fn round(v: f64) -> f64 {
 impl Service {
     pub fn note_suggestions(&self, actor: &Actor, id: Id) -> Result<NoteSuggestions> {
         require(actor, Scope::NotesRead)?;
+        let hidden = self.hidden(actor)?;
+        crate::visibility::ensure_visible(&hidden, "note", id)?;
         self.store.read(|repo| {
             let note = repo
                 .get_note(actor.owner_id, id)?
@@ -130,6 +132,7 @@ impl Service {
             let links = neighbors
                 .iter()
                 .filter(|(n, _)| !linked.contains(&n.id))
+                .filter(|(n, _)| !hidden.as_ref().is_some_and(|h| h.entry("note", n.id)))
                 .take(MAX_LINKS)
                 .map(|(n, w)| LinkSuggestion {
                     id: n.id,

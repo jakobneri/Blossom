@@ -210,6 +210,7 @@ impl Service {
 
     pub fn get_knowledge(&self, actor: &Actor, id: Id) -> Result<KnowledgeDetail> {
         require(actor, Scope::KnowledgeRead)?;
+        crate::visibility::ensure_visible(&self.hidden(actor)?, "knowledge", id)?;
         self.store.read(|repo| {
             let k = repo
                 .get_knowledge(actor.owner_id, id)?
@@ -231,9 +232,11 @@ impl Service {
             limit: clamp_limit(q.limit),
             offset: q.offset.unwrap_or(0),
         };
+        let hidden = self.hidden(actor)?;
         self.store.read(|repo| {
             repo.list_knowledge(actor.owner_id, &filter)?
                 .into_iter()
+                .filter(|k| !hidden.as_ref().is_some_and(|h| h.entry("knowledge", k.id)))
                 .map(|k| knowledge_detail(repo, actor.owner_id, k))
                 .collect()
         })
@@ -297,6 +300,7 @@ impl Service {
 
     pub fn knowledge_revisions(&self, actor: &Actor, id: Id) -> Result<Vec<Revision<Knowledge>>> {
         require(actor, Scope::KnowledgeRead)?;
+        crate::visibility::ensure_visible(&self.hidden(actor)?, "knowledge", id)?;
         self.store.read(|repo| {
             if repo.get_knowledge(actor.owner_id, id)?.is_none() {
                 return Err(Error::NotFound);
@@ -350,7 +354,9 @@ impl Service {
         action: &str,
         change: impl FnOnce(&Repo<'_>, &mut Knowledge) -> Result<()>,
     ) -> Result<Knowledge> {
+        let hidden = self.hidden(actor)?;
         self.notify(self.store.write(|repo| {
+            crate::visibility::ensure_visible(&hidden, "knowledge", id)?;
             let mut k = repo
                 .get_knowledge(actor.owner_id, id)?
                 .ok_or(Error::NotFound)?;

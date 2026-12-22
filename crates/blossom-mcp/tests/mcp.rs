@@ -848,3 +848,88 @@ async fn mcp_respects_rights_and_locks() {
         assert!(text.to_string().contains("no right to"), "{tool}: {text}");
     }
 }
+
+#[tokio::test]
+async fn mcp_hides_fields_from_recall_graph_tools_and_maintenance() {
+    let t = setup();
+    let user = Actor {
+        owner_id: t.owner,
+        client_id: None,
+        source: Source::Web,
+        scopes: vec![Scope::Admin],
+        rights: Default::default(),
+    };
+    let mut ids = Vec::new();
+    for (title, path) in [
+        ("Zebra privat", "Privat/a.md"),
+        ("Zebra gaming", "Gaming/b.md"),
+    ] {
+        let n = t
+            .svc
+            .create_note(
+                &user,
+                NewNote {
+                    title: title.into(),
+                    body_md: "zebra".into(),
+                    path: Some(path.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        ids.push(n.id.to_string());
+    }
+    t.svc.list_fields(&user).unwrap(); // leitet die Zuordnung aus den Ordnern ab
+    t.svc
+        .create_topic(
+            &user,
+            blossom_service::NewTopic {
+                name: "LeeresThemaGeheim".into(),
+                field: "gaming".into(),
+            },
+        )
+        .unwrap();
+    let agent = t
+        .svc
+        .list_clients(&user)
+        .unwrap()
+        .iter()
+        .find(|c| c.name == "agent")
+        .unwrap()
+        .id;
+    t.svc
+        .set_client_rights(
+            &user,
+            agent,
+            serde_json::from_value(json!({
+                "fields": { t.owner.to_string(): ["privat"] }, "unassigned": false
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    let (err, r) = t
+        .call(&t.token, "recall", json!({ "context": "zebra" }))
+        .await;
+    assert!(!err, "{r}");
+    let text = r.to_string();
+    assert!(
+        text.contains("Zebra privat") && !text.contains("Zebra gaming"),
+        "{text}"
+    );
+    for (tool, args) in [
+        ("explain_node", json!({ "id_or_name": ids[1] })),
+        ("affected", json!({ "seed": ids[1] })),
+        ("shortest_path", json!({ "src": ids[0], "dst": ids[1] })),
+    ] {
+        let (err, r) = t.call(&t.token, tool, args).await;
+        assert!(err, "{tool}: {r}");
+        assert!(!r.to_string().contains("Zebra gaming"), "{tool}: {r}");
+    }
+    let (_, r) = t.call(&t.token, "graph_insights", json!({})).await;
+    assert!(!r.to_string().contains("Zebra gaming"), "{r}");
+    let agent_actor = t.svc.authenticate(&t.token).unwrap();
+    let report = serde_json::to_string(&t.svc.maintenance_report(&agent_actor).unwrap()).unwrap();
+    assert!(!report.contains("Zebra gaming"), "{report}");
+    assert!(!report.contains("LeeresThemaGeheim"), "{report}");
+    let all = serde_json::to_string(&t.svc.maintenance_report(&user).unwrap()).unwrap();
+    assert!(all.contains("LeeresThemaGeheim"), "{all}");
+}

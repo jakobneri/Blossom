@@ -436,6 +436,13 @@ impl Service {
             .collect();
         history.sort_by_key(|h| h.day);
 
+        // Suchtexte sind Sache des Nutzers: ein eingeschränkter Agent sieht nur Zahlen.
+        let mut search = search;
+        if crate::visibility::restricted(actor) {
+            search.recent.clear();
+            search.top.clear();
+            search.zero_hits.clear();
+        }
         Ok(StatsReport {
             days,
             since,

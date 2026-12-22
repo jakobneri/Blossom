@@ -29,6 +29,9 @@ WITH e AS (
       FROM e
 )";
 
+/// Verborgene Einträge (Art, ID) und Themen.
+pub type HiddenSets = (Vec<(String, Id)>, Vec<Id>);
+
 /// Zahlen zu einer Zuordnung (Thema oder direkt im Feld).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlacementCount {
@@ -191,6 +194,56 @@ impl Repo<'_> {
             params![blob(&ws), blob(&user), baseline, notes, knowledge],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?)
+    }
+
+    /// Einträge und Themen, die ein eingeschränkter Agent nicht sieht (auch gelöschte Einträge).
+    /// Ein Eintrag ist sichtbar, wenn sein Feld erlaubt ist oder er keines hat (oder ein
+    /// unbekanntes) und `unassigned` gilt.
+    pub fn hidden_for(
+        &self,
+        ws: Id,
+        allowed: &[String],
+        known: &[String],
+        unassigned: bool,
+    ) -> Result<HiddenSets> {
+        let ok_field = |f: &Option<String>| match f {
+            Some(f) if known.contains(f) => allowed.contains(f),
+            _ => unassigned,
+        };
+        let mut entries = Vec::new();
+        for (kind, table) in [("note", "note"), ("knowledge", "knowledge")] {
+            let sql = format!(
+                "SELECT x.id, COALESCE(p.field_id, tf.field_id)
+                   FROM {table} x
+                   LEFT JOIN entry_placement p ON p.kind = '{kind}' AND p.entry_id = x.id
+                   LEFT JOIN topic_field tf ON tf.topic_id = p.topic_id
+                  WHERE x.owner_id = ?1"
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query_map(params![blob(&ws)], |r| {
+                Ok((id_at(r, 0)?, r.get::<_, Option<String>>(1)?))
+            })?;
+            for row in rows {
+                let (id, field) = row?;
+                if !ok_field(&field) {
+                    entries.push((kind.to_owned(), id));
+                }
+            }
+        }
+        let mut topics = Vec::new();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT topic_id, field_id FROM topic_field WHERE owner_id = ?1")?;
+        let rows = stmt.query_map(params![blob(&ws)], |r| {
+            Ok((id_at(r, 0)?, r.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (id, field) = row?;
+            if !(known.contains(&field) && allowed.contains(&field)) {
+                topics.push(id);
+            }
+        }
+        Ok((entries, topics))
     }
 
     /// Themen des Workspace mit Feld, nicht gelöschte.
@@ -436,6 +489,16 @@ pub struct EntryFilter {
     pub knowledge: bool,
     /// Nur diese (für Suchtreffer und Einzelabruf); leer = alle.
     pub only: Vec<(String, Id)>,
+    /// Sichtbarkeit eines eingeschränkten Agenten; `None` = alles sichtbar.
+    pub visible: Option<Visible>,
+}
+
+/// Was ein eingeschränkter Agent sieht (S1b): die erlaubten Felder, und ob Einträge ohne
+/// (gültiges) Feld dazugehören.
+#[derive(Debug, Clone, Default)]
+pub struct Visible {
+    pub fields: Vec<String>,
+    pub unassigned: bool,
 }
 
 const ENTRY_COLS: &str = "
@@ -523,6 +586,39 @@ impl Repo<'_> {
                     args.push((format!(":k{i}"), Box::new(k.clone())));
                 }
             }
+        }
+        if let Some(v) = &f.visible {
+            let allowed: Vec<&String> = v
+                .fields
+                .iter()
+                .filter(|a| f.known_fields.contains(a))
+                .collect();
+            let in_allowed = if allowed.is_empty() {
+                "0".to_owned()
+            } else {
+                let marks: Vec<String> = (0..allowed.len()).map(|i| format!(":va{i}")).collect();
+                for (i, a) in allowed.iter().enumerate() {
+                    args.push((format!(":va{i}"), Box::new((*a).clone())));
+                }
+                format!("field_id IN ({})", marks.join(","))
+            };
+            let unassigned = if !v.unassigned {
+                "0".to_owned()
+            } else if f.known_fields.is_empty() {
+                "1".to_owned()
+            } else {
+                let marks: Vec<String> = (0..f.known_fields.len())
+                    .map(|i| format!(":vk{i}"))
+                    .collect();
+                for (i, k) in f.known_fields.iter().enumerate() {
+                    args.push((format!(":vk{i}"), Box::new(k.clone())));
+                }
+                format!(
+                    "(field_id IS NULL OR field_id NOT IN ({}))",
+                    marks.join(",")
+                )
+            };
+            cond.push(format!("({in_allowed} OR {unassigned})"));
         }
         if f.only_new {
             cond.push("is_new".into());
