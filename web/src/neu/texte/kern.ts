@@ -19,7 +19,7 @@ const de = {
   'felder.dot': 'Suchen und speichern',
   'suche.label': 'Suchen',
   'suche.placeholder': 'Suchen oder etwas speichern',
-  'suche.placeholder_phone': 'Suchen oder speichern',
+  'suche.placeholder_phone': 'Suchen, speichern',
   'suche.settings': 'Einstellungen',
   'suche.save': 'Speichern',
   'suche.save_in': 'in {topic} speichern',

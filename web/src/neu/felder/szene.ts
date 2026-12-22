@@ -2,7 +2,8 @@
 import type { Field, FieldSearch, UiConfig } from '../api-typen.ts'
 import { area, cutouts, openFrame, pageFrame, startFrame, wedges, type Frame, type Polygon, type Size } from './engine.ts'
 import { flowMargins, type Row } from './fluss.ts'
-import { fitField, fitName, type Line, type Measure, type Rect } from './satz.ts'
+import { fitFanName } from './faecher.ts'
+import { fitField, type Line, type Measure, type Rect } from './satz.ts'
 import { searchLayout, type Bar, type BarSize } from './suche.ts'
 import { fitHits, hitsOf } from './treffer.ts'
 import type { Route } from '../eintrag/route.ts'
@@ -51,6 +52,8 @@ export interface Typing {
 export interface SceneInput {
   fields: Field[]
   size: Size
+  /** Höhe über der Bildschirmtastatur; dort endet die Suche. */
+  visible: number
   measure: Measure
   compact: boolean
   scale: number
@@ -87,7 +90,7 @@ export function buildScene(mode: Mode, input: SceneInput): Scene {
   const { fields, size, measure, compact, scale, typing } = input
   const layout =
     mode.kind === 'search' || mode.kind === 'pick'
-      ? searchLayout(typing.weights, typing.lead, typing.fan, typing.bar, size, compact, scale)
+      ? searchLayout(typing.weights, typing.lead, typing.fan, typing.bar, { width: size.width, height: input.visible }, compact, scale)
       : null
   const frame = layout?.frame ?? (mode.kind === 'open' ? openFrame(mode.index, fields.length, size) : mode.kind === 'page' ? pageFrame(fields.length, size) : startFrame(input.parts, size, input.side))
   const box = layout?.bar ?? circle(frame)
@@ -109,7 +112,7 @@ export function buildScene(mode: Mode, input: SceneInput): Scene {
       radius: paged || layout ? 0 : frame.radius + (compact ? 8 : 18) * scale,
       rect: barRect ?? (mode.kind === 'start' ? hintBox(frame, input) : undefined),
     },
-    margins: paged ? { edge: 8 * scale, neighbour: 8 * scale } : { edge: compact ? 18 : 40, neighbour: compact ? 15 : 30 },
+    margins: { edge: compact ? 18 : 40, neighbour: compact ? 15 : 30 },
   }
   const polygons = wedges(frame, size).map(biggest)
   const names: Box[] = []
@@ -120,14 +123,13 @@ export function buildScene(mode: Mode, input: SceneInput): Scene {
     lines.push(placed?.lines ?? [])
     rows.push(placed?.rows ?? [])
   }
-  const middle = (p: Polygon) => p.reduce((s, q) => s + q[0], 0) / p.length
 
   fields.forEach((f, i) => {
     const polygon = polygons[i]
     if (!polygon) return put(null)
     if (paged || (typing.fan && layout && i !== typing.lead)) {
       if (mode.kind === 'open' && i === mode.index) return put(null)
-      return put(fitName(polygon, f.name, { ...common, margins: { edge: 8 * scale, neighbour: 8 * scale }, align: middle(polygon) > size.width / 2 ? 'right' : 'left' }))
+      return put(fitFanName(polygon, f.name, { width: size.width, floor: layout?.floor ?? size.height, measure, compact, scale, textScale: input.textScale }))
     }
     if (layout && typing.targets) {
       return put(

@@ -95,8 +95,8 @@
 }
 
 .punkt .strich {
-  width: 2px;
-  height: 34%;
+  width: 3px;
+  height: 36%;
   background: currentColor;
   animation: puls var(--dot-pulse) steps(1, end) infinite;
 }
@@ -147,8 +147,8 @@
   user-select: text;
   -webkit-user-select: text;
   overscroll-behavior: contain;
-  /* Text läuft über dem Fächer aus, statt abgeschnitten zu werden. */
-  mask-image: linear-gradient(#000 calc(var(--fan-top, 100%) - 80px), transparent calc(var(--fan-top, 100%) - 8px));
+  /* Text läuft an beiden Kanten des Fächers aus; die Verläufe setzt Felder.tsx. */
+  mask-composite: intersect;
 }
 
 /* ---------- Suche: Der Punkt wird zur schwarzen Leiste ---------- */
@@ -188,6 +188,7 @@
 }
 
 .leiste textarea::placeholder {
+  white-space: nowrap;
   color: currentColor;
   opacity: 0.6;
 }

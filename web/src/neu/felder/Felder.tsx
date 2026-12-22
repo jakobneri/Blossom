@@ -63,6 +63,31 @@ function useSize(ref: React.RefObject<HTMLElement | null>): Size {
   return size
 }
 
+/** Text läuft entlang einer Kante des Fächers aus: ab `from` px über ihr sichtbar, ab `to` px ganz. */
+function fade(dot: Point, bound: number, { width, height }: Size, from: number, to: number): string {
+  const side = Math.cos(bound) > 0 ? 1 : -1
+  const [nx, ny] = [side * Math.sin(bound), -side * Math.cos(bound)]
+  const turn = Math.atan2(nx, -ny)
+  const length = Math.abs(width * Math.sin(turn)) + Math.abs(height * Math.cos(turn))
+  const at = (dot[0] - width / 2) * nx + (dot[1] - height / 2) * ny + length / 2
+  return `linear-gradient(${turn.toFixed(4)}rad,transparent ${(at + from).toFixed(1)}px,#000 ${(at + to).toFixed(1)}px)`
+}
+
+/** Höhe, die neben einer Bildschirmtastatur frei bleibt. */
+function useVisibleHeight(height: number): number {
+  const [free, setFree] = useState(Infinity)
+  useEffect(() => {
+    const view = window.visualViewport
+    if (!view) return
+    // Wer hineinzoomt, verkleinert den Ausschnitt ebenfalls; das ist keine Tastatur.
+    const read = () => setFree(view.scale > 1.01 ? Infinity : view.height)
+    read()
+    view.addEventListener('resize', read)
+    return () => view.removeEventListener('resize', read)
+  }, [])
+  return Math.min(height, free)
+}
+
 /** `myFunction`, `Store::open`, `main.rs` oder `run()`: So schreibt man nur Code. */
 const looksLikeCode = (q: string) => /[a-z][A-Z]|_|\(|::|^\w+\.\w+$/.test(q)
 
@@ -149,6 +174,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
 
   const compact = isCompact(size)
   const scale = scaleOf(size)
+  const visible = useVisibleHeight(size.height)
   const parts = useMemo(
     () => shares(fields.map((f) => ({ weight_day: f.weight_day, weight_evening: f.weight_evening, usage: f.usage })), evening, compact),
     [fields, evening, compact],
@@ -299,7 +325,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const value = pick ? filter : query
   const bar = barSize(
     { value, buttons: [side?.label, main?.label].filter((l) => l !== undefined), line: !!line, picking: !!pick, groups: groups.length },
-    size,
+    { width: size.width, height: visible },
     compact,
     scale,
     measure,
@@ -329,6 +355,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       buildScene(m, {
         fields,
         size,
+        visible,
         measure,
         compact,
         scale,
@@ -339,7 +366,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         freshText: (count) => text('kern.new_count', { count }),
         hint,
       }),
-    [fields, size, measure, compact, scale, ui.fonts.size, parts, ui.side, typed, hint],
+    [fields, size, visible, measure, compact, scale, ui.fonts.size, parts, ui.side, typed, hint],
   )
   /** Startseite mit gewachsenem Feld unter dem Zeiger. */
   const startWith = useCallback(
@@ -375,15 +402,9 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         pageEl.current.style.clipPath = `polygon(${rest ? rest.map((q) => `${q[0].toFixed(1)}px ${q[1].toFixed(1)}px`).join(',') : '0 0'})`
       }
       if ((m.kind === 'open' || m.kind === 'page') && pageEl.current) {
-        // Oberkante des Fächers: höchster Punkt, an dem eine Grenze den Fensterrand trifft.
-        let top = size.height
-        for (const b of frame.bounds) {
-          const c = Math.cos(b)
-          if (Math.abs(c) < 1e-6) continue
-          const y = frame.dot[1] + (Math.sin(b) / c) * ((c < 0 ? 0 : size.width) - frame.dot[0])
-          if (y > 0 && y < top) top = y
-        }
-        pageEl.current.style.setProperty('--fan-top', `${top.toFixed(0)}px`)
+        const [near, far] = m.kind === 'open' ? [frame.bounds[m.index], frame.bounds[m.index + 1]] : [frame.bounds[fields.length], frame.bounds[0]]
+        const [from, to] = (compact ? [14, 60] : [24, 88]).map((v) => v * scale)
+        pageEl.current.style.maskImage = [near, far].map((bound) => fade(frame.dot, bound, size, from, to)).join(',')
       }
       names.forEach((b, i) => {
         const el = nameEls.current[i]
@@ -419,7 +440,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       }
       current.current = { frame, names, box: b }
     },
-    [size, fields, dark],
+    [size, fields, dark, compact, scale],
   )
 
   const showLines = useCallback(({ lines, rows }: Scene, visible: boolean) => {
@@ -504,18 +525,21 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }, [mode, fontsReady, size, dark, evening, fields, hint, ui.side, heading.family])
 
   // Neue Treffer oder Ziele: Felder wachsen oder schrumpfen. Wächst nur die Leiste, bleibt der Text stehen.
+  // Auch die Bildschirmtastatur ändert den Platz.
   const shown = useRef<Typing | null>(null)
+  const room = useRef(visible)
   useLayoutEffect(() => {
     const before = shown.current
-    if (before === typed) return
+    if (before === typed && room.current === visible) return
     shown.current = typed
+    const same = room.current === visible && before && before.targets === typed.targets && before.results === typed.results && before.groups.length === typed.groups.length && before.fan === typed.fan
+    room.current = visible
     if ((mode.kind !== 'search' && mode.kind !== 'pick') || !current.current || !fontsReady) return
-    const same = before && before.targets === typed.targets && before.results === typed.results && before.groups.length === typed.groups.length && before.fan === typed.fan
     const scene = sceneFor(mode)
     go(scene, mode, 'morph', !same)
     if (same) showLines(scene, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typed])
+  }, [typed, visible])
 
   useEffect(() => () => cancelAnimationFrame(raf.current), [])
 
