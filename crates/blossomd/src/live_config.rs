@@ -1,9 +1,13 @@
-//! Betriebswerte im Betrieb ändern (S1b): schreibt die `config.toml` atomar und übernimmt
-//! die Werte sofort, ohne Neustart und ohne Polling. Die Whitelist der Schlüssel und die
-//! Wertebereiche prüft der Service ([`blossom_service::SERVER_CONFIG_SPECS`]).
+//! Betriebswerte im Betrieb ändern (S1b). Die Änderungen stehen in einer eigenen Datei im
+//! Datenverzeichnis (`live-config.toml`), nie in der `config.toml`: `/etc/blossom` bleibt
+//! schreibgeschützt. Beim Start überstimmen die Werte aus dieser Datei die `config.toml`;
+//! gelesen werden nur die Schlüssel der festen Whitelist, eine kaputte Datei verhindert den
+//! Start nicht. Änderungen werden atomar geschrieben und sofort übernommen, ohne Neustart
+//! und ohne Polling. Whitelist und Wertebereiche prüft der Service
+//! ([`blossom_service::SERVER_CONFIG_SPECS`]).
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::Write,
     path::PathBuf,
     sync::{Arc, Mutex, OnceLock, Weak},
@@ -18,55 +22,159 @@ use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::config::Config;
 
+/// Name der Datei im Datenverzeichnis.
+pub const FILE_NAME: &str = "live-config.toml";
+
 pub struct LiveConfig {
-    /// `None` = Start ohne Datei: nichts lässt sich speichern (`read_only`).
-    path: Option<PathBuf>,
-    values: Mutex<BTreeMap<&'static str, f64>>,
+    /// `<data_dir>/live-config.toml`.
+    path: PathBuf,
+    state: Mutex<State>,
     harden: Harden,
     service: Arc<OnceLock<Weak<Service>>>,
     /// Weckt den Embedding-Worker, damit er die neue Leerlauf-Frist übernimmt.
     worker: Arc<tokio::sync::Notify>,
 }
 
+struct State {
+    /// Werte aus `config.toml` oder Standard, ohne Überstimmung.
+    base: BTreeMap<&'static str, f64>,
+    /// Werte aus der Datei der Oberfläche.
+    overrides: BTreeMap<&'static str, f64>,
+}
+
+impl State {
+    fn current(&self) -> BTreeMap<&'static str, f64> {
+        let mut v = self.base.clone();
+        v.extend(self.overrides.iter().map(|(k, x)| (*k, *x)));
+        v
+    }
+}
+
+/// Werte der Whitelist aus einer geladenen Config.
+fn values_of(config: &Config) -> BTreeMap<&'static str, f64> {
+    BTreeMap::from([
+        ("embed.similar_threshold", config.embed.similar_threshold),
+        ("embed.related_threshold", config.embed.related_threshold),
+        (
+            "embed.duplicate_threshold",
+            config.embed.duplicate_threshold,
+        ),
+        (
+            "embed.unload_after_idle_secs",
+            config.embed.unload_after_idle_secs as f64,
+        ),
+        (
+            "limits.requests_per_minute",
+            f64::from(config.limits.requests_per_minute),
+        ),
+        (
+            "limits.auth_requests_per_minute",
+            f64::from(config.limits.auth_requests_per_minute),
+        ),
+    ])
+}
+
+fn set_in(config: &mut Config, key: &str, v: f64) {
+    match key {
+        "embed.similar_threshold" => config.embed.similar_threshold = v,
+        "embed.related_threshold" => config.embed.related_threshold = v,
+        "embed.duplicate_threshold" => config.embed.duplicate_threshold = v,
+        "embed.unload_after_idle_secs" => config.embed.unload_after_idle_secs = v as u64,
+        "limits.requests_per_minute" => config.limits.requests_per_minute = v as u32,
+        "limits.auth_requests_per_minute" => config.limits.auth_requests_per_minute = v as u32,
+        _ => {}
+    }
+}
+
+/// Liest die Überstimmungen. Nur Schlüssel der Whitelist mit Werten im erlaubten Bereich
+/// zählen; alles andere wird mit einer Warnung übergangen. Eine fehlende oder kaputte Datei
+/// ergibt keine Überstimmungen und verhindert den Start nicht.
+fn read_overrides(path: &std::path::Path) -> BTreeMap<&'static str, f64> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return BTreeMap::new(),
+        Err(e) => {
+            tracing::warn!(path = %path.display(), error = %e, "live config could not be read, ignored");
+            return BTreeMap::new();
+        }
+    };
+    let doc: toml_edit::DocumentMut = match text.parse() {
+        Ok(d) => d,
+        Err(e) => {
+            tracing::warn!(path = %path.display(), error = %e, "live config is invalid, ignored");
+            return BTreeMap::new();
+        }
+    };
+    let mut out = BTreeMap::new();
+    for spec in SERVER_CONFIG_SPECS {
+        let (section, name) = spec.key.split_once('.').expect("keys have a section");
+        let Some(item) = doc.get(section).and_then(|t| t.get(name)) else {
+            continue;
+        };
+        let v = item
+            .as_float()
+            .or_else(|| item.as_integer().map(|i| i as f64));
+        match v {
+            Some(v)
+                if v.is_finite()
+                    && v >= spec.min
+                    && v <= spec.max
+                    && (!spec.integer || v.fract() == 0.0) =>
+            {
+                out.insert(spec.key, v);
+            }
+            _ => tracing::warn!(key = spec.key, "live config value is invalid, ignored"),
+        }
+    }
+    out
+}
+
 impl LiveConfig {
-    pub fn new(
-        config: &Config,
-        path: Option<PathBuf>,
+    /// Liest `<data_dir>/live-config.toml` und legt die Werte über `config`. Gibt die
+    /// Verwaltung für den Betrieb zurück.
+    pub fn load(
+        config: &mut Config,
         harden: Harden,
         service: Arc<OnceLock<Weak<Service>>>,
         worker: Arc<tokio::sync::Notify>,
     ) -> Self {
-        let values = BTreeMap::from([
-            ("embed.similar_threshold", config.embed.similar_threshold),
-            ("embed.related_threshold", config.embed.related_threshold),
-            (
-                "embed.duplicate_threshold",
-                config.embed.duplicate_threshold,
-            ),
-            (
-                "embed.unload_after_idle_secs",
-                config.embed.unload_after_idle_secs as f64,
-            ),
-            (
-                "limits.requests_per_minute",
-                f64::from(config.limits.requests_per_minute),
-            ),
-            (
-                "limits.auth_requests_per_minute",
-                f64::from(config.limits.auth_requests_per_minute),
-            ),
-        ]);
+        let path = config.storage.data_dir.join(FILE_NAME);
+        let base = values_of(config);
+        let mut overrides = read_overrides(&path);
+        let mut merged = base.clone();
+        merged.extend(overrides.iter().map(|(k, v)| (*k, *v)));
+        if merged["embed.similar_threshold"] > merged["embed.related_threshold"]
+            || merged["embed.related_threshold"] > merged["embed.duplicate_threshold"]
+        {
+            tracing::warn!("live config thresholds are out of order, ignored");
+            overrides
+                .retain(|k, _| !k.starts_with("embed.") || *k == "embed.unload_after_idle_secs");
+        }
+        for (k, v) in &overrides {
+            set_in(config, k, *v);
+        }
+        Self::with_state(path, base, overrides, harden, service, worker)
+    }
+
+    fn with_state(
+        path: PathBuf,
+        base: BTreeMap<&'static str, f64>,
+        overrides: BTreeMap<&'static str, f64>,
+        harden: Harden,
+        service: Arc<OnceLock<Weak<Service>>>,
+        worker: Arc<tokio::sync::Notify>,
+    ) -> Self {
         Self {
             path,
-            values: Mutex::new(values),
+            state: Mutex::new(State { base, overrides }),
             harden,
             service,
             worker,
         }
     }
 
-    fn values(&self) -> std::sync::MutexGuard<'_, BTreeMap<&'static str, f64>> {
-        self.values.lock().unwrap_or_else(|e| e.into_inner())
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Schiebt die Werte in die laufenden Teile.
@@ -93,21 +201,31 @@ impl LiveConfig {
 
 impl ServerConfigBackend for LiveConfig {
     fn current(&self) -> BTreeMap<&'static str, f64> {
-        self.values().clone()
+        self.state().current()
+    }
+
+    fn base(&self) -> BTreeMap<&'static str, f64> {
+        self.state().base.clone()
+    }
+
+    fn overridden(&self) -> BTreeSet<&'static str> {
+        self.state().overrides.keys().copied().collect()
     }
 
     fn apply(&self, changes: &BTreeMap<&'static str, Option<f64>>) -> Result<()> {
-        let path = self.path.as_ref().ok_or(Error::ReadOnly)?;
-        let mut guard = self.values();
-        let text = match std::fs::read_to_string(path) {
+        let mut state = self.state();
+        let text = match std::fs::read_to_string(&self.path) {
             Ok(t) => t,
+            // Eine kaputte Datei wird beim Schreiben ersetzt, sie war beim Start schon ignoriert.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(io_error(&e)),
         };
-        let mut next = guard.clone();
-        let edited = edit(&text, changes, &mut next)?;
+        let mut overrides = state.overrides.clone();
+        let edited = edit(&text, changes, &mut overrides)?;
         // Die Reihenfolge der Schwellen unter der Sperre noch einmal prüfen: zwei gleichzeitige
         // Anfragen haben sie getrennt gegen den alten Stand geprüft.
+        let mut next = state.base.clone();
+        next.extend(overrides.iter().map(|(k, v)| (*k, *v)));
         if next["embed.similar_threshold"] > next["embed.related_threshold"]
             || next["embed.related_threshold"] > next["embed.duplicate_threshold"]
         {
@@ -116,10 +234,10 @@ impl ServerConfigBackend for LiveConfig {
                 "thresholds must satisfy similar <= related <= duplicate",
             )));
         }
-        write_atomic(path, &edited).map_err(|e| io_error(&e))?;
-        *guard = next;
+        write_atomic(&self.path, &edited).map_err(|e| io_error(&e))?;
+        state.overrides = overrides;
         // Unter der Sperre übernehmen, damit Datei und laufende Werte dieselbe Reihenfolge haben.
-        self.publish(&guard);
+        self.publish(&state.current());
         Ok(())
     }
 }
@@ -142,17 +260,13 @@ fn io_error(e: &std::io::Error) -> Error {
 }
 
 /// Setzt oder entfernt die Schlüssel im TOML-Text; Kommentare und andere Schlüssel bleiben.
+/// Die Datei gehört der Oberfläche: ist sie nicht lesbar als TOML, beginnt sie neu.
 fn edit(
     text: &str,
     changes: &BTreeMap<&'static str, Option<f64>>,
-    next: &mut BTreeMap<&'static str, f64>,
+    overrides: &mut BTreeMap<&'static str, f64>,
 ) -> Result<String> {
-    let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
-        Error::Validation(ValidationError::new(
-            "server_config",
-            format!("config.toml: {e}"),
-        ))
-    })?;
+    let mut doc: DocumentMut = text.parse().unwrap_or_default();
     for (key, change) in changes {
         let spec = SERVER_CONFIG_SPECS
             .iter()
@@ -161,28 +275,21 @@ fn edit(
         let (section, name) = key.split_once('.').expect("keys have a section");
         match change {
             Some(v) => {
-                let table = doc
-                    .entry(section)
-                    .or_insert_with(|| Item::Table(Table::new()))
-                    .as_table_mut()
-                    .ok_or_else(|| {
-                        Error::Validation(ValidationError::new(
-                            "server_config",
-                            format!("config.toml: [{section}] is not a table"),
-                        ))
-                    })?;
-                table[name] = if spec.integer {
+                if !doc.get(section).is_some_and(Item::is_table) {
+                    doc.insert(section, Item::Table(Table::new()));
+                }
+                doc[section][name] = if spec.integer {
                     value(*v as i64)
                 } else {
                     value(*v)
                 };
-                next.insert(spec.key, *v);
+                overrides.insert(spec.key, *v);
             }
             None => {
                 if let Some(t) = doc.get_mut(section).and_then(Item::as_table_mut) {
                     t.remove(name);
                 }
-                next.insert(spec.key, spec.default);
+                overrides.remove(spec.key);
             }
         }
     }
@@ -228,40 +335,102 @@ mod tests {
             .collect()
     }
 
+    fn tmp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("blossom-live-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn live(config: &mut Config) -> LiveConfig {
+        LiveConfig::load(
+            config,
+            Harden::new(blossom_api::harden::HardenConfig::default()),
+            Arc::new(OnceLock::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        )
+    }
+
     #[test]
     fn edit_keeps_comments_and_other_keys() {
-        let text = "# my server\n[server]\nlisten = \"127.0.0.1:8081\" # local\n\n[limits]\nrequests_per_minute = 600 # busy\n";
-        let mut next = defaults();
+        let text = "# mine\n[limits]\nrequests_per_minute = 600 # busy\nother = 1\n";
+        let mut o = BTreeMap::new();
         let changes = BTreeMap::from([
             ("limits.requests_per_minute", Some(900.0)),
             ("embed.similar_threshold", Some(0.6)),
         ]);
-        let out = edit(text, &changes, &mut next).unwrap();
-        assert!(out.contains("# my server"));
-        assert!(out.contains("listen = \"127.0.0.1:8081\" # local"));
+        let out = edit(text, &changes, &mut o).unwrap();
+        assert!(out.contains("# mine"));
+        assert!(out.contains("other = 1"));
         assert!(out.contains("requests_per_minute = 900"));
-        assert!(out.contains("[embed]"));
-        assert!(out.contains("similar_threshold = 0.6"));
-        assert!(
-            Config::parse(&out).is_ok(),
-            "result must stay a valid config"
-        );
-        assert_eq!(next["limits.requests_per_minute"], 900.0);
+        assert!(out.contains("[embed]") && out.contains("similar_threshold = 0.6"));
+        assert_eq!(o["limits.requests_per_minute"], 900.0);
     }
 
     #[test]
-    fn reset_removes_the_key() {
-        let text = "[embed]\nsimilar_threshold = 0.6\nthreads = 2\n";
-        let mut next = defaults();
+    fn reset_removes_the_override() {
+        let mut o = BTreeMap::from([("embed.similar_threshold", 0.6)]);
         let out = edit(
-            text,
+            "[embed]\nsimilar_threshold = 0.6\nthreads = 2\n",
             &BTreeMap::from([("embed.similar_threshold", None)]),
-            &mut next,
+            &mut o,
         )
         .unwrap();
-        assert!(!out.contains("similar_threshold"));
-        assert!(out.contains("threads = 2"));
-        assert_eq!(next["embed.similar_threshold"], 0.75);
+        assert!(!out.contains("similar_threshold") && out.contains("threads = 2"));
+        assert!(o.is_empty());
+    }
+
+    #[test]
+    fn broken_file_does_not_stop_the_start_and_is_replaced_on_write() {
+        let dir = tmp("broken");
+        let mut config = Config::default();
+        config.storage.data_dir = dir.clone();
+        std::fs::write(dir.join(FILE_NAME), "[embed\n= broken").unwrap();
+        let l = live(&mut config);
+        assert!(l.overridden().is_empty());
+        assert_eq!(config.limits.requests_per_minute, 600);
+        l.apply(&BTreeMap::from([(
+            "limits.requests_per_minute",
+            Some(900.0),
+        )]))
+        .unwrap();
+        let text = std::fs::read_to_string(dir.join(FILE_NAME)).unwrap();
+        assert!(text.contains("requests_per_minute = 900"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn start_reads_only_whitelisted_valid_keys_and_overrides_config_toml() {
+        let dir = tmp("start");
+        let mut config =
+            Config::parse("[limits]\nrequests_per_minute = 700\nauth_requests_per_minute = 20\n")
+                .unwrap();
+        config.storage.data_dir = dir.clone();
+        std::fs::write(
+            dir.join(FILE_NAME),
+            "[limits]\nrequests_per_minute = 900\nauth_requests_per_minute = 0\n\n[server]\nlisten = \"0.0.0.0:1\"\n\n[storage]\ndata_dir = \"/tmp/x\"\n\n[embed]\nunload_after_idle_secs = 5\n",
+        )
+        .unwrap();
+        let l = live(&mut config);
+        // Überstimmt die config.toml.
+        assert_eq!(config.limits.requests_per_minute, 900);
+        // Außerhalb des Bereichs: ignoriert, es gilt die config.toml.
+        assert_eq!(config.limits.auth_requests_per_minute, 20);
+        assert_eq!(config.embed.unload_after_idle_secs, 600);
+        // Nicht auf der Whitelist: ignoriert.
+        assert_eq!(config.server.listen.port(), 8081);
+        assert_eq!(config.storage.data_dir, dir);
+        assert_eq!(
+            l.overridden(),
+            BTreeSet::from(["limits.requests_per_minute"])
+        );
+        assert_eq!(l.base()["limits.requests_per_minute"], 700.0);
+        // Reset geht auf den Wert der config.toml zurück, nicht auf den eingebauten Standard.
+        l.apply(&BTreeMap::from([("limits.requests_per_minute", None)]))
+            .unwrap();
+        assert_eq!(l.current()["limits.requests_per_minute"], 700.0);
+        assert!(l.overridden().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -280,68 +449,43 @@ mod tests {
 
     #[test]
     fn concurrent_threshold_changes_cannot_break_the_order() {
-        let dir = std::env::temp_dir().join(format!("blossom-live-race-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("config.toml");
-        std::fs::write(&file, "").unwrap();
-        let live = LiveConfig::new(
-            &Config::default(),
-            Some(file.clone()),
-            Harden::new(blossom_api::harden::HardenConfig::default()),
-            Arc::new(OnceLock::new()),
-            Arc::new(tokio::sync::Notify::new()),
-        );
-        // Jede Änderung wäre gegen den Stand 0,75 / 0,8 / 0,95 für sich gültig.
+        let dir = tmp("race");
+        let mut config = Config::default();
+        config.storage.data_dir = dir.clone();
+        let l = live(&mut config);
         let first = BTreeMap::from([
             ("embed.similar_threshold", Some(0.9)),
             ("embed.related_threshold", Some(0.9)),
         ]);
-        assert!(live.apply(&first).is_ok());
-        let r = live.apply(&BTreeMap::from([("embed.related_threshold", Some(0.85))]));
-        assert!(r.is_err(), "similar 0.9 > related 0.85 must be refused");
-        assert_eq!(live.current()["embed.related_threshold"], 0.9);
+        assert!(l.apply(&first).is_ok());
+        // Gegen den alten Stand geprüft wäre das gültig, auf dem neuen bricht es die Reihenfolge.
+        let r = l.apply(&BTreeMap::from([("embed.related_threshold", Some(0.85))]));
+        assert!(r.is_err());
+        assert_eq!(l.current()["embed.related_threshold"], 0.9);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn broken_file_is_not_overwritten() {
-        let mut next = defaults();
-        assert!(
-            edit(
-                "[embed\n",
-                &BTreeMap::from([("embed.similar_threshold", Some(0.6))]),
-                &mut next
-            )
-            .is_err()
-        );
+    fn unwritable_directory_is_read_only() {
+        let mut config = Config::default();
+        config.storage.data_dir = PathBuf::from("/proc/blossom-does-not-exist");
+        let l = live(&mut config);
+        let r = l.apply(&BTreeMap::from([(
+            "limits.requests_per_minute",
+            Some(900.0),
+        )]));
+        assert!(matches!(r, Err(Error::ReadOnly)), "{r:?}");
+        let _ = defaults();
     }
 
     #[test]
     fn atomic_write_replaces_file_and_cleans_up() {
-        let dir = std::env::temp_dir().join(format!("blossom-live-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("config.toml");
+        let dir = tmp("atomic");
+        let file = dir.join("c.toml");
         std::fs::write(&file, "a = 1\n").unwrap();
         write_atomic(&file, "a = 2\n").unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "a = 2\n");
-        assert!(!dir.join(".config.toml.tmp").exists());
+        assert!(!dir.join(".c.toml.tmp").exists());
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn read_only_without_a_file() {
-        let harden = Harden::new(blossom_api::harden::HardenConfig::default());
-        let live = LiveConfig::new(
-            &Config::default(),
-            None,
-            harden,
-            Arc::new(OnceLock::new()),
-            Arc::new(tokio::sync::Notify::new()),
-        );
-        let r = live.apply(&BTreeMap::from([(
-            "limits.requests_per_minute",
-            Some(900.0),
-        )]));
-        assert!(matches!(r, Err(Error::ReadOnly)));
     }
 }

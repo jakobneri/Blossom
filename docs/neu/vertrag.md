@@ -39,7 +39,7 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 | 409 | `ambiguous` | Name passt auf mehrere Themen oder Entitäten | `candidates` ([Beispiel](beispiele/error-ambiguous.json)) |
 | 409 | `topic_not_empty` | Thema enthält noch Einträge | `blocked_by` |
 | 423 | `locked` | Ein Agent will einen Eintrag ändern, den der Nutzer gesperrt hat | `entries` ([Beispiel](beispiele/error-locked.json)) |
-| 409 | `read_only` | `config.toml` ist nicht beschreibbar | |
+| 409 | `read_only` | Die Datei für Betriebswerte im Datenverzeichnis ist nicht beschreibbar | |
 | 413 | `too_large` | Hochgeladene Datei über dem Limit | `max_bytes` |
 | 415 | `unsupported_type` | Inhalt ist keine erlaubte Schriftdatei | |
 | 422 | `invalid` | Anfrage ungültig, `message` nennt alle Probleme | |
@@ -73,7 +73,7 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 | GET, PUT | `/clients/default/rights` | Standard für neue Agenten | [default](beispiele/client-rights-default.json) |
 | POST | `/entries/{kind}/{id}/lock`, `/unlock` | Eintrag sperren oder entsperren (nur Nutzer) | [Anfrage](beispiele/unlock.json) |
 | POST | `/entries/lock`, `/entries/unlock` | Mehrere sperren oder entsperren (nur Nutzer) | [Anfrage](beispiele/lock-many.json) |
-| GET, PATCH | `/server-config` | Betriebswerte aus der `config.toml` | [server-config](beispiele/server-config.json) |
+| GET, PATCH | `/server-config` | Betriebswerte des Servers | [server-config](beispiele/server-config.json) |
 | GET, POST | `/fonts` | Eigene Schriften auflisten, hochladen | [fonts](beispiele/fonts.json) |
 | DELETE | `/fonts/{id}` | Eigene Schrift löschen | |
 | GET | `/fonts/{id}/file` | Schriftdatei | |
@@ -290,7 +290,8 @@ Jeder neue OAuth-Client wäre sonst wieder offen, auch wenn der Nutzer einen Age
 
 - Es gibt nur eine feste Liste von Schlüsseln, siehe [konfiguration.md](konfiguration.md#betriebswerte). Jeder andere Schlüssel ist 422, auch jeder, der ein Secret, einen Pfad, einen Port oder eine Anmeldung betrifft. Diese lesen und schreiben weder `GET` noch `PATCH`.
 - `PATCH` nimmt `set` (Schlüssel zu Zahl) und `reset` (Liste von Schlüsseln). Eine Ganzzahl darf als `900` oder `900.0` kommen. Die Antwort hat die Form von `GET`. Wertebereiche und die Reihenfolge `similar <= related <= duplicate` werden geprüft (422, alle Probleme auf einmal).
-- Der Server schreibt die `config.toml` atomar (Temp-Datei, dann Umbenennen), lässt Kommentare und unbekannte Schlüssel stehen und lädt die Werte sofort neu, ohne Neustart und ohne Polling. Ist die Datei nicht beschreibbar (etwa im Container), antwortet er mit 409 `read_only` und ändert nichts.
+- **Die `config.toml` bleibt unberührt** (`/etc/blossom` ist schreibgeschützt). Änderungen stehen in einer eigenen Datei `live-config.toml` im Datenverzeichnis. Beim Start überstimmt ein Wert aus dieser Datei die `config.toml`; gelesen werden nur die Schlüssel der Whitelist mit Werten im erlaubten Bereich, eine kaputte Datei verhindert den Start nicht und wird beim nächsten Schreiben ersetzt. `GET` zeigt je Schlüssel `overridden: true`, wenn der Wert aus dieser Datei kommt. `reset` entfernt die Überstimmung, danach gilt wieder der Wert der `config.toml`, sonst der eingebaute Standard (`default`).
+- Der Server schreibt die Datei atomar (Temp-Datei, dann Umbenennen), lässt Kommentare und andere Schlüssel stehen und lädt die Werte sofort neu, ohne Neustart und ohne Polling. Ist das Verzeichnis nicht beschreibbar, antwortet er mit 409 `read_only` und ändert nichts.
 - Jede Änderung steht im Audit.
 
 ### Eigene Schriften
