@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
@@ -45,7 +46,29 @@ class FakeApi(
         (details + lists.map(::detail)).forEach { entries.putIfAbsent(it.id, it) }
     }
 
-    override suspend fun ui() = answer { readUi(BlossomJson.parseToJsonElement(example("settings"))) }
+    /** Gesetzte Werte, Schlüssel in Punktschreibweise; sie überstimmen das Beispiel. */
+    private val overrides = LinkedHashMap<String, JsonElement?>()
+
+    override suspend fun ui() = answer { readUi(withOverrides(BlossomJson.parseToJsonElement(example("settings")))) }
+
+    override suspend fun setSetting(key: String, value: JsonElement?) = answer {
+        if (!key.startsWith("ui.")) invalid("unknown key")
+        overrides[key] = value
+        Unit
+    }
+
+    private fun withOverrides(root: JsonElement): JsonElement {
+        var tree = root
+        for ((key, value) in overrides) tree = put(tree, listOf("values") + key.split('.'), value)
+        return tree
+    }
+
+    private fun put(node: JsonElement, path: List<String>, value: JsonElement?): JsonElement {
+        val obj = node.jsonObject
+        val head = path.first()
+        val next = if (path.size == 1) value else put(obj[head] ?: JsonObject(emptyMap()), path.drop(1), value)
+        return JsonObject(if (next == null) obj - head else obj + (head to next))
+    }
 
     override suspend fun fields() = answer {
         val all = entries.values.sortedByDescending { it.updatedAt }

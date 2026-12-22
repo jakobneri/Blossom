@@ -1,0 +1,84 @@
+package com.n3ri.blossom.neu
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.n3ri.blossom.R
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+
+/** Eine Einstellung mit festen Werten. [current] ist der Wert aus den Einstellungen. */
+internal class Choice2(val key: String, val label: Int, val hint: Int?, val current: JsonElement, val options: List<Pair<JsonElement, Int>>)
+
+/** Einstellungen, die am Handy Sinn ergeben und aus festen Werten bestehen. Weitere Bereiche folgen. */
+internal fun settingsOf(ui: UiConfig): List<Choice2> {
+    fun text(vararg pairs: Pair<String, Int>) = pairs.map { (value, label) -> JsonPrimitive(value) to label }
+    return listOf(
+        Choice2("ui.filing.mode", R.string.neu_set_filing, R.string.neu_set_filing_hint, JsonPrimitive(ui.filing.mode),
+            text("auto" to R.string.neu_set_filing_auto, "unsure" to R.string.neu_set_filing_unsure, "ask" to R.string.neu_set_filing_ask)),
+        Choice2("ui.filing.learn", R.string.neu_set_learn, R.string.neu_set_learn_hint, JsonPrimitive(ui.filing.learn),
+            listOf(JsonPrimitive(true) to R.string.neu_set_on, JsonPrimitive(false) to R.string.neu_set_off)),
+        Choice2("ui.time.dark", R.string.neu_set_light, R.string.neu_set_light_hint, JsonPrimitive(ui.time.dark),
+            text("evening" to R.string.neu_set_light_evening, "system" to R.string.neu_set_light_system, "always" to R.string.neu_set_light_always, "never" to R.string.neu_set_light_never)),
+        Choice2("ui.side", R.string.neu_set_side, R.string.neu_set_side_hint, JsonPrimitive(ui.side),
+            text("right" to R.string.neu_set_right, "left" to R.string.neu_set_left)),
+        Choice2("ui.motion.reduce", R.string.neu_set_reduce, null, JsonPrimitive(ui.motion.reduce),
+            text("system" to R.string.neu_set_reduce_system, "on" to R.string.neu_set_yes, "off" to R.string.neu_set_no)),
+        Choice2("ui.fonts.size", R.string.neu_set_size, null, JsonPrimitive(ui.fonts.size),
+            listOf(16, 18, 20, 22, 24).map { JsonPrimitive(it) to 0 }),
+    )
+}
+
+@Composable
+internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Paint) {
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun set(setting: Choice2, value: JsonElement) {
+        if (busy || value == setting.current) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                api.setSetting(setting.key, value)
+                // Aussehen und Verhalten kommen aus den Einstellungen: neu laden.
+                store.stamp++
+            } catch (e: ApiError) {
+                error = resources.failure(R.string.neu_set_action, e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Page(ground) {
+        Title(stringResource(R.string.neu_settings_title), ground)
+        error?.let { Text(it, Modifier.padding(bottom = 8.dp), color = ground.ink, fontSize = 17.sp) }
+        for (setting in settingsOf(ui)) {
+            Column(Modifier.padding(bottom = 18.dp)) {
+                Text(stringResource(setting.label), color = ground.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                setting.hint?.let { Text(stringResource(it), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp) }
+                for ((value, label) in setting.options) {
+                    val chosen = value == setting.current
+                    val name = if (label == 0) (value as JsonPrimitive).content else stringResource(label)
+                    Line(if (chosen) stringResource(R.string.neu_set_chosen, name) else name, ground) { set(setting, value) }
+                }
+            }
+        }
+    }
+}

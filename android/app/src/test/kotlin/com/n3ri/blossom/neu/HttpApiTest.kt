@@ -182,6 +182,13 @@ class HttpApiTest {
     }
 
     @Test
+    fun aSettingIsSetOrReset() {
+        assertEquals("""{"set":{"ui.filing.mode":"ask"}}""", settingRequest("ui.filing.mode", kotlinx.serialization.json.JsonPrimitive("ask")))
+        assertEquals("""{"set":{"ui.filing.learn":false}}""", settingRequest("ui.filing.learn", kotlinx.serialization.json.JsonPrimitive(false)))
+        assertEquals("""{"reset":["ui.side"]}""", settingRequest("ui.side", null))
+    }
+
+    @Test
     fun editsTouchOnlyTheFieldsOfTheirKind() {
         // Die Java-Laufzeit der Tests kennt PATCH nicht, Android schon: hier wird nur die Anfrage geprüft.
         assertEquals(

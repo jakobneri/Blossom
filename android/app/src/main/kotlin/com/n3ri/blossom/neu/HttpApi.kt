@@ -81,6 +81,10 @@ class HttpApi(
         call(HttpMethod.Patch, path, body)
     }
 
+    override suspend fun setSetting(key: String, value: JsonElement?) {
+        call(HttpMethod.Patch, "/settings", settingRequest(key, value))
+    }
+
     override suspend fun versions(kind: EntryKind, id: String): List<Fassung> {
         val list = readList(call(HttpMethod.Get, "/${kindPath(kind)}/$id/revisions", null))
         return list.map { Fassung(it.version, it.ts, it.title, it.text, it.deleted) }
@@ -188,3 +192,9 @@ internal fun readList(text: String): List<Fassung> = try {
         else -> throw e
     }
 }
+
+/** Inhalt von `PATCH /settings`: ein Wert wird gesetzt, `null` setzt den Schlüssel zurück. */
+internal fun settingRequest(key: String, value: JsonElement?): String = buildJsonObject {
+    if (value == null) put("reset", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(key))))
+    else put("set", buildJsonObject { put(key, value) })
+}.toString()
