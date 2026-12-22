@@ -85,17 +85,30 @@ function fade(dot: Point, bound: number, { width, height }: Size, from: number, 
   return `linear-gradient(${turn.toFixed(4)}rad,transparent ${(at + from).toFixed(1)}px,#000 ${(at + to).toFixed(1)}px)`
 }
 
-/** Höhe, die neben einer Bildschirmtastatur frei bleibt. */
+/**
+ * Höhe, die neben einer Bildschirmtastatur frei bleibt. Schiebt der Browser den sichtbaren Ausschnitt
+ * (iOS, ältere Chrome-Fassungen), folgt die Bühne ihm, damit die Leiste nicht aus dem Bild rutscht.
+ */
 function useVisibleHeight(height: number): number {
   const [free, setFree] = useState(Infinity)
   useEffect(() => {
     const view = window.visualViewport
     if (!view) return
-    // Wer hineinzoomt, verkleinert den Ausschnitt ebenfalls; das ist keine Tastatur.
-    const read = () => setFree(view.scale > 1.01 ? Infinity : view.height)
+    const root = document.documentElement
+    const read = () => {
+      // Wer hineinzoomt, verkleinert den Ausschnitt ebenfalls; das ist keine Tastatur.
+      const keyboard = view.scale <= 1.01
+      setFree(keyboard ? view.height : Infinity)
+      root.style.setProperty('--vv-top', keyboard ? `${view.offsetTop}px` : '0px')
+    }
     read()
     view.addEventListener('resize', read)
-    return () => view.removeEventListener('resize', read)
+    view.addEventListener('scroll', read)
+    return () => {
+      view.removeEventListener('resize', read)
+      view.removeEventListener('scroll', read)
+      root.style.removeProperty('--vv-top')
+    }
   }, [])
   return Math.min(height, free)
 }
