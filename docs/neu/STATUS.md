@@ -17,8 +17,8 @@ Werte: offen, startklar, in Review, fertig.
 | W3b | Web: Einstellungen, zweiter Teil | W3a, S1b | in Review |
 | W4 | Web: Code-Suche und Teams | Phase 0; Signaturen aus S1b | fertig |
 | A0 | Android: Felder und Bewegung auf einem echten Gerät gemessen | Phase 0 | startklar |
-| A1 | Android-Kern | A0, S1a | offen |
-| A2 | Android: Einstellungen, Bearbeiten, Code, Teams | A1, S1b | offen |
+| A1 | Android-Kern | A0, S1a | fertig (PR 244 bis 254, Debug-Build) |
+| A2 | Android: Einstellungen, Bearbeiten, Code, Teams | A1, S1b | fertig bis auf Wohin im Feld-Layout (Liste statt Bühne), Kurven und Schriftfarben der Felder; kein Lauf auf einem Gerät, nur Debug-Build |
 | T | Texte gegen das Glossar prüfen | W3b, W4, A2 | offen |
 | R | Rollback-Probe mit Snapshot auf einer Kopie | T | offen |
 | Umstieg | `/neu` wird Standard, alte Oberfläche bleibt als Rückweg (Code noch nicht entfernt) | R | in Prüfung |
