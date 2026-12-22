@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texte der neuen Oberfläche. Begriffe und Ton: docs/neu/glossar.md. Englisch in values-en. -->
+<resources>
+    <string name="neu_loading">Lädt …</string>
+    <string name="neu_load">Laden</string>
+    <string name="neu_failed">%1$s fehlgeschlagen: %2$s</string>
+    <string name="neu_reason_offline">keine Verbindung</string>
+    <string name="neu_reason_unauthorized">nicht angemeldet</string>
+    <string name="neu_reason_forbidden">keine Berechtigung</string>
+    <string name="neu_reason_not_found">nicht gefunden</string>
+    <string name="neu_reason_conflict">inzwischen geändert</string>
+    <string name="neu_reason_server">Fehler im Server</string>
+    <string name="neu_retry">Neu laden</string>
+    <string name="neu_new">neu</string>
+    <string name="neu_new_count">%1$d neu</string>
+    <string name="neu_unassigned">%1$d nicht zugeordnet</string>
+    <string name="neu_unassigned_title">Nicht zugeordnet</string>
+    <string name="neu_empty">Hier ist noch nichts.</string>
+    <plurals name="neu_entries">
+        <item quantity="one">%1$d Eintrag</item>
+        <item quantity="other">%1$d Einträge</item>
+    </plurals>
+    <string name="neu_debug_open">Neue Oberfläche mit Beispieldaten</string>
+    <string name="neu_debug_hint">Nur im Debug-Build. Änderungen gelten bis zum Neustart.</string>
+    <string name="neu_debug_close">Zur alten Oberfläche</string>
+</resources>

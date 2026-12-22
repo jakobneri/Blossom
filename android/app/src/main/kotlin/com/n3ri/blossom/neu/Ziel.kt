@@ -1,0 +1,42 @@
+package com.n3ri.blossom.neu
+
+/** Ziele der neuen Oberfläche, siehe docs/neu/android.md. [key] übersteht Drehen und Neustart. */
+sealed interface Ziel {
+    val key: String
+
+    data object Start : Ziel { override val key = "start" }
+    data class Feld(val id: String) : Ziel { override val key = "feld:$id" }
+    data class Eintrag(val kind: EntryKind, val id: String) : Ziel { override val key = "eintrag:${kind.name}:$id" }
+    data object Leiste : Ziel { override val key = "leiste" }
+    data object NichtZugeordnet : Ziel { override val key = "nicht-zugeordnet" }
+    data object Einstellungen : Ziel { override val key = "einstellungen" }
+
+    companion object {
+        fun parse(key: String): Ziel? {
+            val parts = key.split(":", limit = 3)
+            return when (parts[0]) {
+                "start" -> Start
+                "feld" -> parts.getOrNull(1)?.let(::Feld)
+                "eintrag" -> EntryKind.entries.find { it.name == parts.getOrNull(1) }?.let { kind -> parts.getOrNull(2)?.let { Eintrag(kind, it) } }
+                "leiste" -> Leiste
+                "nicht-zugeordnet" -> NichtZugeordnet
+                "einstellungen" -> Einstellungen
+                else -> null
+            }
+        }
+
+        /** Gespeicherter Stapel. Unbekannte Ziele fallen weg, unten liegt immer der Start. */
+        fun restore(keys: List<String>): List<Ziel> = listOf(Start) + keys.mapNotNull(::parse).filter { it != Start }
+    }
+}
+
+/** Stapel nach [target]. Ein Eintrag und die Leiste führen zurück, wo man herkam, alles andere zum Start. */
+fun open(stack: List<Ziel>, target: Ziel): List<Ziel> = when (target) {
+    stack.last() -> stack
+    is Ziel.Eintrag, Ziel.Leiste -> stack + target
+    Ziel.Start -> listOf(Ziel.Start)
+    else -> listOf(Ziel.Start, target)
+}
+
+/** Einen Schritt zurück. `null` heißt: aus der App. */
+fun back(stack: List<Ziel>): List<Ziel>? = if (stack.size > 1) stack.dropLast(1) else null

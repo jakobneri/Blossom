@@ -27,9 +27,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.n3ri.blossom.BuildConfig
 import com.n3ri.blossom.CaptureActivity
+import com.n3ri.blossom.R
 import com.n3ri.blossom.container
 import com.n3ri.blossom.ui.theme.Muted
 import com.n3ri.blossom.ui.theme.Rose
@@ -138,6 +140,14 @@ fun SettingsScreen(nav: Nav) {
             },
             colors = colors,
         )
+        if (BuildConfig.DEBUG) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.neu_debug_open)) },
+                supportingContent = { Text(stringResource(R.string.neu_debug_hint), color = Muted) },
+                colors = colors,
+                modifier = Modifier.clickableRow { c.openNeu(true) },
+            )
+        }
         OutlinedButton(
             onClick = { scope.launch { c.auth.logout() } },
             modifier = Modifier.padding(16.dp),
