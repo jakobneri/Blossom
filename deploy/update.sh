@@ -94,21 +94,37 @@ rollback() {
 # SQLite-Integritätsprüfung (sqlite3 oder python3, falls vorhanden); sonst Dateikopf und
 # Dateigröße (Magic, Seitengröße mal Seitenzahl). Gibt bei Fehler den Grund aus.
 verify_snapshot() {
-    local snap="$1" size hdr ps pc
-    size="$(sudo stat -c %s "$snap" 2>/dev/null || echo 0)"
-    [[ "$size" -gt 0 ]] || { echo "snapshot is missing or empty"; return 1; }
+    local snap="$1" size hdr ps pc tmp rc=0
+    # Der Snapshot liegt im Verzeichnis von blossom (0750). Der Deploy-User darf per sudo nur
+    # bestimmte Befehle (ls, install, rm, cp, ...): Größe über `ls`, Prüfung auf einer Kopie,
+    # die per `install` dem Deploy-User gehört. So braucht die Prüfung kein weiteres sudo.
+    size="$(sudo ls -ln "$snap" 2>/dev/null | awk '{print $5}')"
+    [[ "${size:-0}" -gt 0 ]] || { echo "snapshot is missing or empty"; return 1; }
+    tmp="$(mktemp)"
+    if ! sudo install -m 0600 -o "$(id -u)" -g "$(id -g)" "$snap" "$tmp"; then
+        rm -f "$tmp"; echo "snapshot could not be copied for the check"; return 1
+    fi
+    verify_copy "$tmp" "$size" || rc=$?
+    rm -f "$tmp" "$tmp-wal" "$tmp-shm"
+    return "$rc"
+}
+
+# Prüft die lesbare Kopie. Bevorzugt eine echte SQLite-Integritätsprüfung (sqlite3 oder python3),
+# sonst Dateikopf und Dateigröße (Magic, Seitengröße mal Seitenzahl).
+verify_copy() {
+    local f="$1" size="$2" hdr ps pc
     if command -v sqlite3 >/dev/null; then
-        [[ "$(sudo sqlite3 -readonly "$snap" 'PRAGMA integrity_check;' 2>&1)" == ok ]] \
+        [[ "$(sqlite3 -readonly "$f" 'PRAGMA integrity_check;' 2>&1)" == ok ]] \
             || { echo "sqlite3 integrity_check failed"; return 1; }
         return 0
     fi
     if command -v python3 >/dev/null; then
-        [[ "$(sudo python3 -I -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?immutable=1",uri=True).execute("PRAGMA integrity_check").fetchone()[0])' "$snap" 2>&1)" == ok ]] \
+        [[ "$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?immutable=1",uri=True).execute("PRAGMA integrity_check").fetchone()[0])' "$f" 2>&1)" == ok ]] \
             || { echo "python integrity_check failed"; return 1; }
         return 0
     fi
     # Nur Coreutils: Kopf (100 Byte) lesen.
-    hdr="$(sudo head -c 100 "$snap" | od -An -v -tu1 | tr -s ' \n' ' ')"
+    hdr="$(head -c 100 "$f" | od -An -v -tu1 | tr -s ' \n' ' ')"
     # Bytes 0-15 = "SQLite format 3\0", 16-17 Seitengröße, 28-31 Seitenzahl (big endian).
     # shellcheck disable=SC2206
     local b=($hdr)
