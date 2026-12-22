@@ -108,6 +108,12 @@ impl Store {
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<std::result::Result<_, _>>()?;
         if lines.len() == 1 && lines[0] == "ok" {
+            // Eine leere, gültige SQLite-Datei (falscher Pfad) besteht die Prüfung ebenfalls.
+            if migrate::user_version(&conn)? == 0 {
+                return Err(StoreError::Internal(
+                    "database has no schema (user_version 0)".into(),
+                ));
+            }
             Ok(())
         } else {
             let shown: Vec<_> = lines.iter().take(20).cloned().collect();

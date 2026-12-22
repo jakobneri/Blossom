@@ -211,6 +211,16 @@ fn verify_file_rejects_damaged_and_foreign_files() {
     let junk = path.with_file_name("verify-junk.db");
     std::fs::write(&junk, b"not a database at all, just some text").unwrap();
     assert!(Store::verify_file(&junk).is_err());
+    let empty = path.with_file_name("verify-empty.db");
+    drop(
+        Connection::open(&empty)
+            .unwrap()
+            .execute("CREATE TABLE t (x)", []),
+    );
+    assert!(
+        Store::verify_file(&empty).is_err(),
+        "valid but schema-less file must fail"
+    );
 }
 
 #[test]
