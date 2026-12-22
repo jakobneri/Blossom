@@ -595,6 +595,47 @@ fn topic_mates(repo: &Repo<'_>, ws: Id, row: &EntryRow) -> Result<Vec<(String, I
         .collect())
 }
 
+impl Service {
+    /// Löscht einen schon gelöschten Eintrag endgültig (nur Nutzer, nie Agenten).
+    pub fn purge_entry(
+        &self,
+        actor: &Actor,
+        kind: EntryKind,
+        id: Id,
+        version: Option<i64>,
+    ) -> Result<()> {
+        if actor.source == blossom_domain::Source::Agent {
+            return Err(Error::UserOnly);
+        }
+        let (scope, k) = match kind {
+            EntryKind::Note => (Scope::NotesWrite, "note"),
+            EntryKind::Knowledge => (Scope::KnowledgeWrite, "knowledge"),
+        };
+        if !actor.has(scope) {
+            return Err(Error::Forbidden(scope));
+        }
+        let ws = actor.workspace_id();
+        self.notify(self.store.write(|repo| {
+            let current = match kind {
+                EntryKind::Note => repo.get_note(ws, id)?.map(|n| (n.version, n.deleted_at)),
+                EntryKind::Knowledge => repo
+                    .get_knowledge(ws, id)?
+                    .map(|n| (n.version, n.deleted_at)),
+            };
+            let (current, deleted) = current.ok_or(Error::NotFound)?;
+            if deleted.is_none() {
+                return Err(Error::conflict("entry is not in the trash", Some(current)));
+            }
+            crate::error::check_version(version, current)?;
+            if !repo.purge_entry(ws, k, id)? {
+                return Err(Error::NotFound);
+            }
+            repo.insert_audit(ws, actor.client_id, "purge", &format!("{k}:{id}"), now())?;
+            Ok(())
+        }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -851,46 +892,5 @@ mod tests {
             .groups
             .is_empty()
         );
-    }
-}
-
-impl Service {
-    /// Löscht einen schon gelöschten Eintrag endgültig (nur Nutzer, nie Agenten).
-    pub fn purge_entry(
-        &self,
-        actor: &Actor,
-        kind: EntryKind,
-        id: Id,
-        version: Option<i64>,
-    ) -> Result<()> {
-        if actor.source == blossom_domain::Source::Agent {
-            return Err(Error::UserOnly);
-        }
-        let (scope, k) = match kind {
-            EntryKind::Note => (Scope::NotesWrite, "note"),
-            EntryKind::Knowledge => (Scope::KnowledgeWrite, "knowledge"),
-        };
-        if !actor.has(scope) {
-            return Err(Error::Forbidden(scope));
-        }
-        let ws = actor.workspace_id();
-        self.notify(self.store.write(|repo| {
-            let current = match kind {
-                EntryKind::Note => repo.get_note(ws, id)?.map(|n| (n.version, n.deleted_at)),
-                EntryKind::Knowledge => repo
-                    .get_knowledge(ws, id)?
-                    .map(|n| (n.version, n.deleted_at)),
-            };
-            let (current, deleted) = current.ok_or(Error::NotFound)?;
-            if deleted.is_none() {
-                return Err(Error::conflict("entry is not in the trash", Some(current)));
-            }
-            crate::error::check_version(version, current)?;
-            if !repo.purge_entry(ws, k, id)? {
-                return Err(Error::NotFound);
-            }
-            repo.insert_audit(ws, actor.client_id, "purge", &format!("{k}:{id}"), now())?;
-            Ok(())
-        }))
     }
 }

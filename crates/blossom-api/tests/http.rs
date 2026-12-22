@@ -1676,7 +1676,9 @@ async fn unassigned_list_carries_suggestions() {
         Some(json!({"title": "Router kaputt", "body_md": "defekt"})),
     )
     .await;
-    let (_, l) = app.admin(Method::GET, "/api/v1/entries?unassigned=true", None).await;
+    let (_, l) = app
+        .admin(Method::GET, "/api/v1/entries?unassigned=true", None)
+        .await;
     let first = &l["items"][0];
     assert!(first["placement"].is_null(), "{l}");
     assert_eq!(first["suggestion"]["field"], "netzwerk", "{l}");
