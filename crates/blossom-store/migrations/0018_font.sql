@@ -2,7 +2,7 @@
 -- damit Backup und Snapshot sie mitnehmen. Gespeichert wird unter der ID, nie unter dem Namen.
 CREATE TABLE IF NOT EXISTS font (
     id          BLOB PRIMARY KEY,
-    owner_id    BLOB NOT NULL REFERENCES user (id),
+    owner_id    BLOB NOT NULL REFERENCES workspace (id),
     name        TEXT NOT NULL,
     name_key    TEXT NOT NULL,
     format      TEXT NOT NULL CHECK (format IN ('woff2', 'woff', 'ttf', 'otf')),

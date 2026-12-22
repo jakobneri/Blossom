@@ -334,6 +334,18 @@ fn upload_id(value: &Json) -> Option<Option<blossom_domain::Id>> {
     Some(rest.parse::<blossom_domain::Id>().ok())
 }
 
+/// Gibt es die Schrift (ID gültig und dem Nutzer gehörend)? Datenbankfehler gehen nach oben.
+fn font_exists(
+    repo: &blossom_store::Repo<'_>,
+    owner: blossom_domain::Id,
+    id: Option<blossom_domain::Id>,
+) -> Result<bool> {
+    match id {
+        Some(id) => Ok(repo.font_exists(owner, id)?),
+        None => Ok(false),
+    }
+}
+
 fn font_value<'a>(values: &'a Json, key: &str) -> &'a Json {
     key.split('.').fold(values, |v, part| &v[part])
 }
@@ -355,7 +367,7 @@ fn check_uploaded_fonts(
             continue;
         }
         if let Some(id) = upload_id(value)
-            && !id.is_some_and(|id| repo.font_exists(owner, id).unwrap_or(false))
+            && !font_exists(repo, owner, id)?
         {
             return Err(invalid(format!(
                 "{key}: unknown font `{}`",
@@ -376,7 +388,7 @@ fn font_state(
         let Some(id) = upload_id(font_value(&s.values, key)) else {
             continue;
         };
-        if id.is_some_and(|id| repo.font_exists(owner, id).unwrap_or(false)) {
+        if font_exists(repo, owner, id)? {
             continue;
         }
         let Some(field) = FIELDS.iter().find(|f| f.key == key) else {
