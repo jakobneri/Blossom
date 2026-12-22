@@ -239,3 +239,82 @@
 .karte[aria-pressed='false'] {
   opacity: 0.8;
 }
+
+/* Löschen und Papierkorb */
+.werkzeug .loeschen {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in oklab, white 55%, transparent);
+}
+
+.papierkorb-link {
+  font-size: calc(15 * var(--u, 1px));
+  opacity: 0.8;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch, 44px);
+}
+
+.papierkorb {
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: var(--edge, 40px);
+  background: var(--settings);
+  color: var(--settings-ink);
+}
+
+.papierkorb h1 {
+  font-size: clamp(44px, 8vw, 110px);
+  margin: 0.15em 0 0.3em;
+}
+
+.papierkorb ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+}
+
+.papierkorb li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  background: var(--settings-track);
+}
+
+.papierkorb li div {
+  display: flex;
+  flex-direction: column;
+}
+
+.papierkorb small,
+.papierkorb .leise {
+  color: var(--settings-quiet);
+}
+
+.papierkorb button {
+  min-height: var(--touch, 44px);
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.papierkorb button:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}

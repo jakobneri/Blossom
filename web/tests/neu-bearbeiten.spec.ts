@@ -56,3 +56,30 @@ test('saving over a newer version asks what to do, then saves my version', async
   await page.getByRole('button', { name: 'Meine Fassung speichern' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Mein Titel' })).toBeVisible()
 })
+
+test('delete asks first, the entry lands in the trash and can be restored', async ({ page }) => {
+  await openFirstEntry(page)
+  await page.getByRole('button', { name: "Löschen", exact: true }).click()
+  await expect(page.getByText(/liegt danach im Papierkorb/)).toBeVisible()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Löschen' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Privat' })).toBeVisible()
+  await expect(page.locator('.karte', { hasText: 'Fahrzeugschein' })).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Papierkorb' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Papierkorb' })).toBeVisible()
+  await expect(page.getByText('Fahrzeugschein und Versicherung')).toBeVisible()
+  await page.getByRole('button', { name: 'Wiederherstellen' }).click()
+  await expect(page.getByText('Der Papierkorb ist leer.')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Zurück zu den Feldern' }).click()
+  await page.getByRole('button', { name: 'Privat' }).first().click()
+  await expect(page.locator('.karte', { hasText: 'Fahrzeugschein' })).toHaveCount(1)
+})
+
+test('cancelling the delete question keeps the entry', async ({ page }) => {
+  await openFirstEntry(page)
+  await page.getByRole('button', { name: "Löschen", exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1, name: 'Fahrzeugschein und Versicherung' })).toBeVisible()
+})

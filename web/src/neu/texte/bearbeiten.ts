@@ -43,6 +43,18 @@ const de = {
   'thema.none_other': 'Keine anderen Themen in diesem Feld.',
   'thema.failed': 'Thema ändern fehlgeschlagen',
   'thema.care': 'Thema pflegen',
+  'loeschen.button': 'Löschen',
+  'loeschen.ask': 'Der Eintrag liegt danach im Papierkorb und lässt sich zurückholen.',
+  'loeschen.confirm': 'Löschen',
+  'loeschen.cancel': 'Abbrechen',
+  'loeschen.failed': 'Löschen fehlgeschlagen',
+  'papierkorb.title': 'Papierkorb',
+  'papierkorb.link': 'Papierkorb',
+  'papierkorb.empty': 'Der Papierkorb ist leer.',
+  'papierkorb.restore': 'Wiederherstellen',
+  'papierkorb.restore_failed': 'Wiederherstellen fehlgeschlagen',
+  'papierkorb.back': 'Zurück zu den Feldern',
+  'papierkorb.deleted': 'gelöscht am {date}',
 }
 
 const en: typeof de = {
@@ -89,6 +101,18 @@ const en: typeof de = {
   'thema.none_other': 'No other topics in this field.',
   'thema.failed': 'Changing the topic failed',
   'thema.care': 'Manage topic',
+  'loeschen.button': 'Delete',
+  'loeschen.ask': 'The entry goes to the trash afterwards and can be restored.',
+  'loeschen.confirm': 'Delete',
+  'loeschen.cancel': 'Cancel',
+  'loeschen.failed': 'Deleting failed',
+  'papierkorb.title': 'Trash',
+  'papierkorb.link': 'Trash',
+  'papierkorb.empty': 'The trash is empty.',
+  'papierkorb.restore': 'Restore',
+  'papierkorb.restore_failed': 'Restoring failed',
+  'papierkorb.back': 'Back to the fields',
+  'papierkorb.deleted': 'deleted on {date}',
 }
 
 export default { de, en }
