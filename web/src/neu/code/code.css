@@ -1,41 +1,119 @@
-/* Code-Suche (W4). Farben kommen aus den Tokens des Gerüsts, die Rückfallwerte gelten bis dahin.
-   Schwarz ist die Farbe von allem aus dem Code (Konzept). */
-.neu-code-seite, .neu-code-treffer {
-  --c-bg: #000;
-  --c-text: #fff;
-  --c-leise: rgb(255 255 255 / 0.6);
-  background: var(--c-bg);
-  color: var(--c-text);
-  font-family: var(--font-body);
-  padding: 1.25rem;
-  min-height: 100dvh;
-  box-sizing: border-box;
+/* Code-Suche (W4) nach design/ui-neu: Code steht auf dem Grund des Felds, Namen sind schwarze Marken.
+   Grund und Schrift kommen vom Feld (--code-bg, --code-ink), bis dahin gelten Grund und Tinte der Seite. */
+.neu-code-seite,
+.neu-code-treffer {
+  --bg: var(--code-bg, var(--ground));
+  --fg: var(--code-ink, var(--ink));
+  --mute: color-mix(in srgb, var(--fg) 62%, transparent);
+  background: var(--bg);
+  color: var(--fg);
+  padding: var(--edge);
+  min-height: 100%;
 }
-.neu-code-liste { display: block; }
-.neu-code-titel { font-family: var(--font-heading); font-size: clamp(2rem, 6vw, 4rem); line-height: 1; margin: 0 0 1rem; letter-spacing: var(--heading-spacing); }
-.neu-code-treffer input[type='search'] { box-sizing: border-box; width: 100%; font: inherit; font-size: 1.25rem; padding: 0.6rem 0.8rem; background: transparent; color: inherit; border: 2px solid currentColor; border-radius: 0; }
-.neu-code-seite code, .neu-code-stelle code, .neu-code-sig {
+
+/* Marke: Name, Signatur und Pfad auf Schwarz, in der Schrift für Code */
+.neu-code-seite code,
+.neu-code-stelle code,
+.neu-code-name,
+.neu-code-sig {
   font-family: var(--font-code);
 }
-.neu-code-seite h1 { letter-spacing: var(--heading-spacing); font-family: var(--font-heading); font-size: clamp(2rem, 6vw, 5rem); line-height: 1; margin: 0.25rem 0; overflow-wrap: anywhere; }
-.neu-code-art, .neu-code-leise, .neu-code-ort, .neu-code-kopf, .neu-code-gruppe small { color: var(--c-leise); }
-.neu-code-lead { font-size: 1.15rem; max-width: 42rem; }
-.neu-code-spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.5rem; }
-.neu-code-gruppe h3 { font-size: 0.85rem; font-weight: 600; margin: 1rem 0 0.4rem; }
-.neu-code-gruppe small { margin-left: 0.4em; font-weight: 400; }
-.neu-code-gruppe ul { list-style: none; margin: 0; padding: 0; }
-.neu-code-gruppe li button, .neu-code-stelle {
-  all: unset; box-sizing: border-box; cursor: pointer; width: 100%;
-  display: flex; gap: 0.75rem; justify-content: space-between; align-items: baseline; padding: 0.3rem 0;
+
+.neu-code-titel {
+  font-size: clamp(44px, 8vw, 110px);
+  margin: 0.15em 0 0.25em;
 }
-.neu-code-stelle { display: grid; grid-template-columns: minmax(0, auto) 1fr; gap: 0.1rem 1rem; padding: 0.6rem 0; }
-.neu-code-stelle code, .neu-code-ort { overflow-wrap: anywhere; }
-.neu-code-stelle .neu-code-ort { grid-column: 1 / -1; font-size: 0.85rem; }
-.neu-code-gruppe li button span { color: var(--c-leise); font-size: 0.85rem; }
-.neu-code-seite button:focus-visible, .neu-code-stelle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.neu-code-mehr, .neu-code-zurueck, .neu-code-ortknopf { all: unset; cursor: pointer; text-decoration: underline; }
-.neu-code-ortknopf { color: var(--c-leise); font-family: var(--font-code); font-size: 0.9rem; }
-.neu-code-aussen { color: var(--c-leise); font-size: 0.85rem; }
-.neu-code-seite footer { margin-top: 2rem; }
-@media (prefers-reduced-motion: no-preference) { .neu-code-seite { animation: neu-code-ein var(--motion-text); } }
+
+/* Suchfeld: schwarze Kapsel wie die Leiste des Kerns */
+.neu-code-treffer input[type='search'] {
+  display: block;
+  width: min(100%, 760px);
+  min-height: 56px;
+  padding: 0 28px;
+  border-radius: 999px;
+  background: var(--dot);
+  color: var(--dot-ink);
+  font-size: 22px;
+  font-weight: 600;
+  appearance: none;
+  outline-offset: 4px;
+}
+.neu-code-treffer input[type='search']::-webkit-search-cancel-button { display: none; }
+.neu-code-treffer input[type='search']::placeholder { color: color-mix(in srgb, var(--dot-ink) 55%, transparent); }
+
+.neu-code-kopf { color: var(--mute); font-size: 15px; margin: 28px 0 8px; }
+.neu-code-liste { max-width: 760px; }
+.neu-code-leer { margin-top: 28px; color: var(--mute); }
+
+.neu-code-stelle {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: 4px 16px;
+  align-items: baseline;
+  width: 100%;
+  padding: 12px 0;
+}
+.neu-code-stelle code,
+.neu-code-gruppe li code {
+  justify-self: start;
+  background: var(--dot);
+  color: var(--dot-ink);
+  padding: 0.1em 0.5em;
+  font-size: 0.95em;
+  overflow-wrap: anywhere;
+}
+.neu-code-beschr { overflow-wrap: anywhere; }
+.neu-code-ort { grid-column: 1 / -1; font-size: 14px; color: var(--mute); overflow-wrap: anywhere; }
+
+/* Seite einer Stelle: Hauptspalte und schmale Randspalte */
+.neu-code-seite {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 230px);
+  gap: 0 48px;
+  align-content: start;
+}
+.neu-code-zurueck { grid-column: 1 / -1; justify-self: start; font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+.neu-code-haupt { min-width: 0; }
+.neu-code-art { font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+.neu-code-name {
+  background: var(--dot);
+  color: var(--dot-ink);
+  padding: clamp(18px, 3vw, 36px);
+  width: fit-content;
+  max-width: 100%;
+}
+.neu-code-name h1 {
+  font-family: var(--font-code);
+  font-weight: 500;
+  letter-spacing: 0;
+  font-size: clamp(30px, 6vw, 84px);
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+.neu-code-sig { font-size: 14px; margin-top: 18px; overflow-wrap: anywhere; }
+.neu-code-ortknopf { display: block; margin-top: 12px; font-family: var(--font-code); font-size: 14px; text-decoration: underline; text-underline-offset: 0.18em; }
+.neu-code-lead { font-size: clamp(18px, 2.2vw, 24px); line-height: 1.4; max-width: 34em; margin: 28px 0 0; }
+.neu-code-leise { color: var(--mute); font-size: 14px; margin-top: 28px; }
+
+.neu-code-spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 40px; margin-top: 8px; }
+.neu-code-gruppe { margin-top: 28px; }
+.neu-code-gruppe h3 { font-family: var(--font-heading); font-weight: var(--heading-weight); letter-spacing: var(--heading-spacing); font-size: 22px; line-height: 1.1; margin-bottom: 10px; }
+.neu-code-gruppe small { font-family: var(--font-body); font-size: 14px; font-weight: 500; color: var(--mute); margin-left: 8px; }
+.neu-code-gruppe ul { list-style: none; padding: 0; display: grid; gap: 6px; }
+.neu-code-gruppe li button { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; min-height: 28px; }
+.neu-code-gruppe li code { font-size: 13px; }
+.neu-code-gruppe li span { font-size: 13px; color: var(--mute); overflow-wrap: anywhere; }
+.neu-code-mehr { text-decoration: underline; text-underline-offset: 0.18em; font-size: 14px; }
+.neu-code-aussen { font-size: 13px; color: var(--mute); margin-top: 8px; }
+
+.neu-code-seite footer { font-size: 13px; line-height: 1.5; padding-top: 4px; }
+.neu-code-seite footer .neu-code-leise { margin-top: 18px; font-size: 13px; }
+
+@media (max-width: 900px) {
+  .neu-code-seite { grid-template-columns: minmax(0, 1fr); }
+  .neu-code-seite footer { margin-top: 36px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .neu-code-seite { animation: neu-code-ein var(--motion-text); }
+}
 @keyframes neu-code-ein { from { opacity: 0; } }
