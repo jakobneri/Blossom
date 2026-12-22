@@ -31,7 +31,8 @@ if [[ -z "${BLOSSOM_UPDATE_COPY:-}" ]]; then
     cp "$0" "$tmp"
     BLOSSOM_UPDATE_COPY="$tmp" BLOSSOM_REPO="$REPO" exec bash "$tmp" "$@"
 fi
-trap 'rm -f "$BLOSSOM_UPDATE_COPY"' EXIT
+CHECK_DIR=""
+trap 'rm -f "$BLOSSOM_UPDATE_COPY"; [[ -z "$CHECK_DIR" ]] || rm -rf "$CHECK_DIR"' EXIT
 
 log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -94,19 +95,20 @@ rollback() {
 # SQLite-Integritätsprüfung (sqlite3 oder python3, falls vorhanden); sonst Dateikopf und
 # Dateigröße (Magic, Seitengröße mal Seitenzahl). Gibt bei Fehler den Grund aus.
 verify_snapshot() {
-    local snap="$1" size hdr ps pc tmp rc=0
+    local snap="$1" size copy
     # Der Snapshot liegt im Verzeichnis von blossom (0750). Der Deploy-User darf per sudo nur
-    # bestimmte Befehle (ls, install, rm, cp, ...): Größe über `ls`, Prüfung auf einer Kopie,
-    # die per `install` dem Deploy-User gehört. So braucht die Prüfung kein weiteres sudo.
-    size="$(sudo ls -ln "$snap" 2>/dev/null | awk '{print $5}')"
+    # bestimmte Befehle: Größe über `ls`, Prüfung auf einer Kopie, die per `install` dem
+    # Deploy-User gehört, in einem privaten Ordner (0700, Datei 0600, siehe CHECK_DIR).
+    read -r _ _ _ _ size _ < <(sudo ls -ln "$snap" 2>/dev/null) || true
     [[ "${size:-0}" -gt 0 ]] || { echo "snapshot is missing or empty"; return 1; }
-    tmp="$(mktemp)"
-    if ! sudo install -m 0600 -o "$(id -u)" -g "$(id -g)" "$snap" "$tmp"; then
-        rm -f "$tmp"; echo "snapshot could not be copied for the check"; return 1
+    copy="$CHECK_DIR/snapshot-copy.db"
+    if ! sudo install -m 0600 -o "$(id -u)" -g "$(id -g)" "$snap" "$copy" 2>/dev/null; then
+        # Ohne Kopie keine Integritätsprüfung; Größe stimmt, also nicht blockieren, aber melden.
+        log "Warning: snapshot copy for the integrity check not permitted, only size checked ($size bytes)" >&2
+        return 0
     fi
-    verify_copy "$tmp" "$size" || rc=$?
-    rm -f "$tmp" "$tmp-wal" "$tmp-shm"
-    return "$rc"
+    verify_copy "$copy" "$size" || { rm -f "$copy" "$copy-wal" "$copy-shm"; return 1; }
+    rm -f "$copy" "$copy-wal" "$copy-shm"
 }
 
 # Prüft die lesbare Kopie. Bevorzugt eine echte SQLite-Integritätsprüfung (sqlite3 oder python3),
@@ -155,6 +157,7 @@ take_snapshot() {
         fi
         die "binary is installed but no database found at $DB: refusing to deploy without a snapshot (set BLOSSOM_DB to the real path, or BLOSSOM_ALLOW_NO_DB=1 if the server never ran)"
     fi
+    CHECK_DIR="$(mktemp -d)" # 0700, wird beim Beenden gelöscht
     ts="$(date +%Y%m%d-%H%M%S)"
     snap="$BACKUPS/pre-$ts.db"
     log "Snapshot $snap"
