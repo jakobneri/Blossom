@@ -9,8 +9,8 @@ import { isMissing } from './fehlt.ts'
 import { lastSeen } from './format.ts'
 import type { Client, ClientRights, DefaultRights } from './s1b-typen.ts'
 
-/** Die Sichtbarkeit je Feld setzt der Server noch nicht durch (kommt mit einem späteren Update). Bis dahin zeigt die Oberfläche sie nicht, damit sie keine Wirkung vortäuscht. */
-export const FIELD_VISIBILITY = false
+/** Die Sichtbarkeit je Feld setzt der Server ab 0.5.14 durch. Bei einem älteren Server lehnt er sie mit 422 ab. */
+export const FIELD_VISIBILITY = true
 
 const RIGHTS: [keyof Pick<ClientRights, 'read' | 'save' | 'delete' | 'settings'>, TextKey][] = [
   ['read', 'einstellungen.agents.read'],
