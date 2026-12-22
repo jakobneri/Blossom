@@ -100,6 +100,13 @@ fn tool_error(e: &Error) -> String {
             message,
             current_version: Some(v),
         } => format!("conflict: {message} (current version {v}; read again and retry)"),
+        Error::Ambiguous { candidates } => {
+            let list: Vec<String> = candidates
+                .iter()
+                .map(|c| format!("{} ({:?}, {})", c.id, c.name, c.entity_type))
+                .collect();
+            format!("ambiguous: {e}: {}", list.join("; "))
+        }
         Error::Store(err) => {
             tracing::error!(error = %err, "mcp tool failed");
             "internal error".into()
