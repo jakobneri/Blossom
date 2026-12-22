@@ -71,6 +71,14 @@ impl RightsUpdate {
             unassigned: self.unassigned.unwrap_or(open.unassigned),
         };
         validate(&rights)?;
+        // Noch nicht durchgesetzt (Sichtbarkeit je Feld folgt): lieber ablehnen, als dem
+        // Nutzer eine Beschränkung vorzuspiegeln, die nicht greift.
+        if !rights.fields.is_empty() || !rights.unassigned {
+            return Err(Error::Validation(ValidationError::new(
+                "fields",
+                "visible fields and unassigned entries are not available yet",
+            )));
+        }
         Ok(rights)
     }
 }

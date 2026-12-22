@@ -140,6 +140,7 @@ impl Service {
                 });
             }
             let old = if let Some(old_id) = input.supersedes {
+                ensure_unlocked(repo, actor, &[(EntryRef::Knowledge, old_id)])?;
                 Some(validate_supersedes_target(
                     repo,
                     actor.owner_id,

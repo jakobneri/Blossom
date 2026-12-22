@@ -504,3 +504,59 @@ async fn order_is_right_then_lock_and_folder_ops_are_all_or_nothing() {
         .await;
     assert_eq!(st, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn field_visibility_is_refused_until_it_is_enforced() {
+    let a = app();
+    for body in [
+        json!({ "fields": { "019b4c00-0000-7000-8000-000000000001": ["x"] } }),
+        json!({ "unassigned": false }),
+    ] {
+        let (st, r) = a
+            .call(
+                Method::PUT,
+                &format!("/clients/{}/rights", a.agent_id),
+                &a.user,
+                Some(body),
+            )
+            .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
+    }
+}
+
+#[tokio::test]
+async fn superseding_a_locked_knowledge_entry_is_locked() {
+    let a = app();
+    let (st, k) = a
+        .call(
+            Method::POST,
+            "/knowledge",
+            &a.user,
+            Some(json!({ "content": "Alter Fakt über Wasser", "kind": "fact" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{k}");
+    let id = k["knowledge"]["id"]
+        .as_str()
+        .or(k["id"].as_str())
+        .unwrap()
+        .to_owned();
+    let (st, _) = a
+        .call(
+            Method::POST,
+            &format!("/entries/knowledge/{id}/lock"),
+            &a.user,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, body) = a
+        .call(
+            Method::POST,
+            "/knowledge",
+            &a.agent,
+            Some(json!({ "content": "Neuer Fakt über Feuer", "kind": "fact", "supersedes": id })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::LOCKED, "{body}");
+}
