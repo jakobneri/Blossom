@@ -1,6 +1,6 @@
 # 0026: Neue Oberfläche mit Feldern und Themen
 
-- Status: vorgeschlagen
+- Status: angenommen
 - Datum: 2026-12-22
 
 Ersetzt Teile von [ADR 0007 (Android-App)](0007-android-app.md), [ADR 0007 (Graph mit fester Ansicht)](0007-graph-feste-ansicht.md) und [ADR 0017](0017-verschachtelte-themen.md), siehe „Verhältnis zu älteren ADRs“.
@@ -110,4 +110,4 @@ Die neue Oberfläche liegt unter `/neu` hinter der Einstellung `ui.neu_enabled` 
 - Verschieben in der neuen Oberfläche ändert den Pfad nicht. Alte und neue Oberfläche können denselben Eintrag deshalb bis zum Umstieg an verschiedenen Orten zeigen.
 - Einträge ohne brauchbaren Hinweis muss der Nutzer selbst einsortieren. Ohne Embedding-Modell sind das mehr.
 - Die Suche braucht einen Platz für Treffer ohne Feld.
-- Spec: §2 (D8, D9), §7, §14, §14a (neu), §15 und §17.
+- Spec: §2 (D8, D9), §7, §14a (neu), §15 und §17.
