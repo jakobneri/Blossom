@@ -15,6 +15,8 @@ export interface LooseActions {
   assign: (items: AssignItem[]) => void
   /** Ziel für diese Einträge wählen. */
   choose: (entries: Movable[]) => void
+  /** Einträge, die schon liegen, woandershin: „Zurück“ führt dorthin, wo man war. */
+  move: (entries: Movable[], field: string | null) => void
 }
 
 interface Props {

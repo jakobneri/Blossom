@@ -7,8 +7,8 @@ test('agents: change a right, hide a field', async ({ page }) => {
   await expect(del).toHaveAttribute('aria-checked', 'true')
   await del.click()
   await expect(del).toHaveAttribute('aria-checked', 'false')
-  await agent.getByRole('switch', { name: 'Garten' }).click()
-  await expect(agent.getByRole('switch', { name: 'Garten' })).toHaveAttribute('aria-checked', 'false')
+  await agent.getByRole('switch', { name: 'Gaming' }).click()
+  await expect(agent.getByRole('switch', { name: 'Gaming' })).toHaveAttribute('aria-checked', 'false')
 })
 
 test('history: an agent change is marked and can be undone', async ({ page }) => {

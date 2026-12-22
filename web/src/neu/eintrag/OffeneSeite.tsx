@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import type { EntryDetail, EntryLink, EntrySummary, EntryTitle, Field, Page } from '../api-typen.ts'
 import { errorText } from '../kern/api.ts'
 import Aendern from '../bearbeiten/Aendern.tsx'
+import Themen from '../bearbeiten/Themen.tsx'
 import Werkzeug from '../bearbeiten/Werkzeug.tsx'
 import { useNeu } from '../kern/kontext.ts'
 import { BODY_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
@@ -58,8 +59,11 @@ const inWords = (n: number) => text('eintrag.numbers').split(' ')[n] ?? String(n
 
 // ---------- Feld ----------
 
-function FeldSeite({ field, fields, route, go, size, compact, scale, notice, actions }: Props & { field: Field }) {
+function FeldSeite({ field, fields, route, go, size, compact, scale, notice, actions, loose, onRead }: Props & { field: Field }) {
   const { api } = useNeu()
+  // Mehrere Einträge auf einmal: Auswahl, dann „Verschieben“.
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
   const topic = field.topics.find((t) => t.id === route.topic) ?? null
   const { data, error } = useLoad<Page<EntrySummary>>(
     () => api.entries({ field: field.id, topic: topic?.id, limit: 100 }),
@@ -71,7 +75,13 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
   const heading = useHeading(title, compact ? size.width - 36 * scale : Math.min(size.width * 0.59, 940 * scale), (compact ? (topic ? 76 : 104) : topic ? 150 : 212) * scale)
   const count = topic ? topic.entries : field.entries
   const fresh = topic ? topic.new_entries : field.new_entries
-  const open = (e: EntrySummary) => go({ ...route, entry: { kind: e.kind, id: e.id } })
+  const open = (e: EntrySummary) => {
+    if (!selecting) return go({ ...route, entry: { kind: e.kind, id: e.id } })
+    const next = new Set(picked)
+    if (!next.delete(e.id)) next.add(e.id)
+    setPicked(next)
+  }
+  const marked = (e: EntrySummary) => (selecting ? picked.has(e.id) : undefined)
   // Was gerade gespeichert wurde, steht oben und weiß, bis man weitergeht.
   const saved = notice?.kind === 'saved' ? notice.entry.id : null
   const items = (data?.items ?? []).map((e) => (e.id === saved ? { ...e, is_new: true } : e)).sort((a, b) => Number(b.id === saved) - Number(a.id === saved))
@@ -99,6 +109,7 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
           })}
         </p>
       </div>
+      <Themen field={field} fields={fields} topic={topic} go={go} onChanged={onRead} />
       <div className="spalten">
         <nav className="themen" aria-label={text('eintrag.topics')}>
           {field.topics.map((t) => (
@@ -109,6 +120,36 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
           ))}
         </nav>
         <div className="eintraege">
+          {items.length > 0 && (
+            <div className="auswahl">
+              {selecting ? (
+                <>
+                  <span className="zahl" role="status">
+                    {text('bearbeiten.selected', { count: picked.size })}
+                  </span>
+                  <button type="button" disabled={!picked.size} onClick={() => loose.move(items.filter((e) => picked.has(e.id)), field.id)}>
+                    {text('bearbeiten.move')}
+                  </button>
+                  <button type="button" onClick={() => setPicked(new Set(items.map((e) => e.id)))}>
+                    {text('bearbeiten.select_all')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelecting(false)
+                      setPicked(new Set())
+                    }}
+                  >
+                    {text('bearbeiten.select_done')}
+                  </button>
+                </>
+              ) : (
+                <button type="button" onClick={() => setSelecting(true)}>
+                  {text('bearbeiten.select')}
+                </button>
+              )}
+            </div>
+          )}
           {error ? (
             <p role="alert">{errorText(text('kern.load'), error)}</p>
           ) : !data ? (
@@ -118,11 +159,11 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
           ) : (
             <>
               {lead.map((e, i) => (
-                <Karte key={e.id} e={e} kind={i ? 'mittel' : 'gross'} onOpen={open} />
+                <Karte key={e.id} e={e} kind={i ? 'mittel' : 'gross'} onOpen={open} marked={marked(e)} />
               ))}
               <div className="klein">
                 {others.map((e) => (
-                  <Karte key={e.id} e={e} kind="klein" onOpen={open} />
+                  <Karte key={e.id} e={e} kind="klein" onOpen={open} marked={marked(e)} />
                 ))}
               </div>
             </>
@@ -133,10 +174,10 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
   )
 }
 
-function Karte({ e, kind, onOpen }: { e: EntrySummary; kind: 'gross' | 'mittel' | 'klein'; onOpen: (e: EntrySummary) => void }) {
+function Karte({ e, kind, onOpen, marked }: { e: EntrySummary; kind: 'gross' | 'mittel' | 'klein'; onOpen: (e: EntrySummary) => void; marked?: boolean }) {
   const body = plain(e.preview)
   return (
-    <button type="button" className={`karte ${kind}${e.is_new ? ' neu' : ''}${e.expired ? ' alt' : ''}`} onClick={() => onOpen(e)}>
+    <button type="button" className={`karte ${kind}${e.is_new ? ' neu' : ''}${e.expired ? ' alt' : ''}`} aria-pressed={marked} onClick={() => onOpen(e)}>
       <span>
         <b>
           {e.title}
@@ -269,7 +310,7 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
         </div>
         <aside className="rand">
           <p>{who}</p>
-          <Werkzeug entry={data} editing={editing} onEdit={() => setEditing(true)} onChanged={() => setAgain(again + 1)} />
+          <Werkzeug entry={data} editing={editing} onEdit={() => setEditing(true)} onMove={() => loose.move([data], field?.id ?? null)} onChanged={() => setAgain(again + 1)} />
           {data.replaces && (
             <p>
               <Titled source="eintrag.replaces" entry={data.replaces} onOpen={openTitle} />
