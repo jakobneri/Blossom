@@ -55,6 +55,11 @@ const de = {
   'papierkorb.restore_failed': 'Wiederherstellen fehlgeschlagen',
   'papierkorb.back': 'Zurück zu den Feldern',
   'papierkorb.deleted': 'gelöscht am {date}',
+  'ziehen.to': 'nach {name}',
+  'ziehen.hint': 'Zum Verschieben auf ein Thema oder ein Feld ziehen.',
+  'ziehen.merge_ask': '„{from}“ mit „{into}“ zusammenlegen?',
+  'ziehen.merge_yes': 'Zusammenlegen',
+  'ziehen.merge_no': 'Abbrechen',
 }
 
 const en: typeof de = {
@@ -113,6 +118,11 @@ const en: typeof de = {
   'papierkorb.restore_failed': 'Restoring failed',
   'papierkorb.back': 'Back to the fields',
   'papierkorb.deleted': 'deleted on {date}',
+  'ziehen.to': 'to {name}',
+  'ziehen.hint': 'Drag onto a topic or a field to move.',
+  'ziehen.merge_ask': 'Merge “{from}” into “{into}”?',
+  'ziehen.merge_yes': 'Merge',
+  'ziehen.merge_no': 'Cancel',
 }
 
 export default { de, en }

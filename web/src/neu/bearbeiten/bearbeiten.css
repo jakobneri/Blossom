@@ -318,3 +318,66 @@
   outline: 3px solid currentColor;
   outline-offset: 2px;
 }
+
+/* Ziehen */
+.ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(320px, 80vw);
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--dot);
+  color: var(--dot-ink);
+  pointer-events: none;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.ghost b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ghost span {
+  opacity: 0.8;
+}
+
+.themen button[data-over] {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.karte,
+.themen button {
+  -webkit-touch-callout: none;
+}
+
+.konfrage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: color-mix(in oklab, white 55%, transparent);
+  font-size: calc(18 * var(--u, 1px));
+}
+
+.konfrage button {
+  min-height: var(--touch, 44px);
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
