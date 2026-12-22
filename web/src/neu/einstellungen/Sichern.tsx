@@ -1,11 +1,12 @@
-// Bereich „Sichern“: Stand der letzten Sicherung, Zeitplan, Jetzt sichern, Wiederherstellen aus einer Datei.
-import { useCallback, useEffect, useRef, useState } from 'react'
+// Bereich „Sichern“: Stand der letzten Sicherung, Jetzt sichern, Einrichtung, Zeitplan, Wiederherstellen aus einer Datei.
+import { useEffect, useRef, useState } from 'react'
 import { errorText } from '../kern/api.ts'
 import { text } from '../texte/index.ts'
-import { backupRun, backupStatus, getSchedule, importBackup, putSchedule } from './netz2.ts'
-import { backupSentence, clock, minutes } from './format.ts'
+import { backupRun, getSchedule, importBackup, putSchedule } from './netz2.ts'
+import { backupLoadError, BackupPassword, Drive, useBackup } from './Drive.tsx'
+import { backupSentence, clock, inLocalTime, lastGoodBackup, minutes } from './format.ts'
 import { Row } from './Regler.tsx'
-import type { BackupStatus, ImportJob, ImportReport, ScheduleSlot, Schedules } from './s2-typen.ts'
+import type { ImportJob, ImportReport, ScheduleSlot, Schedules } from './s2-typen.ts'
 import type { SettingsApi } from './daten.ts'
 
 /** Zeitplan der Sicherung; eigener Regler, damit die Suche „backup“ ihn zeigt. */
@@ -21,7 +22,7 @@ export function BackupSchedule({ c }: { c: SettingsApi }) {
   }, [])
   const change = async (patch: Partial<ScheduleSlot>) => {
     if (!data) return
-    const next = { ...data, backup: { ...data.backup, ...patch } }
+    const next = inLocalTime({ ...data, backup: { ...data.backup, ...patch } })
     setData(next)
     try {
       setData(await putSchedule(next))
@@ -30,7 +31,7 @@ export function BackupSchedule({ c }: { c: SettingsApi }) {
       setError(e)
     }
   }
-  if (!data) return error ? <p className="hint warn" role="alert">{errorText(text('kern.load'), error)}</p> : <p className="hint">{text('kern.loading')}</p>
+  if (!data) return error ? <p className="hint warn" role="alert">{backupLoadError(error)}</p> : <p className="hint">{text('kern.loading')}</p>
   const slot = data.backup
   return (
     <Row c={c} id="backup.schedule" label="einstellungen.backup.schedule" hint="einstellungen.backup.schedule.hint" wide>
@@ -62,49 +63,43 @@ export function BackupSchedule({ c }: { c: SettingsApi }) {
 }
 
 export default function Sichern({ c }: { c: SettingsApi }) {
-  const [status, setStatus] = useState<BackupStatus | null>(null)
-  const [error, setError] = useState<unknown>(null)
-  const load = useCallback(async () => {
-    try {
-      setStatus(await backupStatus())
-    } catch (e) {
-      setError(e)
-    }
-  }, [])
-  useEffect(() => {
-    void load()
-  }, [load])
+  const { status, error, reload } = useBackup()
+  const [failed, setFailed] = useState<unknown>(null)
 
   const run = async () => {
     try {
       await backupRun()
-      await load()
+      setFailed(null)
     } catch (e) {
-      setError(e)
+      setFailed(e)
     }
+    await reload()
   }
 
-  const missing = status ? [!status.restic && 'restic', !status.rclone && 'rclone'].filter((x): x is string => !!x) : []
-  const ready = !!status && status.drive_connected && status.password_set && missing.length === 0
-  if (error && !status) return <p className="hint warn" role="alert">{errorText(text('kern.load'), error)}</p>
-  if (!status) return <p className="hint">{text('kern.loading')}</p>
+  if (!status) return error ? <p className="hint warn" role="alert">{backupLoadError(error)}</p> : <p className="hint">{text('kern.loading')}</p>
+  const missing = [!status.restic && 'restic', !status.rclone && 'rclone'].filter((x): x is string => !!x)
+  const ready = status.drive_connected && status.password_set && missing.length === 0
+  const lastGood = lastGoodBackup(status)
   return (
     <>
       <ul className="sentences">
-        <li>{status.running ? text('einstellungen.backup.running') : backupSentence(status)}</li>
-        <li>
-          {status.drive_connected
-            ? text('einstellungen.backup.drive', { account: status.drive_account ?? '' })
-            : text('einstellungen.backup.local')}
-        </li>
-        {!status.password_set && <li className="warn">{text('einstellungen.backup.no_password')}</li>}
+        <li className={!status.running && status.last?.ok === false ? 'warn' : undefined}>{status.running ? text('einstellungen.backup.running') : backupSentence(status)}</li>
+        {!status.running && lastGood && <li>{lastGood}</li>}
         {missing.length > 0 && <li className="warn">{text('einstellungen.backup.tools', { tools: missing.join(', ') })}</li>}
         {missing.length === 0 && !ready && <li className="warn">{text('einstellungen.backup.not_ready')}</li>}
       </ul>
       <div className="actions">
         <button type="button" className="link strong" disabled={status.running || !ready} onClick={run}>{text('einstellungen.backup.now')}</button>
       </div>
-      {error !== null && <p className="hint warn" role="alert">{errorText(text('einstellungen.backup.saving'), error)}</p>}
+      {failed !== null && <p className="hint warn" role="alert">{errorText(text('einstellungen.backup.saving'), failed)}</p>}
+      <section className="group">
+        <h2>{text('einstellungen.drive.title')}</h2>
+        <Drive status={status} reload={reload} />
+      </section>
+      <section className="group">
+        <h2>{text('einstellungen.password.title')}</h2>
+        <BackupPassword status={status} reload={reload} />
+      </section>
       <section className="group">
         <h2>{text('einstellungen.backup.schedule')}</h2>
         <BackupSchedule c={c} />

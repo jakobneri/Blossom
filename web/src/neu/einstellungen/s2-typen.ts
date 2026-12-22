@@ -25,6 +25,7 @@ export interface ScheduleSlot {
 export interface Schedules {
   backup: ScheduleSlot
   update: ScheduleSlot
+  /** Ortszeit gegenüber UTC, vom Browser beim Speichern */
   utc_offset_min: number
 }
 

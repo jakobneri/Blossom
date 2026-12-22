@@ -543,6 +543,7 @@ mark.fresh {
 
 .upload input {
   display: block;
+  max-width: 100%;
   margin-top: 6px;
 }
 
@@ -616,4 +617,20 @@ mark.fresh {
 .field-input.slim {
   width: auto;
   max-width: 180px;
+}
+
+/* Verweise stehen neben Knöpfen und brauchen dieselbe Zeilenhöhe. */
+a.link {
+  display: inline-flex;
+  align-items: center;
+}
+
+.password label {
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 12px;
+}
+
+.password .label {
+  min-width: 11em;
 }
