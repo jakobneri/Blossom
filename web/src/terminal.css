@@ -1812,3 +1812,12 @@ tr:hover td {
     grid-column: 1;
   }
 }
+
+.topbar-neu {
+  font-size: 12px;
+  color: var(--text);
+  border: 1px solid var(--border-hi);
+  padding: 2px 8px;
+  text-decoration: none;
+  white-space: nowrap;
+}

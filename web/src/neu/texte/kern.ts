@@ -1,6 +1,7 @@
 // Texte des Kerns. Begriffe und Ton: docs/neu/glossar.md.
 const de = {
   'kern.loading': 'Lädt …',
+  'kern.oldInterface': 'Alte Oberfläche',
   'kern.load': 'Laden',
   'kern.failed': '{action} fehlgeschlagen: {reason}',
   'kern.reason.offline': 'keine Verbindung',
@@ -93,6 +94,7 @@ const de = {
 
 const en: Record<keyof typeof de, string> = {
   'kern.loading': 'Loading …',
+  'kern.oldInterface': 'Old interface',
   'kern.load': 'Load',
   'kern.failed': '{action} failed: {reason}',
   'kern.reason.offline': 'no connection',

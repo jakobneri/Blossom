@@ -948,7 +948,7 @@ mod tests {
         assert!(!keys(false).contains(&"ui.neu_enabled") && !has_section(false));
         assert!(keys(true).contains(&"ui.neu_enabled") && has_section(true));
         let s = view(SETTINGS_HEADER.to_owned(), 0, None);
-        assert_eq!(s.values["ui"]["neu_enabled"], false);
+        assert_eq!(s.values["ui"]["neu_enabled"], true);
     }
 
     #[test]
