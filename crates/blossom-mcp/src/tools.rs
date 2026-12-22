@@ -616,7 +616,7 @@ Oberfläche, Editor). Mit schema=true auch Typ, Standard, Grenzen und Erklärung
         self.run(&parts, move |svc, a| {
             let settings = svc.get_settings(a)?;
             let schema = if p.schema.unwrap_or(false) {
-                Some(svc.settings_schema(a)?)
+                Some(svc.settings_schema(a, true)?)
             } else {
                 None
             };
