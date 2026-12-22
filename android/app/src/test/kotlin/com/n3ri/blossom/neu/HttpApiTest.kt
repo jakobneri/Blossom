@@ -166,6 +166,19 @@ class HttpApiTest {
     }
 
     @Test
+    fun editsTouchOnlyTheFieldsOfTheirKind() {
+        // Die Java-Laufzeit der Tests kennt PATCH nicht, Android schon: hier wird nur die Anfrage geprüft.
+        assertEquals(
+            "/notes/n1" to """{"version":2,"title":"Titel","body_md":"Text"}""",
+            updateRequest(EntryKind.Note, "n1", 2, "Titel", "Text"),
+        )
+        assertEquals(
+            "/knowledge/k1" to """{"version":3,"content":"Neu"}""",
+            updateRequest(EntryKind.Knowledge, "k1", 3, null, "Neu"),
+        )
+    }
+
+    @Test
     fun errorsKeepTheirDetails() {
         answer = { 409 to example("error-conflicts") }
         val conflict = failure { api.fields() }

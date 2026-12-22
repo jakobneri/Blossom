@@ -63,4 +63,11 @@
     <string name="neu_locked">Gesperrt: Agenten können diesen Eintrag nicht ändern.</string>
     <string name="neu_delete">Löschen</string>
     <string name="neu_delete_ask">Der Eintrag liegt danach im Papierkorb und lässt sich wiederherstellen.</string>
+    <string name="neu_edit">Ändern</string>
+    <string name="neu_edit_action">Ändern</string>
+    <string name="neu_edit_title">Titel</string>
+    <string name="neu_edit_text">Text</string>
+    <string name="neu_edit_conflict">Dieser Eintrag wurde inzwischen geändert.</string>
+    <string name="neu_edit_reload">Neu laden</string>
+    <string name="neu_edit_keep">Meine Fassung speichern</string>
 </resources>
