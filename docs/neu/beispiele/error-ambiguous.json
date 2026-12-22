@@ -1,0 +1,18 @@
+{
+  "error": "ambiguous",
+  "message": "name matches 2 topics, use an id",
+  "candidates": [
+    {
+      "id": "019b4c00-0000-7000-8000-000000000105",
+      "name": "Sicherung",
+      "type": "topic",
+      "field": "server"
+    },
+    {
+      "id": "019b4c00-0000-7000-8000-000000000106",
+      "name": "Sicherung",
+      "type": "topic",
+      "field": "reisen"
+    }
+  ]
+}

@@ -274,6 +274,10 @@ data class VersionConflict(val kind: EntryKind, val id: String, val currentVersi
 @Serializable
 data class BlockedBy(val field: String? = null, val topics: Long, val entries: Long)
 
+/** Treffer für einen mehrdeutigen Namen, [field] `null` = liegt in keinem Feld. */
+@Serializable
+data class Candidate(val id: String, val name: String, val type: String, val field: String? = null)
+
 /** `error`: Codes siehe docs/neu/vertrag.md. */
 @Serializable
 data class ApiErrorBody(
@@ -282,6 +286,7 @@ data class ApiErrorBody(
     val currentVersion: Long? = null,
     val conflicts: List<VersionConflict> = emptyList(),
     val existing: Topic? = null,
+    val candidates: List<Candidate> = emptyList(),
     val blockedBy: BlockedBy? = null,
 )
 
@@ -317,6 +322,10 @@ data class TimeConfig(
     val dark: String = "evening",
 )
 
+/**
+ * [heading]: heros, helvetica, archivo, anybody, atkinson oder literata; [body]: atkinson oder literata;
+ * [code]: atkinson-mono oder jetbrains-mono.
+ */
 @Serializable
 data class FontsConfig(
     val heading: String = "heros",

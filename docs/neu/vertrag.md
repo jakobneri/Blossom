@@ -35,6 +35,7 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 | 409 | `conflict` | Version veraltet oder ID vergeben | `current_version`, bei Sammel-Anfragen `conflicts` ([Beispiel](beispiele/error-conflicts.json)) |
 | 409 | `field_not_empty` | Feld enthält noch Themen oder Einträge | `blocked_by` ([Beispiel](beispiele/error-field-not-empty.json)) |
 | 409 | `topic_exists` | Name im Feld schon vergeben | `existing` ([Beispiel](beispiele/error-topic-exists.json)) |
+| 409 | `ambiguous` | Name passt auf mehrere Themen oder Entitäten | `candidates` ([Beispiel](beispiele/error-ambiguous.json)) |
 | 409 | `topic_not_empty` | Thema enthält noch Einträge | `blocked_by` |
 | 422 | `invalid` | Anfrage ungültig, `message` nennt alle Probleme | |
 | 429 | `rate_limited` | zu viele Anfragen | |
@@ -124,10 +125,27 @@ Die vorhandenen Metriken kennen keinen Eintrag. Deshalb zählt das Öffnen über
 ### Themen
 
 - Namen sind 1 bis 60 Zeichen lang und je Feld eindeutig, ohne Groß-/Kleinschreibung. Dasselbe Wort darf in zwei Feldern vorkommen.
-- `POST /topics` antwortet 201. Agenten dürfen Themen anlegen, umbenennen und verschieben.
+- `POST /topics` antwortet 201. Agenten dürfen Themen ohne Rückfrage anlegen, umbenennen, verschieben und zusammenlegen.
+- Jede Änderung an einem Thema durch Nutzer oder Agent erzeugt Revision und Audit-Eintrag, auch Anlegen, Zusammenlegen und Löschen.
 - `PATCH` mit `name`, `field` oder beidem. Alle Einträge ziehen mit, ihre `version` bleibt gleich. Gibt es den Namen im Ziel schon, kommt 409 `topic_exists`; die Oberfläche bietet dann das Zusammenlegen an.
 - `POST /topics/{id}/merge` mit `into` verschiebt alle Einträge und Regeln, entfernt das Thema und antwortet mit dem Ziel.
 - `DELETE /topics/{id}?version=` geht nur bei leeren Themen, Antwort 204. Leere Themen zeigt die Oberfläche nicht als Fläche.
+
+### Mehrdeutige Namen
+
+Derselbe Themenname darf in mehreren Feldern vorkommen. Der Server rät deshalb nie, welches gemeint ist:
+
+1. Eine ID gilt immer.
+2. Ein Name mit Feld gilt in diesem Feld.
+3. Ein Name ohne Feld gilt nur, wenn er genau einmal vorkommt. Der eigentliche Name geht dabei vor Aliasnamen.
+4. Sonst kommt 409 `ambiguous` und nichts wird geändert. `candidates` nennt ID, Name, Art und Feld aller Treffer, der Aufrufer wiederholt mit einer ID.
+
+REST nimmt Themen nur als ID oder als Name im Feld (`new_topic`) an. Die Regel betrifft also vor allem MCP und alle vorhandenen Stellen, die Entitäten per Name suchen: `link`, `get_entity`, `delete_entity`, Pfad- und Graph-Abfragen sowie `entities` beim Speichern von Notizen und Wissen. Einträge in `entities` nehmen dafür zusätzlich `id` oder `field`.
+
+- `link(Thema, Feld, "part_of")` verschiebt ein eindeutig benanntes Thema in das Feld. Kommt der Name mehrfach vor, braucht `link` die ID. Ein zweites Thema mit gleichem Namen entsteht nur über `POST /topics` oder über `field` und `topic` beim Speichern, nie über `link`.
+- Läuft die Suche ohne Aufrufer, der nachfragen könnte (Import von Code, Erkennung von Namen im Text), bleibt ein mehrdeutiger Name unverknüpft.
+
+Heute nimmt die Namenssuche bei mehreren Treffern die älteste Entität. Das ändert S1a, bevor gleichnamige Themen angelegt werden können. Vorhandene Daten sind nicht betroffen: Bisher legt der Server keinen Namen doppelt an.
 
 ### Feste Regeln
 
@@ -147,10 +165,10 @@ Dieselbe Service-Schicht, neue Tools:
 | `list_fields()` | `GET /fields`, ohne Farben |
 | `suggest_target(text, title?)` | `POST /entries/suggest` |
 | `assign_entries(items, target)` | `POST /entries/assign` |
-| `update_topic(topic, name?, field?, version?)` | `PATCH /topics/{id}` |
-| `merge_topics(from, into, version?)` | `POST /topics/{id}/merge` |
+| `update_topic(topic, in_field?, name?, field?, version?)` | `PATCH /topics/{id}`; `in_field` ist das heutige Feld, `field` das neue |
+| `merge_topics(from, into, from_field?, into_field?, version?)` | `POST /topics/{id}/merge` |
 
-`create_note` und `add_knowledge` bekommen optional `field` und `topic` (Namen oder IDs). Ein unbekanntes Thema wird angelegt, ein unbekanntes Feld ist ein Fehler, der die vorhandenen Felder nennt. Inhalte mit `author.kind = import` sind wie bisher als Daten gekennzeichnet.
+`create_note` und `add_knowledge` bekommen optional `field` und `topic` (Namen oder IDs). Ein unbekanntes Thema wird angelegt, ein unbekanntes Feld ist ein Fehler, der die vorhandenen Felder nennt. Ein Thema, das es noch nicht gibt, braucht `field`. Für alle Namen gilt „Mehrdeutige Namen“. Inhalte mit `author.kind = import` sind wie bisher als Daten gekennzeichnet.
 
 ## Später
 

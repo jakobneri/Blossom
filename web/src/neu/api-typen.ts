@@ -255,10 +255,21 @@ export type ErrorCode =
   | 'conflict'
   | 'field_not_empty'
   | 'topic_exists'
+  | 'ambiguous'
   | 'topic_not_empty'
   | 'invalid'
   | 'rate_limited'
   | 'internal'
+
+/** Treffer für einen mehrdeutigen Namen. */
+export interface Candidate {
+  id: Id
+  name: string
+  /** Art der Entität, z. B. `topic` oder `project`. */
+  type: string
+  /** `null` = liegt in keinem Feld. */
+  field: FieldId | null
+}
 
 export interface ApiErrorBody {
   error: ErrorCode
@@ -269,6 +280,8 @@ export interface ApiErrorBody {
   conflicts?: (EntryRef & { current_version: number })[]
   /** Bei `topic_exists`: das vorhandene Thema, zum Zusammenlegen. */
   existing?: Topic
+  /** Bei `ambiguous`: mit einer dieser IDs wiederholen. */
+  candidates?: Candidate[]
   /** Bei `field_not_empty` und `topic_not_empty`. */
   blocked_by?: { field?: FieldId; topics: number; entries: number }
 }
@@ -277,7 +290,7 @@ export interface ApiErrorBody {
 
 /** x1, y1, x2, y2 wie bei `cubic-bezier`; x 0 bis 1, y -1 bis 2. */
 export type Curve = [number, number, number, number]
-export type HeadingFont = 'heros' | 'helvetica' | 'archivo' | 'anybody' | 'atkinson'
+export type HeadingFont = 'heros' | 'helvetica' | 'archivo' | 'anybody' | 'atkinson' | 'literata'
 export type BodyFont = 'atkinson' | 'literata'
 export type CodeFont = 'atkinson-mono' | 'jetbrains-mono'
 

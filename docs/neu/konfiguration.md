@@ -66,7 +66,7 @@ Im selben Abschnitt stehen bis zum Umstieg die Farben der alten Oberfläche (`ac
 
 | Name | Standard | Möglich |
 |---|---|---|
-| `heading` | `"heros"` | `"heros"`, `"helvetica"`, `"archivo"`, `"anybody"`, `"atkinson"` |
+| `heading` | `"heros"` | `"heros"`, `"helvetica"`, `"archivo"`, `"anybody"`, `"atkinson"`, `"literata"` |
 | `body` | `"atkinson"` | `"atkinson"`, `"literata"` |
 | `code` | `"atkinson-mono"` | `"atkinson-mono"`, `"jetbrains-mono"` |
 | `size` | `18` | 14 bis 26, Textgröße in px bzw. sp |
