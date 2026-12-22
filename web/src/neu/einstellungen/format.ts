@@ -13,7 +13,18 @@ export function lastSeen(value: Client['last_seen'], now = Date.now()): string {
   return text('einstellungen.agents.ago_days', { count: Math.round(hours / 24) })
 }
 
-export const formatValue = (v: unknown): string => (v === null || v === undefined ? text('einstellungen.history.default') : Array.isArray(v) ? `[${v.map(formatValue).join(', ')}]` : typeof v === 'string' ? v : JSON.stringify(v))
+const SHORT = 60
+const short = (t: string) => (t.length > SHORT ? `${t.slice(0, SHORT - 1)}…` : t)
+
+/** Ein Wert für einen Satz: lange Listen und Texte werden gekürzt, Felder erscheinen mit ihren Namen. */
+export function formatValue(v: unknown): string {
+  if (v === null || v === undefined) return text('einstellungen.history.default')
+  if (Array.isArray(v)) {
+    const named = v.every((x) => typeof x === 'object' && x !== null && typeof (x as { name?: unknown }).name === 'string')
+    return short(`[${v.map((x) => (named && v.length ? (x as { name: string }).name : formatValue(x))).join(', ')}]`)
+  }
+  return short(typeof v === 'string' ? v : JSON.stringify(v))
+}
 
 export function describe(change: SettingsChange): string {
   return change.changes.map((c) => text('einstellungen.history.change', { key: c.key, old: formatValue(c.old), new: formatValue(c.new) })).join('; ')

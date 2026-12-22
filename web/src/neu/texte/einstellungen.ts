@@ -185,7 +185,7 @@ const de = {
   'einstellungen.history.you': 'Du',
   'einstellungen.history.undo': 'Zurücknehmen',
   'einstellungen.history.undone': 'zurückgenommen',
-  'einstellungen.history.undo_of': 'hat Änderung {version} zurückgenommen',
+  'einstellungen.history.undo_of': 'nahm Änderung {version} zurück',
   'einstellungen.history.undoing': 'Zurücknehmen',
   'einstellungen.history.conflict': 'Zurücknehmen fehlgeschlagen: {keys} wurde inzwischen geändert.',
   'einstellungen.history.done': 'Zurücknehmen fehlgeschlagen: Die Änderung ist schon zurückgenommen.',
