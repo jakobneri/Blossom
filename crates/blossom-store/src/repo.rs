@@ -27,6 +27,9 @@ pub use neu::{
     EntityBrief, EntryFilter, EntryRow, NewestRow, PlacementCount, RuleRow, TextRow, TopicRow,
     Visible,
 };
+#[path = "repo_font.rs"]
+mod font;
+pub use font::FontRow;
 
 #[path = "repo_workspace.rs"]
 mod workspace;
