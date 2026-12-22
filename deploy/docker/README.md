@@ -58,7 +58,7 @@ Alternativ das Volume sichern (`docker run --rm -v blossom_blossom-data:/d -v "$
 
 ## Image
 
-Der Workflow „Release image“ (läuft auf dem Pi-Runner, keine Actions-Minuten) startet von selbst, wenn sich die Server-Version in `Cargo.toml` auf `main` ändert (existiert der Tag schon, passiert nichts) und legt das GitHub-Release `server-v<Version>` an (Quelle der Update-Anzeige), außerdem monatlich zum Neubau mit frischen Basis-Images, und manuell über „Run workflow“. baut das Image nativ für arm64 und pusht `ghcr.io/jakobneri/blossom:<tag>` und `:latest`. Der Tag ist immer `v<Server-Version>` aus `Cargo.toml` (`/health` zeigt dieselbe Version); der Workflow bricht bei abweichendem Tag ab. Die Android-App hat eigene Tags `android-v*`. Für x86_64 lokal bauen (`docker compose up -d --build`). Das Image ist noch privat, auch wenn das Repo öffentlich ist: `docker login ghcr.io` mit einem PAT (`read:packages`).
+Der Workflow „Release image“ (läuft auf dem Pi-Runner, keine Actions-Minuten) startet von selbst, wenn sich die Server-Version in `Cargo.toml` auf `main` ändert (existiert der Tag schon, passiert nichts) und legt das GitHub-Release `server-v<Version>` an (Quelle der Update-Anzeige), außerdem monatlich zum Neubau mit frischen Basis-Images, und manuell über „Run workflow“. baut das Image nativ für arm64 und pusht `ghcr.io/jakobneri/blossom:<tag>` und `:latest`. Der Tag ist immer `v<Server-Version>` aus `Cargo.toml` (`/health` zeigt dieselbe Version); der Workflow bricht bei abweichendem Tag ab. Die Android-App hat eigene Tags `android-v*`. Für x86_64 lokal bauen (`docker compose up -d --build`).
 
 ## Anmeldung
 

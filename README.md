@@ -35,8 +35,6 @@ Open `http://127.0.0.1:8081/setup`, enter the token and create the first admin. 
 
 Put a reverse proxy with HTTPS (see [`deploy/Caddyfile.example`](deploy/Caddyfile.example)) or a Cloudflare Tunnel in front for access from outside, and set the public URL accordingly. More options (Compose, setup script, backup, code graphs, updates): [deploy/docker/README.md](deploy/docker/README.md). Without Docker, a systemd unit is available: [deploy/README.md](deploy/README.md).
 
-> The repository is public, but the image on ghcr.io is still private: pulling it needs `docker login ghcr.io` with a token that has `read:packages`.
-
 Images are tagged `v<server version>` (from `Cargo.toml`, also shown by `/health`) and `latest`.
 
 ## Apps
