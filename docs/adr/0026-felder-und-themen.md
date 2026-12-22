@@ -43,7 +43,8 @@ Eine eigene Tabelle hält je Eintrag entweder ein Thema oder direkt ein Feld, ni
 - Kommt der Hinweis später, wird nachträglich einsortiert: wenn das Embedding eines neuen oder geänderten Eintrags fertig ist und wenn der Nutzer eine Regel oder jemand ein Thema anlegt oder ändert. Das geschieht ereignisgesteuert, ohne Polling.
 - Das Ziel ist sichtbar und lässt sich ändern: in der neuen Oberfläche schon vor dem Speichern und danach, bei Einträgen von Agenten danach. Die API liefert dazu einen Sicherheitswert.
 - **Bestehende Einträge** ohne eindeutiges Ziel bleiben ebenfalls nicht zugeordnet, sie werden nicht geraten.
-- **Nicht zugeordnete Einträge** findet die Suche wie alle anderen. Treffer ohne Feld bilden eine eigene Gruppe. Die API nennt ihre Zahl, und die Oberfläche bietet das Einsortieren an.
+- **Nicht zugeordnete Einträge** findet die Suche wie alle anderen. Treffer ohne Feld bilden eine eigene Gruppe. Die API nennt ihre Zahl.
+- In der Oberfläche sind sie kein Feld, sondern ein Hinweis am Punkt („3 nicht zugeordnet“). Er erscheint nur, wenn es solche Einträge gibt. Antippen öffnet eine Liste, in der sich Einträge einzeln oder mehrere auf einmal zuordnen lassen; gibt es einen Vorschlag, steht er dabei.
 - Feste Regeln („alles mit ‚Zelt‘ in dieses Thema“) legt nur der Nutzer an.
 
 ### 5. Ableitung aus dem Bestand
@@ -108,5 +109,5 @@ Die neue Oberfläche liegt unter `/neu` hinter der Einstellung `ui.neu_enabled` 
 - Zuordnungen brauchen einen Join statt einer Spalte. Bei der erwarteten Datenmenge ist das unkritisch; das Effizienz-Budget (Spec §6) gilt weiter.
 - Verschieben in der neuen Oberfläche ändert den Pfad nicht. Alte und neue Oberfläche können denselben Eintrag deshalb bis zum Umstieg an verschiedenen Orten zeigen.
 - Einträge ohne brauchbaren Hinweis muss der Nutzer selbst einsortieren. Ohne Embedding-Modell sind das mehr.
-- Die Oberfläche braucht einen Platz für nicht zugeordnete Einträge, auch in den Suchtreffern.
+- Die Suche braucht einen Platz für Treffer ohne Feld.
 - Spec: §2 (D8, D9), §7, §14, §14a (neu), §15 und §17.
