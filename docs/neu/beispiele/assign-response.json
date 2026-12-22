@@ -1,0 +1,42 @@
+{
+  "items": [
+    {
+      "kind": "note",
+      "id": "019b4c00-0000-7000-8000-000000000004",
+      "title": "Plane nachmessen",
+      "preview": "Drei mal vier Meter reichen vermutlich.",
+      "author": { "kind": "user", "name": null },
+      "placement": {
+        "field": "garten",
+        "topic": { "id": "019b4c00-0000-7000-8000-000000000104", "name": "Kompost" },
+        "origin": "user",
+        "confidence": null
+      },
+      "suggestion": null,
+      "is_new": false,
+      "expired": false,
+      "updated_at": 1797999760000,
+      "version": 2
+    },
+    {
+      "kind": "note",
+      "id": "019b4c00-0000-7000-8000-000000000005",
+      "title": "Anruf am Montag",
+      "preview": "Rückruf nicht vergessen.",
+      "author": { "kind": "user", "name": null },
+      "placement": { "field": "reisen", "topic": null, "origin": "user", "confidence": null },
+      "suggestion": null,
+      "is_new": false,
+      "expired": false,
+      "updated_at": 1797999700000,
+      "version": 2
+    }
+  ],
+  "undo": {
+    "items": [
+      { "kind": "note", "id": "019b4c00-0000-7000-8000-000000000004", "version": 2, "target": null },
+      { "kind": "note", "id": "019b4c00-0000-7000-8000-000000000005", "version": 2, "target": null }
+    ]
+  },
+  "rule_offer": { "words": [ "Plane" ], "target": { "topic": "019b4c00-0000-7000-8000-000000000104" } }
+}

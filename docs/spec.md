@@ -252,6 +252,8 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET | `/settings/schema` | Katalog: Sektionen und Schlüssel mit Typ, Standard, Grenzen, Erklärung (ADR 0012) |
 | DELETE | `/code-graphs/{id}?version=` | Soft-Delete + Hauptgraph-Kanten entfernen (Scope `notes:write`, 409 bei Versionskonflikt) |
 
+Die Endpunkte der neuen Oberfläche (`/fields`, `/entries`, `/search/fields`, `/topics`, `/rules`) und die neuen MCP-Tools stehen bis zur Umsetzung in [neu/vertrag.md](neu/vertrag.md), ihre Einstellungen in [neu/konfiguration.md](neu/konfiguration.md) (ADR 0026).
+
 OpenAPI unter `/api/v1/openapi.json`. Optimistic Locking über `version` (409 bei Konflikt).
 
 ## 11. Auth und Sicherheit

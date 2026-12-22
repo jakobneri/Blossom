@@ -1,0 +1,36 @@
+{
+  "entry": {
+    "kind": "note",
+    "id": "019b4c00-0000-7000-8000-000000000007",
+    "title": "Bohnen brauchen ein Rankgitter",
+    "preview": "Bohnen brauchen ein Rankgitter.",
+    "author": { "kind": "user", "name": null },
+    "placement": {
+      "field": "garten",
+      "topic": { "id": "019b4c00-0000-7000-8000-000000000103", "name": "Beete" },
+      "origin": "suggested",
+      "confidence": 0.79
+    },
+    "suggestion": null,
+    "is_new": false,
+    "expired": false,
+    "updated_at": 1797999580000,
+    "version": 1,
+    "text": "Bohnen brauchen ein Rankgitter.",
+    "tags": [],
+    "path": "Garten/Beete/Bohnen brauchen ein Rankgitter.md",
+    "created_at": 1797913180000,
+    "deleted_at": null,
+    "links": [],
+    "replaces": null,
+    "replaced_by": null
+  },
+  "alternatives": [
+    {
+      "field": "garten",
+      "topic": { "id": "019b4c00-0000-7000-8000-000000000104", "name": "Kompost" },
+      "confidence": 0.41,
+      "reason": "embedding"
+    }
+  ]
+}

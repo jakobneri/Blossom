@@ -1,0 +1,13 @@
+{
+  "error": "topic_exists",
+  "message": "topic already exists in this field",
+  "existing": {
+    "id": "019b4c00-0000-7000-8000-000000000104",
+    "name": "Kompost",
+    "field": "garten",
+    "entries": 2,
+    "new_entries": 0,
+    "updated_at": 1797985600000,
+    "version": 1
+  }
+}

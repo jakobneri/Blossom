@@ -1,0 +1,11 @@
+{
+  "rule": {
+    "id": "019b4c00-0000-7000-8000-000000000200",
+    "words": [ "Zelt", "Schlafsack" ],
+    "field": "reisen",
+    "topic": { "id": "019b4c00-0000-7000-8000-000000000101", "name": "Italien" },
+    "created_at": 1798000000000,
+    "version": 1
+  },
+  "assigned": 1
+}

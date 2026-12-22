@@ -1,0 +1,5 @@
+{
+  "error": "field_not_empty",
+  "message": "field still contains topics or entries",
+  "blocked_by": { "field": "garten", "topics": 2, "entries": 7 }
+}

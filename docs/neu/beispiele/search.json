@@ -1,0 +1,115 @@
+{
+  "query": "plane",
+  "groups": [
+    {
+      "field": "garten",
+      "share": 0.6,
+      "total": 1,
+      "more": false,
+      "hits": [
+        {
+          "kind": "note",
+          "id": "019b4c00-0000-7000-8000-000000000003",
+          "title": "Plane für den Kompost",
+          "preview": "Die alte Plane hält Regen ab.",
+          "author": { "kind": "user", "name": null },
+          "placement": {
+            "field": "garten",
+            "topic": { "id": "019b4c00-0000-7000-8000-000000000104", "name": "Kompost" },
+            "origin": "user",
+            "confidence": null
+          },
+          "suggestion": null,
+          "is_new": false,
+          "expired": false,
+          "updated_at": 1797999820000,
+          "version": 3,
+          "snippet": "Die alte **Plane** hält Regen ab.",
+          "score": 0.032
+        }
+      ]
+    },
+    {
+      "field": "reisen",
+      "share": 0.4,
+      "total": 1,
+      "more": false,
+      "hits": [
+        {
+          "kind": "note",
+          "id": "019b4c00-0000-7000-8000-000000000001",
+          "title": "Packliste für das Zelt",
+          "preview": "Heringe, Hammer, Plane, Stirnlampe",
+          "author": { "kind": "agent", "name": "Testagent" },
+          "placement": {
+            "field": "reisen",
+            "topic": { "id": "019b4c00-0000-7000-8000-000000000101", "name": "Italien" },
+            "origin": "suggested",
+            "confidence": 0.86
+          },
+          "suggestion": null,
+          "is_new": true,
+          "expired": false,
+          "updated_at": 1797999940000,
+          "version": 1,
+          "snippet": "Heringe, Hammer, **Plane**, Stirnlampe",
+          "score": 0.021
+        }
+      ]
+    },
+    {
+      "field": null,
+      "share": 0,
+      "total": 1,
+      "more": false,
+      "hits": [
+        {
+          "kind": "note",
+          "id": "019b4c00-0000-7000-8000-000000000004",
+          "title": "Plane nachmessen",
+          "preview": "Drei mal vier Meter reichen vermutlich.",
+          "author": { "kind": "user", "name": null },
+          "placement": null,
+          "suggestion": {
+            "field": "garten",
+            "topic": { "id": "019b4c00-0000-7000-8000-000000000104", "name": "Kompost" },
+            "confidence": 0.58,
+            "reason": "embedding"
+          },
+          "is_new": false,
+          "expired": false,
+          "updated_at": 1797999760000,
+          "version": 1,
+          "snippet": "**Plane** nachmessen",
+          "score": 0.018
+        }
+      ]
+    }
+  ],
+  "best": {
+    "kind": "note",
+    "id": "019b4c00-0000-7000-8000-000000000003",
+    "title": "Plane für den Kompost",
+    "preview": "Die alte Plane hält Regen ab.",
+    "author": { "kind": "user", "name": null },
+    "placement": {
+      "field": "garten",
+      "topic": { "id": "019b4c00-0000-7000-8000-000000000104", "name": "Kompost" },
+      "origin": "user",
+      "confidence": null
+    },
+    "suggestion": null,
+    "is_new": false,
+    "expired": false,
+    "updated_at": 1797999820000,
+    "version": 3,
+    "text": "Die alte Plane hält Regen ab.",
+    "tags": [],
+    "path": "Garten/Plane.md",
+    "created_at": 1797913420000,
+    "deleted_at": null,
+    "links": [],
+    "replaces": null,
+    "replaced_by": null
+  }
+}
