@@ -17,7 +17,8 @@ import Import from './Import.tsx'
 import Protokoll from './Protokoll.tsx'
 import Update from './Update.tsx'
 import Server, { loadHealth, serverSummary, type Health } from './Server.tsx'
-import { FontsContext, useFonts, useUploadedFonts } from './Schriften.tsx'
+import { loadUploadedFonts } from '../kern/eigene-schriften.ts'
+import { FontsContext, useFonts } from './Schriften.tsx'
 import Pflege from './Pflege.tsx'
 import Sichern from './Sichern.tsx'
 import Speichern from './Speichern.tsx'
@@ -54,10 +55,11 @@ export default function Einstellungen() {
   const evening = isEvening(now, c.ui.time)
   const dark = isDark(now, c.ui.time, systemDark)
   useEffect(() => {
-    if (c.data) applyTokens(document.documentElement, cssTokens(c.ui, dark, systemReduced), dark)
+    if (c.data) {
+      applyTokens(document.documentElement, cssTokens(c.ui, dark, systemReduced), dark)
+      loadUploadedFonts(c.ui.fonts)
+    }
   }, [c.data, c.ui, dark, systemReduced])
-
-  useUploadedFonts(c, fonts[0])
 
   if (!c.data) {
     if (c.error) return <p className="message" role="alert">{errorText(text('kern.load'), c.error)}</p>
@@ -69,7 +71,7 @@ export default function Einstellungen() {
   const still = reducesMotion(c.ui.motion, systemReduced)
 
   return (
-    <FontsContext value={fonts}>
+    <FontsContext value={[fonts[0], async () => { await fonts[1](); await c.reload() }, fonts[2]]}>
     <div className="settings" data-still={still || undefined}>
       <div className="settings-main">
         <header>
