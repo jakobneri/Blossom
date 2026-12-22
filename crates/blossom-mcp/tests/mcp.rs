@@ -879,6 +879,15 @@ async fn mcp_hides_fields_from_recall_graph_tools_and_maintenance() {
         ids.push(n.id.to_string());
     }
     t.svc.list_fields(&user).unwrap(); // leitet die Zuordnung aus den Ordnern ab
+    t.svc
+        .create_topic(
+            &user,
+            blossom_service::NewTopic {
+                name: "LeeresThemaGeheim".into(),
+                field: "gaming".into(),
+            },
+        )
+        .unwrap();
     let agent = t
         .svc
         .list_clients(&user)
@@ -920,4 +929,7 @@ async fn mcp_hides_fields_from_recall_graph_tools_and_maintenance() {
     let agent_actor = t.svc.authenticate(&t.token).unwrap();
     let report = serde_json::to_string(&t.svc.maintenance_report(&agent_actor).unwrap()).unwrap();
     assert!(!report.contains("Zebra gaming"), "{report}");
+    assert!(!report.contains("LeeresThemaGeheim"), "{report}");
+    let all = serde_json::to_string(&t.svc.maintenance_report(&user).unwrap()).unwrap();
+    assert!(all.contains("LeeresThemaGeheim"), "{all}");
 }
