@@ -508,9 +508,15 @@ impl Service {
             Some(t) => (Some(t.clone()), "user", None, Vec::new()),
             None => {
                 let spots = self.ranked_spots(actor, &title, &input.text, &known)?;
-                let mut it = spots.into_iter();
-                let auto = it.next().filter(|s| s.1 >= AUTO_THRESHOLD);
-                let rest: Vec<_> = it.collect();
+                let mode = self.filing_mode(actor);
+                let mut all = spots;
+                let passes = all.first().is_some_and(|s| match mode.as_str() {
+                    "ask" => s.2 == "rule",
+                    "unsure" => s.2 != "embedding" || s.1 >= 0.9,
+                    _ => s.1 >= AUTO_THRESHOLD,
+                });
+                let auto = passes.then(|| all.remove(0));
+                let rest = all;
                 let mut alts = Vec::new();
                 let resolve_ref = |spot: &Spot, c: f64, why: &str| -> Result<Suggestion> {
                     self.store.read(|repo| {

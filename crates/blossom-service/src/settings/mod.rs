@@ -86,7 +86,7 @@ pub struct SchemaField {
     pub section: &'static str,
     pub label: &'static str,
     pub help: &'static str,
-    /// `number`, `integer`, `bool`, `color`, `palette`, `choice` oder `text`.
+    /// `number`, `integer`, `bool`, `color`, `any_color`, `time`, `curve`, `font`, `palette`, `choice` oder `text`.
     #[serde(rename = "type")]
     pub kind: &'static str,
     #[schema(value_type = Object)]
@@ -379,6 +379,10 @@ fn check(kind: &Kind, v: &Value) -> std::result::Result<Json, String> {
             _ => Err("expected true or false".into()),
         },
         Kind::Color(_) => color(v),
+        Kind::AnyColor(_) => any_color(v),
+        Kind::Time(_) => time(v),
+        Kind::Curve(_) => curve(v),
+        Kind::FontRef { options, .. } => font_ref(v, options),
         Kind::Palette {
             min_items,
             max_items,
@@ -413,6 +417,107 @@ fn check(kind: &Kind, v: &Value) -> std::result::Result<Json, String> {
     }
 }
 
+/// `#rrggbb` oder `oklch(L C H)`.
+pub(crate) fn is_any_color(s: &str) -> bool {
+    if is_color(s) && s.len() == 7 {
+        return true;
+    }
+    let Some(inner) = s.strip_prefix("oklch(").and_then(|r| r.strip_suffix(')')) else {
+        return false;
+    };
+    let parts: Vec<&str> = inner.split_whitespace().collect();
+    let [l, c, h] = parts.as_slice() else {
+        return false;
+    };
+    let num = |t: &str, pct: bool| -> Option<f64> {
+        match t.strip_suffix('%') {
+            Some(p) if pct => p.parse::<f64>().ok().map(|x| x / 100.0),
+            Some(_) => None,
+            None => t.parse::<f64>().ok(),
+        }
+    };
+    matches!(num(l, true), Some(x) if (0.0..=1.0).contains(&x))
+        && matches!(num(c, false), Some(x) if (0.0..=0.4).contains(&x))
+        && matches!(num(h, false), Some(x) if (0.0..=360.0).contains(&x))
+}
+
+fn any_color(v: &Value) -> std::result::Result<Json, String> {
+    match v {
+        Value::String(s) if is_any_color(s.value()) => {
+            Ok(Json::from(s.value().to_ascii_lowercase()))
+        }
+        _ => Err("expected a color #rrggbb or oklch(L C H)".into()),
+    }
+}
+
+fn is_time(s: &str) -> bool {
+    let Some((h, m)) = s.split_once(':') else {
+        return false;
+    };
+    h.len() == 2
+        && m.len() == 2
+        && matches!(h.parse::<u8>(), Ok(h) if h < 24)
+        && matches!(m.parse::<u8>(), Ok(m) if m < 60)
+}
+
+fn time(v: &Value) -> std::result::Result<Json, String> {
+    match v {
+        Value::String(s) if is_time(s.value()) => Ok(Json::from(s.value().as_str())),
+        _ => Err("expected a time HH:MM".into()),
+    }
+}
+
+fn curve(v: &Value) -> std::result::Result<Json, String> {
+    let Value::Array(a) = v else {
+        return Err("expected four numbers".into());
+    };
+    let nums: Vec<f64> = a
+        .iter()
+        .map(|x| match x {
+            Value::Float(f) => Some(*f.value()),
+            Value::Integer(i) => Some(*i.value() as f64),
+            _ => None,
+        })
+        .collect::<Option<_>>()
+        .ok_or("expected four numbers")?;
+    curve_ok(&nums)?;
+    Ok(Json::from(nums))
+}
+
+fn curve_ok(n: &[f64]) -> std::result::Result<(), String> {
+    let [x1, y1, x2, y2] = n else {
+        return Err("expected four numbers".into());
+    };
+    if ![x1, x2].iter().all(|x| (0.0..=1.0).contains(*x))
+        || ![y1, y2].iter().all(|y| (-1.0..=2.0).contains(*y))
+    {
+        return Err("x must be 0..=1 and y -1..=2".into());
+    }
+    Ok(())
+}
+
+fn font_ref(v: &Value, options: &[&str]) -> std::result::Result<Json, String> {
+    match v {
+        Value::String(s) => {
+            let s = s.value();
+            let upload = s.strip_prefix("upload:").is_some_and(|id| {
+                !id.is_empty()
+                    && id.len() <= 40
+                    && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            });
+            if options.contains(&s.as_str()) || upload {
+                Ok(Json::from(s.as_str()))
+            } else {
+                Err(format!(
+                    "expected one of {} or upload:<id>",
+                    options.join(", ")
+                ))
+            }
+        }
+        _ => Err("expected a string".into()),
+    }
+}
+
 fn color(v: &Value) -> std::result::Result<Json, String> {
     match v {
         Value::String(s) if is_color(s.value()) => Ok(Json::from(s.value().to_ascii_lowercase())),
@@ -431,7 +536,9 @@ fn default_json(kind: &Kind) -> Json {
         Kind::Number { default, .. } => Json::from(default),
         Kind::Integer { default, .. } => Json::from(default),
         Kind::Bool(b) => Json::from(b),
-        Kind::Color(c) => Json::from(c),
+        Kind::Color(c) | Kind::AnyColor(c) | Kind::Time(c) => Json::from(c),
+        Kind::Curve(c) => Json::from(c.to_vec()),
+        Kind::FontRef { default, .. } => Json::from(default),
         Kind::Palette { default, .. } => Json::from(default.to_vec()),
         Kind::Choice { default, .. } => Json::from(default),
         Kind::Text { default, .. } => Json::from(default),
@@ -453,8 +560,23 @@ fn to_toml(kind: &Kind, v: &Json) -> std::result::Result<Value, String> {
             None => return Err("expected a number".into()),
         },
         (Kind::Bool(_), Json::Bool(b)) => Value::from(*b),
-        (Kind::Color(_) | Kind::Choice { .. } | Kind::Text { .. }, Json::String(s)) => {
-            Value::from(s.as_str())
+        (
+            Kind::Color(_)
+            | Kind::AnyColor(_)
+            | Kind::Time(_)
+            | Kind::FontRef { .. }
+            | Kind::Choice { .. }
+            | Kind::Text { .. },
+            Json::String(s),
+        ) => Value::from(s.as_str()),
+        (Kind::Curve(_), Json::Array(a)) => {
+            let nums: Vec<f64> = a
+                .iter()
+                .map(Json::as_f64)
+                .collect::<Option<_>>()
+                .ok_or("expected four numbers")?;
+            curve_ok(&nums)?;
+            Value::Array(nums.into_iter().collect())
         }
         (Kind::Palette { .. }, Json::Array(a)) => {
             let mut arr = toml_edit::Array::new();
@@ -471,7 +593,7 @@ fn to_toml(kind: &Kind, v: &Json) -> std::result::Result<Value, String> {
     // Über `check` normalisieren (z. B. Farben klein).
     let normalized = check(kind, &value)?;
     Ok(match (kind, normalized) {
-        (Kind::Color(_), Json::String(s)) => Value::from(s),
+        (Kind::Color(_) | Kind::AnyColor(_), Json::String(s)) => Value::from(s),
         (Kind::Palette { .. }, Json::Array(a)) => {
             Value::Array(a.iter().filter_map(Json::as_str).collect())
         }
@@ -653,6 +775,13 @@ fn schema(neu: bool) -> SettingsSchema {
                     }
                     Kind::Bool(_) => out.kind = "bool",
                     Kind::Color(_) => out.kind = "color",
+                    Kind::AnyColor(_) => out.kind = "any_color",
+                    Kind::Time(_) => out.kind = "time",
+                    Kind::Curve(_) => out.kind = "curve",
+                    Kind::FontRef { options, .. } => {
+                        out.kind = "font";
+                        out.options = Some(options);
+                    }
                     Kind::Palette {
                         min_items,
                         max_items,
@@ -771,5 +900,34 @@ mod tests {
         let s = view("x = [".into(), 3, None);
         assert_eq!(s.warnings.len(), 1);
         assert_eq!(s.values["graph"]["physics"]["gravity"], 0.06);
+    }
+
+    #[test]
+    fn new_interface_keys_are_validated() {
+        let ok = |k: &str, v: Json| apply(SETTINGS_HEADER, &set(&[(k, v)]), &[]).is_ok();
+        assert!(ok("ui.colors.dot", Json::from("oklch(70% 0.1 200)")));
+        assert!(ok("ui.colors.dot", Json::from("#112233")));
+        assert!(!ok("ui.colors.dot", Json::from("oklch(2 0.1 200)")));
+        assert!(!ok("ui.colors.dot", Json::from("red")));
+        assert!(ok(
+            "ui.motion.open.curve",
+            serde_json::json!([0.34, 1.56, 0.64, 1])
+        ));
+        assert!(!ok(
+            "ui.motion.open.curve",
+            serde_json::json!([1.2, 0, 0, 1])
+        ));
+        assert!(!ok("ui.motion.open.curve", serde_json::json!([0, 0, 1])));
+        assert!(ok("ui.motion.open.duration_ms", Json::from(800)));
+        assert!(!ok("ui.motion.open.duration_ms", Json::from(4000)));
+        assert!(ok("ui.time.day_from", Json::from("06:30")));
+        assert!(!ok("ui.time.day_from", Json::from("25:00")));
+        assert!(ok("ui.fonts.body", Json::from("upload:abc-1")));
+        assert!(!ok("ui.fonts.body", Json::from("comic-sans")));
+        assert!(ok("ui.filing.mode", Json::from("ask")));
+        assert!(!ok("ui.filing.mode", Json::from("never")));
+        let v = view(SETTINGS_HEADER.to_owned(), 0, None);
+        assert_eq!(v.values["ui"]["motion"]["open"]["duration_ms"], 640);
+        assert_eq!(v.values["ui"]["fonts"]["size"], 18);
     }
 }

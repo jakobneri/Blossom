@@ -138,6 +138,19 @@ impl Service {
             .collect())
     }
 
+    /// Einstellung `ui.filing.mode`: `auto`, `unsure` oder `ask`.
+    pub(crate) fn filing_mode(&self, actor: &Actor) -> String {
+        let toml = self
+            .store
+            .read(|r| r.get_settings(actor.owner_id))
+            .ok()
+            .flatten()
+            .map(|(t, _, _)| t);
+        settings::effective(toml.as_deref(), "ui.filing.mode")
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "auto".into())
+    }
+
     /// Felder aus den Einstellungen mit Themen, Zahlen, Gewicht und Farbtönen.
     pub fn list_fields(&self, actor: &Actor) -> Result<FieldsView> {
         crate::require_right(actor, blossom_domain::Right::Read)?;
@@ -177,7 +190,9 @@ impl Service {
             ))
         })?;
 
-        let calm = 100.0;
+        let calm = settings::effective(toml.as_deref(), "ui.colors.calm")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(100.0);
         let mut views = assemble(&configured, &placed, &topics, calm);
         let (mut in_fields, mut new_in_fields) = (0, 0);
         for f in &views {
