@@ -1,0 +1,429 @@
+//! Zielvorschlag und Zuordnen (ADR 0026, Punkt 4, docs/neu/vertrag.md).
+
+use std::collections::HashMap;
+
+use blossom_domain::{Actor, Id, Scope, Source, now};
+use blossom_embed::{Kind, quantize, similarity_from_l2};
+use blossom_store::{EntityKind, Repo};
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::{
+    ConflictItem, Error, Result, Service,
+    audit::record,
+    entries::{EntrySummary, Suggestion, TopicRef},
+    neu::{EntryKind, headline},
+    rules::{best_rule, parsed, tokens},
+    topics::{self, Resolved, Target},
+};
+
+/// Ab dieser Sicherheit ordnet der Server einen neuen Eintrag von selbst ein.
+pub const AUTO_THRESHOLD: f64 = 0.75;
+const MIN_NEIGHBOR_SIMILARITY: f64 = 0.6;
+const NEIGHBORS: u32 = 30;
+const MAX_ALTERNATIVES: usize = 3;
+pub const MAX_ASSIGN_ITEMS: usize = 200;
+
+/// `null` und „fehlt“ unterscheiden: `null` löst die Zuordnung.
+fn nullable<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<Target>>, D::Error> {
+    Ok(Some(Option::deserialize(d)?))
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssignItem {
+    pub kind: EntryKind,
+    pub id: Id,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+    /// Überschreibt `target` der Anfrage; `null` = nicht zugeordnet.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<Target>)]
+    pub target: Option<Option<Target>>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssignRequest {
+    pub items: Vec<AssignItem>,
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<Target>)]
+    pub target: Option<Option<Target>>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct AssignResponse {
+    pub items: Vec<EntrySummary>,
+    /// Fertige Anfrage, die alles zurücknimmt.
+    pub undo: AssignRequest,
+    /// Angebot „Alles mit … immer hierher“; noch nicht belegt.
+    pub rule_offer: Option<crate::rules::NewRule>,
+}
+
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SuggestRequest {
+    pub text: String,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct SuggestResponse {
+    /// `null` = kein brauchbarer Hinweis, der Eintrag bliebe nicht zugeordnet.
+    pub suggestion: Option<Suggestion>,
+    pub alternatives: Vec<Suggestion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Spot {
+    field: String,
+    topic: Option<Id>,
+}
+
+fn invalid(field: &'static str, msg: &str) -> Error {
+    Error::Validation(blossom_domain::ValidationError::new(field, msg))
+}
+
+fn round(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
+}
+
+/// Wie viele Wörter des Themennamens im Text vorkommen müssen: alle, als Folge.
+fn mentions(toks: &[String], name: &str) -> bool {
+    let w = tokens(name);
+    !w.is_empty() && toks.windows(w.len()).any(|win| win == w.as_slice())
+}
+
+impl Service {
+    /// Ziel für einen Text: feste Regel, genannte Themen, dann Embeddings. Speichert nichts.
+    pub fn suggest_target(&self, actor: &Actor, req: &SuggestRequest) -> Result<SuggestResponse> {
+        if !actor.has(Scope::NotesRead) && !actor.has(Scope::KnowledgeRead) {
+            return Err(Error::Forbidden(Scope::NotesRead));
+        }
+        let known = self.known_fields(actor)?;
+        let title = req.title.clone().unwrap_or_else(|| headline(&req.text));
+        let spots = self.ranked_spots(actor, &title, &req.text, &known)?;
+        let ws = actor.workspace_id();
+        let mut out: Vec<Suggestion> = Vec::new();
+        self.store.read(|repo| {
+            for (spot, confidence, reason) in spots {
+                let topic = match spot.topic {
+                    Some(id) => repo
+                        .get_entity(ws, id)?
+                        .map(|e| TopicRef { id, name: e.name }),
+                    None => None,
+                };
+                out.push(Suggestion {
+                    field: spot.field,
+                    topic,
+                    confidence: round(confidence),
+                    reason: reason.into(),
+                });
+            }
+            Ok::<_, Error>(())
+        })?;
+        let mut it = out.into_iter();
+        let suggestion = it.next();
+        Ok(SuggestResponse {
+            suggestion,
+            alternatives: it.take(MAX_ALTERNATIVES).collect(),
+        })
+    }
+
+    /// Mögliche Ziele, bestes zuerst: (Ziel, Sicherheit, Grund).
+    fn ranked_spots(
+        &self,
+        actor: &Actor,
+        title: &str,
+        text: &str,
+        known: &[String],
+    ) -> Result<Vec<(Spot, f64, &'static str)>> {
+        let ws = actor.workspace_id();
+        let qvec = self.embed.as_ref().and_then(|m| {
+            m.embed(&[format!("{title}\n{text}").as_str()], Kind::Passage)
+                .map_err(|e| tracing::debug!(error = %e, "suggest without vectors"))
+                .ok()
+                .and_then(|mut v| v.pop())
+                .map(|v| quantize(&v))
+        });
+        self.store.read(|repo| {
+            let mut spots: Vec<(Spot, f64, &'static str)> = Vec::new();
+            let mut add = |spot: Spot, c: f64, why: &'static str| {
+                if known.contains(&spot.field)
+                    && !spots.iter().any(|s: &(Spot, f64, &str)| s.0 == spot)
+                {
+                    spots.push((spot, c, why));
+                }
+            };
+            // 1. feste Regel
+            let rules = parsed(repo.list_rules(ws)?);
+            if let Some(r) = best_rule(&rules, title, text) {
+                add(
+                    Spot {
+                        field: r.field_id.clone(),
+                        topic: r.topic_id,
+                    },
+                    1.0,
+                    "rule",
+                );
+            }
+            // 2. ein vorhandenes Thema, dessen Name im Text steht; das längste zuerst
+            let toks = tokens(&format!("{title}\n{text}"));
+            let mut named: Vec<_> = repo
+                .list_topics(ws)?
+                .into_iter()
+                .filter(|t| mentions(&toks, &t.name))
+                .collect();
+            named.sort_by_key(|t| std::cmp::Reverse(t.name.chars().count()));
+            for (i, t) in named.into_iter().enumerate() {
+                add(
+                    Spot {
+                        field: t.field_id,
+                        topic: Some(t.id),
+                    },
+                    if i == 0 { 0.9 } else { 0.8 },
+                    "topic",
+                );
+            }
+            // 3. ähnliche, schon zugeordnete Einträge
+            if let Some(v) = &qvec {
+                let mut best: HashMap<(String, Id), f64> = HashMap::new();
+                for h in repo.nearest_chunks_at(ws, v, NEIGHBORS, Some(now()))? {
+                    let sim = similarity_from_l2(h.distance);
+                    if sim >= MIN_NEIGHBOR_SIMILARITY {
+                        let e = best
+                            .entry((h.kind.as_str().to_owned(), h.id))
+                            .or_insert(0.0);
+                        *e = e.max(sim);
+                    }
+                }
+                let mut votes: Vec<(Spot, f64, f64)> = Vec::new(); // Ziel, Summe, Bester
+                let mut all = 0.0;
+                for ((kind, id), sim) in best {
+                    let Some((topic, field, _)) = repo.placement_of(&kind, id)? else {
+                        continue;
+                    };
+                    let field = match (&field, topic) {
+                        (Some(f), _) => f.clone(),
+                        (None, Some(t)) => match repo.topic_field_of(ws, t)? {
+                            Some(f) => f,
+                            None => continue,
+                        },
+                        _ => continue,
+                    };
+                    let spot = Spot { field, topic };
+                    all += sim;
+                    match votes.iter_mut().find(|v| v.0 == spot) {
+                        Some(v) => {
+                            v.1 += sim;
+                            v.2 = v.2.max(sim);
+                        }
+                        None => votes.push((spot, sim, sim)),
+                    }
+                }
+                votes.sort_by(|a, b| b.1.total_cmp(&a.1));
+                for (spot, sum, top) in votes {
+                    add(spot, (sum / all) * top, "embedding");
+                }
+            }
+            Ok(spots)
+        })
+    }
+
+    /// Ordnet Einträge zu (alle oder keiner). Jede Änderung erhöht `version` und erzeugt
+    /// Revision und Audit; der Ordnerpfad bleibt.
+    pub fn assign_entries(&self, actor: &Actor, req: AssignRequest) -> Result<AssignResponse> {
+        if req.items.is_empty() || req.items.len() > MAX_ASSIGN_ITEMS {
+            return Err(invalid("items", "1 to 200 entries"));
+        }
+        let known = self.known_fields(actor)?;
+        let ws = actor.workspace_id();
+        let origin = if actor.source == Source::Agent {
+            "agent"
+        } else {
+            "user"
+        };
+        let done = self.notify(self.store.write(|repo| {
+            // Erst alles prüfen, dann ändern.
+            let mut conflicts = Vec::new();
+            for item in &req.items {
+                let scope = match item.kind {
+                    EntryKind::Note => Scope::NotesWrite,
+                    EntryKind::Knowledge => Scope::KnowledgeWrite,
+                };
+                if !actor.has(scope) {
+                    return Err(Error::Forbidden(scope));
+                }
+                let kind = if item.kind == EntryKind::Note {
+                    "note"
+                } else {
+                    "knowledge"
+                };
+                let current = current_version(repo, ws, kind, item.id)?.ok_or(Error::NotFound)?;
+                if item.version.is_some_and(|v| v != current) {
+                    conflicts.push(ConflictItem {
+                        kind: kind.into(),
+                        id: item.id,
+                        current_version: current,
+                    });
+                }
+                if item.target.is_none() && req.target.is_none() {
+                    return Err(invalid(
+                        "target",
+                        "give `target` for the request or for each entry",
+                    ));
+                }
+            }
+            if !conflicts.is_empty() {
+                return Err(Error::Conflicts(conflicts));
+            }
+            let mut resolved: Vec<(Option<Target>, Option<Resolved>)> = Vec::new();
+            let ts = now();
+            let (mut undo_items, mut ids) = (Vec::new(), Vec::new());
+            for item in &req.items {
+                let kind = if item.kind == EntryKind::Note {
+                    "note"
+                } else {
+                    "knowledge"
+                };
+                let target = item.target.clone().or_else(|| req.target.clone()).flatten();
+                let want = match &target {
+                    None => None,
+                    Some(t) => Some(match resolved.iter().find(|(k, _)| k.as_ref() == Some(t)) {
+                        Some((_, Some(r))) => r.clone(),
+                        _ => {
+                            let r = topics::resolve(repo, actor, t, &known)?;
+                            resolved.push((Some(t.clone()), Some(r.clone())));
+                            r
+                        }
+                    }),
+                };
+                let before = repo.placement_of(kind, item.id)?;
+                let before_target =
+                    before
+                        .as_ref()
+                        .and_then(|(topic, field, _)| match (topic, field) {
+                            (Some(t), _) => Some(Target {
+                                topic: Some(*t),
+                                field: None,
+                                new_topic: None,
+                            }),
+                            (None, Some(f)) => Some(Target {
+                                topic: None,
+                                field: Some(f.clone()),
+                                new_topic: None,
+                            }),
+                            _ => None,
+                        });
+                let same = match (&want, &before) {
+                    (None, None) => true,
+                    (Some(w), Some((t, f, _))) => {
+                        *t == w.topic
+                            && (w.topic.is_some() || f.as_deref() == Some(w.field.as_str()))
+                    }
+                    _ => false,
+                };
+                let mut version = current_version(repo, ws, kind, item.id)?.unwrap_or(1);
+                if !same {
+                    match &want {
+                        Some(w) => {
+                            let t = (w.topic, w.topic.is_none().then_some(w.field.as_str()));
+                            repo.set_placement(ws, kind, item.id, t, origin, None, ts)?;
+                        }
+                        None => repo.clear_placement(kind, item.id)?,
+                    }
+                    version = repo
+                        .bump_entry_version(ws, kind, item.id)?
+                        .ok_or(Error::NotFound)?;
+                    snapshot(repo, actor, item.kind, item.id, version, ts)?;
+                }
+                undo_items.push(AssignItem {
+                    kind: item.kind,
+                    id: item.id,
+                    version: Some(version),
+                    target: Some(before_target),
+                });
+                ids.push((kind.to_owned(), item.id));
+            }
+            Ok((undo_items, ids))
+        }))?;
+        let (undo_items, ids) = done;
+        let found = self.summaries_of(actor, &ids, &known, false)?;
+        let items = ids
+            .iter()
+            .filter_map(|(k, id)| {
+                found
+                    .get(&(
+                        if k == "note" {
+                            EntryKind::Note
+                        } else {
+                            EntryKind::Knowledge
+                        },
+                        *id,
+                    ))
+                    .cloned()
+            })
+            .collect();
+        Ok(AssignResponse {
+            items,
+            undo: AssignRequest {
+                items: undo_items,
+                target: None,
+            },
+            rule_offer: None,
+        })
+    }
+}
+
+fn current_version(repo: &Repo<'_>, ws: Id, kind: &str, id: Id) -> Result<Option<i64>> {
+    Ok(match kind {
+        "note" => repo
+            .get_note(ws, id)?
+            .filter(|n| n.deleted_at.is_none())
+            .map(|n| n.version),
+        _ => repo
+            .get_knowledge(ws, id)?
+            .filter(|k| k.deleted_at.is_none())
+            .map(|k| k.version),
+    })
+}
+
+/// Revision (Snapshot nach der Änderung) und Audit für eine Zuordnung.
+fn snapshot(
+    repo: &Repo<'_>,
+    actor: &Actor,
+    kind: EntryKind,
+    id: Id,
+    version: i64,
+    ts: i64,
+) -> Result<()> {
+    let ws = actor.workspace_id();
+    match kind {
+        EntryKind::Note => {
+            let n = repo.get_note(ws, id)?.ok_or(Error::NotFound)?;
+            record(repo, actor, EntityKind::Note, id, version, &n, "assign", ts)
+        }
+        EntryKind::Knowledge => {
+            let k = repo.get_knowledge(ws, id)?.ok_or(Error::NotFound)?;
+            record(
+                repo,
+                actor,
+                EntityKind::Knowledge,
+                id,
+                version,
+                &k,
+                "assign",
+                ts,
+            )
+        }
+    }
+}

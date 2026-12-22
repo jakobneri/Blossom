@@ -58,6 +58,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0014_workspace_fk.sql"),
     ),
     ("felder", include_str!("../migrations/0015_felder.sql")),
+    ("regeln", include_str!("../migrations/0016_regeln.sql")),
     ("rechte", include_str!("../migrations/0017_rechte.sql")),
 ];
 

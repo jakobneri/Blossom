@@ -201,6 +201,7 @@ fn too_many(wait: Duration) -> Response {
             message: format!("too many requests, retry in {secs} s"),
             current_version: None,
             candidates: None,
+            conflicts: None,
             blocked_by: None,
             right: None,
             entries: None,

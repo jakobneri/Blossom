@@ -23,7 +23,9 @@ pub use import::{ImportJobRow, ImportMapRow};
 
 #[path = "repo_neu.rs"]
 mod neu;
-pub use neu::{EntityBrief, NewestRow, PlacementCount, TopicRow};
+pub use neu::{
+    EntityBrief, EntryFilter, EntryRow, NewestRow, PlacementCount, RuleRow, TextRow, TopicRow,
+};
 
 #[path = "repo_workspace.rs"]
 mod workspace;
@@ -45,6 +47,7 @@ pub enum EntityKind {
     Folder,
     CodeGraph,
     Settings,
+    Entity,
 }
 
 impl EntityKind {
@@ -55,6 +58,7 @@ impl EntityKind {
             Self::Folder => "folder",
             Self::CodeGraph => "code_graph",
             Self::Settings => "settings",
+            Self::Entity => "entity",
         }
     }
 }

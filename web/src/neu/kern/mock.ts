@@ -24,7 +24,7 @@ import type {
 } from '../api-typen.ts'
 import { beispielAnsicht } from '../code/beispiel.ts'
 import { stellenSuchen } from '../code/modell.ts'
-import { ApiError, type EntryQuery, type NeuApi } from './api.ts'
+import { ApiError, type EntryQuery, type Fassung, type NeuApi } from './api.ts'
 import { fieldTones } from './farben.ts'
 import { UNASSIGNED, sampleFields, type SampleEntry, type SampleField } from './mock-daten.ts'
 import { DEFAULT_UI } from './standard.ts'
@@ -58,6 +58,8 @@ interface Store {
   entries: EntryDetail[]
   read: Set<string>
   rules: NewRule[]
+  /** Frühere Fassungen je Eintrag. */
+  history: Map<string, Fassung[]>
   /** Zähler für neue IDs und Zeiten. */
   tick: number
 }
@@ -101,7 +103,7 @@ function build(samples: SampleField[]): Store {
     old.replaced_by = { kind: next.kind, id: next.id, title: next.title }
     next.replaces = { kind: old.kind, id: old.id, title: old.title }
   }
-  return { topics, entries, read: new Set(), rules: [], tick: 0 }
+  return { topics, entries, read: new Set(), rules: [], history: new Map(), tick: 0 }
 }
 
 function newEntry(id: string, s: SampleEntry, placement: Placement | null): EntryDetail {
@@ -295,6 +297,12 @@ function search(store: Store, ui: UiConfig, q: string): FieldSearch {
   return { query: q, groups, best }
 }
 
+function find(store: Store, kind: string, id: string): EntryDetail {
+  const found = store.entries.find((e) => e.kind === kind && e.id === id)
+  if (!found) throw new ApiError(404, { error: 'not_found' })
+  return found
+}
+
 export function mockApi(): NeuApi {
   const wanted = Number(new URLSearchParams(location.search).get('felder') ?? 5)
   const count = Math.min(12, Math.max(1, Math.round(wanted) || 5))
@@ -335,6 +343,50 @@ export function mockApi(): NeuApi {
     save: async (body) => wait(save(store, body)),
     assign: async (body) => wait(assign(store, body)),
     addRule: async (rule) => wait(addRule(store, rule)),
+    update: async (kind, id, patch) => {
+      const e = find(store, kind, id)
+      if (patch.version !== e.version) throw new ApiError(409, { error: 'conflict' })
+      const list = store.history.get(e.id) ?? []
+      list.unshift({ version: e.version, ts: e.updated_at, title: e.title, text: e.text })
+      store.history.set(e.id, list)
+      if (patch.title !== undefined) e.title = patch.title
+      if (patch.text !== undefined) {
+        e.text = patch.text
+        e.preview = patch.text.split('\n')[0]
+      }
+      e.version += 1
+      e.updated_at = NOW + ++store.tick * 1000
+      await wait(null)
+    },
+    versions: async (kind, id) => wait(store.history.get(find(store, kind, id).id) ?? []),
+    restoreVersion: async (kind, id, fassung, version) => {
+      const e = find(store, kind, id)
+      if (version !== e.version) throw new ApiError(409, { error: 'conflict' })
+      const old = (store.history.get(e.id) ?? []).find((f) => f.version === fassung)
+      if (!old) throw new ApiError(404, { error: 'not_found' })
+      store.history.get(e.id)!.unshift({ version: e.version, ts: e.updated_at, title: e.title, text: e.text })
+      e.title = old.title
+      e.text = old.text
+      e.version += 1
+      e.updated_at = NOW + ++store.tick * 1000
+      await wait(null)
+    },
+    lock: async (kind, id) => {
+      const e = find(store, kind, id)
+      if (!e.locked) {
+        e.locked = true
+        e.version += 1
+      }
+      await wait(null)
+    },
+    unlock: async (kind, id) => {
+      const e = find(store, kind, id)
+      if (e.locked) {
+        e.locked = false
+        e.version += 1
+      }
+      await wait(null)
+    },
     symbols: async (q) => wait(stellenSuchen(beispielAnsicht, q).map((s) => ({ ...s, graph: beispielAnsicht.graphId }))),
     code: async () => wait(beispielAnsicht),
   }

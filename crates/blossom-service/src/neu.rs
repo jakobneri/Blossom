@@ -22,7 +22,7 @@ const NEWEST_PER_FIELD: usize = 2;
 const NEWEST_SCAN: i64 = 200;
 
 /// Art eines Eintrags in der Oberfläche; in der Datenbank bleiben beide getrennt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EntryKind {
     Note,
@@ -109,7 +109,7 @@ pub struct ReadRequest {
 }
 
 /// Nutzer hinter dem Aufrufer. Gelesen-Marken gehören dem Nutzer, nicht dem Workspace.
-fn reader(repo: &Repo<'_>, actor: &Actor) -> Result<Id> {
+pub(crate) fn reader(repo: &Repo<'_>, actor: &Actor) -> Result<Id> {
     Ok(match actor.client_id {
         Some(client) => repo.client_user(client, actor.owner_id)?,
         None => actor.owner_id,
@@ -126,6 +126,18 @@ fn readable(actor: &Actor) -> Result<(bool, bool)> {
 }
 
 impl Service {
+    /// IDs der Felder aus den Einstellungen des Aufrufers.
+    pub(crate) fn known_fields(&self, actor: &Actor) -> Result<Vec<String>> {
+        let toml = self
+            .store
+            .read(|r| r.get_settings(actor.owner_id))?
+            .map(|s| s.0);
+        Ok(settings::fields_in(toml.as_deref())
+            .into_iter()
+            .map(|f| f.id)
+            .collect())
+    }
+
     /// Felder aus den Einstellungen mit Themen, Zahlen, Gewicht und Farbtönen.
     pub fn list_fields(&self, actor: &Actor) -> Result<FieldsView> {
         crate::require_right(actor, blossom_domain::Right::Read)?;
@@ -295,7 +307,7 @@ fn assemble(
 }
 
 /// Erste nicht leere Zeile, höchstens 80 Zeichen.
-fn headline(text: &str) -> String {
+pub(crate) fn headline(text: &str) -> String {
     let line = text
         .lines()
         .map(str::trim)

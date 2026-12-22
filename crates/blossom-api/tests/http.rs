@@ -1372,3 +1372,119 @@ async fn fields_and_read_marks() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn entries_list_detail_and_field_search() {
+    let app = app();
+    let (_, n) = app
+        .admin(
+            Method::POST,
+            "/api/v1/notes",
+            Some(json!({"title": "Plane", "path": "Projekte/Garten/Plane.md", "body_md": "Die Plane hält Regen ab."})),
+        )
+        .await;
+    app.admin(Method::GET, "/api/v1/fields", None).await; // leitet ab
+    let (status, list) = app
+        .admin(Method::GET, "/api/v1/entries?field=projekte", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list["total"], 1);
+    assert_eq!(list["items"][0]["placement"]["field"], "projekte");
+    assert_eq!(list["items"][0]["placement"]["origin"], "derived");
+    assert!(list["next_cursor"].is_null());
+    let (status, _) = app
+        .admin(Method::GET, "/api/v1/entries?unassigned=true&field=x", None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let uri = format!("/api/v1/entries/note/{}", n["id"].as_str().unwrap());
+    let (status, d) = app.admin(Method::GET, &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(d["text"], "Die Plane hält Regen ab.");
+    assert_eq!(d["path"], "Projekte/Garten/Plane.md");
+    let (status, _) = app
+        .admin(
+            Method::GET,
+            "/api/v1/entries/knowledge/019b4c00-0000-7000-8000-000000000001",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, s) = app
+        .admin(Method::GET, "/api/v1/search/fields?q=Plane", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(s["groups"][0]["field"], "projekte");
+    assert_eq!(s["best"]["id"], n["id"]);
+}
+
+#[tokio::test]
+async fn assign_rules_and_suggest() {
+    let app = app();
+    let (_, n) = app
+        .admin(
+            Method::POST,
+            "/api/v1/notes",
+            Some(json!({"title": "Router tauschen", "body_md": "Der Router braucht Strom."})),
+        )
+        .await;
+    let id = n["id"].as_str().unwrap().to_owned();
+    app.admin(Method::GET, "/api/v1/fields", None).await;
+    // zuordnen mit neuem Thema
+    let (st, r) = app
+        .admin(
+            Method::POST,
+            "/api/v1/entries/assign",
+            Some(json!({"items": [{"kind": "note", "id": id}],
+                "target": {"field": "netzwerk", "new_topic": "Heimnetz"}})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(r["items"][0]["placement"]["field"], "netzwerk");
+    assert_eq!(r["items"][0]["placement"]["topic"]["name"], "Heimnetz");
+    assert_eq!(r["items"][0]["placement"]["origin"], "user");
+    // veraltete Version → 409 mit Liste
+    let (st, c) = app
+        .admin(
+            Method::POST,
+            "/api/v1/entries/assign",
+            Some(json!({"items": [{"kind": "note", "id": id, "version": 1}],
+                "target": {"field": "gaming"}})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{c}");
+    assert_eq!(c["conflicts"][0]["id"], id.as_str());
+    // zurücknehmen
+    let (st, back) = app
+        .admin(
+            Method::POST,
+            "/api/v1/entries/assign",
+            Some(r["undo"].clone()),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{back}");
+    assert!(back["items"][0]["placement"].is_null());
+    // Regel
+    let (st, rule) = app
+        .admin(
+            Method::POST,
+            "/api/v1/rules",
+            Some(json!({"words": ["router"], "target": {"field": "netzwerk"}})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{rule}");
+    assert_eq!(rule["assigned"], 1);
+    let (_, list) = app.admin(Method::GET, "/api/v1/rules", None).await;
+    assert_eq!(list["items"].as_array().unwrap().len(), 1);
+    let (_, s) = app
+        .admin(
+            Method::POST,
+            "/api/v1/entries/suggest",
+            Some(json!({"text": "Neuer Router im Keller"})),
+        )
+        .await;
+    assert_eq!(s["suggestion"]["field"], "netzwerk");
+    assert_eq!(s["suggestion"]["reason"], "rule");
+    let uri = format!("/api/v1/rules/{}", rule["rule"]["id"].as_str().unwrap());
+    let (st, _) = app.admin(Method::DELETE, &uri, None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+}

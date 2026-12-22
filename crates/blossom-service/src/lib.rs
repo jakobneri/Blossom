@@ -4,9 +4,11 @@
 //! Jede Änderung schreibt eine `revision` und einen `audit`-Eintrag in derselben
 //! Transaktion. Löschen ist Soft-Delete.
 
+mod assign;
 mod audit;
 mod code_graphs;
 mod derive;
+mod entries;
 mod error;
 mod folders;
 mod graph;
@@ -22,6 +24,7 @@ mod notes;
 pub mod oauth;
 mod recall;
 pub mod rights;
+mod rules;
 mod server_config;
 mod session;
 pub mod settings;
@@ -30,9 +33,14 @@ mod snapshot;
 mod stats;
 mod suggestions;
 mod tokens;
+mod topics;
 mod users;
 mod workspaces;
 
+pub use assign::{
+    AUTO_THRESHOLD, AssignItem, AssignRequest, AssignResponse, MAX_ASSIGN_ITEMS, SuggestRequest,
+    SuggestResponse,
+};
 pub use audit::AuditEntry;
 pub use blossom_domain as domain;
 pub use blossom_domain::{KnowledgeDetail, KnowledgeRef, RelatedKnowledge};
@@ -45,7 +53,11 @@ pub use code_graphs::{
     CodeExplainedEdge, CodeGraphRef, CodeGraphView, CodeGraphViewEdge, CodeGraphViewNode,
     CodeGraphViewQuery, CodePathResult, CodePathStep, CodeSymbol, CodeSymbolHit, ImportCodeGraph,
 };
-pub use error::{EntityCandidate, Error, LockedEntry, Result};
+pub use entries::{
+    Author, EntryDetail, EntryHit, EntryLink, EntryPage, EntryQuery, EntrySummary, EntryTitleRef,
+    FieldHits, FieldSearch, FieldSearchQuery, Placement, Suggestion, TopicRef,
+};
+pub use error::{ConflictItem, EntityCandidate, Error, LockedEntry, Result};
 pub use folders::{FolderEntry, FolderListing, FolderOpResult};
 pub use graph::{EntityDetail, NodeRef, Relation, SearchHit, SearchQuery, SearchScope};
 pub use graph_analysis::{
@@ -70,6 +82,7 @@ pub use neu::{
 pub use notes::{NoteQuery, Revision};
 pub use recall::RecallItem;
 pub use rights::{ClientRights, DefaultRights, LockRef, LockState, MAX_LOCK_BATCH, RightsUpdate};
+pub use rules::{NewRule, Rule, RuleList, RulePatch, SavedRule};
 pub use server_config::{
     SPECS as SERVER_CONFIG_SPECS, ServerConfigBackend, ServerConfigItem, ServerConfigPatch,
 };
@@ -85,6 +98,7 @@ pub use stats::{
 };
 pub use suggestions::{FolderSuggestion, LinkSuggestion, NoteSuggestions, TagSuggestion};
 pub use tokens::{Client, ClientKind};
+pub use topics::Target;
 pub use workspaces::{Member, WorkspaceInfo};
 
 use std::{

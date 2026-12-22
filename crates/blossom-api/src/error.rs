@@ -3,7 +3,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use blossom_service::{EntityCandidate, Error};
+use blossom_service::{ConflictItem, EntityCandidate, Error};
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -19,6 +19,9 @@ pub struct ErrorBody {
     /// Bei `ambiguous`: alle Entitäten, auf die der Name passt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub candidates: Option<Vec<EntityCandidate>>,
+    /// Bei `conflict` in einer Sammel-Anfrage: die Einträge mit neuerer Version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conflicts: Option<Vec<ConflictItem>>,
     /// Bei `field_not_empty`: was das Feld noch enthält.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<BlockedBy>,
@@ -55,6 +58,7 @@ impl IntoResponse for ApiError {
             Error::Conflict {
                 current_version, ..
             } => (StatusCode::CONFLICT, "conflict", *current_version),
+            Error::Conflicts(_) => (StatusCode::CONFLICT, "conflict", None),
             Error::Ambiguous { .. } => (StatusCode::CONFLICT, "ambiguous", None),
             Error::FieldNotEmpty { .. } => (StatusCode::CONFLICT, "field_not_empty", None),
             Error::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid", None),
@@ -77,9 +81,10 @@ impl IntoResponse for ApiError {
             Error::RightMissing(r) => Some((*r).to_owned()),
             _ => None,
         };
-        let (candidates, blocked_by, entries) = match self.0 {
-            Error::Ambiguous { candidates } => (Some(candidates), None, None),
-            Error::Locked { entries } => (None, None, Some(entries)),
+        let (candidates, blocked_by, conflicts, entries) = match self.0 {
+            Error::Ambiguous { candidates } => (Some(candidates), None, None, None),
+            Error::Conflicts(items) => (None, None, Some(items), None),
+            Error::Locked { entries } => (None, None, None, Some(entries)),
             Error::FieldNotEmpty {
                 field,
                 topics,
@@ -92,14 +97,16 @@ impl IntoResponse for ApiError {
                     entries,
                 }),
                 None,
+                None,
             ),
-            _ => (None, None, None),
+            _ => (None, None, None, None),
         };
         let body = ErrorBody {
             error: code,
             message,
             current_version,
             candidates,
+            conflicts,
             blocked_by,
             right,
             entries,
