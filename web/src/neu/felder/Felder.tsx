@@ -25,7 +25,8 @@ import {
   type Polygon,
   type Size,
 } from './engine.ts'
-import { fitField, fitName, type Line, type Measure, type Placed } from './satz.ts'
+import { useMeasure } from './messen.ts'
+import { fitField, fitName, type Line, type Placed } from './satz.ts'
 import './felder.css'
 
 interface Box {
@@ -48,36 +49,6 @@ const biggest = (parts: Polygon[]): Polygon | null =>
   parts.reduce<Polygon | null>((a, b) => (!a || area(b) > area(a) ? b : a), null)
 const area = (p: Polygon) =>
   Math.abs(p.reduce((sum, a, i) => sum + a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1], 0)) / 2
-
-/** Breiten per DOM gemessen, damit Schriftform, Laufweite und Dehnung stimmen. Ergebnisse bleiben im Cache. */
-function useMeasure(heading: string, body: string): Measure {
-  return useMemo(() => {
-    const probe = document.createElement('span')
-    probe.setAttribute('aria-hidden', 'true')
-    probe.style.cssText =
-      'position:absolute;visibility:hidden;white-space:pre;left:-9999px;top:0;font-size:100px;line-height:1;pointer-events:none'
-    document.body.append(probe)
-    const cache = new Map<string, number>()
-    const measure = (key: string, css: string, value: string) => {
-      const id = `${key}|${value}`
-      let width = cache.get(id)
-      if (width === undefined) {
-        probe.style.cssText += `;${css}`
-        probe.textContent = value
-        width = probe.getBoundingClientRect().width
-        cache.set(id, width)
-      }
-      return width
-    }
-    const headingCss = `font-family:${heading};font-weight:var(--heading-weight);font-stretch:var(--heading-stretch);letter-spacing:var(--heading-spacing)`
-    const bodyCss = `font-family:${body};letter-spacing:normal;font-stretch:100%`
-    return {
-      name: (value) => measure('h', headingCss, value),
-      body: (value, bold) => measure(bold ? 'b' : 'r', `${bodyCss};font-weight:${bold ? 700 : 500}`, value),
-    }
-    // Der Cache gilt je Schriftpaar; neue Schrift = neues Messgerät.
-  }, [heading, body])
-}
 
 function useSize(ref: React.RefObject<HTMLElement | null>): Size {
   const [size, setSize] = useState<Size>({ width: window.innerWidth, height: window.innerHeight })

@@ -70,6 +70,8 @@ export const INK_TOP = 0.13
 export const INK_BOTTOM = 0.85
 const DESCENDER = 0.2
 const ELLIPSIS = ' …'
+/** Innenabstand des weißen Hinweises „N neu“ in em, links und rechts. */
+export const LABEL_PAD = 0.32
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
@@ -243,7 +245,7 @@ export function fitField(polygon: Polygon, field: FieldText, o: FitOptions): Pla
         let cursor = y + h + gap
         let failed = false
         if (freshText) {
-          const lw = (o.measure.body(freshText, true) * sizes.fresh) / 100
+          const lw = (o.measure.body(freshText, true) * sizes.fresh) / 100 + 2 * LABEL_PAD * sizes.fresh
           if (!ok({ x, y: cursor, w: lw, h: sizes.freshLh })) failed = true
           else lines.push({ text: freshText, kind: 'new', x, y: cursor, fs: sizes.fresh, lh: sizes.freshLh })
           cursor += sizes.freshLh + 4 * o.scale

@@ -55,16 +55,9 @@
 
 .fluss .neu {
   font-weight: 700;
-}
-
-.fluss .neu::before {
-  content: '';
-  display: inline-block;
-  width: 0.62em;
-  height: 0.62em;
-  margin-right: 0.4em;
   background: var(--new);
-  border: 1px solid currentColor;
+  color: var(--new-ink);
+  padding: 0 0.32em;
 }
 
 .punkt {
