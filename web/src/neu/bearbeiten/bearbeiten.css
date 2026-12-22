@@ -380,4 +380,24 @@
   text-decoration: underline;
   text-underline-offset: 0.2em;
   cursor: pointer;
+.papierkorb li .knoepfe {
+  flex-direction: row;
+  gap: 16px;
+}
+
+.papierkorb .loeschen {
+  position: sticky;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 680px;
+  margin-top: 16px;
+  padding: 12px 16px;
+  background: var(--settings-track);
+}
+
+.papierkorb .loeschen .knoepfe {
+  display: flex;
+  gap: 16px;
 }

@@ -52,6 +52,8 @@ export interface NeuApi {
   restoreVersion(kind: EntryKind, id: Id, fassung: number, version: number): Promise<void>
   /** Löschen: Der Eintrag liegt danach im Papierkorb und lässt sich zurückholen. */
   remove(kind: EntryKind, id: Id, version: number): Promise<void>
+  /** Endgültig löschen: nur ein schon gelöschter Eintrag, nur der Nutzer; danach gibt es ihn nicht mehr. */
+  purge(kind: EntryKind, id: Id, version: number): Promise<void>
   /** Thema anlegen (im gewählten Feld); gibt es den Namen dort schon, 409 `topic_exists`. */
   createTopic(body: NewTopic): Promise<Topic>
   /** Umbenennen oder in ein anderes Feld verschieben; alle Einträge ziehen mit. */
@@ -176,6 +178,9 @@ const httpApi: NeuApi = {
   },
   async remove(kind, id, version) {
     await request('DELETE', `/${path(kind)}/${id}?version=${version}`)
+  },
+  async purge(kind, id, version) {
+    await request('DELETE', `/entries/${kind}/${id}?permanent=true&version=${version}`)
   },
   createTopic: (body) => request('POST', '/topics', body),
   updateTopic: (id, patch) => request('PATCH', `/topics/${id}`, patch),
