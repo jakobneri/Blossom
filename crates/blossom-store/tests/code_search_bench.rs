@@ -75,6 +75,8 @@ fn code_symbol_search_fixture_and_30k() {
             source_file: Some(format!("src/mod_{i}.rs")),
             source_location: Some("L1-L10".into()),
             community: Some(0),
+            signature: None,
+            doc: None,
         })
         .collect();
     let small_edges: Vec<CodeEdge> = (0..19)
@@ -98,6 +100,8 @@ fn code_symbol_search_fixture_and_30k() {
                 source_file: Some(format!("pkg/m{}/{group}.rs", i % 100)),
                 source_location: Some(format!("L{}", (i % 500) + 1)),
                 community: Some((i % 50) as i64),
+                signature: None,
+                doc: None,
             }
         })
         .collect();

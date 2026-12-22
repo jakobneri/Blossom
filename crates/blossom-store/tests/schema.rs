@@ -242,6 +242,8 @@ fn degree_backfill_fills_code_graphs_imported_before_0008() {
         source_file: None,
         source_location: None,
         community: None,
+        signature: None,
+        doc: None,
     };
     let edge = |src: &str, dst: &str| CodeEdge {
         src_key: src.into(),
@@ -293,8 +295,11 @@ fn degree_backfill_fills_code_graphs_imported_before_0008() {
         conn.execute("UPDATE code_node SET degree = 0", []).unwrap();
         // Migration 13 läuft beim Nachziehen erneut, daher ihre Tabellen vorher entfernen.
         conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
-        conn.execute_batch("DROP TABLE identity; DROP TABLE membership; DROP TABLE workspace;")
-            .unwrap();
+        conn.execute_batch(
+            "DROP TABLE identity; DROP TABLE membership; DROP TABLE workspace;
+             ALTER TABLE code_node DROP COLUMN signature; ALTER TABLE code_node DROP COLUMN doc;",
+        )
+        .unwrap();
         conn.pragma_update(None, "user_version", 8).unwrap();
     }
     Store::open(&path).unwrap();
@@ -319,8 +324,11 @@ fn migration_13_backfills_personal_workspaces_and_google_identities() {
     drop(Store::open(&path).unwrap());
     let conn = Connection::open(&path).unwrap();
     // Zustand vor Migration 13 nachstellen.
-    conn.execute_batch("DROP TABLE identity; DROP TABLE membership; DROP TABLE workspace;")
-        .unwrap();
+    conn.execute_batch(
+        "DROP TABLE identity; DROP TABLE membership; DROP TABLE workspace;
+             ALTER TABLE code_node DROP COLUMN signature; ALTER TABLE code_node DROP COLUMN doc;",
+    )
+    .unwrap();
     conn.pragma_update(None, "user_version", 12).unwrap();
     let (a, b) = ([1u8; 16], [2u8; 16]);
     for (id, email, sub) in [

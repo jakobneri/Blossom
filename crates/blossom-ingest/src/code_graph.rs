@@ -12,6 +12,8 @@ const MAX_KEY_LEN: usize = 512;
 const MAX_KIND_LEN: usize = 64;
 const MAX_PATH_LEN: usize = 500;
 const MAX_LOC_LEN: usize = 100;
+const MAX_SIGNATURE_LEN: usize = 300;
+const MAX_DOC_LEN: usize = 200;
 const MAX_REL_LEN: usize = 64;
 const MAX_META_LEN: usize = 100;
 const SUPPORTED_SCHEMA_VERSION: u64 = 1;
@@ -109,6 +111,11 @@ pub fn parse_code_graph(bytes: &[u8]) -> Result<ParsedCodeGraph, IngestError> {
         let source_file = sanitize_opt(node_obj.get("source_file"), MAX_PATH_LEN);
         let source_location = parse_location(node_obj.get("source_location"));
         let community = node_obj.get("community").and_then(Value::as_i64);
+        let signature = sanitize_opt(node_obj.get("signature"), MAX_SIGNATURE_LEN);
+        let doc = first_line_opt(
+            node_obj.get("doc").or_else(|| node_obj.get("docstring")),
+            MAX_DOC_LEN,
+        );
 
         let node = CodeNode {
             key: key.clone(),
@@ -117,6 +124,8 @@ pub fn parse_code_graph(bytes: &[u8]) -> Result<ParsedCodeGraph, IngestError> {
             source_file,
             source_location,
             community,
+            signature,
+            doc,
         };
         if let Some(&pos) = seen.get(&key) {
             nodes[pos] = node;
@@ -247,6 +256,16 @@ fn sanitize_opt(v: Option<&Value>, max_chars: usize) -> Option<String> {
         return None;
     }
     Some(truncate(trimmed, max_chars))
+}
+
+/// Erste nicht leere Zeile eines Texts (für die Doku), ohne Steuerzeichen.
+fn first_line_opt(v: Option<&Value>, max_chars: usize) -> Option<String> {
+    let line = v?
+        .as_str()?
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())?;
+    sanitize_opt(Some(&Value::from(line)), max_chars)
 }
 
 fn strip_control(s: &str) -> String {

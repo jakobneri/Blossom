@@ -312,7 +312,7 @@ Schriften gehören dem Nutzer, nicht dem Workspace (kein `X-Workspace`). `GET`, 
 
 ### Code
 
-`GET /code-graphs/symbols` liefert je Treffer zusätzlich `signature` und `doc` (erste Zeile der Doku), beide `null`, wenn der Graph sie nicht kennt ([Beispiel](beispiele/code-symbol.json)). Der Import liest sie aus dem Graphen. Eindeutige Namen löst der Import auf, mehrdeutige bleiben unverknüpft (siehe „Mehrdeutige Namen“).
+`GET /code-graphs/symbols` liefert je Treffer zusätzlich `signature` und `doc` (erste Zeile der Doku), beide `null`, wenn der Graph sie nicht kennt ([Beispiel](beispiele/code-symbol.json)). Der Import liest `signature` (eine Zeile, höchstens 300 Zeichen) und `doc` oder `docstring` (erste nicht leere Zeile, höchstens 200 Zeichen) aus den Knoten der `graph.json`; ältere Importe haben beide `null`, bis der Graph neu hochgeladen wird. Die Kanten der `graph.json` nennen Knoten schon über ihre ID, der Server löst dafür keine Namen auf. Stand Server 0.6.2.
 
 ## Später
 
