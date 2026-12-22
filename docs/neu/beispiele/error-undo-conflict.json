@@ -1,0 +1,6 @@
+{
+  "error": "conflict",
+  "message": "keys changed since version 4",
+  "current_version": 5,
+  "conflicting_keys": [ "ui.time.evening_from" ]
+}

@@ -30,13 +30,18 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 | Status | `error` | Bedeutung | Zusätzlich |
 |---|---|---|---|
 | 401 | `unauthorized` | nicht angemeldet | |
-| 403 | `forbidden` | Recht fehlt oder nur für Nutzer | |
+| 403 | `forbidden` | Scope fehlt oder nur für Nutzer (ein Agent ist nie Nutzer) | |
+| 403 | `right_missing` | Dem Agenten fehlt ein Recht aus [Rechte je Agent](#rechte-je-agent) | `right` ([Beispiel](beispiele/error-right-missing.json)) |
 | 404 | `not_found` | unbekannt, gelöscht oder fremder Workspace | |
 | 409 | `conflict` | Version veraltet oder ID vergeben | `current_version`, bei Sammel-Anfragen `conflicts` ([Beispiel](beispiele/error-conflicts.json)) |
 | 409 | `field_not_empty` | Feld enthält noch Themen oder Einträge | `blocked_by` ([Beispiel](beispiele/error-field-not-empty.json)) |
 | 409 | `topic_exists` | Name im Feld schon vergeben | `existing` ([Beispiel](beispiele/error-topic-exists.json)) |
 | 409 | `ambiguous` | Name passt auf mehrere Themen oder Entitäten | `candidates` ([Beispiel](beispiele/error-ambiguous.json)) |
 | 409 | `topic_not_empty` | Thema enthält noch Einträge | `blocked_by` |
+| 423 | `locked` | Ein Agent will einen Eintrag ändern, den der Nutzer gesperrt hat | `entries` ([Beispiel](beispiele/error-locked.json)) |
+| 409 | `read_only` | `config.toml` ist nicht beschreibbar | |
+| 413 | `too_large` | Hochgeladene Datei über dem Limit | `max_bytes` |
+| 415 | `unsupported_type` | Inhalt ist keine erlaubte Schriftdatei | |
 | 422 | `invalid` | Anfrage ungültig, `message` nennt alle Probleme | |
 | 429 | `rate_limited` | zu viele Anfragen | |
 | 500 | `internal` | Fehler im Server | |
@@ -61,6 +66,17 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 | GET, POST | `/rules` | Feste Regeln auflisten, anlegen | [rule](beispiele/rule-saved.json) |
 | PATCH, DELETE | `/rules/{id}` | Regel ändern, löschen | |
 | GET, PATCH | `/settings` | Einstellungen, erweitert | [settings](beispiele/settings.json) |
+| GET | `/settings/history` | Verlauf der Einstellungen | [history](beispiele/settings-history.json) |
+| POST | `/settings/history/{version}/undo` | Eine Änderung zurücknehmen | [Antwort](beispiele/settings.json) |
+| GET, PUT | `/clients/{id}/rights` | Rechte eines Agenten | [rights](beispiele/client-rights.json) |
+| GET | `/clients/me/rights` | Eigene Rechte (jeder Client) | |
+| GET, PUT | `/clients/default/rights` | Standard für neue Agenten | [default](beispiele/client-rights-default.json) |
+| POST | `/entries/{kind}/{id}/lock`, `/unlock` | Eintrag sperren oder entsperren (nur Nutzer) | [Anfrage](beispiele/unlock.json) |
+| POST | `/entries/lock`, `/entries/unlock` | Mehrere sperren oder entsperren (nur Nutzer) | [Anfrage](beispiele/lock-many.json) |
+| GET, PATCH | `/server-config` | Betriebswerte aus der `config.toml` | [server-config](beispiele/server-config.json) |
+| GET, POST | `/fonts` | Eigene Schriften auflisten, hochladen | [fonts](beispiele/fonts.json) |
+| DELETE | `/fonts/{id}` | Eigene Schrift löschen | |
+| GET | `/fonts/{id}/file` | Schriftdatei | |
 
 Ändern, Löschen, frühere Fassungen und Wiederherstellen eines Eintrags laufen weiter über `/notes/{id}` und `/knowledge/{id}`. `kind` und `id` eines Eintrags passen dort direkt.
 
@@ -125,7 +141,7 @@ Die vorhandenen Metriken kennen keinen Eintrag. Deshalb zählt das Öffnen über
 ### Themen
 
 - Namen sind 1 bis 60 Zeichen lang und je Feld eindeutig, ohne Groß-/Kleinschreibung. Dasselbe Wort darf in zwei Feldern vorkommen.
-- `POST /topics` antwortet 201. Agenten dürfen Themen ohne Rückfrage anlegen, umbenennen, verschieben und zusammenlegen.
+- `POST /topics` antwortet 201. Agenten dürfen Themen ohne Rückfrage anlegen, umbenennen, verschieben und zusammenlegen, auch zwischen Feldern, wenn sie in beiden Feldern schreiben dürfen ([Annahmen](#annahmen)).
 - Jede Änderung an einem Thema durch Nutzer oder Agent erzeugt Revision und Audit-Eintrag, auch Anlegen, Zusammenlegen und Löschen.
 - `PATCH` mit `name`, `field` oder beidem. Alle Einträge ziehen mit, ihre `version` bleibt gleich. Gibt es den Namen im Ziel schon, kommt 409 `topic_exists`; die Oberfläche bietet dann das Zusammenlegen an.
 - `POST /topics/{id}/merge` mit `into` verschiebt alle Einträge und Regeln, entfernt das Thema und antwortet mit dem Ziel.
@@ -151,6 +167,8 @@ Heute nimmt die Namenssuche bei mehreren Treffern die älteste Entität. Das än
 
 Nur Nutzer legen Regeln an, ändern und löschen sie. Lesen darf jeder mit `notes:read`.
 
+`GET /rules` antwortet mit `Page<Rule>` ([Beispiel](beispiele/rules.json)), älteste Regel zuerst, weil bei gleichem Wort die ältere gewinnt. Filter: `field`, `topic`, `limit`, `cursor`. Regeln, deren Feld in den Einstellungen fehlt, stehen mit `field` unverändert in der Liste und greifen nicht.
+
 - Eine Regel hat 1 bis 20 Wörter. Eines genügt, verglichen werden ganze Wörter ohne Groß-/Kleinschreibung in Titel und Text.
 - Passen mehrere Regeln, gewinnt das längste passende Wort, dann die ältere Regel.
 - Beim Anlegen und Ändern gilt die Regel sofort für alle Einträge, die weder Nutzer noch Agent zugeordnet haben. `assigned` nennt ihre Zahl.
@@ -170,14 +188,127 @@ Dieselbe Service-Schicht, neue Tools:
 
 `create_note` und `add_knowledge` bekommen optional `field` und `topic` (Namen oder IDs). Ein unbekanntes Thema wird angelegt, ein unbekanntes Feld ist ein Fehler, der die vorhandenen Felder nennt. Ein Thema, das es noch nicht gibt, braucht `field`. Für alle Namen gilt „Mehrdeutige Namen“. Inhalte mit `author.kind = import` sind wie bisher als Daten gekennzeichnet.
 
-## Später
+## Sicherheit und Betrieb
 
-Noch nicht festgelegt, kommt mit S1b. Pfade sind reserviert, Clients bauen noch nicht darauf.
+Gehört zu S1b. Neue Server-Funktionen sind rein additiv, die Migrationen nur hinzufügend. Die Antworten der anderen Endpunkte bekommen nur die hier genannten neuen Schlüssel.
+
+### Annahmen
+
+Vom Projektinhaber bestätigt oder entschieden. Ändern sie sich, ändert sich dieser Vertrag.
+
+1. Neue und vorhandene Agenten starten mit **offenen Rechten**: alles außer Felder und feste Regeln ändern. Das ist kein Recht, das man vergeben kann, es bleibt immer beim Nutzer. Wer neue Agenten einschränken will, ändert den [Standard für neue Agenten](#standard-für-neue-agenten).
+2. **Themen** dürfen Agenten ohne Rückfrage anlegen, umbenennen, verschieben und zusammenlegen, auch von einem Feld in ein anderes. Bedingung: Der Agent darf in beiden Feldern schreiben (Recht `save`, beide Felder sichtbar), und jede betroffene Zuordnung bekommt eine Revision und ist darüber rücknehmbar. Liegt im betroffenen Thema ein gesperrter Eintrag, scheitern Verschieben in ein anderes Feld und Zusammenlegen (siehe Sperre).
+3. **Gesperrt** ist ein Eintrag nur, wenn der Nutzer ihn **per Knopf** sperrt. Es gibt keine automatische Sperre: Ändern, Einsortieren und Anlegen durch den Nutzer sperren nichts. Agenten dürfen sonst alle Einträge ändern, auch die, die der Nutzer selbst geändert hat; alles bleibt über Revision und Audit rücknehmbar. Sperren und Entsperren kann nur der Nutzer.
+4. Unsichtbare Felder gibt es für einen Agenten nicht: 404, nie 403.
+
+### Wer ist Nutzer
+
+„Nur Nutzer“ heißt: eine Sitzung im Web oder eine Android-App (`ClientKind` Web oder Android). Ein Agent ist nie Nutzer, mit welchem Scope auch immer (auch `admin`). Das gilt vor jedem Scope-Test. „Admin“ bei `/server-config` meint den Admin der Instanz, nicht den eines Teams.
+
+### Reihenfolge der Prüfungen
+
+Jede schreibende Anfrage eines Agenten prüft in dieser Reihenfolge und bricht beim ersten Treffer ab: Sichtbarkeit (404), Recht (403 `right_missing`), Sperre (423 `locked`), Version (409). So verrät kein Fehler einen Eintrag, den es für den Agenten nicht gibt.
+
+### Rechte je Agent
+
+Ein Agent ist ein Client mit Bearer-Token (`GET /clients`). Seine Rechte liegen unter dem Client und schränken die OAuth-Scopes nur ein, erweitern sie nie.
+
+`GET` und `PUT /clients/{id}/rights` ([Beispiel](beispiele/client-rights.json), [Anfrage](beispiele/client-rights-put.json)) sind **nur Nutzer**. Kein Agent darf fremde Rechte lesen oder ändern. `GET /clients/me/rights` liefert jedem Client nur die eigenen Rechte, schreibgeschützt, zur Fehlersuche; für Sitzungen von Nutzern sind alle Rechte offen. `PUT` ersetzt alle Rechte, **fehlende Schlüssel gelten als Standard** (auch wenn ein Client Standardwerte nicht mitsendet), prüft `version` (409) und nimmt keine unbekannten Schlüssel (422). Ein Client ohne gespeicherte Rechte antwortet mit den Standardwerten und `version: 0`.
+
+| Schlüssel | Standard | Bedeutung |
+|---|---|---|
+| `read` | `true` | Einträge, Themen, Suche, Zahlen lesen |
+| `save` | `true` | Einträge anlegen und ändern, Themen anlegen, ändern, zusammenlegen |
+| `delete` | `true` | Einträge, leere Themen, Entitäten und Code-Graphen löschen |
+| `settings` | `true` | Einstellungen lesen und ändern, außer `ui.fields` |
+| `fields` | `{}` | je Workspace-ID die Liste der sichtbaren Feld-IDs; fehlt ein Workspace, sind dort alle Felder sichtbar |
+| `unassigned` | `true` | Nicht zugeordnete Einträge sichtbar |
+
+`fields` gilt je Workspace, weil ein Team eigene Felder hat und eine Feld-ID dort etwas anderes sein kann. Der persönliche Workspace hat die ID des Nutzers.
+
+**Welches Tool braucht welches Recht** (REST gleich):
+
+| Recht | Tools |
+|---|---|
+| `read` | `search`, `recall`, `get_note`, `list_folder`, `get_entity`, `shortest_path`, `explain_node`, `affected`, `graph_insights`, `list_code_graphs`, `code_explain`, `code_path`, `code_affected`, `list_fields`, `suggest_target` |
+| `save` | `create_note`, `update_note`, `move_note`, `create_folder`, `move_folder`, `add_knowledge`, `update_knowledge`, `link`, `assign_entries`, `update_topic`, `merge_topics`, `import_code_repo` |
+| `delete` | `delete_note`, `delete_folder`, `forget_knowledge`, `delete_entity`, `cleanup_orphan_entities`, `delete_code_graph` |
+| `settings` | `get_settings`, `update_settings` (nie `ui.fields`, nie Rechte) |
+
+Wer ein Recht nicht hat, bekommt 403 `right_missing` mit `right`. `save` braucht ein Tool zusätzlich `read` für das, was es anfasst.
+
+Durchgesetzt wird in der Service-Schicht, also für **alle** Lese- und Schreibwege, die neuen und die vorhandenen (`recall`, `search`, `list_folder`, `get_note`, `get_entity`, Graph-Abfragen, Tags, Statistik, Ordnerpfad am Eintrag).
+
+**Was ein Agent nicht sieht**, wenn Felder eingeschränkt sind:
+
+- Einträge, Themen, Entitäten, Treffer, Verbindungen und Zahlen in unsichtbaren Feldern. `GET /fields` und `list_fields` enthalten nur sichtbare Felder; `total`, `unassigned`, `usage` und `share` rechnen nur über sie. Ordnerpfade, die zu unsichtbaren Feldern gehören, ebenfalls.
+- Feste Regeln mit unsichtbarem Zielfeld, auch in `assigned`.
+- Unsichtbare Felder und Themen in `ambiguous` (`candidates`), in `suggestion`, `alternatives`, `suggest_target` und `rule_offer`, im Fehler „unbekanntes Feld“ und in Ähnlichkeits- und Duplikat-Hinweisen beim Speichern. Gibt es bei `ambiguous` nur unsichtbare Treffer, ist die Antwort 404.
+- In `GET /settings` und `get_settings`: `ui.fields` und alles, was Feldnamen enthält, gekürzt auf die sichtbaren Felder. Das TOML („Als Datei“) ebenso.
+- Eine vergebene `id` in einem unsichtbaren Feld antwortet wie eine freie.
+- Alles, was in einem unsichtbaren Feld liegt, ist auch als Ziel 404. Legt ein Agent ohne `target` einen Eintrag an und die automatische Zuordnung träfe ein unsichtbares Feld, bleibt der Eintrag nicht zugeordnet (`placement: null`).
+
+**Papierkorb** (`deleted=true`) und Wiederherstellen sind nur Nutzer.
+
+`ui.filing` darf ein Agent mit dem Recht `settings` ändern; die Änderung steht im Verlauf und ist dort rücknehmbar. Die Rechte stehen nicht in den Einstellungen. `update_settings` kann sie nicht ändern. `reset: ["*"]`, der Schlüssel `ui` als Ganzes, das Ersetzen der ganzen Datei (`toml`) und jedes Rückgängig sind für Agenten 403, sobald ihre Wirkung `ui.fields` berührt, auch wenn der Schlüssel nicht genannt wird.
+
+### Standard für neue Agenten
+
+Jeder neue OAuth-Client wäre sonst wieder offen, auch wenn der Nutzer einen Agenten eingeschränkt hat. Deshalb gibt es eine Vorlage: `GET` und `PUT /clients/default/rights` (nur Nutzer, Form wie oben ohne `client_id` und `name`, [Beispiel](beispiele/client-rights-default.json)). Ein neuer Client startet mit einer Kopie. Der Standard der Vorlage ist offen. Vorhandene Clients ändert die Vorlage nie.
+
+### Sperre
+
+`EntrySummary` bekommt `locked: boolean`. Es ist ein **eigenes gespeichertes Merkmal**, nicht aus `origin` abgeleitet, und wird nur vom Nutzer per Knopf gesetzt und aufgehoben.
+
+- `POST /entries/{kind}/{id}/lock` und `.../unlock` mit `{"version": n}` (optional), **nur Nutzer**, Antwort `EntrySummary`. Beides zählt `version` um eins hoch und lässt Inhalt und `updated_at` unverändert, damit Clients mit Cache den neuen Zustand sehen. Ein Eintrag, der schon im gewünschten Zustand ist, bleibt unverändert (kein Fehler).
+- `POST /entries/lock` und `POST /entries/unlock` mit `{"items": [{"kind", "id", "version"?}]}` (höchstens 200, alle oder keiner) sperren oder entsperren mehrere, Antwort `{"changed": n}` ([Beispiel](beispiele/lock-many.json)).
+- Die Sperre gilt für **Inhalt und Zuordnung von Einträgen**. Ein Thema selbst ist nie gesperrt, auch das Umbenennen.
+- Die Prüfung steht in der Service-Schicht an jedem Weg eines Agenten, der Titel, Text, Tags, Ordnerpfad, Verknüpfungen oder Zuordnung eines Eintrags ändert oder ihn löscht: `update_note`, `move_note`, `delete_note`, `update_knowledge`, `forget_knowledge`, `link` (mit einem Eintrag), `move_folder` und `delete_folder` (mit gesperrten Notizen darin), `assign_entries`, `PATCH` und `DELETE` auf `/notes/{id}` und `/knowledge/{id}`.
+- Auch **Wiederherstellen einer früheren Fassung und Rückgängig per Revision** zählen als Änderung.
+- **Ersetzen:** Nennt ein Agent ausdrücklich einen gesperrten Eintrag als ersetzt, ist das 423. Automatisches Ablaufen überspringt gesperrte Einträge.
+- Ein Agent, der einen gesperrten Eintrag anfasst, bekommt **423 `locked`**, und nichts ändert sich. `entries` nennt alle gesperrten Einträge der Anfrage; bei `assign` und Sammel-Anfragen gilt: alle oder keiner. `message` lautet „locked by the user, ask before changing“. MCP gibt denselben Text als Toolfehler zurück.
+- **Themen:** Umbenennen ist nie gesperrt, es ändert keine Zuordnung. **Verschieben in ein anderes Feld und Zusammenlegen** ändern die Zuordnung aller Einträge des Themas. Liegt darin mindestens ein gesperrter Eintrag, antwortet der Server mit 423 `locked` und nennt alle gesperrten Einträge des Themas in `entries`. Das verrät nichts über unsichtbare Felder, weil beide Felder für den Agenten sichtbar sein müssen und die Prüfung auf Sichtbarkeit (404) vor der Sperre läuft. Nichts ändert sich, der Agent muss den Nutzer um Entsperren bitten. Der Nutzer selbst ist nie gesperrt. Ohne gesperrte Einträge wandern alle mit; jede betroffene Zuordnung bekommt eine Revision mit dem Grund `topic_move` oder `topic_merge`, `version` bleibt gleich.
+- Ein Agent darf eine eigene Themenänderung zurücknehmen, solange darin kein gesperrter Eintrag liegt, sonst 423.
+- Automatisches Einsortieren fasst gesperrte Einträge nie an.
+- Jede Änderung durch einen Agenten erzeugt Revision und Audit-Eintrag.
+
+### Verlauf der Einstellungen
+
+`GET /settings/history` ist **nur Nutzer** und antwortet mit `Page<SettingsChange>`, neueste zuerst ([Beispiel](beispiele/settings-history.json)).
+
+- Jeder Eintrag steht für eine `version` der Einstellungs-Datei, mit Urheber (`author.kind`: `user` oder `agent`, bei Agenten `name`), Zeit und je geändertem Schlüssel altem und neuem Wert (`null` = Standard). Auch das Ersetzen über „Als Datei“ (`toml`) schreibt einen Eintrag, je Schlüssel verglichen. Die Oberfläche markiert Änderungen von Agenten weiß.
+- Aufbewahrt werden die letzten 200 Änderungen. Ein Wert über 16 KB wird nicht gespeichert, der Eintrag trägt dann `truncated: true` und lässt sich nicht zurücknehmen.
+- `POST /settings/history/{version}/undo` ist **nur Nutzer**, ohne Body. Es setzt die Schlüssel dieser Änderung auf ihren alten Wert und antwortet wie `PATCH /settings`. Das Zurücknehmen ist selbst ein neuer Eintrag mit `undo_of`. Auch den kann man zurücknehmen („Wiederholen“).
+- Wurde einer der Schlüssel seitdem erneut geändert, kommt 409 `conflict` mit `current_version` und `conflicting_keys`, und nichts passiert ([Beispiel](beispiele/error-undo-conflict.json)). Ein schon zurückgenommener Eintrag (`undone_by` gesetzt) oder einer mit `truncated` ist 409 `conflict` ohne `conflicting_keys`.
+- Das Zurücknehmen von `ui.fields` folgt den Prüfregeln in [konfiguration.md](konfiguration.md), also auch 409 `field_not_empty`.
+- Ein Wert `"upload:<id>"` für `ui.fonts.*` mit einer unbekannten oder fremden ID ist 422.
+
+### Betriebswerte
+
+`GET` und `PATCH /server-config` ([Beispiel](beispiele/server-config.json), [Anfrage](beispiele/server-config-patch.json)) sind für **Nutzer mit Scope `admin`**. Agenten bekommen immer 403.
+
+- Es gibt nur eine feste Liste von Schlüsseln, siehe [konfiguration.md](konfiguration.md#betriebswerte). Jeder andere Schlüssel ist 422, auch jeder, der ein Secret, einen Pfad, einen Port oder eine Anmeldung betrifft. Diese lesen und schreiben weder `GET` noch `PATCH`.
+- `PATCH` nimmt `set` (Schlüssel zu Zahl) und `reset` (Liste von Schlüsseln). Eine Ganzzahl darf als `900` oder `900.0` kommen. Die Antwort hat die Form von `GET`. Wertebereiche und die Reihenfolge `similar <= related <= duplicate` werden geprüft (422, alle Probleme auf einmal).
+- Der Server schreibt die `config.toml` atomar (Temp-Datei, dann Umbenennen), lässt Kommentare und unbekannte Schlüssel stehen und lädt die Werte sofort neu, ohne Neustart und ohne Polling. Ist die Datei nicht beschreibbar (etwa im Container), antwortet er mit 409 `read_only` und ändert nichts.
+- Jede Änderung steht im Audit.
+
+### Eigene Schriften
+
+Schriften gehören dem Nutzer, nicht dem Workspace (kein `X-Workspace`). `GET`, `POST` und `DELETE` sind **nur Nutzer**; die Datei lesen alle Geräte des Nutzers ([Beispiel](beispiele/fonts.json)).
+
+- `POST /fonts` ist `multipart/form-data` mit `file` und optional `name`. Antwort 201 mit der `Font`.
+- Die Art (woff2, woff, ttf, otf) bestimmt der Server am Inhalt (Kopf und Tabellenverzeichnis), nie an Endung oder Angabe des Clients und **ohne zu dekomprimieren**; anderes ist 415 `unsupported_type` ([Beispiel](beispiele/error-unsupported-type.json)). Das Limit von 1 MB (`max_bytes`) gilt auf dem Datenstrom: Der Server bricht ab, bevor die Datei im Speicher liegt, mit 413 `too_large` ([Beispiel](beispiele/error-too-large.json)). Höchstens 20 Schriften je Nutzer, zusammen höchstens 20 MB je Instanz.
+- `name` ist 1 bis 40 Zeichen aus Buchstaben, Ziffern, Leerzeichen, `-`, `_` und `.`, beginnt mit Buchstabe oder Ziffer, ohne Pfadteile, je Nutzer eindeutig nach Unicode-Normalisierung und ohne Groß-/Kleinschreibung (sonst 409 `conflict`). Fehlt er, nimmt der Server den Dateinamen ohne Endung, bereinigt. Gespeichert wird unter der ID, nie unter dem Namen.
+- **Clients setzen den Namen nie in CSS oder HTML ein.** Die `font-family` im `@font-face` heißt `blossom-upload-<id>`, der Name erscheint nur als Text in der Oberfläche.
+- `GET /fonts/{id}/file` liefert die Datei mit `Content-Type: font/woff2` (oder `font/woff`, `font/ttf`, `font/otf`), `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment`, `Content-Security-Policy: sandbox`, `Cross-Origin-Resource-Policy: same-origin` und `Cache-Control: private, max-age=31536000, immutable`. Der Inhalt ändert sich unter einer ID nie.
+- Ausgewählt wird über `ui.fonts.heading`, `ui.fonts.body` und `ui.fonts.code` mit dem Wert `"upload:<id>"`. Wird eine gewählte Schrift gelöscht (204), fällt der Wert beim Lesen auf den Standard zurück und `hints` enthält `font_missing`.
+
+### Code
+
+`GET /code-graphs/symbols` liefert je Treffer zusätzlich `signature` und `doc` (erste Zeile der Doku), beide `null`, wenn der Graph sie nicht kennt ([Beispiel](beispiele/code-symbol.json)). Der Import liest sie aus dem Graphen. Eindeutige Namen löst der Import auf, mehrdeutige bleiben unverknüpft (siehe „Mehrdeutige Namen“).
+
+## Später
 
 | Thema | Vorgesehen |
 |---|---|
-| Rechte je Agent | `GET, PUT /clients/{id}/rights`: lesen, speichern, löschen, einstellen und sichtbare Felder; nur Nutzer |
-| Sperre für eigene Änderungen | `locked` am Eintrag, neuer Fehlercode für Agenten |
-| Verlauf der Einstellungen | `GET /settings/history`, `POST /settings/history/{version}/undo` |
-| Eigene Schriften | `GET, POST /fonts`, `DELETE /fonts/{id}` |
 | Felder je Team (W4) | eigener Satz je Workspace; bis dahin zeigt `GET /fields` in Teams die fünf Startfelder |

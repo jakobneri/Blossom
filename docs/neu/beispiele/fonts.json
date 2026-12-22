@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "id": "019b4c00-0000-7000-8000-000000000301",
+      "name": "Fraunces",
+      "format": "woff2",
+      "size": 48120,
+      "created_at": 1766404800000,
+      "url": "/api/v1/fonts/019b4c00-0000-7000-8000-000000000301/file",
+      "value": "upload:019b4c00-0000-7000-8000-000000000301"
+    }
+  ],
+  "total": 1,
+  "next_cursor": null
+}

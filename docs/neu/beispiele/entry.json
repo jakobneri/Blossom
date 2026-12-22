@@ -12,6 +12,7 @@
   },
   "suggestion": null,
   "is_new": true,
+  "locked": false,
   "expired": false,
   "updated_at": 1797999940000,
   "version": 1,
