@@ -10,6 +10,12 @@ export const backupRun = async (): Promise<void> => {
   if (mocked()) return (await mock()).run()
   await request('POST', '/backup/run')
 }
+/** Das Passwort geht nur in diese eine Anfrage; angezeigt, gespeichert oder geloggt wird es nirgends. */
+export const setBackupPassword = async (password: string): Promise<BackupStatus> =>
+  mocked() ? (await mock()).setPassword() : request('POST', '/backup/password', { password })
+export const disconnectDrive = async (): Promise<BackupStatus> => (mocked() ? (await mock()).disconnect() : request('DELETE', '/backup/drive'))
+/** Start der Google-Einwilligung, eine Seite des Servers (kein API-Aufruf). */
+export const DRIVE_CONSENT = '/oauth/google/backup'
 export const getSchedule = async (): Promise<Schedules> => (mocked() ? (await mock()).schedule() : request('GET', '/schedule'))
 export const putSchedule = async (s: Schedules): Promise<Schedules> => (mocked() ? (await mock()).saveSchedule(s) : request('PUT', '/schedule', s))
 
@@ -32,6 +38,9 @@ export async function importBackup<T extends ImportReport | ImportJob>(file: Fil
   if (!res.ok) throw new ApiError(res.status, data as never)
   return data as T
 }
+
+/** Stand eines laufenden Imports. */
+export const importJob = async (id: string): Promise<ImportJob> => (mocked() ? (await mock()).importJob() : request('GET', `/import/${id}`))
 
 export const maintenance = async (): Promise<Maintenance> => (mocked() ? (await mock()).maintenance() : request('GET', '/maintenance'))
 export const keepOnly = async (loser: { id: string; version: number }): Promise<void> => {

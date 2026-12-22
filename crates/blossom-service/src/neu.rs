@@ -139,8 +139,10 @@ impl Service {
         let since = now() - USAGE_DAYS * DAY_MS;
 
         // Beim ersten Aufruf je Workspace einmal aus dem Bestand ableiten (ADR 0026, Punkt 5).
+        // Nur mit Schreibrecht: ein Lesezugriff (z. B. Token nur mit notes:read oder Gast im Team)
+        // darf keine Themen anlegen oder Zuordnungen schreiben; ein späterer Aufruf holt es nach.
         let key = format!("derived:{ws}");
-        if self.store.read(|r| r.meta_get(&key))?.is_none() {
+        if actor.has(Scope::NotesWrite) && self.store.read(|r| r.meta_get(&key))?.is_none() {
             self.store.write(|repo| {
                 if repo.meta_get(&key)?.is_none() {
                     crate::derive::run(repo, actor, &configured)?;

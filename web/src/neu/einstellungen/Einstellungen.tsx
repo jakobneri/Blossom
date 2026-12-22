@@ -1,6 +1,6 @@
 // Einstellungen der neuen Oberfläche: Übersicht in Worten, zehn Bereiche, Suche nach Reglern, Vorschau der Felder.
 import { useEffect, useState, type ReactNode } from 'react'
-import { ApiError, errorText } from '../kern/api.ts'
+import { errorText } from '../kern/api.ts'
 import { navigate, usePath } from '../kern/router.ts'
 import { applyTokens, cssTokens, reducesMotion } from '../kern/tokens.ts'
 import { isDark, isEvening } from '../kern/zeit.ts'
@@ -9,6 +9,7 @@ import { AREAS, isArea, summary, type Area } from './bereiche.ts'
 import { useSettings, type SettingsApi } from './daten.ts'
 import Agenten from './Agenten.tsx'
 import Datei from './Datei.tsx'
+import { onlyUnknownKeys } from './fehlt.ts'
 import Felder from './Felder.tsx'
 import { ITEMS, type AreaId, type Item } from './posten.tsx'
 import { findItems } from './suche.ts'
@@ -113,7 +114,7 @@ export default function Einstellungen() {
 function SaveLine({ c }: { c: SettingsApi }) {
   let line: string | null = null
   if (c.conflict) line = text('einstellungen.conflict')
-  else if (c.save === 'error' && c.error instanceof ApiError && c.error.status === 422) line = errorText(text('einstellungen.saving'), c.error)
+  else if (c.save === 'error' && onlyUnknownKeys(c.error)) line = text('einstellungen.unknown_key')
   else if (c.save === 'error') line = errorText(text('einstellungen.saving'), c.error)
   else if (c.save === 'saving') line = text('einstellungen.saving_now')
   else if (c.save === 'saved') line = text('einstellungen.saved')

@@ -7,6 +7,7 @@ import type { SettingsApi } from './daten.ts'
 import { Choice, Clock, Color, current, Row, Slider } from './Regler.tsx'
 import CurveEditor from './Kurve.tsx'
 import { FontChoice, FontManager } from './Schriften.tsx'
+import { BackupSetup } from './Drive.tsx'
 import { BackupSchedule } from './Sichern.tsx'
 
 export type AreaId =
@@ -242,6 +243,14 @@ export const ITEMS: Item[] = [
     label: 'einstellungen.backup.schedule',
     words: ['backup', 'sichern', 'sicherung', 'zeitplan', 'täglich', 'wöchentlich'],
     render: (c) => <BackupSchedule key="backup" c={c} />,
+  },
+  {
+    id: 'backup.setup',
+    area: 'sichern',
+    group: 'einstellungen.drive.title',
+    label: 'einstellungen.drive.title',
+    words: ['backup', 'sichern', 'sicherung', 'google', 'drive', 'passwort', 'password', 'verschlüsselung'],
+    render: () => <BackupSetup key="setup" />,
   },
   {
     id: 'editor.autosave_ms',

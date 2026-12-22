@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Field, FieldSearch, FieldsResponse } from '../api-typen.ts'
 import { useNeu } from '../kern/kontext.ts'
-import { BODY_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
+import { BODY_FONTS, CODE_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
 import { reducesMotion } from '../kern/tokens.ts'
 import { text } from '../texte/index.ts'
 import {
   OPEN_SHARE,
+  area,
   areaShares,
+  cutouts,
   dragFrame,
   ease,
   fieldAt,
@@ -14,7 +16,6 @@ import {
   interpolate,
   isCompact,
   nearest,
-  openFrame,
   scaleOf,
   settledAt,
   shares,
@@ -22,45 +23,40 @@ import {
   wedges,
   type Frame,
   type Point,
-  type Polygon,
   type Size,
 } from './engine.ts'
 import OffeneSeite from '../eintrag/OffeneSeite.tsx'
-import { START, type Route } from '../eintrag/route.ts'
+import { START, type Notice, type Route } from '../eintrag/route.ts'
+import type { Act } from './fluss.ts'
+import Leiste, { type Pill } from './Leiste.tsx'
 import { useMeasure } from './messen.ts'
-import { fitField, fitHits, fitName, type Line, type Placed } from './satz.ts'
-import { hitBlocks, searchLayout, type Bar } from './suche.ts'
+import { useSaving } from './speichern.ts'
+import { barSize, type Bar } from './suche.ts'
+import { biggest, buildScene, circle, dragScene, type Box, type Mode, type Scene, type SceneInput, type Typing, type TypingGroup } from './szene.ts'
+import { rowNode } from './zeichnen.ts'
+import { draftTargets, isNote, mustAsk, pickTargets, splitNote } from './ziele.ts'
 import { navigate as goTo } from '../kern/router.ts'
-import { useDebounced } from './zeit.ts'
+import { useDebounced, useSuggest } from './zeit.ts'
+import type { CodeHit } from '../kern/api.ts'
+import { copyText } from '../eintrag/text.tsx'
+import Lose from '../eintrag/Lose.tsx'
 import './felder.css'
 
-interface Box {
-  x: number
-  y: number
-  fs: number
-  o: number
-}
-
-type Mode = { kind: 'start' } | { kind: 'open'; index: number } | { kind: 'search' }
-
-interface Extra {
-  box: Bar
-  /** Höhe der Fläche, auf der die Felder liegen; am Handy in der Suche kleiner als das Fenster. */
-  areaH: number
-}
-
-interface Scene {
-  frame: Frame
-  extra: Extra
-  names: Box[]
-  lines: Line[][]
-}
+const Code = lazy(() => import('../eintrag/Code.tsx'))
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
-const biggest = (parts: Polygon[]): Polygon | null =>
-  parts.reduce<Polygon | null>((a, b) => (!a || area(b) > area(a) ? b : a), null)
-const area = (p: Polygon) =>
-  Math.abs(p.reduce((sum, a, i) => sum + a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1], 0)) / 2
+
+/**
+ * Zwischenbild eines Namens. Weite Wege würden sich kreuzen: Dort blendet der Name aus und am Ziel wieder
+ * ein, außer er `stays`.
+ */
+function travel(a: Box, b: Box, t: number, progress: number, far: number, stays: boolean): Box {
+  const out = 1 - progress / 0.3
+  if (!b.o) return { ...a, o: a.o * Math.max(0, out) }
+  if (a.o && (stays || Math.hypot(a.x - b.x, a.y - b.y) < far)) return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), fs: Math.max(1, lerp(a.fs, b.fs, t)), o: lerp(a.o, b.o, t) }
+  if (progress < 0.42 && a.o) return { ...a, o: a.o * Math.max(0, out) }
+  return { ...b, o: b.o * Math.min(1, Math.max(0, (progress - 0.5) / 0.3)) }
+}
 
 function useSize(ref: React.RefObject<HTMLElement | null>): Size {
   const [size, setSize] = useState<Size>({ width: window.innerWidth, height: window.innerHeight })
@@ -78,6 +74,34 @@ function useSize(ref: React.RefObject<HTMLElement | null>): Size {
   }, [ref])
   return size
 }
+
+/** Text läuft entlang einer Kante des Fächers aus: ab `from` px über ihr sichtbar, ab `to` px ganz. */
+function fade(dot: Point, bound: number, { width, height }: Size, from: number, to: number): string {
+  const side = Math.cos(bound) > 0 ? 1 : -1
+  const [nx, ny] = [side * Math.sin(bound), -side * Math.cos(bound)]
+  const turn = Math.atan2(nx, -ny)
+  const length = Math.abs(width * Math.sin(turn)) + Math.abs(height * Math.cos(turn))
+  const at = (dot[0] - width / 2) * nx + (dot[1] - height / 2) * ny + length / 2
+  return `linear-gradient(${turn.toFixed(4)}rad,transparent ${(at + from).toFixed(1)}px,#000 ${(at + to).toFixed(1)}px)`
+}
+
+/** Höhe, die neben einer Bildschirmtastatur frei bleibt. */
+function useVisibleHeight(height: number): number {
+  const [free, setFree] = useState(Infinity)
+  useEffect(() => {
+    const view = window.visualViewport
+    if (!view) return
+    // Wer hineinzoomt, verkleinert den Ausschnitt ebenfalls; das ist keine Tastatur.
+    const read = () => setFree(view.scale > 1.01 ? Infinity : view.height)
+    read()
+    view.addEventListener('resize', read)
+    return () => view.removeEventListener('resize', read)
+  }, [])
+  return Math.min(height, free)
+}
+
+/** `myFunction`, `Store::open`, `main.rs` oder `run()`: So schreibt man nur Code. */
+const looksLikeCode = (q: string) => /[a-z][A-Z]|_|\(|::|^\w+\.\w+$/.test(q)
 
 /** Wartet, bis die Schriften geladen sind, und meldet es einmal. */
 function useFontsReady(families: string[]): boolean {
@@ -98,12 +122,6 @@ function useFontsReady(families: string[]): boolean {
 }
 
 const tone = (f: Field, dark: boolean) => (dark ? f.tones.evening : f.tones.day)
-/** Der Punkt als Kasten: ein Kreis um die Mitte, Fläche ist das ganze Fenster. */
-const circle = (frame: Frame, size: Size): Extra => ({
-  box: { x: frame.dot[0], y: frame.dot[1], w: frame.radius * 2, h: frame.radius * 2 },
-  areaH: size.height,
-})
-
 const toneLarge = (f: Field, dark: boolean) => (dark ? f.tones.evening_large : f.tones.day_large)
 const ink = (f: Field, dark: boolean) => (dark ? f.tones.text_evening : f.tones.text_day)
 
@@ -120,41 +138,69 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const size = useSize(stage)
   const heading = HEADING_FONTS[ui.fonts.heading] ?? HEADING_FONTS.heros
   const bodyFamily = (BODY_FONTS[ui.fonts.body] ?? BODY_FONTS.atkinson).family
+  const codeFamily = (CODE_FONTS[ui.fonts.code] ?? CODE_FONTS['atkinson-mono']).family
   const fontsReady = useFontsReady([heading.family, bodyFamily])
-  const measure = useMeasure(heading.family, bodyFamily)
+  const measure = useMeasure(heading.family, bodyFamily, codeFamily)
   const [route, setRoute] = useState<Route>(() => (history.state as { neu?: Route } | null)?.neu ?? START)
   const fieldIndex = route.field === null ? -1 : fields.findIndex((f) => f.id === route.field)
-  const searching = fieldIndex < 0 && !!route.search
+  const pick = fieldIndex < 0 ? (route.pick ?? null) : null
+  /** Eine Seite ohne Feld: nicht zugeordnete Einträge oder Code. */
+  const paged = fieldIndex < 0 && !pick && (!!route.loose || !!route.code)
+  const searching = fieldIndex < 0 && !pick && !paged && !!route.search
+  const typing = searching || !!pick
   const mode = useMemo<Mode>(
-    () => (fieldIndex >= 0 ? { kind: 'open', index: fieldIndex } : searching ? { kind: 'search' } : { kind: 'start' }),
-    [fieldIndex, searching],
+    () => (fieldIndex >= 0 ? { kind: 'open', index: fieldIndex } : pick ? { kind: 'pick' } : paged ? { kind: 'page' } : searching ? { kind: 'search' } : { kind: 'start' }),
+    [fieldIndex, searching, pick, paged],
   )
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const queryNow = useRef('')
   /** Neue Ansicht; „Zurück“ im Browser und Escape gehen einen Schritt zurück. */
   const navigate = useCallback((next: Route) => {
+    const now = (history.state as { neu?: Route } | null)?.neu
+    if (now?.search) history.replaceState({ neu: { ...now, query: queryNow.current } }, '', location.href)
     history.pushState({ neu: next }, '', location.href)
+    setNotice(null)
+    setRoute(next)
+  }, [])
+  const landing = useRef<Route | null>(null)
+  /** Ziel nach Speichern und Zuordnen: „Zurück“ soll nicht wieder in die Zielwahl führen. */
+  const finish = useCallback((next: Route) => {
+    const now = (history.state as { neu?: Route } | null)?.neu
+    if (now?.pick && !now.pick.loose) {
+      landing.current = next
+      history.back()
+      return
+    }
+    history.replaceState({ neu: next }, '', location.href)
     setRoute(next)
   }, [])
   const [hover, setHover] = useState(-1)
   const [dragging, setDragging] = useState(false)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(route.query ?? '')
+  useEffect(() => {
+    queryNow.current = query
+  }, [query])
   const [results, setResults] = useState<FieldSearch | null>(null)
-  const inputEl = useRef<HTMLInputElement>(null)
+  const inputEl = useRef<HTMLTextAreaElement>(null)
   const barEl = useRef<HTMLFormElement>(null)
 
   const compact = isCompact(size)
   const scale = scaleOf(size)
+  const visible = useVisibleHeight(size.height)
   const parts = useMemo(
     () => shares(fields.map((f) => ({ weight_day: f.weight_day, weight_evening: f.weight_evening, usage: f.usage })), evening, compact),
     [fields, evening, compact],
   )
 
+  // ---------- Leiste: suchen, speichern, Ziel wählen ----------
+
+  const [filter, setFilter] = useState('')
+  /** Feld, das bei der Zielwahl groß liegt; `null` = noch nichts angetippt. */
+  const [chosen, setChosen] = useState<number | null>(null)
   const wanted = useDebounced(query.trim(), 200)
+  const note = isNote(query)
   useEffect(() => {
-    if (!searching) {
-      setResults(null)
-      return
-    }
-    if (!wanted) {
+    if (!searching || !wanted || isNote(wanted)) {
       setResults(null)
       return
     }
@@ -164,102 +210,193 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       live = false
     }
   }, [api, searching, wanted])
+  const [codeHits, setCodeHits] = useState<CodeHit[]>([])
   useEffect(() => {
-    if (searching) inputEl.current?.focus()
-    else setQuery('')
-  }, [searching])
+    if (!searching || wanted.length < 3 || /\s/.test(wanted) || isNote(wanted)) {
+      setCodeHits([])
+      return
+    }
+    let live = true
+    // Ohne Code-Graph oder ohne Recht darauf fehlen nur diese Treffer.
+    api.symbols(wanted.replace(/\(\)?$/, '')).then((h) => live && setCodeHits(h), () => live && setCodeHits([]))
+    return () => {
+      live = false
+    }
+  }, [api, searching, wanted])
+  const { suggest, pending } = useSuggest(api, pick ? (pick.draft ?? pick.title) : searching ? query : '')
+  useEffect(() => {
+    const input = inputEl.current
+    if (typing && input) {
+      input.focus()
+      // Der erste Buchstabe kann schon dastehen; weiter geht es dahinter.
+      input.setSelectionRange(input.value.length, input.value.length)
+    } else if (!typing) setQuery('')
+    setFilter('')
+    setChosen(null)
+  }, [typing, pick])
 
-  const searchParts = useMemo(() => {
-    if (!results?.groups.length) return parts
-    const weight = (f: Field) => results.groups.find((g) => g.field === f.id)?.share ?? 0
-    return shares(fields.map((f) => ({ weight_day: weight(f), weight_evening: weight(f), usage: 1 })), false, compact)
-  }, [results, fields, compact, parts])
+  const saving = useSaving({ api, fields, route, notice, setNotice, open: navigate, finish, onChanged: () => onChanged?.() })
+  /** Das Getippte wird ein Eintrag: ein Satz, oder ein Wort ohne Treffer. */
+  const drafting = searching && !!query.trim() && (note || (!!results && !results.groups.length && !codeHits.length))
+  const inField = !!results?.groups.some((g) => g.field)
+  // Code zeigt sich, wenn die Eingabe danach aussieht, genau so heißt oder sonst nichts zu finden ist.
+  const showsCode = codeHits.length > 0 && (looksLikeCode(wanted) || !results?.groups.length || codeHits[0].name.toLowerCase() === wanted.toLowerCase())
+  const groups = useMemo(() => {
+    const list: TypingGroup[] = []
+    if (!searching || note || !query.trim()) return list
+    const most = compact ? 1 : 3
+    const loose = results?.groups.find((g) => g.field === null)
+    if (loose) {
+      const items = loose.hits.slice(0, most).map((h) => ({ label: h.title, route: { ...START, loose: true, entry: { kind: h.kind, id: h.id } } }))
+      const rest = loose.total - items.length
+      list.push({ label: text('suche.loose'), code: false, items, more: rest > 0 ? { label: text('suche.more', { count: rest }), route: { ...START, loose: true } } : null })
+    }
+    if (showsCode) {
+      const items = codeHits.slice(0, most).map((h) => ({ label: h.name, route: { ...START, code: { graph: h.graph, key: h.key } } }))
+      const rest = codeHits.length - items.length
+      list.push({ label: text('suche.code'), code: true, items, more: rest > 0 ? { label: text('suche.more', { count: rest }), route: { ...START, code: { query: wanted } } } : null })
+    }
+    return list
+  }, [searching, note, query, compact, results, showsCode, codeHits, wanted])
+  const targetTexts = useMemo(() => ({ here: text('ziel.here'), fresh: (topic: string) => text('ziel.fresh', { topic }) }), [])
+  const suggestedField = fields.findIndex((f) => f.id === suggest?.suggestion?.field)
+  const targets = useMemo(() => {
+    if (pick) {
+      const own = fields.findIndex((f) => f.id === pick.field)
+      return pickTargets(fields, pick, filter, chosen ?? (own >= 0 ? own : suggestedField), suggest, compact, targetTexts)
+    }
+    return drafting ? draftTargets(fields, suggest, parts, targetTexts) : null
+  }, [pick, fields, filter, chosen, suggestedField, suggest, compact, drafting, parts, targetTexts])
 
-  const frameFor = useCallback(
-    (m: Mode, hovered: number): Frame => {
-      if (m.kind === 'open') return openFrame(m.index, fields.length, size)
-      if (m.kind === 'search') return searchLayout(searchParts, size, compact, scale).frame
-      const list = hovered >= 0 ? grown(parts, hovered, ui.motion.grow.amount) : parts
-      return startFrame(list, size, ui.side)
-    },
-    [fields.length, size, parts, ui.side, ui.motion.grow.amount, searchParts, compact, scale],
+  // Schneller als der Vorschlag: Dann entscheidet der Server beim Speichern.
+  const asks = !(pending && !suggest && ui.filing.mode === 'auto') && mustAsk(ui.filing.mode, suggest?.suggestion ?? null)
+  const aimed = searching ? (suggest?.suggestion ?? null) : null
+  const toPick = (field: string | null) =>
+    navigate({ ...START, pick: { title: splitNote(query).title ?? query.trim().split('\n')[0], draft: query, items: [], here: [], field } })
+  const submit = () => {
+    if (pick) {
+      if (targets?.aim) void saving.choose(pick, targets.aim.target)
+      return
+    }
+    if (!query.trim()) return
+    if (asks) toPick(null)
+    else void saving.save(query)
+  }
+  const onEnter = (force: boolean) => {
+    const best = results?.best
+    if (searching && !drafting && !force && showsCode && (looksLikeCode(wanted) || !best)) {
+      navigate({ ...START, code: { graph: codeHits[0].graph, key: codeHits[0].key } })
+    } else if (searching && !drafting && !force && best) {
+      navigate({ field: best.placement?.field ?? null, topic: null, entry: { kind: best.kind, id: best.id }, loose: !best.placement })
+    } else submit()
+  }
+
+  const wordy = drafting || compact
+  const main: Pill | null = pick
+    ? targets?.aim
+      ? {
+          label: targets.aim.fresh ? text(compact ? 'ziel.new_in_phone' : 'ziel.new_in', { field: targets.aim.label }) : targets.aim.label,
+          color: tone(fields[targets.aim.field], dark),
+          ink: ink(fields[targets.aim.field], dark),
+          onTap: submit,
+        }
+      : pick.draft !== null && !filter.trim() && asks
+        ? { label: text('ziel.later'), onTap: () => void saving.save(pick.draft!) }
+        : null
+    : !query.trim()
+      ? { label: text('suche.settings'), quiet: true, onTap: () => goTo('einstellungen') }
+      : {
+          label: saving.busy
+            ? text('suche.saving')
+            : wordy && asks
+              ? text('suche.save_ask')
+              : wordy && aimed
+                ? text('suche.save_in', { topic: aimed.topic?.name ?? fields[suggestedField]?.name ?? '' })
+                : text('suche.save'),
+          color: suggestedField >= 0 ? tone(fields[suggestedField], dark) : undefined,
+          ink: suggestedField >= 0 ? ink(fields[suggestedField], dark) : undefined,
+          onTap: submit,
+        }
+  const side: Pill | null = pick
+    ? { label: text('ziel.cancel'), onTap: () => history.back() }
+    : query.trim() && !asks && wordy
+      ? { label: text('suche.elsewhere'), onTap: () => toPick(aimed?.field ?? null) }
+      : null
+  const question = pick && (pick.items.length > 1 ? text('ziel.ask_many', { count: pick.items.length }) : text('ziel.ask', { title: '\u0000' }).split('\u0000'))
+  const line =
+    saving.error ??
+    (Array.isArray(question) ? (
+      <>
+        {question[0]}
+        <b>{pick!.title}</b>
+        {question[1]}
+      </>
+    ) : (
+      question
+    ))
+  const value = pick ? filter : query
+  const bar = barSize(
+    { value, buttons: [side?.label, main?.label].filter((l) => l !== undefined), line: !!line, picking: !!pick, groups: groups.length },
+    { width: size.width, height: visible },
+    compact,
+    scale,
+    measure,
   )
 
+  const typed = useMemo<Typing>(() => {
+    const share = (f: Field) => results?.groups.find((g) => g.field === f.id)?.share ?? 0
+    const found = inField
+    const weights = targets?.weights ?? (found ? fields.map((f) => (share(f) ? 0.14 + 0.72 * share(f) : 0.045)) : parts)
+    const lead = targets?.lead ?? (found ? weights.indexOf(Math.max(...weights)) : -1)
+    return {
+      bar: { w: bar.w, h: bar.h, lines: bar.lines },
+      weights,
+      lead,
+      results: found ? results : null,
+      targets,
+      groups,
+      fan: compact && lead >= 0 && !!targets && (!pick || !filter.trim() || !!targets.aim?.fresh),
+    }
+  }, [bar.w, bar.h, bar.lines, results, inField, targets, groups, fields, parts, compact, pick, filter])
+
+  const unassigned = data.unassigned.entries
+  const hint = unassigned > 0 ? text('kern.unassigned', { count: unassigned }) : ''
   /** Namen und Text für einen Zustand. Die Lage hängt nicht vom Zeiger ab, darum wächst nur die Fläche. */
-  const sceneFor = useCallback(
-    (m: Mode): Scene => {
-      const layout = m.kind === 'search' ? searchLayout(searchParts, size, compact, scale) : null
-      const frame = layout?.frame ?? frameFor(m, -1)
-      const area = layout?.area ?? size
-      const extra: Extra = {
-        box: layout?.bar ?? { x: frame.dot[0], y: frame.dot[1], w: frame.radius * 2, h: frame.radius * 2 },
-        areaH: area.height,
-      }
-      const keepRadius = frame.radius + (compact ? 8 : 18) * scale
-      const common = {
-        size,
-        measure,
-        compact,
-        scale,
-        keepout: {
-          center: frame.dot,
-          radius: m.kind === 'open' || layout ? 0 : keepRadius,
-          rect: layout ? {
-            x: layout.bar.x - layout.bar.w / 2 - 10 * scale,
-            y: layout.bar.y - layout.bar.h / 2 - 10 * scale,
-            w: layout.bar.w + 20 * scale,
-            h: layout.bar.h + 20 * scale,
-          } : undefined,
-        },
-        margins: m.kind === 'open' ? { edge: 8 * scale, neighbour: 8 * scale } : { edge: compact ? 18 : 40, neighbour: compact ? 15 : 30 },
-      }
-      const polygons = wedges(frame, area).map(biggest)
-      const names: Box[] = []
-      const lines: Line[][] = []
-      fields.forEach((f, i) => {
-        const polygon = polygons[i]
-        let placed: Placed | null = null
-        if (polygon) {
-          const blocks = m.kind === 'search' && results ? hitBlocks(results, f.id) : []
-          placed =
-            m.kind === 'search' && results && !blocks.length
-              ? fitName(polygon, f.name, { ...common, fsMax: (compact ? 26 : 40) * scale })
-              : blocks.length
-                ? fitHits(polygon, { name: f.name, hits: blocks }, common)
-                : m.kind === 'open'
-              ? i === m.index
-                ? null
-                : fitName(polygon, f.name, { ...common, align: polygon.reduce((s, p) => s + p[0], 0) / polygon.length > size.width / 2 ? 'right' : 'left' })
-              : fitField(
-                  polygon,
-                  {
-                    name: f.name,
-                    fresh: f.new_entries,
-                    freshText: (count) => text('kern.new_count', { count }),
-                    newest: f.newest.map((n) => ({ title: n.title, ref: { kind: n.kind, id: n.id } })),
-                    topics: f.topics.map((t) => t.name),
-                  },
-                  common,
-                )
-        }
-        names.push(placed ? { ...placed.name, o: 1 } : { x: 0, y: 0, fs: 10, o: 0 })
-        lines.push(placed?.lines ?? [])
-      })
-      return { frame, names, lines, extra }
-    },
-    [fields, frameFor, size, measure, compact, scale, results, searchParts],
+  const sceneInput = useMemo<SceneInput>(
+    () => ({
+      fields,
+      size,
+      visible,
+      measure,
+      compact,
+      scale,
+      textScale: (scale * ui.fonts.size) / 18,
+      parts,
+      side: ui.side,
+      typing: typed,
+      freshText: (count) => text('kern.new_count', { count }),
+      hint,
+      heading: !route.topic && !route.entry,
+    }),
+    [fields, size, visible, measure, compact, scale, ui.fonts.size, parts, ui.side, typed, hint, route.topic, route.entry],
+  )
+  const sceneFor = useCallback((m: Mode): Scene => buildScene(m, sceneInput), [sceneInput])
+  /** Startseite mit gewachsenem Feld unter dem Zeiger. */
+  const startWith = useCallback(
+    (hovered: number) => startFrame(hovered >= 0 ? grown(parts, hovered, ui.motion.grow.amount) : parts, size, ui.side),
+    [parts, size, ui.side, ui.motion.grow.amount],
   )
 
   // ---------- Zeichnen ----------
 
-  const current = useRef<{ frame: Frame; names: Box[]; extra: Extra } | null>(null)
+  const current = useRef<{ frame: Frame; names: Box[]; box: Bar } | null>(null)
   const raf = useRef(0)
   const animating = useRef(false)
 
   const paint = useCallback(
-    (frame: Frame, names: Box[], m: Mode, extra: Extra = circle(frame, size)) => {
+    (frame: Frame, names: Box[], m: Mode, b: Bar = circle(frame)) => {
       const paths = svg.current?.querySelectorAll('path')
-      wedges(frame, { width: size.width, height: extra.areaH }).forEach((poly, i) => {
+      wedges(frame, size).forEach((poly, i) => {
         const path = paths?.[i]
         if (!path) return
         path.setAttribute('d', poly.map((p) => `M${p.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L')}Z`).join(''))
@@ -272,34 +409,35 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
             pageEl.current.style.clipPath = `polygon(${biggestPart.map((q) => `${q[0].toFixed(1)}px ${q[1].toFixed(1)}px`).join(',')})`
         }
       })
-      if (m.kind === 'open' && pageEl.current) {
-        // Oberkante des Fächers: höchster Punkt, an dem eine Grenze den Fensterrand trifft.
-        let top = size.height
-        for (const b of frame.bounds) {
-          const c = Math.cos(b)
-          if (Math.abs(c) < 1e-6) continue
-          const y = frame.dot[1] + (Math.sin(b) / c) * ((c < 0 ? 0 : size.width) - frame.dot[0])
-          if (y > 0 && y < top) top = y
-        }
-        pageEl.current.style.setProperty('--fan-top', `${top.toFixed(0)}px`)
+      if (m.kind === 'page' && pageEl.current) {
+        const from = frame.bounds[fields.length]
+        const rest = biggest(cutouts(frame.dot, size, from, Math.max(from, frame.bounds[0] + Math.PI * 2)))
+        pageEl.current.style.clipPath = `polygon(${rest ? rest.map((q) => `${q[0].toFixed(1)}px ${q[1].toFixed(1)}px`).join(',') : '0 0'})`
+      }
+      if ((m.kind === 'open' || m.kind === 'page') && pageEl.current) {
+        const [near, far] = m.kind === 'open' ? [frame.bounds[m.index], frame.bounds[m.index + 1]] : [frame.bounds[fields.length], frame.bounds[0]]
+        const [from, to] = (compact ? [14, 60] : [24, 88]).map((v) => v * scale)
+        pageEl.current.style.maskImage = [near, far].map((bound) => fade(frame.dot, bound, size, from, to)).join(',')
       }
       names.forEach((b, i) => {
         const el = nameEls.current[i]
         if (!el) return
         el.style.fontSize = `${b.fs.toFixed(2)}px`
         el.style.transform = `translate(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px)`
-        el.style.opacity = String(b.o)
-        el.style.pointerEvents = b.o > 0.5 ? 'auto' : 'none'
+        // Der Name des offenen Felds steht als Überschrift auf der Seite, sobald sie da ist.
+        const o = m.kind === 'open' && i === m.index && pageEl.current?.dataset.da ? 0 : b.o
+        el.style.opacity = String(o)
+        el.style.pointerEvents = o > 0.5 ? 'auto' : 'none'
       })
       const dot = dotEl.current
       if (dot) {
-        const b = extra.box
         dot.style.width = `${b.w.toFixed(1)}px`
         dot.style.height = `${b.h.toFixed(1)}px`
-        dot.style.borderRadius = `${(Math.min(b.w, b.h) / 2).toFixed(1)}px`
+        dot.style.borderRadius = `${b.r.toFixed(1)}px`
         dot.style.transform = `translate(${(b.x - b.w / 2).toFixed(1)}px,${(b.y - b.h / 2).toFixed(1)}px)`
         const bar = barEl.current
         if (bar) {
+          bar.style.borderRadius = dot.style.borderRadius
           bar.style.width = dot.style.width
           bar.style.height = dot.style.height
           bar.style.transform = dot.style.transform
@@ -315,39 +453,19 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         const x = Math.min(Math.max(8, frame.dot[0] - wide / 2), size.width - wide - 8)
         hint.style.transform = `translate(${x.toFixed(1)}px,${Math.max(8, y).toFixed(1)}px)`
       }
-      current.current = { frame, names, extra }
+      current.current = { frame, names, box: b }
     },
-    [size, fields, dark],
+    [size, fields, dark, compact, scale],
   )
 
-  const showLines = useCallback((lines: Line[][], visible: boolean) => {
-    lines.forEach((list, i) => {
-      const el = lineEls.current[i]
+  const showLines = useCallback(({ rows }: Scene, visible: boolean) => {
+    lineEls.current.forEach((el, i) => {
       if (!el) return
-      el.replaceChildren(
-        ...list.map((l) => {
-          const p = document.createElement(l.ref ? 'button' : 'p')
-          if (l.ref) {
-            p.setAttribute('data-ref', `${l.ref.kind}:${l.ref.id}`)
-            p.setAttribute('data-field', String(i))
-            p.setAttribute('type', 'button')
-          }
-          if (l.parts) {
-            for (const part of l.parts) {
-              if (part.hit) {
-                const mark = document.createElement('mark')
-                if (part.t.startsWith(' ')) p.append(' ')
-                mark.textContent = part.t.trimStart()
-                p.append(mark)
-              } else p.append(part.t)
-            }
-          } else p.textContent = l.text
-          p.className = l.kind === 'new' ? 'neu' : l.kind === 'topics' ? 'themen' : l.kind
-          p.style.cssText = `${l.right ? `right:${(el.clientWidth - l.x).toFixed(1)}px` : `left:${l.x.toFixed(1)}px`};top:${l.y.toFixed(1)}px;font-size:${l.fs.toFixed(1)}px;line-height:${l.lh}px;height:${l.lh}px`
-          return p
-        }),
-      )
       el.classList.toggle('da', visible)
+      // Beim Ausblenden bleibt der alte Text stehen, bis er weg ist.
+      if (!visible) return
+      const width = el.clientWidth
+      el.replaceChildren(...(rows[i] ?? []).map((r) => rowNode(r, width)))
     })
   }, [])
 
@@ -361,44 +479,46 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   )
 
   const sceneRef = useRef<Scene | null>(null)
+  /** Nach dem Ziehen geht die nächste Bewegung schneller: Faktor auf ihre Dauer. */
+  const pace = useRef(1)
   const lastKey = useRef('')
 
   /** Fährt von der gezeigten Lage zu `scene`. Text erscheint, wenn die Felder zu 93 % am Ziel sind. */
   const go = useCallback(
-    (scene: Scene, m: Mode, kind: 'open' | 'close' | 'release' | 'grow' | 'morph', lines: boolean) => {
+    (scene: Scene, m: Mode, kind: 'open' | 'close' | 'release' | 'grow' | 'morph', lines: boolean, stays = -1) => {
       cancelAnimationFrame(raf.current)
-      const from = current.current ?? { frame: scene.frame, names: scene.names, extra: scene.extra }
+      const from = current.current ?? { frame: scene.frame, names: scene.names, box: scene.box }
       const motion = motionFor(kind)
+      motion.duration *= current.current ? pace.current : 0
+      pace.current = 1
+      const page = m.kind === 'open' || m.kind === 'page'
+      if (kind === 'open') delete pageEl.current?.dataset.da
       const to = nearest(from.frame, scene.frame)
-      const toExtra = m.kind === 'search' ? scene.extra : circle(to, size)
+      const toBox = m.kind === 'search' || m.kind === 'pick' ? scene.box : circle(to)
       const wait = settledAt(motion.curve)
       sceneRef.current = scene
       animating.current = motion.duration > 0
-      if (lines) showLines(scene.lines, false)
-      if (kind === 'grow') showLines(scene.lines, true)
+      if (lines) showLines(scene, false)
+      if (kind === 'grow') showLines(scene, true)
       const begin = performance.now()
       let shown = kind === 'grow'
       const step = (now: number) => {
         const progress = motion.duration ? Math.min(1, (now - begin) / motion.duration) : 1
         const t = ease(motion.curve, progress)
         const frame = interpolate(from.frame, to, t, size)
-        const names = scene.names.map((b, i) => {
-          const a = from.names[i] ?? b
-          return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), fs: Math.max(1, lerp(a.fs, b.fs, t)), o: lerp(a.o, b.o, Math.min(1, Math.max(0, t))) }
-        })
-        const extra: Extra = {
-          box: { x: lerp(from.extra.box.x, toExtra.box.x, t), y: lerp(from.extra.box.y, toExtra.box.y, t), w: lerp(from.extra.box.w, toExtra.box.w, t), h: lerp(from.extra.box.h, toExtra.box.h, t) },
-          areaH: lerp(from.extra.areaH, toExtra.areaH, t),
-        }
-        paint(progress === 1 ? to : frame, progress === 1 ? scene.names : names, m, progress === 1 ? toExtra : extra)
+        const names = scene.names.map((b, i) => travel(from.names[i] ?? b, b, t, progress, Math.hypot(size.width, size.height) * 0.16, i === stays))
+        const mix = (k: keyof Bar) => lerp(from.box[k], toBox[k], t)
+        const box: Bar = { x: mix('x'), y: mix('y'), w: mix('w'), h: mix('h'), r: mix('r') }
+        if (progress === 1 && page && pageEl.current) pageEl.current.dataset.da = 'true'
+        paint(progress === 1 ? to : frame, progress === 1 ? scene.names : names, m, progress === 1 ? toBox : box)
         if (!shown && lines && progress >= wait) {
           shown = true
-          showLines(scene.lines, true)
+          showLines(scene, true)
         }
         if (progress < 1) raf.current = requestAnimationFrame(step)
         else {
           animating.current = false
-          if (lines) showLines(scene.lines, true)
+          if (lines) showLines(scene, true)
         }
       }
       step(begin)
@@ -410,30 +530,40 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const modeRef = useRef<Mode>(mode)
   useLayoutEffect(() => {
     if (!fontsReady || size.width === 0) return
-    const key = `${size.width}x${size.height}|${dark}|${evening}|${fields.map((f) => `${f.id}${f.name}${f.new_entries}${f.usage}${f.newest.map((n) => n.id).join()}`).join()}|${ui.side}|${heading.family}`
+    const key = `${hint}|${size.width}x${size.height}|${dark}|${evening}|${fields.map((f) => `${f.id}${f.name}${f.new_entries}${f.usage}${f.newest.map((n) => n.id).join()}`).join()}|${ui.side}|${heading.family}`
     const modeChanged = modeRef.current !== mode
-    const before = modeRef.current.kind
+    const last = modeRef.current
+    const before = last.kind
     modeRef.current = mode
+    // Das geöffnete oder gerade verlassene Feld: Sein Name wandert auch über weite Wege.
+    const stays = mode.kind === 'open' ? mode.index : last.kind === 'open' ? last.index : -1
     const scene = sceneFor(mode)
-    if (modeChanged && current.current) go(scene, mode, mode.kind === 'open' ? 'open' : mode.kind === 'search' || before === 'search' ? 'morph' : 'close', true)
+    if (modeChanged && current.current) go(scene, mode, mode.kind === 'open' || mode.kind === 'page' ? 'open' : mode.kind !== 'start' || (before !== 'open' && before !== 'page') ? 'morph' : 'close', true, stays)
     else if (key !== lastKey.current || !current.current) {
       go(scene, mode, 'release', false)
-      showLines(scene.lines, true)
+      showLines(scene, true)
     }
     lastKey.current = key
     // Ohne Hover und Ziehen: die gehören nicht zum Zustand.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, fontsReady, size, dark, evening, fields, ui.side, heading.family])
+  }, [mode, fontsReady, size, dark, evening, fields, hint, ui.side, heading.family])
 
-  // Neue Treffer: Felder wachsen oder schrumpfen nach ihrem Anteil.
-  const shownResults = useRef<FieldSearch | null>(null)
+  // Neue Treffer oder Ziele: Felder wachsen oder schrumpfen. Wächst nur die Leiste, bleibt der Text stehen.
+  // Auch die Bildschirmtastatur ändert den Platz.
+  const shown = useRef<Typing | null>(null)
+  const room = useRef(visible)
   useLayoutEffect(() => {
-    if (shownResults.current === results) return
-    shownResults.current = results
-    if (mode.kind !== 'search' || !current.current || !fontsReady) return
-    go(sceneFor(mode), mode, 'morph', true)
+    const before = shown.current
+    if (before === typed && room.current === visible) return
+    shown.current = typed
+    const same = room.current === visible && before && before.targets === typed.targets && before.results === typed.results && before.groups.length === typed.groups.length && before.fan === typed.fan
+    room.current = visible
+    if ((mode.kind !== 'search' && mode.kind !== 'pick') || !current.current || !fontsReady) return
+    const scene = sceneFor(mode)
+    go(scene, mode, 'morph', !same)
+    if (same) showLines(scene, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [results])
+  }, [typed, visible])
 
   useEffect(() => () => cancelAnimationFrame(raf.current), [])
 
@@ -443,13 +573,28 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     (index: number) => {
       if (mode.kind !== 'start' || !sceneRef.current) return
       const base = sceneRef.current
-      const frame = frameFor(mode, index)
+      const frame = startWith(index)
       go({ ...base, frame }, mode, 'grow', false)
     },
-    [mode, frameFor, go],
+    [mode, startWith, go],
   )
 
-  const drag = useRef<{ id: number; from: Point; moved: boolean; offset: Point } | null>(null)
+  const drag = useRef<{
+    id: number
+    from: Point
+    offset: Point
+    base: Frame
+    /** Aus einem offenen Feld: die Startseite, der man sich beim Ziehen nähert. */
+    home: Frame | null
+    /** Wie weit man ihr schon ist, 0 bis 1. */
+    near: number
+    /** `null`, bis der Finger sich bewegt hat. */
+    to: Point | null
+    last: Point | null
+    movedAt: number
+    textAt: number
+    scene: Scene | null
+  } | null>(null)
 
   const pointOf = (e: { clientX: number; clientY: number }): Point => {
     const r = stage.current!.getBoundingClientRect()
@@ -457,52 +602,98 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }
 
   const onDotDown = (e: React.PointerEvent) => {
-    if (mode.kind !== 'start' || !current.current) return
+    if ((mode.kind !== 'start' && mode.kind !== 'open') || !current.current) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    const dot = current.current.frame.dot
+    const base = current.current.frame
     const p = pointOf(e)
-    drag.current = { id: e.pointerId, from: p, moved: false, offset: [dot[0] - p[0], dot[1] - p[1]] }
-    cancelAnimationFrame(raf.current)
+    drag.current = {
+      id: e.pointerId,
+      from: p,
+      offset: [base.dot[0] - p[0], base.dot[1] - p[1]],
+      base,
+      home: mode.kind === 'open' ? nearest(base, startFrame(parts, size, ui.side)) : null,
+      near: 0,
+      to: null,
+      last: null,
+      movedAt: 0,
+      textAt: 0,
+      scene: null,
+    }
+    if (mode.kind === 'start') cancelAnimationFrame(raf.current)
   }
 
   const onDotMove = (e: React.PointerEvent) => {
     const d = drag.current
-    if (!d || d.id !== e.pointerId || !sceneRef.current) return
+    if (!d || d.id !== e.pointerId) return
     const p = pointOf(e)
-    if (!d.moved && Math.hypot(p[0] - d.from[0], p[1] - d.from[1]) < 6) return
-    if (!d.moved) {
-      d.moved = true
-      setDragging(true)
-      showLines(sceneRef.current.lines, false)
+    if (!d.to && Math.hypot(p[0] - d.from[0], p[1] - d.from[1]) < 6) return
+    const first = !d.to
+    d.to = [p[0] + d.offset[0], p[1] + d.offset[1]]
+    if (!first) return
+    setDragging(true)
+    cancelAnimationFrame(raf.current)
+    raf.current = requestAnimationFrame(follow)
+  }
+
+  /** Läuft, solange gezogen wird: Die Namen folgen weich, Text erscheint, sobald der Finger ruht. */
+  const follow = (now: number) => {
+    const d = drag.current
+    if (!d?.to || !current.current) return
+    const { base, home } = d
+    let frame = dragFrame(base, d.to, size)
+    if (home) {
+      d.near = Math.min(1, Math.max(0, (base.dot[1] - frame.dot[1]) / Math.max(1, Math.abs(base.dot[1] - home.dot[1]))))
+      frame = { ...frame, bounds: base.bounds.map((b, i) => lerp(b, home.bounds[i], d.near)) }
     }
-    const base = frameFor(mode, -1)
-    const frame = dragFrame(base, [p[0] + d.offset[0], p[1] + d.offset[1]], size)
-    // Die Namen ziehen mit, damit sie in ihrem Feld bleiben.
-    const dx = frame.dot[0] - base.dot[0]
-    const dy = frame.dot[1] - base.dot[1]
-    paint(frame, sceneRef.current.names.map((b) => ({ ...b, x: b.x + dx, y: b.y + dy })), mode, circle(frame, size))
+    if (!d.last || Math.hypot(frame.dot[0] - d.last[0], frame.dot[1] - d.last[1]) > 0.5) {
+      d.last = frame.dot
+      d.movedAt = now
+      d.textAt = 0
+      d.scene = dragScene(frame, sceneInput, true)
+      showLines(d.scene, false)
+    } else if (!d.textAt && now - d.movedAt > 130) {
+      d.textAt = now + 170
+      d.scene = dragScene(frame, sceneInput, false)
+      showLines(d.scene, false)
+    } else if (d.textAt && now > d.textAt) {
+      d.textAt = Infinity
+      showLines(d.scene!, true)
+    }
+    const goal = d.scene!.names
+    const names = current.current.names.map((a, i) => {
+      const b = goal[i]
+      const t = d.textAt === Infinity ? 1 : 0.34
+      return a.o ? { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), fs: Math.max(1, lerp(a.fs, b.fs, t)), o: lerp(a.o, b.o, t) } : { ...b, o: b.o * t }
+    })
+    paint(frame, names, { kind: 'start' })
+    raf.current = requestAnimationFrame(follow)
   }
 
   const onDotUp = (e: React.PointerEvent) => {
     const d = drag.current
     if (!d || d.id !== e.pointerId) return
     drag.current = null
-    setDragging(false)
-    const scene = sceneRef.current
-    if (!d.moved) {
-      if (mode.kind === 'start') navigate({ field: null, topic: null, entry: null, search: true })
-      suppressClick.current = true
-      setTimeout(() => (suppressClick.current = false), 0)
-      return
-    }
-    if (!scene || !current.current) return
-    const shares = areaShares(current.current.frame, size)
-    const best = shares.indexOf(Math.max(...shares))
-    if (shares[best] >= OPEN_SHARE) navigate({ field: fields[best].id, topic: null, entry: null })
-    else go(scene, mode, 'release', true)
+    // Nur angetippt: Das übernimmt der Klick.
+    if (!d.to) return
     // Der Klick nach dem Ziehen zählt nicht als Tippen.
     suppressClick.current = true
     setTimeout(() => (suppressClick.current = false), 0)
+    cancelAnimationFrame(raf.current)
+    setDragging(false)
+    if (!current.current) return
+    if (d.home) {
+      if (d.near > 0.28) {
+        pace.current = 460 / 640
+        return navigate(START)
+      }
+      pace.current = 380 / 640
+      return go(sceneFor(mode), mode, 'open', true, mode.kind === 'open' ? mode.index : -1)
+    }
+    const shares = areaShares(current.current.frame, size)
+    const best = shares.indexOf(Math.max(...shares))
+    if (shares[best] < OPEN_SHARE) return go(sceneFor(mode), mode, 'release', true)
+    pace.current = 520 / 640
+    navigate({ field: fields[best].id, topic: null, entry: null })
   }
 
   const suppressClick = useRef(false)
@@ -510,7 +701,19 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const openField = (index: number) => navigate({ field: fields[index].id, topic: null, entry: null })
 
   useEffect(() => {
-    const back = () => setRoute((history.state as { neu?: Route } | null)?.neu ?? START)
+    const back = () => {
+      if (landing.current) {
+        const next = landing.current
+        landing.current = null
+        history.replaceState({ neu: next }, '', location.href)
+        setRoute(next)
+        return
+      }
+      const now = (history.state as { neu?: Route } | null)?.neu ?? START
+      setNotice(null)
+      setRoute(now)
+      if (now.search) setQuery(now.query ?? '')
+    }
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && (history.state as { neu?: Route } | null)?.neu) history.back()
       if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target as HTMLElement).closest('input, textarea, [contenteditable]') && !(history.state as { neu?: Route } | null)?.neu && modeRef.current.kind === 'start') {
@@ -528,17 +731,38 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     }
   }, [])
 
-  const onStageClick = (e: React.MouseEvent) => {
-    if (suppressClick.current || !current.current) return
-    const ref = (e.target as HTMLElement).closest<HTMLElement>('[data-ref]')
-    if (ref) {
-      const [kind, id] = ref.dataset.ref!.split(':')
-      navigate({ field: fields[Number(ref.dataset.field)].id, topic: null, entry: { kind: kind as 'note' | 'knowledge', id } })
+  /** Antippen eines Felds: öffnet es, bei der Zielwahl klappt es seine Themen auf. */
+  const tapField = (index: number) => {
+    if (mode.kind === 'pick') {
+      if (index === typed.lead) return
+      setChosen(index)
+      if (!targets?.aim?.fresh) setFilter('')
+      inputEl.current?.focus()
+    } else if (mode.kind === 'search' && drafting) {
+      if (index !== typed.lead) toPick(fields[index].id)
+    } else if (mode.kind !== 'open' || index !== mode.index) openField(index)
+  }
+
+  const run = async (act: Act, index: number, el: HTMLElement) => {
+    if ('copy' in act) {
+      if (el.dataset.done || !(await copyText(act.copy))) return
+      // Der Befehl selbst meldet es, ohne dass sich die Zeile verschiebt.
+      el.dataset.done = text('suche.copied')
+      setTimeout(() => delete el.dataset.done, 900)
       return
     }
-    if ((e.target as HTMLElement).closest('button, a, .seite, form')) return
-    const at = fieldAt(current.current.frame, pointOf(e))
-    if (mode.kind !== 'open' || at !== mode.index) openField(at)
+    if ('open' in act) navigate({ field: fields[index].id, topic: null, entry: act.open })
+    else if ('topic' in act) navigate({ field: fields[index].id, topic: act.topic, entry: null })
+    else if ('target' in act && !saving.busy) void (pick ? saving.choose(pick, act.target) : saving.save(query, act.target))
+  }
+
+  const onStageClick = (e: React.MouseEvent) => {
+    if (suppressClick.current || !current.current) return
+    const hit = e.target as HTMLElement
+    const act = hit.closest<HTMLElement>('[data-act]')
+    if (act) return void run(JSON.parse(act.dataset.act!) as Act, Number(act.closest<HTMLElement>('.fluss')!.dataset.field), act)
+    if (hit.closest('button, a, .seite, form')) return
+    tapField(fieldAt(current.current.frame, pointOf(e)))
   }
 
   const onStageMove = (e: React.PointerEvent) => {
@@ -558,12 +782,13 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }
 
   const open = mode.kind === 'open' ? fields[mode.index] : null
-  const unassigned = data.unassigned.entries
+  /** Ein Pixel des Entwurfs auf den Seiten: Fenstergröße mal Textgröße. */
+  const unit = { '--u': `${((scale * ui.fonts.size) / 18).toFixed(4)}px` } as CSSProperties
 
   return (
     <main
       ref={stage}
-      className={`buehne${dragging ? ' zieht' : ''}${open ? ' offen' : ''}${searching ? ' suchen' : ''}`}
+      className={`buehne${dragging ? ' zieht' : ''}${open || paged ? ' offen' : ''}${paged ? (route.code ? ' grund' : ' auf-punkt') : ''}${typing ? ' suchen' : ''}`}
       aria-label={text('kern.fields')}
       onClick={onStageClick}
       onPointerMove={onStageMove}
@@ -577,15 +802,15 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       {fields.map((f, i) => (
         <div key={f.id} className="feld" style={{ color: ink(f, dark) } as CSSProperties}>
           <h2 ref={(el) => void (nameEls.current[i] = el)} className="name">
-            <button type="button" onClick={() => openField(i)}>
+            <button type="button" onClick={() => tapField(i)}>
               {f.name}
             </button>
           </h2>
-          <div ref={(el) => void (lineEls.current[i] = el)} className="fluss" />
+          <div ref={(el) => void (lineEls.current[i] = el)} className="fluss" data-field={i} />
         </div>
       ))}
       {open && (
-        <section ref={pageEl} className="seite" style={{ color: ink(open, dark) }} aria-label={open.name}>
+        <section ref={pageEl} className="seite" style={{ color: ink(open, dark), ...unit }} aria-label={open.name}>
           <OffeneSeite
             field={open}
             fields={fields}
@@ -595,7 +820,37 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
             compact={compact}
             scale={scale}
             onRead={() => onChanged?.()}
+            notice={notice}
+            actions={saving.actions}
+            loose={saving.loose}
+            busy={saving.busy}
           />
+        </section>
+      )}
+      {paged && (
+        <section ref={pageEl} className={`seite ${route.code ? 'grund' : 'auf-punkt'}`} style={unit} aria-label={text(route.code ? 'suche.code' : 'lose.title')}>
+          {route.code ? (
+            <Suspense fallback={null}>
+              <Code code={route.code} go={navigate} />
+            </Suspense>
+          ) : route.entry ? (
+            <OffeneSeite
+              field={null}
+              fields={fields}
+              route={route}
+              go={navigate}
+              size={size}
+              compact={compact}
+              scale={scale}
+              onRead={() => onChanged?.()}
+              notice={notice}
+              actions={saving.actions}
+              loose={saving.loose}
+              busy={saving.busy}
+            />
+          ) : (
+            <Lose fields={fields} count={unassigned} go={navigate} notice={notice} actions={saving.actions} loose={saving.loose} busy={saving.busy} />
+          )}
         </section>
       )}
       <button
@@ -607,36 +862,40 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         onPointerMove={onDotMove}
         onPointerUp={onDotUp}
         onPointerCancel={onDotUp}
-        onClick={(e) => {
-          if (e.detail === 0 && mode.kind === 'start') navigate({ field: null, topic: null, entry: null, search: true })
+        onClick={() => {
+          if (!suppressClick.current && !typing) navigate({ field: null, topic: null, entry: null, search: true })
         }}
-        tabIndex={mode.kind === 'search' ? -1 : 0}
-        hidden={false}
+        tabIndex={typing ? -1 : 0}
       >
         <span className="strich" aria-hidden="true" />
       </button>
-      {searching && (
-        <form ref={barEl} className="leiste" role="search" onSubmit={(e) => e.preventDefault()}>
-          <input
-            ref={inputEl}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={text('suche.placeholder')}
-            aria-label={text('suche.label')}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {!query && (
-            <button type="button" className="einst" onClick={() => goTo('einstellungen')}>
-              {text('suche.settings')}
-            </button>
-          )}
-          {query && wanted === query.trim() && results && !results.groups.length && <span className="leer">{text('suche.none')}</span>}
-        </form>
+      {typing && (
+        <Leiste
+          form={barEl}
+          input={inputEl}
+          value={value}
+          lines={bar.lines}
+          scale={scale}
+          placeholder={text(pick ? (compact ? 'ziel.placeholder_phone' : 'ziel.placeholder') : compact ? 'suche.placeholder_phone' : 'suche.placeholder')}
+          label={text(pick ? 'ziel.label' : 'suche.label')}
+          line={line}
+          stacked={compact && !!value && !pick}
+          side={side}
+          main={main}
+          busy={saving.busy}
+          groups={groups}
+          onOpen={navigate}
+          onChange={(next) => {
+            saving.clearError()
+            if (pick) setFilter(next)
+            else setQuery(next)
+          }}
+          onEnter={onEnter}
+        />
       )}
-      {unassigned > 0 && !open && !searching && (
-        <button ref={hintEl} type="button" className="hinweis" hidden={dragging}>
-          {text('kern.unassigned', { count: unassigned })}
+      {hint && !open && !typing && !paged && (
+        <button ref={hintEl} type="button" className="hinweis" hidden={dragging} onClick={() => navigate({ ...START, loose: true })}>
+          {hint}
         </button>
       )}
     </main>

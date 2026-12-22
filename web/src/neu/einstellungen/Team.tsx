@@ -1,6 +1,6 @@
 // Bereich „Team“: Teams, Mitglieder, Einladen per E-Mail. Die Felder eines Teams baut W4.
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { errorText } from '../kern/api.ts'
+import { ApiError, errorText } from '../kern/api.ts'
 import { text, type TextKey } from '../texte/index.ts'
 import { members as loadMembers, removeMember, setMember, workspaces as loadWorkspaces } from './netz2.ts'
 import type { Member, Role, Workspace } from './s2-typen.ts'
@@ -11,6 +11,14 @@ const ROLES: [Role, TextKey][] = [
   ['admin', 'einstellungen.team.role.admin'],
   ['owner', 'einstellungen.team.role.owner'],
 ]
+
+/** Was der Server beim Ändern der Mitglieder ablehnt, in Worten. */
+function memberError(error: unknown): string {
+  const status = error instanceof ApiError ? error.status : 0
+  const reason = status === 404 ? 'einstellungen.team.err.no_account' : status === 409 ? 'einstellungen.team.err.last_owner' : null
+  const action = text('einstellungen.team.changing')
+  return reason ? text('kern.failed', { action, reason: text(reason) }) : errorText(action, error)
+}
 
 export default function Team() {
   const [teams, setTeams] = useState<Workspace[] | null>(null)
@@ -36,6 +44,7 @@ export default function Team() {
 function TeamBlock({ team }: { team: Workspace }) {
   const [list, setList] = useState<Member[] | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const [problem, setProblem] = useState<string | null>(null)
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<Role>('member')
   const canManage = team.role === 'admin' || team.role === 'owner'
@@ -53,10 +62,10 @@ function TeamBlock({ team }: { team: Workspace }) {
   const act = async (action: () => Promise<void>) => {
     try {
       await action()
-      setError(null)
+      setProblem(null)
       await load()
     } catch (e) {
-      setError(e)
+      setProblem(memberError(e))
     }
   }
   const add = (e: FormEvent) => {
@@ -69,7 +78,8 @@ function TeamBlock({ team }: { team: Workspace }) {
     <section className="group">
       <h2>{team.name}</h2>
       <p className="quiet">{text('einstellungen.team.your_role', { role: text(ROLES.find(([r]) => r === team.role)?.[1] ?? 'einstellungen.team.role.member') })}</p>
-      {error !== null && <p className="hint warn" role="alert">{errorText(text('einstellungen.team.acting'), error)}</p>}
+      {error !== null && <p className="hint warn" role="alert">{errorText(text('kern.load'), error)}</p>}
+      {problem && <p className="hint warn" role="alert">{problem}</p>}
       <ul className="members">
         {(list ?? []).map((m) => (
           <li key={m.user_id}>
@@ -96,6 +106,7 @@ function TeamBlock({ team }: { team: Workspace }) {
           <button type="submit" className="link strong">{text('einstellungen.team.invite')}</button>
         </form>
       )}
+      {canManage && <p className="hint">{text('einstellungen.team.invite_hint')}</p>}
     </section>
   )
 }
