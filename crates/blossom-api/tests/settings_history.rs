@@ -244,3 +244,50 @@ async fn file_replace_is_compared_per_key_and_history_is_paged() {
         .await;
     assert_eq!(page2["items"][0]["version"], 4);
 }
+
+#[tokio::test]
+async fn undo_cannot_remove_a_field_that_holds_entries() {
+    let a = app();
+    let (st, n) = a
+        .call(
+            Method::POST,
+            "/notes",
+            &a.user,
+            Some(json!({ "title": "Beet", "path": "Garten/beet.md" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{n}");
+    a.set(&a.user, json!({ "ui.fields": [{ "name": "Garten" }] }))
+        .await;
+    let (st, body) = a
+        .call(Method::POST, "/settings/history/1/undo", &a.user, None)
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "field_not_empty", "{body}");
+}
+
+#[tokio::test]
+async fn redoing_an_undo_clears_undone_by_of_the_original() {
+    let a = app();
+    a.set(&a.user, json!({ "graph.physics.gravity": 0.5 }))
+        .await;
+    for v in [1, 2] {
+        let (st, b) = a
+            .call(
+                Method::POST,
+                &format!("/settings/history/{v}/undo"),
+                &a.user,
+                None,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+    }
+    let h = a.history().await;
+    let first = h["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["version"] == 1)
+        .unwrap();
+    assert_eq!(first["undone_by"], Value::Null, "{h}");
+}

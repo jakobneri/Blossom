@@ -18,6 +18,9 @@ pub const HISTORY_RETENTION: usize = 200;
 /// Größere Werte werden nicht in den Verlauf übernommen.
 pub const HISTORY_MAX_VALUE_BYTES: usize = 16 * 1024;
 const DEFAULT_LIMIT: usize = 50;
+/// So viele Revisionen werden höchstens ausgewertet (Aufbewahrung plus Reserve für
+/// Änderungen ohne Wirkung).
+const SCAN_LIMIT: usize = HISTORY_RETENTION + 100;
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct SettingsAuthor {
@@ -69,11 +72,15 @@ fn effective(snapshot: &str) -> (BTreeMap<String, Json>, Option<i64>) {
         .and_then(Json::as_str)
         .and_then(|t| parse(t).ok())
         .map(|doc| {
-            analyze(&doc)
+            let mut map: BTreeMap<String, Json> = analyze(&doc)
                 .0
                 .into_iter()
                 .map(|(k, v)| (k.to_owned(), v))
-                .collect()
+                .collect();
+            if let Some(fields) = super::fields::explicit(&doc) {
+                map.insert("ui.fields".to_owned(), fields);
+            }
+            map
         })
         .unwrap_or_default();
     (map, undo_of)
@@ -93,7 +100,12 @@ struct Entry {
 /// fehlen. `undone_by` kommt aus den späteren Zurücknahmen.
 fn build(repo: &Repo<'_>, actor: &Actor) -> Result<Vec<Entry>> {
     let mut rows = repo.list_revisions(actor.owner_id, EntityKind::Settings, actor.owner_id)?;
+    // Neueste zuerst: nur die jüngsten Revisionen laden und parsen. Die älteste dient nur als
+    // Vergleichsbasis und erscheint selbst nicht im Verlauf.
+    let truncated_base = rows.len() > SCAN_LIMIT;
+    rows.truncate(SCAN_LIMIT);
     rows.sort_by_key(|r| r.version);
+    let base_version = truncated_base.then(|| rows[0].version);
     let mut names: BTreeMap<blossom_domain::Id, (bool, String)> = BTreeMap::new();
     for c in repo.list_clients(actor.owner_id)? {
         names.insert(c.id, (c.kind == "agent", c.name));
@@ -131,7 +143,7 @@ fn build(repo: &Repo<'_>, actor: &Actor) -> Result<Vec<Entry>> {
             });
         }
         prev = cur;
-        if changes.is_empty() {
+        if changes.is_empty() || base_version == Some(r.version) {
             continue;
         }
         let author = match r.client_id.and_then(|id| names.get(&id)) {
@@ -157,13 +169,24 @@ fn build(repo: &Repo<'_>, actor: &Actor) -> Result<Vec<Entry>> {
             old,
         });
     }
-    let undos: Vec<(i64, i64)> = out
+    // Aufsteigend durchgehen: Wird eine Rücknahme selbst zurückgenommen („Wiederholen“),
+    // gilt das Original wieder als nicht zurückgenommen.
+    let mut undos: Vec<(i64, i64)> = out
         .iter()
         .filter_map(|e| e.change.undo_of.map(|t| (t, e.change.version)))
         .collect();
+    undos.sort_by_key(|(_, by)| *by);
     for (target, by) in undos {
+        let mut original = None;
         if let Some(e) = out.iter_mut().find(|e| e.change.version == target) {
             e.change.undone_by = Some(by);
+            original = e.change.undo_of;
+        }
+        if let Some(orig) = original
+            && let Some(e) = out.iter_mut().find(|e| e.change.version == orig)
+            && e.change.undone_by == Some(target)
+        {
+            e.change.undone_by = None;
         }
     }
     out.reverse();
@@ -258,6 +281,12 @@ impl Service {
                 }
             }
             let next = apply(&current, &set, &reset)?;
+            // Dieselben Prüfungen wie beim normalen Ändern: ein Feld mit Themen oder
+            // Einträgen bleibt (409), neue Felder lösen die Ableitung aus.
+            super::check_fields_change(repo, actor, &current, &next)?;
+            if super::fields_in(Some(&current)) != super::fields_in(Some(&next)) {
+                crate::derive::run(repo, actor, &super::fields_in(Some(&next)))?;
+            }
             if next.len() > MAX_SETTINGS_BYTES {
                 return Err(invalid(format!(
                     "settings file larger than {MAX_SETTINGS_BYTES} bytes"
