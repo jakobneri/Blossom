@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('settings: ten areas, change saves, fields can be added, search shows the control', async ({ page }) => {
   await page.goto('/neu/einstellungen?mock=1&felder=5')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Läuft.')
-  await expect(page.locator('.overview button')).toHaveCount(10)
+  await expect(page.locator('.overview > button')).toHaveCount(10)
 
   await page.goto('/neu/einstellungen/aussehen')
   await page.getByRole('radio', { name: 'dunkel', exact: true }).click()

@@ -18,6 +18,11 @@
   height: 100vh;
 }
 
+.preview-box {
+  width: 100%;
+  height: 100%;
+}
+
 .preview {
   width: 100%;
   height: 100%;
@@ -139,7 +144,7 @@
   grid-column: 1 / -1;
 }
 
-.overview button {
+.overview > button {
   display: grid;
   grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
   gap: 24px;
@@ -148,12 +153,12 @@
   align-items: baseline;
 }
 
-.overview b {
+.overview > button b {
   font-size: 22px;
   font-weight: 600;
 }
 
-.overview span {
+.overview > button span {
   color: var(--muted);
   font-size: 14px;
 }
@@ -444,7 +449,7 @@ pre.hint {
 
   .settings-aside {
     position: static;
-    height: 120px;
+    height: 300px;
     order: -1;
   }
 
@@ -459,12 +464,120 @@ pre.hint {
     gap: 2px 16px;
   }
 
-  .overview button {
+  .overview > button {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
 
   .curve {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.chip {
+  padding: 8px 14px;
+  min-height: var(--touch);
+  background: var(--settings-track);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.chip[aria-checked='false'] {
+  text-decoration: line-through;
+}
+
+.chip.plain[aria-checked='true'] {
+  background: var(--settings-ink);
+  color: var(--settings);
+}
+
+.agent {
+  max-width: 640px;
+}
+
+.history ul,
+.fonts ul {
+  list-style: none;
+  padding: 0;
+}
+
+.history li,
+.fonts li {
+  margin-bottom: 10px;
+}
+
+mark.fresh {
+  background: var(--new);
+  color: var(--new-ink);
+  padding: 1px 6px;
+  font-weight: 700;
+}
+
+.recent {
+  grid-column: 1 / -1;
+  margin-bottom: 18px;
+  font-size: 15px;
+}
+
+.sample {
+  font-size: 24px;
+  margin: 10px 0;
+}
+
+.fonts {
+  max-width: 560px;
+  margin-bottom: 26px;
+}
+
+.upload {
+  display: block;
+  margin: 10px 0;
+}
+
+.upload input {
+  display: block;
+  margin-top: 6px;
+}
+
+.choice button,
+.link,
+.areas button,
+.overview button,
+.presets button {
+  min-height: 32px;
+}
+
+@media (pointer: coarse) {
+  .choice button,
+  .link,
+  .areas button,
+  .presets button {
+    min-height: var(--touch);
+  }
+}
+
+.curve > * {
+  min-width: 0;
+}
+
+.row,
+.row-wide {
+  max-width: 100%;
+}
+
+@media (min-width: 901px) {
+  .row {
+    max-width: 560px;
+  }
+
+  .row-wide {
+    max-width: 640px;
   }
 }
