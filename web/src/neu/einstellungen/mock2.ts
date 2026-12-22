@@ -24,10 +24,13 @@ export const run = async () => {
 }
 export const schedule = async () => schedules
 export const saveSchedule = async (s: Schedules) => (schedules = s)
-export async function importBackup(file: File, dryRun: boolean): Promise<ImportReport | ImportJob> {
-  if (dryRun) return { dry_run: true, total: 40, create: 3, update: 5, unchanged: 30, local_edit: 2, failed: 0, errors: [] }
-  return { id: 'job-1', status: 'done', error: file.size ? null : null }
+const report = (dry_run: boolean, done: number): ImportReport => ({
+  dry_run, total: 41, create: 3, update: 5, unchanged: 30, local_edit: 2, local_delete: 1, failed: 0, done, errors: [],
+})
+export async function importBackup(_file: File, dryRun: boolean): Promise<ImportReport | ImportJob> {
+  return dryRun ? report(true, 0) : { id: 'job-1', status: 'running', report: report(false, 20), error: null }
 }
+export const importJob = async (): Promise<ImportJob> => ({ id: 'job-1', status: 'done', report: report(false, 41), error: null })
 
 let gone = new Set<string>()
 const kn = (id: string, content: string) => ({ id, content, version: 1, updated_at: NOW - 86400_000 })

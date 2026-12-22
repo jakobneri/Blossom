@@ -35,13 +35,18 @@ export interface ImportReport {
   update: number
   unchanged: number
   local_edit: number
+  /** Hier gelöscht, bleibt gelöscht */
+  local_delete: number
   failed: number
+  /** Fortschritt, solange der Auftrag läuft */
+  done: number
   errors: string[]
 }
 
 export interface ImportJob {
   id: Id
   status: 'running' | 'done' | 'failed'
+  report: ImportReport | null
   error: string | null
 }
 

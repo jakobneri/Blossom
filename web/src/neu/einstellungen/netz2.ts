@@ -33,6 +33,9 @@ export async function importBackup<T extends ImportReport | ImportJob>(file: Fil
   return data as T
 }
 
+/** Stand eines laufenden Imports. */
+export const importJob = async (id: string): Promise<ImportJob> => (mocked() ? (await mock()).importJob() : request('GET', `/import/${id}`))
+
 export const maintenance = async (): Promise<Maintenance> => (mocked() ? (await mock()).maintenance() : request('GET', '/maintenance'))
 export const keepOnly = async (loser: { id: string; version: number }): Promise<void> => {
   if (mocked()) return (await mock()).drop(loser.id)
