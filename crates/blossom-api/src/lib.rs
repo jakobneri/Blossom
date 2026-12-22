@@ -8,6 +8,7 @@ mod auth;
 mod code_graphs;
 mod error;
 mod folders;
+mod fonts;
 mod graph;
 pub mod harden;
 mod import;
@@ -45,6 +46,8 @@ pub type AppState = Arc<Service>;
 const BODY_LIMIT: usize = 2 * 1024 * 1024;
 /// `POST /api/v1/import/vault`: ZIP eines Obsidian-Vaults (ADR 0022).
 const IMPORT_BODY_LIMIT: usize = 128 * 1024 * 1024;
+/// `POST /api/v1/fonts`: 1 MB Datei plus Formular-Overhead.
+const FONT_BODY_LIMIT: usize = 1024 * 1024 + 64 * 1024;
 /// Nur `POST /api/v1/code-graphs` darf größere Graphify-Exports annehmen (ADR 0010).
 const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
 
@@ -76,6 +79,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         neu::fields, neu::mark_read, neu::entries, neu::entry, neu::search_fields,
         neu::suggest, neu::assign, neu::rules, neu::create_rule, neu::update_rule, neu::delete_rule,
         neu::save_entry, neu::purge_entry, neu::create_topic, neu::update_topic, neu::merge_topic, neu::delete_topic,
+        fonts::list, fonts::upload, fonts::delete, fonts::file,
         workspaces::list, workspaces::create, workspaces::members, workspaces::set_member,
         workspaces::remove_member,
     ),
@@ -88,6 +92,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         (name = "graph", description = "Graph-Ansicht, Nachbarn, Entitäten zusammenführen"),
         (name = "code-graphs", description = "Importierte Code-Graphen (Graphify)"),
         (name = "import", description = "Import aus Fremdquellen (Obsidian, Markdown-ZIP)"),
+        (name = "fonts", description = "Eigene Schriften (nur Nutzer)"),
         (name = "settings", description = "Nutzer-Einstellungen (TOML-Datei, ADR 0012)"),
         (name = "neu", description = "Felder, Themen und Gelesen-Marken der neuen Oberfläche (ADR 0026)"),
         (name = "workspaces", description = "Teams, Mitglieder und Rollen (ADR 0021); Workspace-Wahl per Header X-Workspace"),
@@ -212,6 +217,12 @@ pub fn router(service: AppState) -> Router {
         .route("/settings/schema", get(settings::schema))
         .route("/settings/history", get(settings::history))
         .route("/settings/history/{version}/undo", post(settings::undo))
+        .route(
+            "/fonts",
+            get(fonts::list).post(fonts::upload.layer(DefaultBodyLimit::max(FONT_BODY_LIMIT))),
+        )
+        .route("/fonts/{id}", axum::routing::delete(fonts::delete))
+        .route("/fonts/{id}/file", get(fonts::file))
         .route(
             "/server-config",
             get(server_config::get).patch(server_config::update),

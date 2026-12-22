@@ -84,6 +84,12 @@ pub enum Error {
     /// Vom Nutzer gesperrte Einträge (S1b): Agenten dürfen sie nicht ändern.
     #[error("locked by the user, ask before changing")]
     Locked { entries: Vec<LockedEntry> },
+    /// Hochgeladene Datei über dem Limit.
+    #[error("file exceeds the limit of {max_bytes} bytes")]
+    TooLarge { max_bytes: u64 },
+    /// Der Inhalt einer Datei ist keine erlaubte Art.
+    #[error("content is not a woff2, woff, ttf or otf font")]
+    UnsupportedType,
     /// Die `config.toml` ist nicht beschreibbar (z. B. im Container).
     #[error("the config file is read-only")]
     ReadOnly,

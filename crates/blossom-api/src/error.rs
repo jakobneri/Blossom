@@ -34,6 +34,9 @@ pub struct ErrorBody {
     /// Bei `conflict` auf dem Zurücknehmen einer Einstellung: Schlüssel, die sich seitdem geändert haben.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conflicting_keys: Option<Vec<String>>,
+    /// Bei `too_large`: das Limit in Byte.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
 }
 
 /// Was ein Feld noch enthält.
@@ -72,6 +75,10 @@ impl IntoResponse for ApiError {
             Error::Forbidden(_) | Error::UserOnly | Error::AccountNotAllowed => {
                 (StatusCode::FORBIDDEN, "forbidden", None)
             }
+            Error::TooLarge { .. } => (StatusCode::PAYLOAD_TOO_LARGE, "too_large", None),
+            Error::UnsupportedType => {
+                (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_type", None)
+            }
             Error::ReadOnly => (StatusCode::CONFLICT, "read_only", None),
             Error::RightMissing(_) => (StatusCode::FORBIDDEN, "right_missing", None),
             Error::Locked { .. } => (StatusCode::LOCKED, "locked", None),
@@ -86,6 +93,10 @@ impl IntoResponse for ApiError {
         };
         let right = match &self.0 {
             Error::RightMissing(r) => Some((*r).to_owned()),
+            _ => None,
+        };
+        let max_bytes = match &self.0 {
+            Error::TooLarge { max_bytes } => Some(*max_bytes),
             _ => None,
         };
         let conflicting_keys = match &self.0 {
@@ -129,6 +140,7 @@ impl IntoResponse for ApiError {
             right,
             entries,
             conflicting_keys,
+            max_bytes,
         };
         let mut res = (status, Json(body)).into_response();
         if status == StatusCode::UNAUTHORIZED {

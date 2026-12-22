@@ -59,7 +59,7 @@ pub struct Settings {
 /// Ein Hinweis zu einem gespeicherten Wert.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct Hint {
-    /// `many_fields`, `low_contrast`, `similar_colors` oder `new_mark_hidden`.
+    /// `many_fields`, `low_contrast`, `similar_colors`, `new_mark_hidden` oder `font_missing`.
     pub code: &'static str,
     /// Betroffenes Feld, wenn es eines gibt.
     pub field: Option<String>,
@@ -206,10 +206,13 @@ impl Service {
 
     pub fn get_settings(&self, actor: &Actor) -> Result<Settings> {
         require_settings(actor, Scope::NotesRead)?;
-        let row = self.store.read(|repo| repo.get_settings(actor.owner_id))?;
-        Ok(match row {
-            Some((toml, version, ts)) => view(visible_toml(actor, toml), version, Some(ts)),
-            None => view(visible_toml(actor, SETTINGS_HEADER.to_owned()), 0, None),
+        self.store.read(|repo| {
+            let mut s = match repo.get_settings(actor.owner_id)? {
+                Some((toml, version, ts)) => view(visible_toml(actor, toml), version, Some(ts)),
+                None => view(visible_toml(actor, SETTINGS_HEADER.to_owned()), 0, None),
+            };
+            font_state(repo, actor.owner_id, &mut s)?;
+            Ok(s)
         })
     }
 
@@ -242,6 +245,7 @@ impl Service {
                 None => apply(&current, &patch.set, &patch.reset)?,
             };
             check_fields_change(repo, actor, &current, &next)?;
+            check_uploaded_fonts(repo, actor.owner_id, &current, &next)?;
             if fields_in(Some(&current)) != fields_in(Some(&next)) {
                 // Neue oder umbenannte Felder: Ableitung für die noch offenen Einträge.
                 crate::derive::run(repo, actor, &fields_in(Some(&next)))?;
@@ -264,7 +268,9 @@ impl Service {
                 "update",
                 ts,
             )?;
-            Ok(view(visible_toml(actor, next), version, Some(ts)))
+            let mut s = view(visible_toml(actor, next), version, Some(ts));
+            font_state(repo, actor.owner_id, &mut s)?;
+            Ok(s)
         })
     }
 }
@@ -319,6 +325,87 @@ fn parse(text: &str) -> Result<DocumentMut> {
     }
     text.parse::<DocumentMut>()
         .map_err(|e| invalid(format!("TOML: {}", e.to_string().trim())))
+}
+
+const FONT_KEYS: [&str; 3] = ["ui.fonts.heading", "ui.fonts.body", "ui.fonts.code"];
+
+fn upload_id(value: &Json) -> Option<Option<blossom_domain::Id>> {
+    let rest = value.as_str()?.strip_prefix("upload:")?;
+    Some(rest.parse::<blossom_domain::Id>().ok())
+}
+
+/// Gibt es die Schrift (ID gültig und dem Nutzer gehörend)? Datenbankfehler gehen nach oben.
+fn font_exists(
+    repo: &blossom_store::Repo<'_>,
+    owner: blossom_domain::Id,
+    id: Option<blossom_domain::Id>,
+) -> Result<bool> {
+    match id {
+        Some(id) => Ok(repo.font_exists(owner, id)?),
+        None => Ok(false),
+    }
+}
+
+fn font_value<'a>(values: &'a Json, key: &str) -> &'a Json {
+    key.split('.').fold(values, |v, part| &v[part])
+}
+
+/// Eine neu gewählte hochgeladene Schrift muss dem Nutzer gehören (sonst 422).
+fn check_uploaded_fonts(
+    repo: &blossom_store::Repo<'_>,
+    owner: blossom_domain::Id,
+    before: &str,
+    after: &str,
+) -> Result<()> {
+    let (old, new) = (
+        view(before.to_owned(), 0, None),
+        view(after.to_owned(), 0, None),
+    );
+    for key in FONT_KEYS {
+        let value = font_value(&new.values, key);
+        if value == font_value(&old.values, key) {
+            continue;
+        }
+        if let Some(id) = upload_id(value)
+            && !font_exists(repo, owner, id)?
+        {
+            return Err(invalid(format!(
+                "{key}: unknown font `{}`",
+                value.as_str().unwrap_or("")
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Eine gelöschte Schrift fällt beim Lesen auf den Standard zurück; `font_missing` sagt es.
+fn font_state(
+    repo: &blossom_store::Repo<'_>,
+    owner: blossom_domain::Id,
+    s: &mut Settings,
+) -> Result<()> {
+    for key in FONT_KEYS {
+        let Some(id) = upload_id(font_value(&s.values, key)) else {
+            continue;
+        };
+        if font_exists(repo, owner, id)? {
+            continue;
+        }
+        let Some(field) = FIELDS.iter().find(|f| f.key == key) else {
+            continue;
+        };
+        insert_nested(
+            s.values.as_object_mut().ok_or_else(|| invalid("values"))?,
+            key,
+            default_json(&field.kind),
+        );
+        s.hints.push(Hint {
+            code: "font_missing",
+            field: Some(key.to_owned()),
+            message: format!("the chosen font for `{key}` was deleted: using the default"),
+        });
+    }
+    Ok(())
 }
 
 /// Für einen eingeschränkten Agenten bleiben von `ui.fields` nur die sichtbaren Felder.
