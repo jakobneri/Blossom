@@ -1,0 +1,27 @@
+{
+  "items": [
+    {
+      "version": 5,
+      "at": 1766404800000,
+      "author": { "kind": "agent", "name": "Claude" },
+      "changes": [
+        { "key": "ui.colors.calm", "old": 100, "new": 60 }
+      ],
+      "undo_of": null,
+      "undone_by": null
+    },
+    {
+      "version": 4,
+      "at": 1766401200000,
+      "author": { "kind": "user", "name": null },
+      "changes": [
+        { "key": "ui.neu_enabled", "old": null, "new": true },
+        { "key": "ui.time.evening_from", "old": "20:00", "new": "19:30" }
+      ],
+      "undo_of": null,
+      "undone_by": null
+    }
+  ],
+  "total": 2,
+  "next_cursor": null
+}

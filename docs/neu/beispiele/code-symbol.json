@@ -1,0 +1,12 @@
+{
+  "graph_id": "019b4c00-0000-7000-8000-000000000401",
+  "graph_name": "beispiel",
+  "key": "n42",
+  "label": "load_config",
+  "kind": "function",
+  "source_file": "src/config.rs",
+  "source_location": "L88",
+  "degree": 7,
+  "signature": "pub fn load_config(path: &Path) -> Result<Config, ConfigError>",
+  "doc": "Reads the file and applies defaults."
+}

@@ -1,0 +1,5 @@
+{
+  "error": "right_missing",
+  "message": "client has no right to delete",
+  "right": "delete"
+}

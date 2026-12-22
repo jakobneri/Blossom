@@ -54,6 +54,8 @@ export interface EntrySummary extends EntryRef {
   /** Nur bei nicht zugeordneten Einträgen und nur, wenn es einen Vorschlag gibt. */
   suggestion: Suggestion | null
   is_new: boolean
+  /** Vom Nutzer geändert oder angelegt: Agenten bekommen 423 `locked`. Aufheben nur der Nutzer. */
+  locked: boolean
   /** Durch einen neueren Eintrag ersetzt oder abgelaufen. */
   expired: boolean
   updated_at: Ts
@@ -257,6 +259,10 @@ export type ErrorCode =
   | 'topic_exists'
   | 'ambiguous'
   | 'topic_not_empty'
+  | 'right_missing'
+  | 'locked'
+  | 'too_large'
+  | 'unsupported_type'
   | 'invalid'
   | 'rate_limited'
   | 'internal'
@@ -284,15 +290,24 @@ export interface ApiErrorBody {
   candidates?: Candidate[]
   /** Bei `field_not_empty` und `topic_not_empty`. */
   blocked_by?: { field?: FieldId; topics: number; entries: number }
+  /** Bei `right_missing`: das fehlende Recht. */
+  right?: AgentRight
+  /** Bei `locked`: die gesperrten Einträge. */
+  entries?: EntryRef[]
+  /** Bei `conflict` beim Zurücknehmen einer Einstellung: Schlüssel, die seitdem geändert wurden. */
+  conflicting_keys?: string[]
+  /** Bei `too_large`. */
+  max_bytes?: number
 }
 
 // ---------- Einstellungen (Teil der neuen Oberfläche aus `GET /settings`) ----------
 
 /** x1, y1, x2, y2 wie bei `cubic-bezier`; x 0 bis 1, y -1 bis 2. */
 export type Curve = [number, number, number, number]
-export type HeadingFont = 'heros' | 'helvetica' | 'archivo' | 'anybody' | 'atkinson' | 'literata'
-export type BodyFont = 'atkinson' | 'literata'
-export type CodeFont = 'atkinson-mono' | 'jetbrains-mono'
+export type UploadedFont = `upload:${string}`
+export type HeadingFont = 'heros' | 'helvetica' | 'archivo' | 'anybody' | 'atkinson' | 'literata' | UploadedFont
+export type BodyFont = 'atkinson' | 'literata' | UploadedFont
+export type CodeFont = 'atkinson-mono' | 'jetbrains-mono' | UploadedFont
 
 export interface FieldConfig {
   id: FieldId
@@ -344,4 +359,85 @@ export interface SettingsHint {
   /** Betroffene Schlüssel, z. B. `ui.fields.garten.color`. */
   keys: string[]
   message: string
+}
+
+// ---------- Sicherheit und Betrieb (S1b, siehe docs/neu/vertrag.md) ----------
+
+export type AgentRight = 'read' | 'save' | 'delete' | 'settings'
+
+/** `GET, PUT /clients/{id}/rights`, nur Nutzer. Beim `PUT` entfallen `client_id`, `name`, `updated_at`. */
+export interface ClientRights {
+  client_id: Id
+  name: string
+  /** 0 = nie gespeichert, es gelten die Standardwerte. */
+  version: number
+  updated_at: Ts | null
+  read: boolean
+  save: boolean
+  delete: boolean
+  /** Einstellungen außer `ui.fields`. */
+  settings: boolean
+  /** `null` = alle Felder sichtbar. */
+  fields: FieldId[] | null
+  unassigned: boolean
+}
+
+export type ClientRightsUpdate = Omit<ClientRights, 'client_id' | 'name' | 'updated_at' | 'version'> & {
+  version?: number
+}
+
+export interface SettingsChange {
+  /** Version der Einstellungs-Datei nach der Änderung. */
+  version: number
+  at: Ts
+  /** `name` nur bei Agenten. */
+  author: { kind: 'user' | 'agent'; name: string | null }
+  changes: { key: string; /** `null` = Standard */ old: unknown; new: unknown }[]
+  /** Gesetzt, wenn diese Änderung eine andere zurücknimmt. */
+  undo_of: number | null
+  /** Gesetzt, wenn sie schon zurückgenommen wurde. */
+  undone_by: number | null
+}
+
+export type ServerConfigUnit = 'ratio' | 'seconds' | 'per_minute'
+
+export interface ServerConfigItem {
+  key: string
+  value: number
+  default: number
+  min: number
+  max: number
+  unit: ServerConfigUnit
+}
+
+export interface ServerConfigPatch {
+  set?: Record<string, number>
+  reset?: string[]
+}
+
+export interface Font {
+  id: Id
+  name: string
+  format: 'woff2' | 'woff' | 'ttf' | 'otf'
+  size: number
+  created_at: Ts
+  /** Pfad der Datei, mit Anmeldung abrufbar. */
+  url: string
+  /** Wert für `ui.fonts.*`. */
+  value: UploadedFont
+}
+
+export interface CodeSymbolHit {
+  graph_id: Id
+  graph_name: string
+  key: string
+  label: string
+  kind: 'file' | 'class' | 'struct' | 'function' | 'method' | 'docs' | 'other'
+  source_file?: string
+  source_location?: string
+  degree: number
+  /** Neu (S1b); `null`, wenn der Graph keine kennt. */
+  signature: string | null
+  /** Erste Zeile der Doku. */
+  doc: string | null
 }

@@ -66,9 +66,9 @@ Im selben Abschnitt stehen bis zum Umstieg die Farben der alten Oberfläche (`ac
 
 | Name | Standard | Möglich |
 |---|---|---|
-| `heading` | `"heros"` | `"heros"`, `"helvetica"`, `"archivo"`, `"anybody"`, `"atkinson"`, `"literata"` |
-| `body` | `"atkinson"` | `"atkinson"`, `"literata"` |
-| `code` | `"atkinson-mono"` | `"atkinson-mono"`, `"jetbrains-mono"` |
+| `heading` | `"heros"` | `"heros"`, `"helvetica"`, `"archivo"`, `"anybody"`, `"atkinson"`, `"literata"` oder `"upload:<id>"` |
+| `body` | `"atkinson"` | `"atkinson"`, `"literata"` oder `"upload:<id>"` |
+| `code` | `"atkinson-mono"` | `"atkinson-mono"`, `"jetbrains-mono"` oder `"upload:<id>"` |
 | `size` | `18` | 14 bis 26, Textgröße in px bzw. sp |
 
 `"helvetica"` nutzt nur eine auf dem Gerät installierte Schrift, sonst springt Heros ein. Eigene Schriftdateien folgen mit S1b.
@@ -154,6 +154,25 @@ Beim Lesen ist der Server nachsichtig (ADR 0012): Ein ungültiger Wert wird zum 
   - Alle anderen Schlüssel wie bisher, z. B. `"ui.motion.open.curve": [0.34, 1.56, 0.64, 1]`.
 - `reset` nimmt auch `ui.fields.<id>.<name>`. Startfelder werden beim ersten Ändern vollständig in die Datei geschrieben.
 - `GET /settings/schema` zeigt die Schlüssel der neuen Oberfläche nur mit `?include=neu`. Die alte Einstellungsseite baut sich aus dem Schema und bliebe sonst nicht unverändert. Neue Arten: `any_color`, `time`, `curve`, `fields`.
+
+## Verlauf und Rechte
+
+Jede Änderung über `PATCH /settings` steht im Verlauf ([vertrag.md](vertrag.md#verlauf-der-einstellungen)), mit Urheber und alten Werten. Wer `PATCH /settings` ruft, sieht darin keine Rechte: Rechte je Agent liegen nicht in der Einstellungs-Datei und lassen sich über `set`, `reset` und `toml` nicht ändern. Agenten brauchen für Änderungen das Recht `settings`.
+
+## Betriebswerte
+
+Diese Werte stehen in der `config.toml` des Servers, nicht in der Einstellungs-Datei des Nutzers. Über `GET` und `PATCH /server-config` ändert sie nur ein Nutzer mit Scope `admin`, und nur diese Schlüssel. Der Server lädt sie beim Schreiben neu.
+
+| Schlüssel | Standard | Möglich | Einheit |
+|---|---|---|---|
+| `embed.similar_threshold` | `0.75` | 0 bis 1 | Ähnlichkeit |
+| `embed.related_threshold` | `0.8` | 0 bis 1 | Ähnlichkeit |
+| `embed.duplicate_threshold` | `0.95` | 0 bis 1 | Ähnlichkeit |
+| `embed.unload_after_idle_secs` | `600` | 0 bis 86400, 0 = nie | Sekunden |
+| `limits.requests_per_minute` | `600` | 0 bis 6000, 0 = aus | Anfragen je Minute |
+| `limits.auth_requests_per_minute` | `30` | 0 bis 600, 0 = aus | Anfragen je Minute |
+
+Alles andere ist nie sichtbar und nie schreibbar: Secrets, Pfade, Ports, Adressen, Anmeldedaten. Weitere Schlüssel kommen nur über einen PR, der diese Liste ändert.
 
 ## Je Gerät
 
