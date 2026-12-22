@@ -1,5 +1,16 @@
 // REST-Client der neuen Oberfläche. Endpunkte und Typen: docs/neu/vertrag.md.
-import type { ApiErrorBody, FieldsResponse, UiConfig } from '../api-typen.ts'
+import type {
+  ApiErrorBody,
+  EntryDetail,
+  EntryKind,
+  EntrySummary,
+  FieldSearch,
+  FieldsResponse,
+  Id,
+  Page,
+  ReadRequest,
+  UiConfig,
+} from '../api-typen.ts'
 import { text, type TextKey } from '../texte/index.ts'
 import { readUi } from './standard.ts'
 
@@ -8,6 +19,21 @@ export interface NeuApi {
   session(): Promise<void>
   ui(): Promise<UiConfig>
   fields(): Promise<FieldsResponse>
+  entries(query: EntryQuery): Promise<Page<EntrySummary>>
+  entry(kind: EntryKind, id: Id): Promise<EntryDetail>
+  /** Markiert als gelesen, sobald der Text zu sehen ist (`POST /entries/read`). */
+  markRead(items: ReadRequest['items']): Promise<void>
+  search(query: string): Promise<FieldSearch>
+}
+
+/** Filter für `GET /entries`; `unassigned` gilt nicht zusammen mit `field` oder `topic`. */
+export interface EntryQuery {
+  field?: string
+  topic?: Id
+  unassigned?: boolean
+  new?: boolean
+  limit?: number
+  cursor?: string
 }
 
 /** `status` 0 = Server nicht erreichbar. */
@@ -53,6 +79,16 @@ const httpApi: NeuApi = {
     return readUi((await request<{ values: unknown }>('GET', '/settings')).values)
   },
   fields: () => request('GET', '/fields'),
+  entries(query) {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== false) params.set(key, String(value))
+    return request('GET', `/entries?${params}`)
+  },
+  entry: (kind, id) => request('GET', `/entries/${kind}/${id}`),
+  async markRead(items) {
+    await request('POST', '/entries/read', { items })
+  },
+  search: (query) => request('GET', `/search/fields?q=${encodeURIComponent(query)}&per_field=3`),
 }
 
 /**
