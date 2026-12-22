@@ -40,7 +40,7 @@ test('lock and unlock, earlier versions can be restored', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Anderer Titel' })).toBeVisible()
   await page.getByRole('button', { name: 'Frühere Fassungen' }).click()
   await page.locator('.fassungen summary').first().click()
-  await page.getByRole('button', { name: 'Zurückholen' }).click()
+  await page.getByRole('button', { name: 'Wiederherstellen' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Fahrzeugschein und Versicherung' })).toBeVisible()
 })
 
