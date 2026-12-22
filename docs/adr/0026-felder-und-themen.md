@@ -38,9 +38,12 @@ Jeder Merge auf `main` geht live. Der Umbau muss deshalb neben der alten Oberfl�
 Eine eigene Tabelle hält je Eintrag entweder ein Thema oder direkt ein Feld, nie beides, und die Herkunft der Zuordnung: `user`, `agent`, `rule`, `suggested` oder `derived`.
 
 - Automatik ändert nie eine Zuordnung mit Herkunft `user` oder `agent`.
-- **Neue Einträge** werden immer automatisch einsortiert. Es gilt die Reihenfolge: ausdrückliches Ziel, feste Regel, Ableitung aus Pfad oder Entitäten (Punkt 5), bester Vorschlag aus Embeddings, sonst das erste Feld.
+- **Neue Einträge** werden sofort gespeichert und automatisch einsortiert, sobald es einen brauchbaren Hinweis gibt. Es gilt die Reihenfolge: ausdrückliches Ziel, feste Regel, Ableitung aus Pfad oder Thema (Punkt 5), Vorschlag aus Embeddings über einer Schwelle.
+- Ohne brauchbaren Hinweis bleibt auch ein neuer Eintrag **nicht zugeordnet**. Es gibt kein Ersatzfeld.
+- Kommt der Hinweis später, wird nachträglich einsortiert: wenn das Embedding eines neuen oder geänderten Eintrags fertig ist und wenn der Nutzer eine Regel oder jemand ein Thema anlegt oder ändert. Das geschieht ereignisgesteuert, ohne Polling.
 - Das Ziel ist sichtbar und lässt sich ändern: in der neuen Oberfläche schon vor dem Speichern und danach, bei Einträgen von Agenten danach. Die API liefert dazu einen Sicherheitswert.
-- **Bestehende Einträge** ohne eindeutiges Ziel bleiben **nicht zugeordnet**, sie werden nicht geraten. Sie bleiben auffindbar, die API nennt ihre Zahl, und die Oberfläche bietet das Einsortieren an.
+- **Bestehende Einträge** ohne eindeutiges Ziel bleiben ebenfalls nicht zugeordnet, sie werden nicht geraten.
+- **Nicht zugeordnete Einträge** findet die Suche wie alle anderen. Treffer ohne Feld bilden eine eigene Gruppe. Die API nennt ihre Zahl, und die Oberfläche bietet das Einsortieren an.
 - Feste Regeln („alles mit ‚Zelt‘ in dieses Thema“) legt nur der Nutzer an.
 
 ### 5. Ableitung aus dem Bestand
@@ -64,7 +67,7 @@ Einmalig für alle bestehenden Einträge, mit Herkunft `derived`:
 
 **Agent-Wissen** hat keinen Pfad. Hier zählen die erwähnten Entitäten, die über `part_of` zu einem Feld führen. Ist das Ergebnis eindeutig, gilt es, sonst bleibt der Eintrag nicht zugeordnet.
 
-Die Ableitung ist wiederholbar. Nach einer Änderung der Felder läuft sie erneut für Einträge mit Herkunft `derived` und für nicht zugeordnete. Findet sie kein eindeutiges Ziel, bleibt eine vorhandene Zuordnung stehen.
+Die Ableitung ist wiederholbar. Nach einer Änderung von Feldern oder Themen läuft sie erneut für Einträge mit Herkunft `derived` und für nicht zugeordnete. Findet sie kein eindeutiges Ziel, bleibt eine vorhandene Zuordnung stehen.
 
 ### 6. Schemaänderungen und Rollback
 
@@ -104,6 +107,6 @@ Die neue Oberfläche liegt unter `/neu` hinter der Einstellung `ui.neu_enabled` 
 - Vor jedem Deploy mit Schemaänderung muss ein Snapshot vorliegen. `deploy/ops/rollback-probe.sh` meldet bei solchen Änderungen den verweigerten Start als gescheitert; maßgeblich ist dann ihre zusätzliche Prüfung mit dem Snapshot.
 - Zuordnungen brauchen einen Join statt einer Spalte. Bei der erwarteten Datenmenge ist das unkritisch; das Effizienz-Budget (Spec §6) gilt weiter.
 - Verschieben in der neuen Oberfläche ändert den Pfad nicht. Alte und neue Oberfläche können denselben Eintrag deshalb bis zum Umstieg an verschiedenen Orten zeigen.
-- Bestandseinträge ohne eindeutiges Ziel muss der Nutzer einmal einsortieren.
-- Neue Einträge können im falschen Feld landen, wenn kein Vorschlag gut passt. Deshalb ist das Ziel immer sichtbar und änderbar.
+- Einträge ohne brauchbaren Hinweis muss der Nutzer selbst einsortieren. Ohne Embedding-Modell sind das mehr.
+- Die Oberfläche braucht einen Platz für nicht zugeordnete Einträge, auch in den Suchtreffern.
 - Spec: §2 (D8, D9), §7, §14, §14a (neu), §15 und §17.
