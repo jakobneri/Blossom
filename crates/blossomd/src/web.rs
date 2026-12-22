@@ -7,7 +7,7 @@ use axum::{
     Router,
     extract::State,
     http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
     routing::get,
 };
 use blossom_service::{SESSION_COOKIE, Service};
@@ -30,13 +30,29 @@ const RESERVED: [&str; 5] = ["/api/", "/mcp", "/oauth/", "/.well-known/", "/heal
 const NEU: &str = "neu.html";
 
 /// Neue Oberfläche (ADR 0026): `/neu` gibt es nur, wenn der angemeldete Nutzer
-/// `ui.neu_enabled` eingeschaltet hat, sonst 404.
+/// `ui.neu_enabled` nicht ausgeschaltet hat (Standard: an), sonst 404. Die Startseite `/`
+/// leitet dann dorthin; alle anderen Pfade und die alte Oberfläche unter `/f/` bleiben.
 pub fn neu_router(service: Arc<Service>) -> Router {
     Router::new()
+        .route("/", get(serve_root))
         .route("/neu", get(serve_neu))
         .route("/neu/", get(serve_neu))
         .route("/neu/{*rest}", get(serve_neu))
         .with_state(service)
+}
+
+async fn serve_root(State(service): State<Arc<Service>>, headers: HeaderMap, uri: Uri) -> Response {
+    let Some(token) = blossom_auth::read_cookie(&headers, SESSION_COOKIE) else {
+        return serve(uri).await;
+    };
+    let enabled = tokio::task::spawn_blocking(move || neu_enabled(&service, &token))
+        .await
+        .unwrap_or(false);
+    if enabled && Assets::get(NEU).is_some() {
+        Redirect::temporary("/neu").into_response()
+    } else {
+        serve(uri).await
+    }
 }
 
 async fn serve_neu(State(service): State<Arc<Service>>, headers: HeaderMap) -> Response {
@@ -171,31 +187,49 @@ mod tests {
                 .status()
         };
         let paths = ["/neu", "/neu/", "/neu/einstellungen/felder"];
-        for path in paths {
-            assert_eq!(status(path, Some(&session)).await, StatusCode::NOT_FOUND);
-        }
-
-        let actor = svc.authenticate_session(&session).unwrap().actor;
-        let patch = SettingsPatch {
-            toml: Some("[ui]\nneu_enabled = true\n".into()),
-            ..Default::default()
-        };
-        svc.update_settings(&actor, patch).unwrap();
         // Ohne gebaute Webapp fehlt die Seite selbst; der Schalter wirkt trotzdem.
-        assert!(neu_enabled(&svc, &session) && !neu_enabled(&svc, "wrong"));
-        let expected = if Assets::get(NEU).is_some() {
+        let built = Assets::get(NEU).is_some();
+        let page = if built {
             StatusCode::OK
         } else {
             StatusCode::NOT_FOUND
         };
+        let home = if built {
+            StatusCode::TEMPORARY_REDIRECT
+        } else {
+            StatusCode::OK
+        };
+        // Standard: an.
+        assert!(neu_enabled(&svc, &session) && !neu_enabled(&svc, "wrong"));
         for path in paths {
-            assert_eq!(status(path, Some(&session)).await, expected);
+            assert_eq!(status(path, Some(&session)).await, page);
             assert_eq!(status(path, None).await, StatusCode::NOT_FOUND);
             assert_eq!(status(path, Some("wrong")).await, StatusCode::NOT_FOUND);
         }
         assert_eq!(
             status("/neu.html", Some(&session)).await,
             StatusCode::NOT_FOUND
+        );
+        // Startseite: angemeldet auf die neue Oberfläche, sonst die alte (Anmeldung).
+        if built {
+            assert_eq!(status("/", Some(&session)).await, home);
+            assert_eq!(status("/", None).await, StatusCode::OK);
+        }
+
+        // Ausgeschaltet: /neu gibt es nicht, `/` bleibt die alte Oberfläche.
+        let actor = svc.authenticate_session(&session).unwrap().actor;
+        let patch = SettingsPatch {
+            toml: Some("[ui]\nneu_enabled = false\n".into()),
+            ..Default::default()
+        };
+        svc.update_settings(&actor, patch).unwrap();
+        assert!(!neu_enabled(&svc, &session));
+        for path in paths {
+            assert_eq!(status(path, Some(&session)).await, StatusCode::NOT_FOUND);
+        }
+        assert_ne!(
+            status("/", Some(&session)).await,
+            StatusCode::TEMPORARY_REDIRECT
         );
     }
 

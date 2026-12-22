@@ -884,8 +884,8 @@ pub const FIELDS: &[Field] = &[
     neu(
         "ui.neu_enabled",
         "Neue Oberfläche",
-        "Schaltet die neue Oberfläche unter /neu ein.",
-        Kind::Bool(false),
+        "Die neue Oberfläche unter /neu ist der Standard. Aus: /neu gibt es nicht, die alte Oberfläche bleibt unter /f/ und bei allen alten Links.",
+        Kind::Bool(true),
     ),
     // ---- ui: Einstellungen der neuen Oberfläche (docs/neu/konfiguration.md) ----
     neu(

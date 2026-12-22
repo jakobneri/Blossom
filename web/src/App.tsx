@@ -326,8 +326,13 @@ function routeContext(route: Route, t: (key: TranslationKey, vars?: Record<strin
 
 function Shell({ session }: { session: Session }) {
   const route = useRoute()
-  const { palette, themePreset, setThemePreset } = useSettings()
+  const { palette, themePreset, setThemePreset, values, loaded } = useSettings()
   const { t } = useI18n()
+  // Die neue Oberfläche ist der Standard (ADR 0026); die alte bleibt unter /f/ und allen alten Links.
+  const neuEnabled = loaded && (values.ui as { neu_enabled?: boolean }).neu_enabled === true
+  useEffect(() => {
+    if (neuEnabled && window.location.pathname === '/') window.location.replace('/neu')
+  }, [neuEnabled])
   const [cmdOpen, setCmdOpen] = useState(false)
   const [health, setHealth] = useState<Health | null>(null)
   // Ordnerbaum nach Änderungen (neue Notiz, verschoben, gelöscht) neu laden.
@@ -512,6 +517,11 @@ function Shell({ session }: { session: Session }) {
         </div>
 
         <div className="topbar-right">
+          {neuEnabled && (
+            <a className="topbar-neu" href="/neu">
+              {t('app.neuLink')}
+            </a>
+          )}
           {serverDegraded && (
             <span
               className="topbar-alert"
