@@ -14,7 +14,7 @@ deploy/ops/rollback-probe.sh --old /tmp/alt/target/release/blossomd --new target
 
 Der neue Server migriert die Kopie, legt Einträge an, ändert und verschiebt sie. Danach startet der alte Server auf derselben Datenbank, und Lesen, Suchen, Schreiben, Verschieben, Löschen und die Datenbank-Integrität werden geprüft.
 
-**Wichtig:** Der Server verweigert den Start auf einer Datenbank mit neuerem Schema („database schema version N is newer than this blossomd supports"). Die Probe scheitert dann bewusst und prüft zusätzlich, ob der alte Server mit dem Snapshot vor der Migration läuft (das ist der Weg von `update.sh --rollback`; Änderungen seit dem Deploy gehen verloren). Soll ein Rollback ohne Snapshot gehen, darf der neue Server das Schema nicht hochzählen. Das ist eine Entscheidung für den Umstieg.
+**Beschlossen:** Der Server verweigert den Start auf einer Datenbank mit neuerem Schema („database schema version N is newer than this blossomd supports"). Rollback geht deshalb über den Snapshot vor dem Deploy (`update.sh --rollback`), Änderungen seit dem Deploy gehen verloren. Die Probe erwartet diese Verweigerung und prüft dann, dass der alte Server mit dem Snapshot vor der Migration startet, die alten Einträge liest, sucht und schreibt. Mit `--strict` zählt die Verweigerung als Fehler (alter Server muss auf der migrierten Datenbank laufen).
 
 ## Docker-Release-Test (`docker-release-test.sh`)
 
@@ -23,3 +23,5 @@ deploy/ops/docker-release-test.sh --new ghcr.io/jakobneri/blossom:v<neu> --old g
 ```
 
 A) Frischer Start auf leerem Volume (Einrichtung im Browser): Health, Setup-Token, `/setup`, Weboberfläche samt aller verlinkten Dateien und Schriften, `--asset`-Muster, kein Root. B) Update vom alten Image auf derselben Datenbank: Migration, Lesen, Suchen, Schreiben, Snapshot-Befehl, Neustart. Ohne `--old` läuft nur A. Zum lokalen Bauen vorher `docker build -t blossom:test .` und dieses Tag angeben.
+
+Die ghcr-Images sind arm64 (Pi). Auf einem x86_64-Host braucht es `qemu-user-static` und eine binfmt-Registrierung mit Flag `F`. Das Go-Programm `gosu` hängt unter qemu-user; für den Test dann ein abgeleitetes Image mit `gosu` als Skript (`exec setpriv --reuid=blossom --regid=blossom --init-groups "$@"`) verwenden. Auf dem Pi oder einem arm64-Host ist das nicht nötig.

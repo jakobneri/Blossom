@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rollback-Probe: Prüft, dass ein Server-Rollback auf einer schon migrierten Datenbank klappt.
 #
-#   deploy/ops/rollback-probe.sh --old <blossomd-alt> --new <blossomd-neu> [--db <snapshot.db>] [--keep]
+#   deploy/ops/rollback-probe.sh --old <blossomd-alt> --new <blossomd-neu> [--db <snapshot.db>] [--keep] [--strict]
 #
 # Ablauf (alles auf einer Kopie, nie auf der echten Datenbank):
 #   1. Kopie der Datenbank anlegen (--db) oder mit dem ALTEN Binary eine Testdatenbank mit
@@ -11,6 +11,8 @@
 #   3. ALTEN Server auf derselben Datenbank starten und prüfen: Health, alles Alte und Neue
 #      lesbar, Suche findet es, Schreiben, Ändern, Verschieben und Löschen gehen.
 #   4. Integritätsprüfung der Datenbank.
+# Verweigert der alte Server die neuere Schema-Version (Absicht), gilt der Rollback per Snapshot
+# (update.sh --rollback) und wird geprüft; mit --strict zählt das als Fehler.
 # Exit 0 = bestanden, sonst 1 mit Liste der gescheiterten Prüfungen.
 #
 # --db muss ein Snapshot sein (`blossomd snapshot <Datei>`), nicht die laufende Datei.
@@ -18,7 +20,7 @@
 # (nur Volltextsuche), das reicht für die Probe.
 set -uo pipefail
 
-OLD="" NEW="" SRC="" KEEP=0 PORT="${PROBE_PORT:-18099}"
+OLD="" NEW="" SRC="" KEEP=0 STRICT=0 PORT="${PROBE_PORT:-18099}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --old) OLD="$2"; shift 2 ;;
@@ -26,7 +28,8 @@ while [[ $# -gt 0 ]]; do
     --db) SRC="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
     --keep) KEEP=1; shift ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --strict) STRICT=1; shift ;; # alter Server muss auf der migrierten Datenbank laufen
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
   esac
 done
@@ -157,14 +160,21 @@ stop_server
 # ---------- 3. Alter Server auf migrierter Datenbank ----------
 echo "== 3. Alter Server $("$OLD" --version) auf derselben Datenbank"
 if ! start_server "$OLD" rollback; then
-  bad "Alter Server startet auf migrierter Datenbank" rollback
-  if grep -q "newer than this blossomd supports" "$W/server-rollback.log"; then
-    echo "  Hinweis: Der alte Server verweigert absichtlich eine neuere Schema-Version."
-    echo "  Rollback geht dann nur mit dem Snapshot vor dem Deploy (update.sh --rollback)."
+  if grep -q "newer than this blossomd supports" "$W/server-rollback.log" && [[ $STRICT -eq 0 ]]; then
+    # Beschlossen (22.12.): Der alte Server verweigert eine neuere Schema-Version absichtlich,
+    # Rollback geht über den Snapshot vor dem Deploy (update.sh --rollback). Das wird geprüft.
+    ok "Alter Server verweigert die neuere Schema-Version (erwartet), Rollback per Snapshot"
     rm -f "$DB" "$DB-wal" "$DB-shm"; cp "$W"/pre-migration.db "$DB"; [[ -f "$W/pre-migration.db-wal" ]] && cp "$W/pre-migration.db-wal" "$DB-wal"
-    if start_server "$OLD" snapshot && call GET "/notes/${SEED_IDS[0]}" && jq_eq .title "Seed 1"; then
-      echo "  Info: mit dem Snapshot vor der Migration läuft der alte Server (Änderungen des neuen Servers gehen verloren)."
-    else echo "  Info: auch mit dem Snapshot startet der alte Server nicht."; fi
+    if start_server "$OLD" snapshot; then
+      ok "Alter Server startet mit dem Snapshot vor der Migration"
+      call GET "/notes/${SEED_IDS[1]}" && jq_eq .title "Seed 2" && ok "Snapshot: alte Notiz lesbar" || bad "Snapshot: alte Notiz lesbar (HTTP $CODE)" snapshot
+      call GET "/search?q=$UNIQ-alt" && [[ "$(jq 'length' <<<"$BODY" 2>/dev/null)" != "0" ]] && ok "Snapshot: Suche findet Altes" || bad "Snapshot: Suche findet Altes (HTTP $CODE)" snapshot
+      call_ok POST /notes "{\"title\":\"Nach Snapshot-Rollback\",\"path\":\"Probe-Neu/\",\"body_md\":\"Geschrieben $UNIQ-rb\"}" && ok "Snapshot: Schreiben" || bad "Snapshot: Schreiben (HTTP $CODE)" snapshot
+      echo "  Hinweis: Änderungen des neuen Servers seit dem Deploy fehlen nach diesem Rollback (so gewollt)."
+      stop_server
+    else bad "Alter Server startet auch mit dem Snapshot nicht" snapshot; fi
+  else
+    bad "Alter Server startet auf migrierter Datenbank" rollback
   fi
 else
   ok "Alter Server startet"
