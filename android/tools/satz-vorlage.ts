@@ -1,11 +1,16 @@
-// Schreibt die Vorlage für SatzTest.kt: denselben Satz, den das Web für die Startseite und den Fächer
-// berechnet. Nach Änderungen an fluss.ts, anfang.ts oder faecher.ts neu erzeugen:
+// Schreibt die Vorlagen für SatzTest.kt und SucheTest.kt: denselben Satz, den das Web für Startseite, Fächer
+// und Treffer berechnet. Nach Änderungen an web/src/neu/felder neu erzeugen:
 //   node android/tools/satz-vorlage.ts > android/app/src/test/resources/satz.json
+//   node android/tools/satz-vorlage.ts suche > android/app/src/test/resources/suche.json
+import { readFileSync } from 'node:fs'
+import type { FieldSearch } from '../../web/src/neu/api-typen.ts'
 import { fitStart } from '../../web/src/neu/felder/anfang.ts'
 import * as e from '../../web/src/neu/felder/engine.ts'
 import { fitFanName, pageHeading } from '../../web/src/neu/felder/faecher.ts'
-import type { Block } from '../../web/src/neu/felder/fluss.ts'
+import { flowMargins, type Block } from '../../web/src/neu/felder/fluss.ts'
 import type { Measure } from '../../web/src/neu/felder/satz.ts'
+import { barSize, searchLayout } from '../../web/src/neu/felder/suche.ts'
+import { fitHits, hitsOf } from '../../web/src/neu/felder/treffer.ts'
 
 /** Feste Breiten statt Schriften, in SatzTest.kt genauso. */
 const measure: Measure = {
@@ -66,4 +71,42 @@ const cases = SIZES.flatMap((size) =>
     }
   }),
 )
-console.log(JSON.stringify(cases))
+
+// ---------- Suche ----------
+
+const search = JSON.parse(readFileSync(new URL('../app/src/test/resources/suche-antwort.json', import.meta.url), 'utf8')) as FieldSearch
+const found = SIZES.flatMap((size) =>
+  ['plane', 'eine längere Suche, die am Handy über mehrere Zeilen läuft'].map((value) => {
+    const compact = e.isCompact(size)
+    const scale = e.scaleOf(size)
+    const ids = ['reisen', 'garten', 'server', 'musik', 'lesen']
+    const weights = ids.map((id) => {
+      const share = search.groups.find((g) => g.field === id)?.share ?? 0
+      return share ? 0.14 + 0.72 * share : 0.045
+    })
+    const lead = weights.indexOf(Math.max(...weights))
+    // Ohne Knopf: `picking` lässt am Handy nur dessen Zeile weg.
+    const box = barSize({ value, buttons: [], line: false, groups: 0, picking: compact }, size, compact, scale, measure)
+    const { frame, bar, floor } = searchLayout(weights, lead, false, box, size, compact, scale)
+    const air = (compact ? 12 : 34) * scale
+    const rect = { x: bar.x - bar.w / 2 - air, y: bar.y - bar.h / 2 - air, w: bar.w + 2 * air, h: bar.h + 2 * air + (compact ? size.height : 0) }
+    return {
+      width: size.width,
+      height: size.height,
+      value,
+      bar: [bar.x, bar.y, bar.w, bar.h, bar.r].map(round),
+      bounds: frame.bounds.map(round),
+      fields: ids.map((id, i) => {
+        const from = ((frame.bounds[i] % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+        const spans = from < 1e-3 || from + frame.bounds[i + 1] - frame.bounds[i] >= Math.PI * 3
+        const deep: e.Polygon | null = !compact && spans ? [[0, frame.dot[1]], [size.width, frame.dot[1]], [size.width, size.height], [0, size.height]] : null
+        const block = fitHits(e.cutouts(frame.dot, size, frame.bounds[i], frame.bounds[i + 1]), deep, NAMES[i], hitsOf(search, id), i === lead, {
+          size, measure, compact, scale, textScale: scale, obstacles: [rect], bar: rect, margins: flowMargins(compact, scale), floor,
+        })
+        return { name: name(block?.name), rows: rows(block) }
+      }),
+    }
+  }),
+)
+
+console.log(JSON.stringify(process.argv[2] === 'suche' ? found : cases))

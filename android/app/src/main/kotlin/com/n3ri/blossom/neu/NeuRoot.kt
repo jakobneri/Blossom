@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,6 +79,8 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
     ) { mutableStateOf(listOf<Ziel>(Ziel.Start)) }
     val store = remember(api) { Vorrat() }
     val stage = remember { StageState() }
+    val query = rememberSaveable { mutableStateOf("") }
+    val finder = remember(api) { Finder(query) }
     // Solange die neue Oberfläche nur aus der alten heraus zu öffnen ist, führt „Zurück“ vom Start dorthin.
     BackHandler { back(stack)?.let { stack = it } ?: onClose() }
     val activity = LocalActivity.current as? ComponentActivity
@@ -94,8 +97,8 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
         val dot = colorOf(if (dark) ui.colors.dotDark else ui.colors.dot, Color.Black)
         val ground = Paint(dot, if (dark) Color.Black else Color.White)
         val target = stack.last()
-        // Eigener Zustand je Ziel, sonst behielte ein Eintrag die Stelle des vorigen. Start und Feld teilen die Bühne.
-        key(if (target is Ziel.Feld) Ziel.Start.key else target.key) {
+        // Eigener Zustand je Ziel, sonst behielte ein Eintrag die Stelle des vorigen. Start, Feld und Leiste teilen die Bühne.
+        key(if (target is Ziel.Feld || target == Ziel.Leiste) Ziel.Start.key else target.key) {
             Load(store, "fields", ground, { api.fields() }) { all ->
                 fun paint(field: String?): Paint {
                     val tones = all.fields.find { it.id == field }?.tones ?: return ground
@@ -111,9 +114,9 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
                             }
                         }
                     is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint)
-                    // Leiste und Einstellungen bekommen eigene Bildschirme, bis dahin führt nichts dorthin.
+                    // Die Einstellungen bekommen einen eigenen Bildschirm, bis dahin führt nichts dorthin.
                     is Ziel.Feld, Ziel.Start, Ziel.Leiste, Ziel.Einstellungen ->
-                        Stage(api, store, all, ui, isEvening(ui.time, now), dark, target, stage, ::paint, go)
+                        Stage(api, store, all, ui, isEvening(ui.time, now), dark, target, stage, finder, ::paint, go)
                 }
             }
         }
@@ -174,6 +177,7 @@ private fun Stage(
     dark: Boolean,
     target: Ziel,
     state: StageState,
+    finder: Finder,
     paint: (String?) -> Paint,
     go: (Ziel) -> Unit,
 ) {
@@ -189,7 +193,7 @@ private fun Stage(
             )
             val ink = colorOf(if (dark) tones.textEvening else tones.textDay, if (dark) Color.White else Color.Black)
             val color = colorOf(if (dark) tones.evening else tones.day, Color.Gray)
-            StageField(text, Weighted(field.weightDay, field.weightEvening, field.usage), color, colorOf(if (dark) tones.eveningLarge else tones.dayLarge, color), ink)
+            StageField(field.id, text, Weighted(field.weightDay, field.weightEvening, field.usage), color, colorOf(if (dark) tones.eveningLarge else tones.dayLarge, color), ink)
         }
     }
     val colors = remember(ui.colors, dark) {
@@ -213,9 +217,16 @@ private fun Stage(
         onHint = { go(Ziel.NichtZugeordnet) },
         labels = StageLabels(
             field = { field -> listOf(field.text.name, field.text.freshText).filter { it.isNotEmpty() }.joinToString(", ") },
-            back = stringResource(R.string.neu_dot_back),
+            dot = stringResource(R.string.neu_search),
             hint = if (all.unassigned.entries > 0) stringResource(R.string.neu_unassigned, all.unassigned.entries) else "",
+            placeholder = stringResource(R.string.neu_search),
+            copied = stringResource(R.string.neu_copied),
         ),
+        onDot = {
+            finder.focus = true
+            go(Ziel.Leiste)
+        },
+        search = if (target == Ziel.Leiste) finder.shown(api, all, go) else null,
         state = state,
     ) { index, heading, below ->
         val field = all.fields[index]
@@ -228,6 +239,62 @@ private fun Stage(
             }
         }
         Load(store, "entries:${field.id}", own, { api.entries(EntryQuery(field = field.id)) }, sheet) { page -> sheet { Entries(page, own, go) } }
+    }
+}
+
+/** Eingabe und letzte Antwort der Suche. Bleibt beim Öffnen eines Treffers und beim Schließen der Leiste stehen. */
+private class Finder(query: MutableState<String>) {
+    var query by query
+    /** Letzte Antwort und die Eingabe, zu der sie gehört. */
+    var answer by mutableStateOf<Pair<String, FieldSearch>?>(null)
+    var error by mutableStateOf<ApiError?>(null)
+    var focus by mutableStateOf(false)
+
+    @Composable
+    fun shown(api: NeuApi, all: FieldsResponse, go: (Ziel) -> Unit): Search {
+        val wanted = query.trim()
+        // Auch nach der Rückkehr von einem Eintrag oder neuen Zahlen der Felder wird neu gesucht.
+        LaunchedEffect(api, wanted, all) {
+            error = null
+            if (wanted.isEmpty()) {
+                answer = null
+                return@LaunchedEffect
+            }
+            if (answer?.first != wanted) delay(200)
+            try {
+                val found = api.search(wanted)
+                // Gleiches nicht noch einmal setzen, sonst blendet der Text aus und wieder ein.
+                if (answer != wanted to found) answer = wanted to found
+            } catch (e: ApiError) {
+                answer = null
+                error = e
+            }
+        }
+        val resources = LocalResources.current
+        val results = answer?.second
+        val current = results.takeIf { answer?.first == wanted }
+        val loose = results?.groups?.find { it.field == null }?.takeIf { it.hits.isNotEmpty() }
+        return Search(
+            value = query,
+            results = results,
+            message = error?.let { resources.failure(R.string.neu_search, it) }
+                ?: if (current != null && current.groups.all { it.hits.isEmpty() }) stringResource(R.string.neu_nothing_found) else "",
+            groups = listOfNotNull(
+                loose?.let { group ->
+                    val hit = group.hits.first()
+                    BarGroup(
+                        stringResource(R.string.neu_unassigned_title),
+                        listOf(BarLink(hit.title) { go(Ziel.Eintrag(hit.kind, hit.id)) }),
+                        if (group.total > 1) BarLink(stringResource(R.string.neu_more, group.total - 1)) { go(Ziel.NichtZugeordnet) } else null,
+                    )
+                },
+            ),
+            focus = focus,
+            onFocused = { focus = false },
+            onChange = { query = it },
+            // Eine Antwort auf eine ältere Eingabe öffnet nichts.
+            onSubmit = { current?.best?.let { go(Ziel.Eintrag(it.kind, it.id)) } },
+        )
     }
 }
 

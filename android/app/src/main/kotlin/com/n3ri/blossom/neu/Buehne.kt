@@ -1,6 +1,8 @@
 package com.n3ri.blossom.neu
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Paint
 import android.os.Build
 import android.provider.Settings
@@ -14,11 +16,16 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,7 +43,9 @@ import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size as PixelSize
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -50,6 +59,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -59,8 +69,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -72,18 +84,17 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.geometry.Size as PixelSize
 
 /** Text, Gewicht und Farben eines Felds, fertig für die Bühne. */
-data class StageField(val text: FieldText, val weight: Weighted, val color: Color, val large: Color, val ink: Color)
+data class StageField(val id: String, val text: FieldText, val weight: Weighted, val color: Color, val large: Color, val ink: Color)
 
 /** Farben, die nicht zu einem Feld gehören. */
 data class StageColors(val dot: Color, val dotInk: Color, val fresh: Color, val freshInk: Color)
 
 /** Beschriftungen für TalkBack und der Hinweis am Punkt, aus den Ressourcen des Aufrufers. */
-data class StageLabels(val field: (StageField) -> String, val back: String, val hint: String)
+data class StageLabels(val field: (StageField) -> String, val dot: String, val hint: String, val placeholder: String, val copied: String)
 
-private class Picture(val frame: Frame, val names: List<StageName>)
+private class Picture(val frame: Frame, val names: List<StageName>, val box: Bar)
 
 /**
  * Was gerade zu sehen ist. Alles hier wird erst beim Zeichnen und Platzieren gelesen, während einer
@@ -109,6 +120,9 @@ class StageState {
     internal var resting: Scene? by mutableStateOf(null)
         private set
 
+    /** Befehl, der gerade kopiert wurde. */
+    internal var copied: Piece? by mutableStateOf(null)
+
     /** Wie weit ein offenes Feld schon zur Startseite gezogen ist, 0 bis 1. */
     internal var near = 0.0
         private set
@@ -119,10 +133,11 @@ class StageState {
     private val mutex = MutatorMutex()
 
     val frame: Frame? get() = picture?.frame
+    internal val box: Bar? get() = picture?.box
     internal val names: List<StageName> get() = picture?.names.orEmpty()
 
     private fun settle(scene: Scene, frame: Frame = scene.frame) {
-        picture = Picture(frame, scene.names)
+        picture = Picture(frame, scene.names, scene.box)
         lines = scene.lines
         linesAlpha = 1f
         resting = scene
@@ -130,15 +145,15 @@ class StageState {
 
     /**
      * Fährt von der gezeigten Lage zu [scene]; [durationMs] 0 springt. Text erscheint, wenn die Felder zu
-     * 93 % am Ziel sind. Der Name [stays] wandert auch über weite Wege.
+     * 93 % am Ziel sind, mit [calm] bleibt er stehen. Der Name [stays] wandert auch über weite Wege.
      */
-    internal suspend fun go(scene: Scene, size: Size, curve: List<Double>, durationMs: Double, textMs: Double, stays: Int) = mutex.mutate {
+    internal suspend fun go(scene: Scene, size: Size, curve: List<Double>, durationMs: Double, textMs: Double, stays: Int, calm: Boolean) = mutex.mutate {
         val from = picture
         val wanted = durationMs * pace
         pace = 1.0
         if (resting === scene) return@mutate
         // Nach der Rückkehr von einem Eintrag steht schon alles am Ziel.
-        val there = from != null && from.names == scene.names && from.frame.dot == scene.frame.dot
+        val there = from != null && from.names == scene.names && from.frame.dot == scene.frame.dot && from.box == scene.box
         if (from == null || there || wanted <= 0 || from.frame.bounds.size != scene.frame.bounds.size) {
             settle(scene)
             return@mutate
@@ -150,6 +165,7 @@ class StageState {
             val wait = settledAt(curve)
             val far = hypot(size.width, size.height) * 0.16
             val textFrom = linesAlpha
+            if (calm) lines = scene.lines
             val begin = withFrameNanos { it }
             var textSince = 0L
             while (true) {
@@ -161,11 +177,14 @@ class StageState {
                     picture = Picture(
                         interpolate(from.frame, to, t, size),
                         scene.names.mapIndexed { i, name -> travel(from.names[i], name, t, progress, far, i == stays) },
+                        between(from.box, scene.box, t),
                     )
                 } else if (picture?.names !== scene.names) {
-                    picture = Picture(to, scene.names)
+                    picture = Picture(to, scene.names, scene.box)
                 }
-                if (progress < wait) {
+                if (calm && textFrom >= 1f) {
+                    // Text und Zeilen bleiben, nur die Leiste wächst.
+                } else if (progress < wait) {
                     linesAlpha = (textFrom - ms / textMs).coerceIn(0.0, 1.0).toFloat()
                 } else {
                     if (textSince == 0L) {
@@ -237,7 +256,7 @@ class StageState {
                     val next = if (goal == null) shownNames else shownNames.mapIndexed { i, a -> between(if (a.alpha > 0) a else goal[i].copy(alpha = 0.0), goal[i], t) }
                     val still = shown && next == shownNames
                     // Ruht alles, wird nichts gezeichnet.
-                    if (!still) picture = Picture(frame, next)
+                    if (!still) picture = Picture(frame, next, circle(frame))
                 }
             }
         } finally {
@@ -287,9 +306,10 @@ private fun Activity.preferFastMode(fast: Boolean) {
 
 /**
  * Felder um den Punkt. [open] ist das offene Feld oder -1; Antippen und Ziehen melden [onOpen], -1 heißt
- * zurück zum Start. [page] ist der Inhalt des offenen Felds und bekommt den Platz für die Überschrift und
+ * zurück zum Start. Mit [search] ist der Punkt die Leiste. [page] ist der Inhalt des offenen Felds und bekommt den Platz für die Überschrift und
  * den Abstand nach unten, beides in dp.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FieldStage(
     fields: List<StageField>,
@@ -302,13 +322,18 @@ fun FieldStage(
     onHint: () -> Unit,
     labels: StageLabels,
     modifier: Modifier = Modifier,
+    /** Tipp auf den Punkt. */
+    onDot: () -> Unit = {},
+    /** Offene Leiste; [open] ist dann -1. */
+    search: Search? = null,
     state: StageState = remember { StageState() },
     page: (@Composable (open: Int, heading: StageName, below: Double) -> Unit)? = null,
 ) = BoxWithConstraints(modifier.fillMaxSize()) {
     val density = LocalDensity.current
     val px = density.density.toDouble()
     val size = Size(maxWidth.value.toDouble(), maxHeight.value.toDouble())
-    val insets = WindowInsets.safeDrawing
+    // Ohne die Tastatur: Sie verschiebt nur die Leiste.
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val direction = LocalLayoutDirection.current
     val safe = Safe(
         insets.getLeft(density, direction) / px,
@@ -318,28 +343,56 @@ fun FieldStage(
     )
     val context = LocalContext.current
     val type = remember(context, ui.fonts.heading) { StageType(context, ui.fonts.heading) }
-    val input = remember(fields, size, safe, evening, ui.side, ui.fonts.size, labels.hint, type) {
-        SceneInput(fields.map { it.text }, fields.map { it.weight }, size, safe, evening, ui.side != "left", ui.fonts.size / 18.0, labels.hint, type)
+    // Schriftgröße des Systems, wie Android sie für normalen Text rechnet.
+    val systemText = with(density) { 18.sp.toDp().value / 18.0 }
+    val input = remember(fields, size, safe, evening, ui.side, ui.fonts.size, systemText, labels.hint, type) {
+        SceneInput(fields.map { it.text }, fields.map { it.weight }, size, safe, evening, ui.side != "left", ui.fonts.size / 18.0 * systemText, labels.hint, type, fields.map { it.id })
+    }
+    val searching = search != null
+    // Das Ziel der Tastatur statt ihrer Bewegung, sonst würde der Satz je Bild neu gerechnet.
+    val visible = size.height - max(WindowInsets.imeAnimationTarget.getBottom(density) / px, safe.bottom)
+    // Am Handy bleibt alles in der Leiste mindestens so groß wie im Entwurf, sonst wären Zeilen kleiner als 48 dp.
+    val barText = if (isCompact(size)) max(systemText, 1 / input.scale) else systemText
+    val typing = search?.let {
+        val groups = it.groups.size
+        val message = it.message.isNotEmpty()
+        val bar = remember(it.value, message, groups, size, type, barText) { barSize(it.value, message, groups, size, type, barText) }
+        Typing(bar, it.results, visible)
     }
     // Den Satz der Startseite rechnet ein anderer Thread; bei vielen Feldern dauert er länger als ein Bild.
     val home by produceState<Pair<SceneInput, Scene>?>(null, input) { value = input to withContext(Dispatchers.Default) { startScene(input) } }
-    val scene = remember(input, open, home) {
+    // Bis der neue Satz fertig ist, gilt der vorige weiter.
+    val found by produceState<Pair<Scene, Typing>?>(null, input, typing) {
+        value = typing?.let { withContext(Dispatchers.Default) { searchScene(input, it) } to it }
+    }
+    val scene = if (searching) found?.first else remember(input, open, home) {
         if (open in fields.indices) openScene(open, input) else home?.takeIf { it.first === input }?.second
     }
 
     val still = reducesMotion(ui.motion)
     fun lasts(block: MotionBlock) = if (still) 0.0 else block.durationMs * 100.0 / ui.motion.speed
     val textMs = max(1.0, lasts(ui.motion.text))
-    suspend fun move(to: Scene, block: MotionBlock, stays: Int) =
-        state.go(to, size, block.curve.map { it.toDouble() }, lasts(block), textMs, stays)
+    suspend fun move(to: Scene, block: MotionBlock, stays: Int, calm: Boolean = false) =
+        state.go(to, size, block.curve.map { it.toDouble() }, lasts(block), textMs, stays, calm)
 
-    val previous = remember { intArrayOf(open) }
+    val mode = if (searching) SEARCH else open
+    val previous = remember { intArrayOf(mode) }
+    val typed = remember { arrayOfNulls<Typing>(1) }
     LaunchedEffect(scene) {
         val target = scene ?: return@LaunchedEffect
         val before = previous[0]
-        previous[0] = open
-        val block = if (open == before) ui.motion.release else if (open >= 0) ui.motion.open else ui.motion.close
-        move(target, block, if (open >= 0) open else before)
+        previous[0] = mode
+        val block = when {
+            mode >= 0 && mode != before -> ui.motion.open
+            mode == SEARCH || before == SEARCH -> ui.motion.searchMorph
+            mode == before -> ui.motion.release
+            else -> ui.motion.close
+        }
+        val now = found?.second
+        val last = typed[0]
+        typed[0] = now
+        val calm = mode == SEARCH && before == SEARCH && now != null && last != null && now.results === last.results && now.visible == last.visible
+        move(target, block, if (open >= 0) open else before, calm)
     }
     FastWindow(state.moving)
 
@@ -348,14 +401,27 @@ fun FieldStage(
     val openField by rememberUpdatedState(onOpen)
     val openEntry by rememberUpdatedState(onEntry)
     val inputNow by rememberUpdatedState(input)
+    val searchingNow by rememberUpdatedState(searching)
     fun point(at: Offset) = Point(at.x / px, at.y / px)
+
+    fun copy(command: Piece) {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, command.text))
+        scope.launch {
+            state.copied = command
+            delay(900)
+            if (state.copied === command) state.copied = null
+        }
+    }
 
     fun tapped(at: Point) {
         val hit = state.lines.flatten().find { line ->
             line.p.opens != null && at.x in line.x - 8..line.x + line.width + 8 && at.y in line.top - 6..line.top + line.p.lineHeight + 6
         }
         val entry = hit?.p?.opens
-        if (entry != null && openNow < 0 && state.linesAlpha > 0.5f) return openEntry(entry)
+        if (entry != null && openNow < 0 && state.linesAlpha > 0.5f) {
+            val command = hit.pieces.find { it.look == Look.CODE && at.x - hit.x in it.x..it.x + it.width }
+            return if (command != null) copy(command) else openEntry(entry)
+        }
         val field = state.frame?.let { fieldAt(it, at) } ?: return
         if (field != openNow) openField(field)
     }
@@ -388,6 +454,7 @@ fun FieldStage(
     val pulling = Modifier.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            if (searchingNow) return@awaitEachGesture
             val touch = point(down.position)
             val dot = state.frame?.dot ?: return@awaitEachGesture
             if (hypot(touch.x - dot.x, touch.y - dot.y) > DOT_AREA / 2) return@awaitEachGesture
@@ -432,7 +499,7 @@ fun FieldStage(
                 // Die Überschrift des offenen Felds steht dann auf der Seite und rollt mit ihr.
                 if (!(shown && i == open)) pen.name(this, type, fields[i].text.name, name, fields[i].ink)
             }
-            pen.lines(this, type, state.lines, state.linesAlpha, fields, colors)
+            pen.lines(this, type, state.lines, state.linesAlpha, fields, colors, state.copied, labels.copied)
         }
 
         val resting = scene
@@ -463,36 +530,70 @@ fun FieldStage(
             }
         }
 
-        if (open < 0 && labels.hint.isNotEmpty() && resting != null && !state.pulled) {
+        // Zeilen, die einen Eintrag öffnen, sind gezeichnet und brauchen für TalkBack eigene Knöpfe.
+        if (open < 0 && resting != null && state.resting === resting) {
+            for ((entry, box) in resting.lines.flatMap(::entryBoxes)) {
+                Box(
+                    Modifier
+                        .offset { IntOffset((box.x * px).roundToInt(), (box.y * px).roundToInt()) }
+                        .size(max(TOUCH, box.width).dp, box.height.dp)
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = entry.title
+                            onClick { openEntry(entry); true }
+                        },
+                )
+            }
+        }
+
+        if (open < 0 && !searching && labels.hint.isNotEmpty() && resting != null && !state.pulled) {
             val box = hintBox(resting.frame, input)
             if (box != null) Hint(box, labels.hint, type, input.textSize, colors, alpha = { state.linesAlpha }, onHint)
         }
 
+        val dotTap by rememberUpdatedState(onDot)
         Dot(
-            pulseMs = if (still) 0 else ui.motion.dotPulse.durationMs,
+            pulseMs = if (still || searching) 0 else ui.motion.dotPulse.durationMs,
+            dash = !searching,
             colors = colors,
-            diameter = { (state.frame?.radius ?: 0.0) * 2 * px },
+            box = { state.box },
             modifier = Modifier
-                .offset {
-                    val f = state.frame ?: return@offset IntOffset.Zero
-                    IntOffset(((f.dot.x - DOT_AREA / 2) * px).roundToInt(), ((f.dot.y - DOT_AREA / 2) * px).roundToInt())
-                }
-                .size(DOT_AREA.dp)
+                .follow({ state.box }, px, DOT_AREA)
                 // Der Punkt liegt dort, wo die Zurück-Geste beginnt.
-                .systemGestureExclusion()
-                // Auf der Startseite öffnet er später die Leiste. Bis dahin lässt er sich nur ziehen.
+                .then(if (searching) Modifier else Modifier.systemGestureExclusion())
                 .then(
-                    if (open < 0) Modifier.pointerInput(Unit) { detectTapGestures { } }
+                    if (searching) Modifier
                     else Modifier
                         .semantics {
                             role = Role.Button
-                            contentDescription = labels.back
-                            onClick { openField(-1); true }
+                            contentDescription = labels.dot
+                            onClick { dotTap(); true }
                         }
-                        .pointerInput(Unit) { detectTapGestures { openField(-1) } },
+                        .pointerInput(Unit) { detectTapGestures { dotTap() } },
                 ),
         )
+        if (search != null && typing != null) {
+            Leiste(
+                search, typing.bar, isCompact(size), input.scale * barText, colors.dotInk, labels.dot, labels.placeholder,
+                Modifier.follow({ state.box }, px, 0.0).graphicsLayer {
+                    clip = true
+                    shape = RoundedCornerShape(((state.box?.radius ?: 0.0) * px).toFloat())
+                },
+            )
+        }
     }
+}
+
+/** Zustand der Bühne neben den Nummern der offenen Felder und -1 für den Start. */
+private const val SEARCH = -2
+
+/** Legt den Inhalt auf den Punkt oder die Leiste, mindestens [least] dp groß. Gelesen wird erst beim Platzieren. */
+private fun Modifier.follow(box: () -> Bar?, px: Double, least: Double) = layout { measurable, _ ->
+    val at = box() ?: Bar(0.0, 0.0, 0.0, 0.0, 0.0)
+    val width = (max(at.width, least) * px).roundToInt()
+    val height = (max(at.height, least) * px).roundToInt()
+    val placeable = measurable.measure(Constraints.fixed(width, height))
+    layout(width, height) { placeable.place((at.x * px).roundToInt() - width / 2, (at.y * px).roundToInt() - height / 2) }
 }
 
 /** Fläche zum Greifen, größer als der gezeichnete Punkt. */
@@ -560,27 +661,45 @@ private class Pen(count: Int) {
         }
     }
 
-    fun lines(scope: DrawScope, type: StageType, lines: List<List<Line>>, alpha: Float, fields: List<StageField>, colors: StageColors) {
+    fun lines(scope: DrawScope, type: StageType, lines: List<List<Line>>, alpha: Float, fields: List<StageField>, colors: StageColors, copied: Piece?, copiedText: String) {
         if (alpha <= 0f) return
-        val density = scope.density
         lines.forEachIndexed { i, own ->
-            for (line in own) {
+            for (line in own) with(scope) {
                 val p = line.p
-                if (p.fresh) {
-                    val pad = LABEL_PAD * p.size
-                    scope.drawRect(
-                        colors.fresh,
-                        Offset(((line.x - pad) * density).toFloat(), (line.top * density).toFloat()),
-                        PixelSize(((line.width + 2 * pad) * density).toFloat(), (p.lineHeight * density).toFloat()),
-                        alpha = alpha,
-                    )
+                val baseline = line.top + StageType.baseline(p.lineHeight, p.size)
+                if (p.fresh) box(colors.fresh, line.x - LABEL_PAD * p.size, line.top, line.width + 2 * LABEL_PAD * p.size, p.lineHeight, alpha)
+                val base = if (p.fresh) colors.freshInk else fields[i].ink
+                val ink = base.copy(alpha = base.alpha * alpha)
+                val inverse = colors.dotInk.copy(alpha = alpha)
+                val body = if (p.bold) type.bold else type.regular
+                line.number?.let { text(type.name, it.toString(), line.x - p.indent, baseline, p.size * 1.36, ink) }
+                for (piece in line.pieces) {
+                    val x = line.x + piece.x
+                    when (piece.look) {
+                        Look.PLAIN -> text(body, piece.text, x, baseline, p.size, ink)
+                        Look.HIT -> {
+                            box(colors.dot, x - 0.075 * p.size, baseline - 0.864 * p.size, piece.width + 0.14 * p.size, 1.12 * p.size, alpha)
+                            text(body, piece.text, x, baseline, p.size, inverse)
+                        }
+                        Look.CODE -> {
+                            val size = CODE_SIZE * p.size
+                            box(colors.dot, x, baseline - 1.094 * size, piece.width, 1.56 * size, alpha)
+                            text(type.code, if (piece === copied) copiedText else piece.text, x + size / 2, baseline, size, inverse)
+                        }
+                    }
                 }
-                val ink = if (p.fresh) colors.freshInk else fields[i].ink
-                scope.text(if (p.bold) type.bold else type.regular, line.text, line.x, line.top + StageType.baseline(p.lineHeight, p.size), p.size, ink.copy(alpha = ink.alpha * alpha))
             }
         }
     }
 }
+
+/** Gefülltes Rechteck, Maße in dp. */
+private fun DrawScope.box(color: Color, x: Double, y: Double, width: Double, height: Double, alpha: Float) = drawRect(
+    color,
+    Offset((x * density).toFloat(), (y * density).toFloat()),
+    PixelSize((width * density).toFloat(), (height * density).toFloat()),
+    alpha = alpha,
+)
 
 /** Text an der Grundlinie [baseline], alles in dp. */
 private fun DrawScope.text(paint: Paint, text: String, x: Double, baseline: Double, size: Double, color: Color) = drawIntoCanvas {
@@ -614,14 +733,14 @@ private fun Hint(box: Rect, text: String, type: StageType, textSize: Double, col
             }
             .pointerInput(Unit) { detectTapGestures { tapped() } },
     ) {
-        drawRoundRect(colors.dot, cornerRadius = androidx.compose.ui.geometry.CornerRadius(this.size.height / 2))
+        drawRoundRect(colors.dot, cornerRadius = CornerRadius(this.size.height / 2))
         val size = HINT_TEXT * textSize
         text(type.bold, text, 18.0, StageType.baseline(box.height, size), size, colors.dotInk)
     }
 }
 
 @Composable
-private fun Dot(pulseMs: Int, colors: StageColors, diameter: () -> Double, modifier: Modifier) {
+private fun Dot(pulseMs: Int, dash: Boolean, colors: StageColors, box: () -> Bar?, modifier: Modifier) {
     var lit by remember { mutableStateOf(true) }
     // Zwei Bilder je Blinken statt einer laufenden Animation, das schont den Akku.
     LaunchedEffect(pulseMs) {
@@ -632,10 +751,12 @@ private fun Dot(pulseMs: Int, colors: StageColors, diameter: () -> Double, modif
         }
     }
     Canvas(modifier) {
-        val d = diameter().toFloat()
-        drawCircle(colors.dot, d / 2)
-        if (lit) {
-            val bar = PixelSize(3.dp.toPx(), d * 0.36f)
+        val at = box() ?: return@Canvas
+        val size = PixelSize((at.width * density).toFloat(), (at.height * density).toFloat())
+        val corner = CornerRadius((at.radius * density).toFloat())
+        drawRoundRect(colors.dot, Offset(center.x - size.width / 2, center.y - size.height / 2), size, corner)
+        if (dash && lit) {
+            val bar = PixelSize(3.dp.toPx(), size.height * 0.36f)
             drawRect(colors.dotInk, Offset(center.x - bar.width / 2, center.y - bar.height / 2), bar)
         }
     }

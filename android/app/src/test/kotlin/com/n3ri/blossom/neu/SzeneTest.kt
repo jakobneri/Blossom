@@ -1,5 +1,6 @@
 package com.n3ri.blossom.neu
 
+import com.n3ri.blossom.data.BlossomJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,5 +70,42 @@ class SzeneTest {
         val close = pull(open, home, Point(open.dot.x, home.dot.y), size)
         assertEquals(1.0, close.near, 1e-9)
         close.frame.bounds.forEachIndexed { i, bound -> assertEquals(home.bounds[i], bound, 1e-9) }
+    }
+
+    private val answer: FieldSearch =
+        BlossomJson.decodeFromString(javaClass.getResource("/suche-antwort.json")!!.readText())
+
+    private fun searching(results: FieldSearch?, visible: Double = 802.0): Scene {
+        val given = input(3).copy(ids = listOf("reisen", "garten", "server"))
+        return searchScene(given, Typing(barSize("plane", false, 0, size, ruler), results, visible))
+    }
+
+    @Test
+    fun searchKeepsTextAboveTheBarAlsoWithAKeyboard() {
+        for (visible in listOf(802.0, 520.0)) for (results in listOf(null, answer)) {
+            val scene = searching(results, visible)
+            val top = scene.box.y - scene.box.height / 2
+            assertTrue(scene.box.y + scene.box.height / 2 <= visible)
+            for (line in scene.lines.flatten()) {
+                assertTrue("$visible", line.top + line.p.lineHeight <= top)
+                assertTrue("$visible", line.x >= 0 && line.x + line.width <= size.width)
+            }
+        }
+    }
+
+    @Test
+    fun fieldWithTheBestHitsIsLargestAndHitsOpenTheirEntry() {
+        val scene = searching(answer)
+        val areas = areaShares(scene.frame, size)
+        assertEquals(1, areas.indexOf(areas.max()))
+        val entries = entryBoxes(scene.lines[1])
+        assertEquals("h1", entries.first().first.id)
+        assertEquals(entries.size, entries.map { it.first.id }.distinct().size)
+    }
+
+    @Test
+    fun hitsWithoutAFieldLeaveTheStartPagesShares() {
+        val loose = FieldSearch("plane", listOf(FieldHits(null, 0.0, 1, false, answer.groups[0].hits)))
+        assertEquals(areaShares(searching(null).frame, size), areaShares(searching(loose).frame, size))
     }
 }

@@ -12,10 +12,19 @@ data class Safe(val left: Double = 0.0, val top: Double = 0.0, val right: Double
 /** Name auf der Bühne; [alpha] 0 heißt unsichtbar. */
 data class StageName(val x: Double, val y: Double, val size: Double, val alpha: Double)
 
-/** Fertige Zeile: [x] ist die linke Kante des Texts, [width] seine Breite. */
-class Line(val text: String, val x: Double, val top: Double, val width: Double, val p: Paragraph)
+enum class Look { PLAIN, HIT, CODE }
 
-class Scene(val frame: Frame, val names: List<StageName>, val lines: List<List<Line>>)
+/** Stück einer Zeile, [x] ab ihrem Anfang. */
+class Piece(val text: String, val x: Double, val width: Double, val look: Look)
+
+/** Fertige Zeile: [x] ist die linke Kante des Texts, [width] seine Breite. [number] steht im Einzug davor. */
+class Line(val pieces: List<Piece>, val x: Double, val top: Double, val width: Double, val p: Paragraph, val number: Int?)
+
+/** [box]: der Punkt als Kasten, beim Suchen die Leiste. */
+class Scene(val frame: Frame, val names: List<StageName>, val lines: List<List<Line>>, val box: Bar = circle(frame))
+
+/** Was die Suche gerade braucht. [visible]: Höhe über der Bildschirmtastatur. */
+data class Typing(val bar: BarSize, val results: FieldSearch?, val visible: Double)
 
 data class SceneInput(
     val fields: List<FieldText>,
@@ -24,14 +33,21 @@ data class SceneInput(
     val safe: Safe,
     val evening: Boolean,
     val right: Boolean,
-    /** Eingestellte Textgröße im Verhältnis zu 18. */
+    /** Textgröße im Verhältnis zu 18: Einstellung mal Schriftgröße des Systems. */
     val textSize: Double,
     /** Hinweis am Punkt, leer = keiner. */
     val hint: String,
     val measure: Measure,
+    /** Kennungen der Felder, danach ordnet die Suche ihre Treffer zu. */
+    val ids: List<String> = emptyList(),
 ) {
     val scale = scaleOf(size)
-    val home: Frame by lazy { startFrame(shares(weights, evening, isCompact(size)), size, right) }
+    val parts: List<Double> by lazy { shares(weights, evening, isCompact(size)) }
+    val home: Frame by lazy { startFrame(parts, size, right) }
+    val margins: FlowMargins by lazy {
+        val base = flowMargins(isCompact(size), scale)
+        FlowMargins(max(base.left, safe.left + AIR), max(base.right, safe.right + AIR), max(base.top, safe.top + AIR), max(base.bottom, safe.bottom + AIR), base.inner)
+    }
 }
 
 private val HIDDEN = StageName(0.0, 0.0, 10.0, 0.0)
@@ -59,8 +75,6 @@ const val HINT_TEXT = 18.0
 private fun settingFor(input: SceneInput, frame: Frame, hint: Boolean, rough: Boolean): Setting {
     val compact = isCompact(input.size)
     val scale = input.scale
-    val base = flowMargins(compact, scale)
-    val safe = input.safe
     val air = 6 * scale
     val box = if (hint) hintBox(frame, input) else null
     return Setting(
@@ -72,12 +86,7 @@ private fun settingFor(input: SceneInput, frame: Frame, hint: Boolean, rough: Bo
             box?.let { Rect(it.x - air, it.y - air, it.width + 2 * air, it.height + 2 * air) },
         ),
         rough = rough,
-        margins = base.copy(
-            left = max(base.left, safe.left + AIR),
-            right = max(base.right, safe.right + AIR),
-            top = max(base.top, safe.top + AIR),
-            bottom = max(base.bottom, safe.bottom + AIR),
-        ),
+        margins = input.margins,
     )
 }
 
@@ -85,19 +94,57 @@ private fun NameBox?.shown() = this?.let { StageName(it.x, it.y, it.size, 1.0) }
 
 private fun lineOf(row: Row, measure: Measure): Line {
     val p = row.p
-    val text = row.words.mapIndexed { i, word ->
-        // Gekürzt wird ohne Zeichen, nur das Komma am Ende fällt weg.
-        if (row.cut && i == row.words.lastIndex) word.text else word.text + word.after
-    }.joinToString(" ")
-    val width = measure.body(text, p.bold) / 100 * p.size
+    fun wide(text: String) = measure.body(text, p.bold) / 100 * p.size
+    // Gekürzt wird ohne Zeichen, nur das Komma am Ende fällt weg.
+    val words = if (row.cut) row.words.dropLast(1) + row.words.last().copy(after = "") else row.words
+    val pieces = mutableListOf<Piece>()
+    var width = 0.0
+    fun add(text: String, look: Look = Look.PLAIN, wide: Double = wide(text)) {
+        if (text.isEmpty()) return
+        pieces += Piece(text, width, wide, look)
+        width += wide
+    }
+    if (words.none { it.code || it.parts != null }) add(words.joinToString(" ") { it.text + it.after })
+    else words.forEachIndexed { i, word ->
+        if (i > 0) width += spaceWidth(p, measure)
+        if (word.code) add(word.text, Look.CODE, wordWidth(word.copy(after = ""), p, measure))
+        else word.parts?.forEach { add(it.text, if (it.hit) Look.HIT else Look.PLAIN) } ?: add(word.text)
+        add(word.after)
+    }
     val pad = if (p.fresh) LABEL_PAD * p.size else 0.0
-    return Line(text, if (row.right) row.x - pad - width else row.x + pad, row.y, width, p)
+    val x = if (row.right) row.x - pad - width else row.x + pad + if (row.first) p.indent else 0.0
+    return Line(pieces, x, row.y, width, p, p.number.takeIf { row.first })
+}
+
+private fun sceneOf(frame: Frame, blocks: List<Block?>, input: SceneInput, box: Bar = circle(frame)) =
+    Scene(frame, blocks.map { it?.name.shown() }, blocks.map { block -> block?.rows.orEmpty().map { lineOf(it, input.measure) } }, box)
+
+/** Felder über der Leiste: mit Treffern nach deren Anteil, sonst wie auf der Startseite. */
+fun searchScene(input: SceneInput, typing: Typing): Scene {
+    val size = input.size
+    val scale = input.scale
+    val results = typing.results?.takeIf { found -> found.groups.any { it.field in input.ids } }
+    val weights = if (results == null) input.parts else searchWeights(input.ids.map { id -> results.groups.find { it.field == id }?.share ?: 0.0 })
+    val lead = if (results == null) -1 else weights.indexOf(weights.max())
+    val layout = searchLayout(weights, lead, typing.bar, Size(size.width, typing.visible), scale)
+    val textScale = scale * input.textSize
+    // Die Leiste hält schon Abstand zum unteren Rand.
+    val margins = input.margins.copy(bottom = flowMargins(isCompact(size), scale).bottom)
+    val blocks = if (results != null) input.fields.mapIndexed { i, field ->
+        fitSearchField(layout, i, field.name, hitsOf(results, input.ids[i]), i == lead, size, input.measure, textScale, margins)
+    } else {
+        val o = Setting(size, input.measure, textScale, listOf(barRect(layout.bar, size)), margins = margins, floor = layout.floor)
+        wedges(layout.frame, size).mapIndexed { i, parts ->
+            biggest(parts)?.let { fitStart(it, input.fields[i], o, (if (o.compact) 22 else 40) * scale, (if (o.compact) 90 else 260) * scale, (if (o.compact) 9 else 14) * scale) }
+        }
+    }
+    return sceneOf(layout.frame, blocks, input, layout.bar)
 }
 
 private fun startLike(frame: Frame, input: SceneInput, hint: Boolean, rough: Boolean): Scene {
     val setting = settingFor(input, frame, hint, rough)
     val blocks = wedges(frame, input.size).mapIndexed { i, parts -> biggest(parts)?.let { fitStart(it, input.fields[i], setting) } }
-    return Scene(frame, blocks.map { it?.name.shown() }, blocks.map { block -> block?.rows.orEmpty().map { lineOf(it, input.measure) } })
+    return sceneOf(frame, blocks, input)
 }
 
 fun startScene(input: SceneInput) = startLike(input.home, input, hint = true, rough = false)
@@ -146,3 +193,14 @@ fun pull(base: Frame, home: Frame?, dot: Point, size: Size): Pull {
     val near = ((base.dot.y - frame.dot.y) / max(1.0, kotlin.math.abs(base.dot.y - home.dot.y))).coerceIn(0.0, 1.0)
     return Pull(Frame(frame.dot, frame.radius, DoubleArray(base.bounds.size) { mix(base.bounds[it], home.bounds[it], near) }), near)
 }
+
+fun between(a: Bar, b: Bar, t: Double) =
+    Bar(mix(a.x, b.x, t), mix(a.y, b.y, t), max(0.0, mix(a.width, b.width, t)), max(0.0, mix(a.height, b.height, t)), max(0.0, mix(a.radius, b.radius, t)))
+
+/** Alle Zeilen eines Eintrags als ein Rechteck, zum Vorlesen und Antippen. */
+fun entryBoxes(lines: List<Line>): List<Pair<EntryTitle, Rect>> =
+    lines.filter { it.p.opens != null }.groupBy { it.p.opens!! }.map { (entry, own) ->
+        val left = own.minOf { it.x }
+        val top = own.minOf { it.top }
+        entry to Rect(left, top, own.maxOf { it.x + it.width } - left, own.maxOf { it.top + it.p.lineHeight } - top)
+    }

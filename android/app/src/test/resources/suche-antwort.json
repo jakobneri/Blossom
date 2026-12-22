@@ -1,0 +1,224 @@
+{
+ "query": "plane regen",
+ "groups": [
+  {
+   "field": "garten",
+   "share": 0.6,
+   "total": 3,
+   "more": false,
+   "hits": [
+    {
+     "kind": "note",
+     "id": "h1",
+     "title": "Plane für den Kompost",
+     "preview": "Die alte Plane hält Regen ab.",
+     "author": {
+      "kind": "user",
+      "name": null
+     },
+     "placement": {
+      "field": "garten",
+      "topic": {
+       "id": "019b4c00-0000-7000-8000-000000000104",
+       "name": "Kompost"
+      },
+      "origin": "user",
+      "confidence": null
+     },
+     "suggestion": null,
+     "is_new": false,
+     "locked": false,
+     "expired": false,
+     "updated_at": 1797999820000,
+     "version": 3,
+     "snippet": "Die alte **Plane** hält Regen ab.",
+     "score": 0.032
+    },
+    {
+     "kind": "note",
+     "id": "h2",
+     "title": "Neue Plane bestellen",
+     "preview": "Die alte Plane hält Regen ab.",
+     "author": {
+      "kind": "user",
+      "name": null
+     },
+     "placement": {
+      "field": "garten",
+      "topic": {
+       "id": "019b4c00-0000-7000-8000-000000000104",
+       "name": "Kompost"
+      },
+      "origin": "user",
+      "confidence": null
+     },
+     "suggestion": null,
+     "is_new": false,
+     "locked": false,
+     "expired": false,
+     "updated_at": 1797999820000,
+     "version": 3,
+     "snippet": "Drei mal vier Meter reichen, die **Plane** kommt im Mai.",
+     "score": 0.032
+    },
+    {
+     "kind": "note",
+     "id": "h3",
+     "title": "Beete vor Regen schützen",
+     "preview": "Die alte Plane hält Regen ab.",
+     "author": {
+      "kind": "user",
+      "name": null
+     },
+     "placement": {
+      "field": "garten",
+      "topic": {
+       "id": "019b4c00-0000-7000-8000-000000000104",
+       "name": "Kompost"
+      },
+      "origin": "user",
+      "confidence": null
+     },
+     "suggestion": null,
+     "is_new": false,
+     "locked": false,
+     "expired": false,
+     "updated_at": 1797999820000,
+     "version": 3,
+     "snippet": "Bei Starkregen hilft eine **Plane**\n2. am Rand beschwert.",
+     "score": 0.032
+    }
+   ]
+  },
+  {
+   "field": "reisen",
+   "share": 0.3,
+   "total": 2,
+   "more": false,
+   "hits": [
+    {
+     "kind": "note",
+     "id": "h4",
+     "title": "Packliste für das Zelt",
+     "preview": "Die alte Plane hält Regen ab.",
+     "author": {
+      "kind": "user",
+      "name": null
+     },
+     "placement": {
+      "field": "reisen",
+      "topic": {
+       "id": "019b4c00-0000-7000-8000-000000000104",
+       "name": "Kompost"
+      },
+      "origin": "user",
+      "confidence": null
+     },
+     "suggestion": null,
+     "is_new": false,
+     "locked": false,
+     "expired": false,
+     "updated_at": 1797999820000,
+     "version": 3,
+     "snippet": "Heringe, Hammer, **Plane**, Stirnlampe",
+     "score": 0.032
+    },
+    {
+     "kind": "note",
+     "id": "h5",
+     "title": "Regenfahrt im Nachtzug",
+     "preview": "Die alte Plane hält Regen ab.",
+     "author": {
+      "kind": "user",
+      "name": null
+     },
+     "placement": {
+      "field": "reisen",
+      "topic": {
+       "id": "019b4c00-0000-7000-8000-000000000104",
+       "name": "Kompost"
+      },
+      "origin": "user",
+      "confidence": null
+     },
+     "suggestion": null,
+     "is_new": false,
+     "locked": false,
+     "expired": false,
+     "updated_at": 1797999820000,
+     "version": 3,
+     "snippet": "Fenster zu, sonst kommt der **Regen** herein.",
+     "score": 0.032
+    }
+   ]
+  },
+  {
+   "field": "server",
+   "share": 0.1,
+   "total": 1,
+   "more": false,
+   "hits": [
+    {
+     "kind": "note",
+     "id": "h6",
+     "title": "Planen der Sicherung",
+     "preview": "Die alte Plane hält Regen ab.",
+     "author": {
+      "kind": "user",
+      "name": null
+     },
+     "placement": {
+      "field": "server",
+      "topic": {
+       "id": "019b4c00-0000-7000-8000-000000000104",
+       "name": "Kompost"
+      },
+      "origin": "user",
+      "confidence": null
+     },
+     "suggestion": null,
+     "is_new": false,
+     "locked": false,
+     "expired": false,
+     "updated_at": 1797999820000,
+     "version": 3,
+     "snippet": "Siehe [[Sicherung]] und `backup run`.",
+     "score": 0.032
+    }
+   ]
+  }
+ ],
+ "best": {
+  "kind": "note",
+  "id": "h1",
+  "title": "Plane für den Kompost",
+  "preview": "Die alte Plane hält Regen ab.",
+  "author": {
+   "kind": "user",
+   "name": null
+  },
+  "placement": {
+   "field": "garten",
+   "topic": {
+    "id": "019b4c00-0000-7000-8000-000000000104",
+    "name": "Kompost"
+   },
+   "origin": "user",
+   "confidence": null
+  },
+  "suggestion": null,
+  "is_new": false,
+  "locked": false,
+  "expired": false,
+  "updated_at": 1797999820000,
+  "version": 3,
+  "text": "Die alte Plane hält Regen ab. Vorher `plane --spannen`, dann prüfen.\n1. Plane ausrollen und beschweren\n2. Ecken mit Heringen sichern\n3. Nach dem Regen lüften",
+  "tags": [],
+  "path": "Garten/Plane.md",
+  "created_at": 1797913420000,
+  "deleted_at": null,
+  "links": [],
+  "replaces": null,
+  "replaced_by": null
+ }
+}

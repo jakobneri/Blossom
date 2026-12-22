@@ -222,9 +222,10 @@ class MessungActivity : ComponentActivity() {
         colors = StageColors(Color(0xFF0A0A0A), Color.White, Color.White, Color(0xFF0A0A0A)),
         open = open,
         onOpen = onOpen,
+        onDot = { onOpen(-1) },
         onEntry = {},
         onHint = {},
-        labels = StageLabels({ it.text.name }, stringResource(R.string.neu_dot_back), ""),
+        labels = StageLabels({ it.text.name }, "Zurück zum Start", "", "", ""),
         state = state,
     )
 
@@ -276,6 +277,7 @@ class MessungActivity : ComponentActivity() {
     private fun sample(count: Int): List<StageField> = SAMPLE.take(count).mapIndexed { i, (name, day) ->
         val color = Color(day)
         StageField(
+            id = "$i",
             text = FieldText(
                 name = name,
                 freshText = if (i % 3 > 0) "${i % 3} neu" else "",

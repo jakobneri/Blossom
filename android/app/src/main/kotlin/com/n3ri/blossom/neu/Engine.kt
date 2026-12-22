@@ -25,7 +25,7 @@ class Frame(val dot: Point, val radius: Double, val bounds: DoubleArray)
 
 data class Weighted(val weightDay: Double, val weightEvening: Double, val usage: Double)
 
-private const val TAU = PI * 2
+const val TAU = PI * 2
 private const val RAYS = 1440
 
 /** Bis zu dieser Breite gilt die Anordnung fürs Handy. */
@@ -144,6 +144,16 @@ fun wedge(dot: Point, size: Size, from: Double, to: Double): List<Polygon> {
     return parts.filter { it.size > 2 }
 }
 
+/** Alle brauchbaren konvexen Ausschnitte eines Keils: Über 180° passt Text je nach Richtung in mehrere. */
+fun cutouts(dot: Point, size: Size, from: Double, to: Double): List<Polygon> {
+    if (to - from <= PI) return wedge(dot, size, from, to)
+    val quarter = PI / 2
+    val starts = mutableListOf(from, to - PI)
+    var q = ceil(from / quarter)
+    while (q * quarter <= to - PI + 1e-6) starts += q++ * quarter
+    return starts.flatMap { wedge(dot, size, it, it + PI) }
+}
+
 /** Vielecke je Feld. */
 fun wedges(frame: Frame, size: Size): List<List<Polygon>> =
     (0 until frame.bounds.size - 1).map { wedge(frame.dot, size, frame.bounds[it], frame.bounds[it + 1]) }
@@ -172,7 +182,7 @@ fun fieldAt(frame: Frame, at: Point): Int {
 // ---------- Anordnungen ----------
 
 /** Dreht Grenzen, die mit Feld [first] beginnen, zurück auf die Reihenfolge der Felder. */
-private fun rotate(bounds: DoubleArray, first: Int): DoubleArray {
+fun rotate(bounds: DoubleArray, first: Int): DoubleArray {
     val n = bounds.size - 1
     val out = DoubleArray(n + 1)
     for (j in 0 until n) {
