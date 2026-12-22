@@ -106,19 +106,34 @@ impl ServerConfigBackend for LiveConfig {
         };
         let mut next = guard.clone();
         let edited = edit(&text, changes, &mut next)?;
+        // Die Reihenfolge der Schwellen unter der Sperre noch einmal prüfen: zwei gleichzeitige
+        // Anfragen haben sie getrennt gegen den alten Stand geprüft.
+        if next["embed.similar_threshold"] > next["embed.related_threshold"]
+            || next["embed.related_threshold"] > next["embed.duplicate_threshold"]
+        {
+            return Err(Error::Validation(ValidationError::new(
+                "server_config",
+                "thresholds must satisfy similar <= related <= duplicate",
+            )));
+        }
         write_atomic(path, &edited).map_err(|e| io_error(&e))?;
         *guard = next;
-        let snapshot = guard.clone();
-        drop(guard);
-        self.publish(&snapshot);
+        // Unter der Sperre übernehmen, damit Datei und laufende Werte dieselbe Reihenfolge haben.
+        self.publish(&guard);
         Ok(())
     }
 }
 
 fn io_error(e: &std::io::Error) -> Error {
-    use std::io::ErrorKind::{NotFound, PermissionDenied, ReadOnlyFilesystem};
+    use std::io::ErrorKind::{
+        CrossesDevices, NotFound, PermissionDenied, ReadOnlyFilesystem, ResourceBusy,
+    };
     match e.kind() {
-        PermissionDenied | ReadOnlyFilesystem | NotFound => Error::ReadOnly,
+        // Auch ein einzeln eingehängte Datei im Container (Umbenennen scheitert mit EBUSY
+        // oder EXDEV) ist für uns nicht beschreibbar.
+        PermissionDenied | ReadOnlyFilesystem | NotFound | ResourceBusy | CrossesDevices => {
+            Error::ReadOnly
+        }
         _ => {
             tracing::error!(error = %e, "writing config failed");
             Error::internal_task(e)
@@ -247,6 +262,45 @@ mod tests {
         assert!(!out.contains("similar_threshold"));
         assert!(out.contains("threads = 2"));
         assert_eq!(next["embed.similar_threshold"], 0.75);
+    }
+
+    #[test]
+    fn busy_and_cross_device_count_as_read_only() {
+        for kind in [
+            std::io::ErrorKind::ResourceBusy,
+            std::io::ErrorKind::CrossesDevices,
+            std::io::ErrorKind::PermissionDenied,
+        ] {
+            assert!(matches!(
+                io_error(&std::io::Error::from(kind)),
+                Error::ReadOnly
+            ));
+        }
+    }
+
+    #[test]
+    fn concurrent_threshold_changes_cannot_break_the_order() {
+        let dir = std::env::temp_dir().join(format!("blossom-live-race-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        std::fs::write(&file, "").unwrap();
+        let live = LiveConfig::new(
+            &Config::default(),
+            Some(file.clone()),
+            Harden::new(blossom_api::harden::HardenConfig::default()),
+            Arc::new(OnceLock::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        // Jede Änderung wäre gegen den Stand 0,75 / 0,8 / 0,95 für sich gültig.
+        let first = BTreeMap::from([
+            ("embed.similar_threshold", Some(0.9)),
+            ("embed.related_threshold", Some(0.9)),
+        ]);
+        assert!(live.apply(&first).is_ok());
+        let r = live.apply(&BTreeMap::from([("embed.related_threshold", Some(0.85))]));
+        assert!(r.is_err(), "similar 0.9 > related 0.85 must be refused");
+        assert_eq!(live.current()["embed.related_threshold"], 0.9);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
