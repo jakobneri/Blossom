@@ -29,3 +29,4 @@ Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue ode
 | 0023 | [Lizenz FSL-1.1-MIT](0023-lizenz-fsl.md) | angenommen |
 | 0024 | [Selbst-Updates für Server und Android-App](0024-selbst-updates.md) | angenommen |
 | 0025 | [Zeitpläne und allgemeiner Updater](0025-zeitplaene-und-allgemeiner-updater.md) | angenommen |
+| 0026 | [Neue Oberfläche mit Feldern und Themen](0026-felder-und-themen.md) | angenommen |
