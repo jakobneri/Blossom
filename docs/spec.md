@@ -1,6 +1,6 @@
 # Blossom – Spec v1.0
 
-Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002) · v1.2: M4.5 Statistik + Embedding-Funktionen (ADR 0005) · v1.3: Einstellungs-Datei für Darstellung und Verhalten (ADR 0012) · v1.4: Gültigkeit, Ablösung und verwandte Fakten (ADR 0013)
+Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002) · v1.2: M4.5 Statistik + Embedding-Funktionen (ADR 0005) · v1.3: Einstellungs-Datei für Darstellung und Verhalten (ADR 0012) · v1.4: Gültigkeit, Ablösung und verwandte Fakten (ADR 0013) · v1.5: neue Oberfläche mit Feldern und Themen (ADR 0026)
 
 ## 1. Vision
 
@@ -17,8 +17,8 @@ Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebi
 | D5 | Effizienz ist Kernziel: wenig RAM, wenig Strom, flüssig |
 | D6 | Storage: SQLite (WAL) + `sqlite-vec` + FTS5, hinter einem `VectorStore`-Trait |
 | D7 | Kein LLM im Server nötig. Optionales LLM-Modul, standardmäßig aus, kostenoptimiert |
-| D8 | Zwei Bereiche: **Notizen/Doku** (Jakob liest) und **Agent-Wissen** (nur für Agenten, im Graph sichtbar und korrigierbar) |
-| D9 | Ordneransicht (virtuell in DB) + 3D-Graph, Markdown-Export |
+| D8 | Zwei Bereiche: **Notizen/Doku** (Jakob liest) und **Agent-Wissen** (nur für Agenten, im Graph sichtbar und korrigierbar). In der neuen Oberfläche heißt beides **Eintrag** und sieht gleich aus (ADR 0026) |
+| D9 | Ordneransicht (virtuell in DB) + 3D-Graph, Markdown-Export. Wird mit dem Umstieg auf die neue Oberfläche durch Felder und Themen ersetzt, der Pfad bleibt für den Export (ADR 0026) |
 | D10 | Login: Google OAuth als Identität; Blossom ist eigener OAuth 2.1 Server für Agenten |
 | D11 | Datenquellen: eigene Notizen + externe Quellen (Import) |
 | D12 | Web: TypeScript + React + three.js, statisch gebaut, Node nur zur Build-Zeit |
@@ -145,6 +145,10 @@ Alle Tabellen tragen `owner_id` (Multi-User-Vorbereitung). IDs sind UUIDv7 (Andr
 **Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Ein Wissenseintrag gilt als gültig genau dann, wenn `deleted_at IS NULL AND (valid_from IS NULL OR valid_from <= now) AND (valid_to IS NULL OR valid_to > now)` (ADR 0013). Beide teilen Suche, Entitäten und Kanten. Code-Graphen (`code_graph`, `code_node`, `code_edge`, ADR 0010) bilden einen eigenen Speicher-Namespace hinter genau einer `code`-Node im Hauptgraph; ihre Symbole erscheinen nicht in Suche, `recall` oder Embeddings.
 
 **Ordner** sind virtuell über `path`.
+
+**Feld und Thema (ADR 0026):** Jeder Eintrag (`note` oder `knowledge`) liegt in einem Thema, direkt in einem Feld oder ist nicht zugeordnet. Felder stehen in den Einstellungen (`ui.fields`, 1 bis 12), Themen sind Entitäten mit einer Zuordnung zu einem Feld. Zuordnungen und die Gelesen-Marke je Nutzer liegen in eigenen Tabellen, `path` bleibt unberührt.
+
+**Schemaänderungen:** Normale Migrationen erhöhen `user_version`; eine ältere Serverversion startet danach nicht mehr. Rein hinzufügende Änderungen (nur neue Tabellen und Indizes) werden in `schema_addition` vermerkt und lassen `user_version` stehen, damit ein Rollback ohne Snapshot geht (ADR 0026).
 
 ## 8. Graph
 
@@ -300,6 +304,17 @@ React + TypeScript + Vite, statisch gebaut und in `blossomd` eingebettet.
 - **Einstellungen:** verbundene Clients, Tokens widerrufen, Audit-Log, Import, Export, LLM-Modul und Budget.
 - **Anpassbarkeit (ADR 0012):** Alle Darstellungs- und Verhaltenswerte (Graph-Physik wie Schwerkraft, Elastizität, Abstoßung, Dämpfung; Themen-Anordnung; Knoten, Formen, Kanten, Wolken, Labels, Farben, Bedienung; Oberflächenfarben und Schriften; Editor) kommen aus der Einstellungs-Datei des Users (TOML, nur abweichende Werte, `/settings`). Die Einstellungsseite baut sich aus `/settings/schema` (Regler, Farbwähler, Auswahl je Sektion), zeigt Änderungen sofort als Vorschau, speichert entprellt per `PATCH` und zeigt die Datei auch als Rohtext (bearbeiten, herunterladen, zurücksetzen). Agenten ändern dieselbe Datei per MCP. Andere Tabs übernehmen neue Werte bei `focus`, kein Polling.
 
+## 14a. Neue Oberfläche (im Bau, ADR 0026)
+
+Liegt unter `/neu` hinter der Einstellung `ui.neu_enabled` (Standard aus) neben der Webapp aus §14 und ersetzt sie erst mit dem Umstieg. Stand der Pakete: [neu/STATUS.md](neu/STATUS.md).
+
+- **Felder:** Der Bildschirm besteht aus Farbflächen, die sich in einem Punkt treffen. Ihre Größe folgt Gewicht, Nutzung und Tageszeit. Empfohlen sind bis zu 8 Felder, ab 9 erscheint ein Hinweis, mehr als 12 lehnt der Server ab.
+- **Punkt:** Suche, Speichern und Einstellungen. Treffer erscheinen in ihrem Feld.
+- **Themen:** die einzige Ebene unter einem Feld, keine Ordner.
+- **Neu:** Einträge von Agenten gelten sofort und sind weiß markiert, bis der Nutzer sie gelesen hat.
+- **Verbindungen** stehen als Wörter im Text, einen 3D-Graph gibt es nicht.
+- **Einstellbar:** Felder, Farben, Schriften und Bewegung, in der Oberfläche und als TOML-Datei (ADR 0012).
+
 ## 15. Android-App
 
 Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
@@ -310,6 +325,7 @@ Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
 - **3D-Graph und Statistik:** WebView auf die Webapp im Einbettungsmodus (Token über JS-Schnittstelle), Rückfall auf Custom Tab mit Browser-Anmeldung (ADR 0007).
 - **Einstellungen:** native Screens übernehmen `ui.colors` aus `/settings` (beim Start und bei Rückkehr in die App); Graph und Statistik folgen über die WebView der Webapp (ADR 0012).
 - **Aufbau:** ein Modul, keine Navigations-/DI-/Markdown-Bibliothek, Ktor-Android-Engine; Release-APK per R8, lokal gebaut (ADR 0007).
+- **Neue App (ADR 0026, im Bau):** dieselben Felder und Themen wie §14a, komplett nativ ohne WebView.
 
 ## 15a. macOS-App
 
@@ -344,6 +360,7 @@ SwiftUI, macOS 14+, Swift Package ohne Fremd-Abhängigkeiten. Vorlage ist die iO
 | M5 Android | Ordner, Notiz, Suche, Quick-Capture, Share-Intent, Outbox | Mobile Erfassung |
 | M6 Import + Backup komplett | Importer, restic-Retention, Google Drive optional, Restore-Test | Externe Quellen, Datensicherheit |
 | M7 Optionales LLM | Feature `llm`, Inbox-Sortierung, Budget | Automatik nach Bedarf |
+| M8 Neue Oberfläche | Felder und Themen in Web und Android, danach Umstieg und Ende von 3D-Graph und Ordneransicht (ADR 0026) | Nachschlagen und Korrigieren statt Dateipflege |
 
 ## 18. Risiken
 
