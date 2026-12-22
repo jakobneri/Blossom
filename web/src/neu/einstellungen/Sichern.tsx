@@ -1,0 +1,168 @@
+// Bereich „Sichern“: Stand der letzten Sicherung, Zeitplan, Jetzt sichern, Wiederherstellen aus einer Datei.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { errorText } from '../kern/api.ts'
+import { text } from '../texte/index.ts'
+import { backupRun, backupStatus, getSchedule, importBackup, putSchedule } from './netz2.ts'
+import { backupSentence, clock, minutes } from './format.ts'
+import { Row } from './Regler.tsx'
+import type { BackupStatus, ImportJob, ImportReport, ScheduleSlot, Schedules } from './s2-typen.ts'
+import type { SettingsApi } from './daten.ts'
+
+/** Zeitplan der Sicherung; eigener Regler, damit die Suche „backup“ ihn zeigt. */
+export function BackupSchedule({ c }: { c: SettingsApi }) {
+  const [data, setData] = useState<Schedules | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  useEffect(() => {
+    let active = true
+    getSchedule().then((s) => active && setData(s), (e: unknown) => active && setError(e))
+    return () => {
+      active = false
+    }
+  }, [])
+  const change = async (patch: Partial<ScheduleSlot>) => {
+    if (!data) return
+    const next = { ...data, backup: { ...data.backup, ...patch } }
+    setData(next)
+    try {
+      setData(await putSchedule(next))
+      setError(null)
+    } catch (e) {
+      setError(e)
+    }
+  }
+  if (!data) return error ? <p className="hint warn" role="alert">{errorText(text('kern.load'), error)}</p> : <p className="hint">{text('kern.loading')}</p>
+  const slot = data.backup
+  return (
+    <Row c={c} id="backup.schedule" label="einstellungen.backup.schedule" hint="einstellungen.backup.schedule.hint" wide>
+      <div className="choice" role="radiogroup" aria-labelledby="l-backup.schedule">
+        {([['off', 'einstellungen.backup.off'], ['daily', 'einstellungen.backup.daily'], ['weekly', 'einstellungen.backup.weekly']] as const).map(([v, label]) => {
+          const on = v === 'off' ? !slot.enabled : slot.enabled && slot.every === v
+          return (
+            <button key={v} type="button" role="radio" aria-checked={on} onClick={() => change(v === 'off' ? { enabled: false } : { enabled: true, every: v })}>
+              {text(label)}
+            </button>
+          )
+        })}
+      </div>
+      {slot.enabled && (
+        <div className="actions">
+          <input type="time" className="field-input" aria-label={text('einstellungen.backup.time')} value={clock(slot.minute)} onChange={(e) => e.target.value && change({ minute: minutes(e.target.value) })} />
+          {slot.every === 'weekly' && (
+            <select className="field-input" aria-label={text('einstellungen.backup.weekday')} value={slot.weekday} onChange={(e) => change({ weekday: Number(e.target.value) })}>
+              {[0, 1, 2, 3, 4, 5, 6].map((d) => (
+                <option key={d} value={d}>{new Date(2026, 0, 5 + d).toLocaleDateString(undefined, { weekday: 'long' })}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+      {error !== null && <p className="hint warn" role="alert">{errorText(text('einstellungen.saving'), error)}</p>}
+    </Row>
+  )
+}
+
+export default function Sichern({ c }: { c: SettingsApi }) {
+  const [status, setStatus] = useState<BackupStatus | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const load = useCallback(async () => {
+    try {
+      setStatus(await backupStatus())
+    } catch (e) {
+      setError(e)
+    }
+  }, [])
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const run = async () => {
+    try {
+      await backupRun()
+      await load()
+    } catch (e) {
+      setError(e)
+    }
+  }
+
+  const missing = status ? [!status.restic && 'restic', !status.rclone && 'rclone'].filter((x): x is string => !!x) : []
+  const ready = !!status && status.drive_connected && status.password_set && missing.length === 0
+  if (error && !status) return <p className="hint warn" role="alert">{errorText(text('kern.load'), error)}</p>
+  if (!status) return <p className="hint">{text('kern.loading')}</p>
+  return (
+    <>
+      <ul className="sentences">
+        <li>{status.running ? text('einstellungen.backup.running') : backupSentence(status)}</li>
+        <li>
+          {status.drive_connected
+            ? text('einstellungen.backup.drive', { account: status.drive_account ?? '' })
+            : text('einstellungen.backup.local')}
+        </li>
+        {!status.password_set && <li className="warn">{text('einstellungen.backup.no_password')}</li>}
+        {missing.length > 0 && <li className="warn">{text('einstellungen.backup.tools', { tools: missing.join(', ') })}</li>}
+        {missing.length === 0 && !ready && <li className="warn">{text('einstellungen.backup.not_ready')}</li>}
+      </ul>
+      <div className="actions">
+        <button type="button" className="link strong" disabled={status.running || !ready} onClick={run}>{text('einstellungen.backup.now')}</button>
+      </div>
+      {error !== null && <p className="hint warn" role="alert">{errorText(text('einstellungen.backup.saving'), error)}</p>}
+      <section className="group">
+        <h2>{text('einstellungen.backup.schedule')}</h2>
+        <BackupSchedule c={c} />
+      </section>
+      <section className="group">
+        <h2>{text('einstellungen.backup.restore')}</h2>
+        <Restore />
+      </section>
+    </>
+  )
+}
+
+/** Wiederherstellen aus einer Sicherungsdatei: erst prüfen, dann übernehmen. */
+function Restore() {
+  const input = useRef<HTMLInputElement>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [report, setReport] = useState<ImportReport | null>(null)
+  const [done, setDone] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const check = async (f: File) => {
+    setFile(f)
+    setReport(null)
+    setDone(false)
+    try {
+      setReport(await importBackup<ImportReport>(f, true))
+      setError(null)
+    } catch (e) {
+      setError(e)
+    }
+  }
+  const restore = async () => {
+    if (!file) return
+    try {
+      const job = await importBackup<ImportJob>(file, false)
+      setDone(job.status !== 'failed')
+      setError(job.error ? new Error(job.error) : null)
+    } catch (e) {
+      setError(e)
+    }
+  }
+  return (
+    <div className="fonts">
+      <p className="hint">{text('einstellungen.backup.restore_hint')}</p>
+      <label className="upload">
+        <span className="label">{text('einstellungen.backup.file')}</span>
+        <input ref={input} type="file" onChange={(e) => e.target.files?.[0] && void check(e.target.files[0])} />
+      </label>
+      {report && (
+        <>
+          <p>{text('einstellungen.backup.report', { create: report.create, update: report.update, same: report.unchanged })}</p>
+          {report.local_edit > 0 && <p className="hint warn">{text('einstellungen.backup.local_edit', { count: report.local_edit })}</p>}
+          <div className="actions">
+            <button type="button" className="link strong" onClick={restore}>{text('einstellungen.backup.restore_now')}</button>
+          </div>
+        </>
+      )}
+      {done && <p role="status">{text('einstellungen.backup.restored')}</p>}
+      {error !== null && <p className="hint warn" role="alert">{errorText(text('einstellungen.backup.restoring'), error)}</p>}
+    </div>
+  )
+}
