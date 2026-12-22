@@ -20,6 +20,7 @@ import type {
   Suggestion,
   Target,
   TopicRef,
+  Topic,
   UiConfig,
 } from '../api-typen.ts'
 import { beispielAnsicht } from '../code/beispiel.ts'
@@ -51,6 +52,7 @@ export function mockUi(count: number): UiConfig {
 
 interface MockTopic extends TopicRef {
   field: string
+  version: number
 }
 
 interface Store {
@@ -76,7 +78,7 @@ function build(samples: SampleField[]): Store {
   samples.forEach((field, fi) =>
     field.topics.forEach((topic, ti) => {
       const ref = { id: uuid(2, fi * 10 + ti + 1), name: topic.name }
-      topics.push({ ...ref, field: field.id })
+      topics.push({ ...ref, field: field.id, version: 1 })
       topic.entries.forEach((s) => add(s, { field: field.id, topic: ref, origin: 'user', confidence: null }))
     }),
   )
@@ -164,7 +166,7 @@ function place(store: Store, target: Target | null, origin: Placement['origin'])
   }
   if (!('new_topic' in target)) return { field: target.field, topic: null, origin, confidence: null }
   let topic = store.topics.find((t) => t.field === target.field && t.name.toLowerCase() === target.new_topic.toLowerCase())
-  if (!topic) store.topics.unshift((topic = { id: uuid(3, ++store.tick), name: target.new_topic, field: target.field }))
+  if (!topic) store.topics.unshift((topic = { id: uuid(3, ++store.tick), name: target.new_topic, field: target.field, version: 1 }))
   return { field: topic.field, topic: { id: topic.id, name: topic.name }, origin, confidence: null }
 }
 
@@ -244,7 +246,7 @@ export function mockFields(ui: UiConfig, store: Store): Field[] {
           entries: list.length,
           new_entries: list.filter((e) => e.is_new && !store.read.has(e.id)).length,
           updated_at: NOW,
-          version: 1,
+          version: t.version,
         }
       }),
     }
@@ -295,6 +297,17 @@ function search(store: Store, ui: UiConfig, q: string): FieldSearch {
   if (by.has(null)) groups.push(group(null))
   const best = scored[0]?.e ?? null
   return { query: q, groups, best }
+}
+
+function findTopic(store: Store, id: string): MockTopic {
+  const found = store.topics.find((t) => t.id === id)
+  if (!found) throw new ApiError(404, { error: 'not_found' })
+  return found
+}
+
+function topicOf(store: Store, t: MockTopic): Topic {
+  const list = store.entries.filter((e) => e.placement?.topic?.id === t.id)
+  return { id: t.id, name: t.name, field: t.field, entries: list.length, new_entries: list.filter((e) => e.is_new && !store.read.has(e.id)).length, updated_at: NOW, version: t.version }
 }
 
 function find(store: Store, kind: string, id: string): EntryDetail {
@@ -370,6 +383,33 @@ export function mockApi(): NeuApi {
       e.version += 1
       e.updated_at = NOW + ++store.tick * 1000
       await wait(null)
+    },
+    createTopic: async (body) => {
+      if (store.topics.some((t) => t.field === body.field && t.name.toLowerCase() === body.name.trim().toLowerCase())) throw new ApiError(409, { error: 'topic_exists' })
+      const topic: MockTopic = { id: uuid(2, 500 + ++store.tick), name: body.name.trim(), field: body.field, version: 1 }
+      store.topics.push(topic)
+      return wait(topicOf(store, topic))
+    },
+    updateTopic: async (id, patch) => {
+      const topic = findTopic(store, id)
+      if (patch.version !== undefined && patch.version !== topic.version) throw new ApiError(409, { error: 'conflict' })
+      const name = patch.name?.trim() ?? topic.name
+      const field = patch.field ?? topic.field
+      if (store.topics.some((t) => t !== topic && t.field === field && t.name.toLowerCase() === name.toLowerCase())) throw new ApiError(409, { error: 'topic_exists' })
+      topic.name = name
+      topic.field = field
+      topic.version++
+      for (const e of store.entries) if (e.placement?.topic?.id === id) e.placement = { ...e.placement, field, topic: { id, name } }
+      return wait(topicOf(store, topic))
+    },
+    mergeTopic: async (id, body) => {
+      const from = findTopic(store, id)
+      const into = findTopic(store, body.into)
+      if (from === into) throw new ApiError(422, {})
+      for (const e of store.entries) if (e.placement?.topic?.id === id) e.placement = { ...e.placement, field: into.field, topic: { id: into.id, name: into.name } }
+      store.topics.splice(store.topics.indexOf(from), 1)
+      into.version++
+      return wait(topicOf(store, into))
     },
     lock: async (kind, id) => {
       const e = find(store, kind, id)

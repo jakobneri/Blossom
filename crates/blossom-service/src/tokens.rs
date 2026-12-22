@@ -189,11 +189,20 @@ impl Service {
         {
             tracing::warn!(error = %e, "could not update client last_seen");
         }
+        // Rechte gelten nur für Agenten; Nutzer (Web, Android) sind immer offen.
+        let rights = if kind == ClientKind::Agent {
+            self.store
+                .read(|repo| crate::rights::load_rights(repo, client.id))?
+                .0
+        } else {
+            Default::default()
+        };
         Ok(Actor {
             owner_id: row.owner_id,
             client_id: Some(client.id),
             source: kind.source(),
             scopes: parse_scopes(&row.scopes),
+            rights,
         })
     }
 

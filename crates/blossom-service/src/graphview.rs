@@ -1286,6 +1286,7 @@ impl Service {
     }
 
     pub fn graph(&self, actor: &Actor, q: &GraphQuery) -> Result<Graph> {
+        crate::require_right(actor, blossom_domain::Right::Read)?;
         self.store
             .read(|repo| load_graph(repo, actor, q, Some(&|l, w| self.assign_groups(l, w))))
             .map(|l| l.graph)
@@ -1293,6 +1294,7 @@ impl Service {
 
     /// Nachbarschaft eines Knotens bis `depth` Schritte (1 bis 3), ohne Tags.
     pub fn neighbors(&self, actor: &Actor, kind: NodeKind, id: Id, depth: u8) -> Result<Graph> {
+        crate::require_right(actor, blossom_domain::Right::Read)?;
         if kind == NodeKind::Tag {
             return Err(ValidationError::new("kind", "tags have no neighbors view").into());
         }
@@ -1407,6 +1409,7 @@ impl Service {
     /// dann werden auch ihre Kanten entfernt.
     pub fn delete_entity(&self, actor: &Actor, name_or_id: &str, force: bool) -> Result<Entity> {
         require(actor, Scope::KnowledgeWrite)?;
+        crate::require_right(actor, blossom_domain::Right::Delete)?;
         self.store.write(|repo| {
             let entity = match name_or_id.trim().parse::<Id>() {
                 Ok(id) => repo.get_entity(actor.owner_id, id)?,
@@ -1438,6 +1441,7 @@ impl Service {
     /// Löscht alle Entitäten ohne Verknüpfungen; mit `dry_run` werden sie nur aufgelistet.
     pub fn cleanup_orphan_entities(&self, actor: &Actor, dry_run: bool) -> Result<Vec<Entity>> {
         require(actor, Scope::KnowledgeWrite)?;
+        crate::require_right(actor, blossom_domain::Right::Delete)?;
         self.store.write(|repo| {
             let (orphans, _) = repo.orphan_entities(actor.owner_id, usize::MAX >> 1)?;
             if !dry_run {

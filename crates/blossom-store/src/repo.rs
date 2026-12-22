@@ -477,6 +477,111 @@ impl Repo<'_> {
         Ok(())
     }
 
+    /// Gespeicherte Rechte als JSON mit Version und Zeit; `None` = nie gesetzt (offen).
+    pub fn get_client_rights(&self, client: Id) -> Result<Option<(String, i64, Timestamp)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT rights, version, updated_at FROM client_right WHERE client_id = ?1",
+                [blob(&client)],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn put_client_rights(
+        &self,
+        owner: Id,
+        client: Id,
+        rights: &str,
+        version: i64,
+        ts: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO client_right (client_id, owner_id, rights, version, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (client_id) DO UPDATE
+             SET rights = ?3, version = ?4, updated_at = ?5",
+            params![blob(&client), blob(&owner), rights, version, ts],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_default_rights(&self, owner: Id) -> Result<Option<(String, i64, Timestamp)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT rights, version, updated_at FROM default_right WHERE owner_id = ?1",
+                [blob(&owner)],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn put_default_rights(
+        &self,
+        owner: Id,
+        rights: &str,
+        version: i64,
+        ts: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO default_right (owner_id, rights, version, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (owner_id) DO UPDATE
+             SET rights = ?2, version = ?3, updated_at = ?4",
+            params![blob(&owner), rights, version, ts],
+        )?;
+        Ok(())
+    }
+
+    /// Sperre setzen (`true`) oder aufheben; liefert, ob sich etwas geändert hat.
+    pub fn set_entry_lock(
+        &self,
+        owner: Id,
+        kind: &str,
+        entry: Id,
+        locked: bool,
+        ts: Timestamp,
+    ) -> Result<bool> {
+        let n = if locked {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO entry_lock (kind, entry_id, owner_id, locked_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![kind, blob(&entry), blob(&owner), ts],
+            )?
+        } else {
+            self.conn.execute(
+                "DELETE FROM entry_lock WHERE kind = ?1 AND entry_id = ?2 AND owner_id = ?3",
+                params![kind, blob(&entry), blob(&owner)],
+            )?
+        };
+        Ok(n > 0)
+    }
+
+    pub fn is_entry_locked(&self, owner: Id, kind: &str, entry: Id) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT 1 FROM entry_lock WHERE kind = ?1 AND entry_id = ?2 AND owner_id = ?3",
+                params![kind, blob(&entry), blob(&owner)],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+
+    /// Welche der Einträge (Art, ID) gesperrt sind.
+    pub fn locked_among(&self, owner: Id, entries: &[(&str, Id)]) -> Result<Vec<(String, Id)>> {
+        let mut out = Vec::new();
+        for (kind, id) in entries {
+            if self.is_entry_locked(owner, kind, *id)? {
+                out.push(((*kind).to_owned(), *id));
+            }
+        }
+        Ok(out)
+    }
+
     pub fn insert_client(&self, owner: Id, c: &ClientRow) -> Result<()> {
         self.conn.execute(
             "INSERT INTO client (id, owner_id, name, kind, scopes, created_at, last_seen, oauth_client_id)
@@ -492,6 +597,14 @@ impl Repo<'_> {
                 c.oauth_client_id
             ],
         )?;
+        if c.kind == "agent" {
+            // Ein neuer Agent startet mit einer Kopie der Vorlage (S1b).
+            self.conn.execute(
+                "INSERT OR IGNORE INTO client_right (client_id, owner_id, rights, version, updated_at)
+                 SELECT ?1, owner_id, rights, 1, ?3 FROM default_right WHERE owner_id = ?2",
+                params![blob(&c.id), blob(&owner), c.created_at],
+            )?;
+        }
         Ok(())
     }
 

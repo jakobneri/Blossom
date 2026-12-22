@@ -8,6 +8,7 @@ mod id;
 mod knowledge;
 mod note;
 mod path;
+mod rights;
 mod serde_util;
 mod time;
 mod workspace;
@@ -33,5 +34,6 @@ pub use note::{
     NewNote, Note, NotePatch, NoteSummary, Source, normalize_tags, validate_body, validate_title,
 };
 pub use path::{FolderPath, INBOX, NotePath, slugify};
+pub use rights::{Right, Rights};
 pub use time::{Timestamp, now};
 pub use workspace::{WorkspaceCtx, WorkspaceRole};

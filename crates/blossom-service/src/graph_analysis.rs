@@ -1096,6 +1096,7 @@ mod tests {
                 Scope::KnowledgeRead,
                 Scope::KnowledgeWrite,
             ],
+            rights: Default::default(),
         }
     }
 

@@ -202,6 +202,7 @@ impl Service {
                 client_id: Some(client.id),
                 source: Source::Web,
                 scopes,
+                rights: Default::default(),
             },
             csrf: session.csrf,
         })

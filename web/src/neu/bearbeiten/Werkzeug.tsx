@@ -11,13 +11,15 @@ interface Props {
   entry: EntryDetail
   editing: boolean
   onEdit: () => void
+  /** Zeigt die Zielwahl für diesen Eintrag. */
+  onMove: () => void
   /** Der Eintrag hat sich geändert (gesperrt, Fassung zurückgeholt); die Seite lädt neu. */
   onChanged: () => void
 }
 
 const when = (ts: number) => new Date(ts).toLocaleString(currentLocale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 
-export default function Werkzeug({ entry, editing, onEdit, onChanged }: Props) {
+export default function Werkzeug({ entry, editing, onEdit, onMove, onChanged }: Props) {
   const { api } = useNeu()
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -42,6 +44,11 @@ export default function Werkzeug({ entry, editing, onEdit, onChanged }: Props) {
         {!editing && (
           <button type="button" onClick={onEdit}>
             {text('bearbeiten.edit')}
+          </button>
+        )}
+        {entry.placement && (
+          <button type="button" onClick={onMove}>
+            {text('bearbeiten.move')}
           </button>
         )}
         <button

@@ -71,6 +71,12 @@ pub enum Error {
     Validation(#[from] ValidationError),
     #[error("missing scope {}", .0.as_str())]
     Forbidden(Scope),
+    /// Dem Client fehlt ein Recht (S1b), unabhängig von seinen Scopes.
+    #[error("client has no right to {0}")]
+    RightMissing(&'static str),
+    /// Vom Nutzer gesperrte Einträge (S1b): Agenten dürfen sie nicht ändern.
+    #[error("locked by the user, ask before changing")]
+    Locked { entries: Vec<LockedEntry> },
     /// Die `config.toml` ist nicht beschreibbar (z. B. im Container).
     #[error("the config file is read-only")]
     ReadOnly,
@@ -103,6 +109,15 @@ impl Error {
     pub(crate) fn internal(message: impl std::fmt::Display) -> Self {
         Self::Store(StoreError::Internal(message.to_string()))
     }
+}
+
+/// Ein gesperrter Eintrag in `Error::Locked`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+pub struct LockedEntry {
+    /// `note` oder `knowledge`.
+    pub kind: String,
+    #[schema(value_type = String)]
+    pub id: blossom_domain::Id,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

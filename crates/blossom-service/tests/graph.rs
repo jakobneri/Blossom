@@ -18,6 +18,7 @@ fn setup() -> (Service, Actor) {
             Scope::KnowledgeRead,
             Scope::KnowledgeWrite,
         ],
+        rights: Default::default(),
     };
     (svc, actor)
 }

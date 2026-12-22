@@ -670,6 +670,7 @@ mod tests {
             client_id: None,
             source: Source::Web,
             scopes: vec![Scope::Admin],
+            rights: Default::default(),
         };
         (svc, a)
     }

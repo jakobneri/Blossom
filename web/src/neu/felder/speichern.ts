@@ -119,6 +119,7 @@ export function useSaving({ api, fields, route, notice, setNotice, open, finish,
     loose: {
       assign,
       choose: (entries: Movable[]) => open(pickRoute(entries, null, true)),
+      move: (entries: Movable[], field: string | null) => open(pickRoute(entries, field)),
     },
     actions: {
       rather: (s: Suggestion) => {
