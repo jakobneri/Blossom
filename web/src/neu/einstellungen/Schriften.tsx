@@ -3,11 +3,14 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { ApiError, errorText } from '../kern/api.ts'
 import { text, type TextKey } from '../texte/index.ts'
 import type { SettingsApi } from './daten.ts'
+import { isMissing } from './fehlt.ts'
 import { fontUrl, listFonts, mocked, removeFont, uploadFont } from './netz.ts'
 import { current, Row } from './Regler.tsx'
 import type { Font } from './s1b-typen.ts'
 
-export const FontsContext = createContext<[Font[], () => Promise<void>]>([[], async () => undefined])
+/** Eigene Schriften, neu laden, und ob der Server `/fonts` noch nicht kennt. */
+type Fonts = [fonts: Font[], reload: () => Promise<void>, missing: boolean]
+export const FontsContext = createContext<Fonts>([[], async () => undefined, false])
 
 const FAMILY = (id: string) => `Blossom Upload ${id}`
 const loaded = new Set<string>()
@@ -33,8 +36,9 @@ export function useUploadedFonts(c: SettingsApi, fonts: Font[]) {
   }, [heading, body, code, fonts])
 }
 
-export function useFonts(): [Font[], () => Promise<void>] {
+export function useFonts(): Fonts {
   const [fonts, setFonts] = useState<Font[]>([])
+  const [missing, setMissing] = useState(false)
   const reload = async () => {
     try {
       setFonts(await listFonts())
@@ -44,12 +48,12 @@ export function useFonts(): [Font[], () => Promise<void>] {
   }
   useEffect(() => {
     let active = true
-    listFonts().then((l) => active && setFonts(l), () => undefined)
+    listFonts().then((l) => active && setFonts(l), (e: unknown) => active && setMissing(isMissing(e)))
     return () => {
       active = false
     }
   }, [])
-  return [fonts, reload]
+  return [fonts, reload, missing]
 }
 
 /** Auswahl aus den gebündelten Schriften plus den eigenen. */
@@ -92,7 +96,7 @@ const REASONS: Record<string, TextKey> = {
 
 /** Eigene Schriften verwalten: Datei wählen, Vorschau, hochladen, löschen. */
 export function FontManager() {
-  const [fonts, reload] = useContext(FontsContext)
+  const [fonts, reload, missing] = useContext(FontsContext)
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [name, setName] = useState('')
@@ -144,6 +148,14 @@ export function FontManager() {
     }
   }
 
+  if (missing) {
+    return (
+      <div className="fonts">
+        <p className="label">{text('einstellungen.fonts.own')}</p>
+        <p className="quiet">{text('einstellungen.fonts.unavailable')}</p>
+      </div>
+    )
+  }
   return (
     <div className="fonts">
       <p className="label">{text('einstellungen.fonts.own')}</p>

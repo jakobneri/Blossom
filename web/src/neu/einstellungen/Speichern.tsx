@@ -5,6 +5,7 @@ import { errorText, request } from '../kern/api.ts'
 import { fieldTones } from '../kern/farben.ts'
 import { text } from '../texte/index.ts'
 import type { SettingsApi } from './daten.ts'
+import { isMissing } from './fehlt.ts'
 
 const mocked = () => import.meta.env.DEV && sessionStorage.getItem('neu_mock') === '1'
 
@@ -38,6 +39,7 @@ export default function Speichern({ c }: { c: SettingsApi }) {
     }
   }
 
+  if (isMissing(error)) return <p className="quiet">{text('einstellungen.rules.missing')}</p>
   if (error) return <p className="hint warn" role="alert">{errorText(text('kern.load'), error)}</p>
   if (!rules) return <p className="hint">{text('kern.loading')}</p>
   return (
