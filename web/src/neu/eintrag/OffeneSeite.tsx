@@ -1,7 +1,9 @@
 // Inhalt eines geöffneten Felds: Feld mit Themen und Einträgen, oder ein einzelner Eintrag.
-import { useEffect, useMemo, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import type { EntryDetail, EntryLink, EntrySummary, EntryTitle, Field, Page } from '../api-typen.ts'
 import { errorText } from '../kern/api.ts'
+import Aendern from '../bearbeiten/Aendern.tsx'
+import Werkzeug from '../bearbeiten/Werkzeug.tsx'
 import { useNeu } from '../kern/kontext.ts'
 import { BODY_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
 import { useMeasure } from '../felder/messen.ts'
@@ -32,7 +34,7 @@ interface Props {
 const date = (ts: number) => new Date(ts).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long' })
 
 export default function OffeneSeite(props: Props) {
-  if (props.route.entry) return <EintragSeite {...props} />
+  if (props.route.entry) return <EintragSeite key={`${props.route.entry.kind}/${props.route.entry.id}`} {...props} />
   return props.field && <FeldSeite {...props} field={props.field} />
 }
 
@@ -155,7 +157,10 @@ const short = (value: string, limit: number) => (value.length > limit ? `${value
 function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, notice, actions, loose, busy }: Props) {
   const { api, dark } = useNeu()
   const ref = route.entry!
-  const { data, error } = useLoad<EntryDetail>(() => api.entry(ref.kind, ref.id), `${ref.kind}/${ref.id}`, notice?.kind)
+  // `again` zählt, wenn der Eintrag sich geändert hat (gespeichert, gesperrt, Fassung zurückgeholt).
+  const [again, setAgain] = useState(0)
+  const [editing, setEditing] = useState(false)
+  const { data, error } = useLoad<EntryDetail>(() => api.entry(ref.kind, ref.id), `${ref.kind}/${ref.id}`, `${notice?.kind ?? ''}/${again}`)
   const topic = data?.placement?.topic ?? null
   const title = data?.title ?? ''
   // Kurze Titel stehen wie ein Thema da, lange brechen um und sind kleiner.
@@ -244,12 +249,27 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
               {data.replaced_by ? <Titled source="eintrag.replaced_by" entry={data.replaced_by} onOpen={openTitle} /> : text('eintrag.expired')}
             </p>
           )}
-          <div className={data.expired ? 'alt' : undefined}>
-            <Body source={data.text} ctx={ctx} />
-          </div>
+          {editing ? (
+            <Aendern
+              entry={data}
+              preview={(value) => <Body source={value} ctx={ctx} />}
+              onDone={(changed) => {
+                setEditing(false)
+                if (changed) {
+                  setAgain(again + 1)
+                  onRead()
+                }
+              }}
+            />
+          ) : (
+            <div className={data.expired ? 'alt' : undefined}>
+              <Body source={data.text} ctx={ctx} />
+            </div>
+          )}
         </div>
         <aside className="rand">
           <p>{who}</p>
+          <Werkzeug entry={data} editing={editing} onEdit={() => setEditing(true)} onChanged={() => setAgain(again + 1)} />
           {data.replaces && (
             <p>
               <Titled source="eintrag.replaces" entry={data.replaces} onOpen={openTitle} />

@@ -1,0 +1,150 @@
+/* Ändern, Sperre und frühere Fassungen auf der Eintragsseite. Größen wie der Rest der Seite (--u). */
+.aendern {
+  display: flex;
+  flex-direction: column;
+  gap: calc(14 * var(--u, 1px));
+  max-width: 62ch;
+  font-size: calc(18 * var(--u, 1px));
+}
+
+.aendern label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.aendern input,
+.aendern textarea {
+  font: inherit;
+  color: inherit;
+  background: color-mix(in oklab, white 70%, transparent);
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.aendern textarea {
+  line-height: 1.5;
+}
+
+.aendern input:focus-visible,
+.aendern textarea:focus-visible,
+.aendern button:focus-visible,
+.werkzeug button:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.aendern .reiter {
+  display: flex;
+  gap: 16px;
+}
+
+.aendern .reiter button[aria-selected='true'] {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.aendern .vorschau {
+  min-height: 8em;
+  padding: 10px 12px;
+  background: color-mix(in oklab, white 35%, transparent);
+  border-radius: 8px;
+}
+
+.aendern .tun,
+.werkzeug .knoepfe,
+.aendern .konflikt > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+
+.aendern button,
+.werkzeug button {
+  min-height: var(--touch, 44px);
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.aendern button[type='submit'] {
+  padding: 0 20px;
+  border-radius: 999px;
+  background: var(--dot);
+  color: var(--dot-ink);
+  text-decoration: none;
+}
+
+.aendern button:disabled,
+.werkzeug button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.aendern .konflikt {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: color-mix(in oklab, white 55%, transparent);
+}
+
+.aendern .leise,
+.werkzeug .leise {
+  opacity: 0.72;
+  font-weight: 500;
+}
+
+.werkzeug {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.werkzeug .gesperrt {
+  font-weight: 700;
+}
+
+.fassungen {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fassungen summary {
+  cursor: pointer;
+  min-height: var(--touch, 44px);
+  display: flex;
+  align-items: center;
+}
+
+.fassungen .fassung-titel {
+  font-weight: 700;
+  margin: 4px 0;
+}
+
+.fassungen .fassung-text {
+  white-space: pre-wrap;
+  margin: 0 0 6px;
+  opacity: 0.85;
+}
+
+/* Tastenkürzel gibt es mit dem Finger nicht. */
+@media (pointer: coarse) {
+  .aendern .tun .leise {
+    display: none;
+  }
+}
