@@ -236,6 +236,9 @@ data class Rule(
 )
 
 @Serializable
+data class RulePage(val items: List<Rule>, val total: Long, val nextCursor: String? = null)
+
+@Serializable
 data class SavedRule(val rule: Rule, val assigned: Long)
 
 // ---------- Suche ----------
@@ -331,6 +334,10 @@ data class ColorsConfig(
 )
 
 /** [dark]: evening, system, always oder never. */
+/** [mode]: auto, unsure oder ask. */
+@Serializable
+data class FilingConfig(val mode: String = "auto", val learn: Boolean = true)
+
 @Serializable
 data class TimeConfig(
     val dayFrom: String = "07:00",
@@ -378,6 +385,7 @@ data class UiConfig(
     val side: String = "right",
     val fields: List<FieldConfig>,
     val colors: ColorsConfig = ColorsConfig(),
+    val filing: FilingConfig = FilingConfig(),
     val time: TimeConfig = TimeConfig(),
     val fonts: FontsConfig = FontsConfig(),
     val motion: MotionConfig = MotionConfig(),

@@ -215,6 +215,9 @@ export interface Rule {
   version: number
 }
 
+/** `GET /rules`: `Page<Rule>`, älteste zuerst. */
+export type RulePage = Page<Rule>
+
 export interface SavedRule {
   rule: Rule
   /** So viele Einträge hat die Regel sofort einsortiert. */
@@ -338,6 +341,7 @@ export interface UiConfig {
     settings: string
     calm: number
   }
+  filing: { mode: 'auto' | 'unsure' | 'ask'; learn: boolean }
   time: { day_from: string; evening_from: string; dark: 'evening' | 'system' | 'always' | 'never' }
   fonts: { heading: HeadingFont; body: BodyFont; code: CodeFont; size: number }
   motion: {

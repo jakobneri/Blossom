@@ -163,6 +163,8 @@ Heute nimmt die Namenssuche bei mehreren Treffern die älteste Entität. Das än
 
 Nur Nutzer legen Regeln an, ändern und löschen sie. Lesen darf jeder mit `notes:read`.
 
+`GET /rules` antwortet mit `Page<Rule>` ([Beispiel](beispiele/rules.json)), älteste Regel zuerst, weil bei gleichem Wort die ältere gewinnt. Filter: `field`, `topic`, `limit`, `cursor`. Regeln, deren Feld in den Einstellungen fehlt, stehen mit `field` unverändert in der Liste und greifen nicht.
+
 - Eine Regel hat 1 bis 20 Wörter. Eines genügt, verglichen werden ganze Wörter ohne Groß-/Kleinschreibung in Titel und Text.
 - Passen mehrere Regeln, gewinnt das längste passende Wort, dann die ältere Regel.
 - Beim Anlegen und Ändern gilt die Regel sofort für alle Einträge, die weder Nutzer noch Agent zugeordnet haben. `assigned` nennt ihre Zahl.

@@ -104,10 +104,11 @@ pub struct SchemaField {
 }
 
 impl Service {
-    /// Katalog aller Einstellungen. Statisch, braucht nur eine Anmeldung.
-    pub fn settings_schema(&self, actor: &Actor) -> Result<SettingsSchema> {
+    /// Katalog aller Einstellungen. Statisch, braucht nur eine Anmeldung. `neu` nimmt die
+    /// Schlüssel der neuen Oberfläche dazu; die alte Einstellungsseite kennt sie nicht.
+    pub fn settings_schema(&self, actor: &Actor, neu: bool) -> Result<SettingsSchema> {
         require(actor, Scope::NotesRead)?;
-        Ok(schema())
+        Ok(schema(neu))
     }
 
     pub fn get_settings(&self, actor: &Actor) -> Result<Settings> {
@@ -500,10 +501,17 @@ fn prune(table: &mut dyn TableLike) {
     }
 }
 
-fn schema() -> SettingsSchema {
+fn schema(neu: bool) -> SettingsSchema {
+    let visible = |f: &&Field| neu || !f.neu;
     SettingsSchema {
         sections: SECTIONS
             .iter()
+            .filter(|s| {
+                FIELDS
+                    .iter()
+                    .filter(visible)
+                    .any(|f| catalog::section_of(f.key) == s.key)
+            })
             .map(|s| SchemaSection {
                 key: s.key,
                 label: s.label,
@@ -512,6 +520,7 @@ fn schema() -> SettingsSchema {
             .collect(),
         fields: FIELDS
             .iter()
+            .filter(visible)
             .map(|f| {
                 let mut out = SchemaField {
                     key: f.key,
@@ -585,6 +594,16 @@ mod tests {
         assert_eq!(s.values["graph"]["physics"]["gravity"], 0.06);
         assert_eq!(s.values["graph"]["colors"]["topics"][0], "#f28db2");
         assert_eq!(s.values["editor"]["autosave_ms"], 800);
+    }
+
+    #[test]
+    fn schema_hides_new_interface_keys_by_default() {
+        let keys = |neu| schema(neu).fields.iter().map(|f| f.key).collect::<Vec<_>>();
+        let has_section = |neu| schema(neu).sections.iter().any(|s| s.key == "ui");
+        assert!(!keys(false).contains(&"ui.neu_enabled") && !has_section(false));
+        assert!(keys(true).contains(&"ui.neu_enabled") && has_section(true));
+        let s = view(SETTINGS_HEADER.to_owned(), 0, None);
+        assert_eq!(s.values["ui"]["neu_enabled"], false);
     }
 
     #[test]

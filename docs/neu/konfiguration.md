@@ -53,6 +53,21 @@ Fehlt die `id`, bildet der Server sie beim Speichern aus dem Namen (`ä` wird `a
 
 Im selben Abschnitt stehen bis zum Umstieg die Farben der alten Oberfläche (`accent`, `background`, `text` …). Sie wirken nicht auf die neue.
 
+### `[ui.filing]`
+
+Wohin neue Einträge kommen. Das gilt für jeden Weg, auf dem der Server automatisch einsortiert (Speichern, Import, Ableitung), auch wenn ein Agent speichert. Ein ausdrückliches Ziel (`target`, `field`/`topic` bei MCP) gilt immer.
+
+| Name | Standard | Möglich |
+|---|---|---|
+| `mode` | `"auto"` | `"auto"`, `"unsure"`, `"ask"` |
+| `learn` | `true` | `true`, `false` |
+
+- `auto`: wie in [vertrag.md](vertrag.md#speichern): feste Regel, Thema, Embedding über der Schwelle.
+- `unsure`: feste Regel und Thema ordnen zu. Ein Embedding ordnet nur zu, wenn `confidence` mindestens 0,9 beträgt (Annahme), sonst bleibt der Eintrag nicht zugeordnet und `suggestion` ist gesetzt.
+- `ask`: nur feste Regeln ordnen automatisch zu. Alles andere bleibt nicht zugeordnet, mit `suggestion`, wenn es einen gibt. Das Einsortieren übernimmt dann der Nutzer über den Punkt.
+- `learn = true`: Einträge, die der Nutzer selbst zugeordnet oder verschoben hat (`origin: user`), zählen für Vorschläge als Beispiele. `false`: sie zählen nicht, Vorschläge stützen sich nur auf Regeln, Themennamen und Themeninhalt. Lernen legt nie selbst eine feste Regel an; das bleibt `rule_offer`.
+- Die Sperre eigener Änderungen und die offenen Themenrechte der Agenten sind bewusst keine Schalter. Schwellen für „doppelt“ und „verwandt“ stehen unter [Betriebswerte](#betriebswerte).
+
 ### `[ui.time]`
 
 | Name | Standard | Möglich |
@@ -174,9 +189,27 @@ Diese Werte stehen in der `config.toml` des Servers, nicht in der Einstellungs-D
 
 Alles andere ist nie sichtbar und nie schreibbar: Secrets, Pfade, Ports, Adressen, Anmeldedaten. Weitere Schlüssel kommen nur über einen PR, der diese Liste ändert.
 
+## Einschalten
+
+`/neu` antwortet mit 404, solange `ui.neu_enabled` aus ist oder niemand angemeldet ist. Einen Link dorthin gibt es bis zum Umstieg nicht. Eingeschaltet wird je Nutzer: in den Einstellungen unter „blossom.toml“ oder mit `PATCH /settings`.
+
+```toml
+[ui]
+neu_enabled = true
+```
+
+Zum Entwickeln ohne Server: `cd web && npm run dev`, dann `/neu?mock=1&felder=8` öffnen (1 bis 12 Felder, erfundene Daten). Den Mock-Schalter gibt es nur im Dev-Server.
+
 ## Je Gerät
 
-`ui.side` und `ui.fonts.*` darf ein Gerät für sich überschreiben. Der Wert liegt nur auf dem Gerät und geht vor. Alles andere gilt überall.
+`ui.side` und `ui.fonts.*` (`heading`, `body`, `code`, `size`) darf ein Gerät für sich überschreiben. Der Wert liegt **nur lokal auf dem Gerät**, nie auf dem Server, und geht vor. Fehlt er, gilt der Serverwert aus `GET /settings`.
+
+- Web: `localStorage`, Schlüssel `blossom.neu.device`, JSON mit denselben Namen (`{"ui.side": "left", "ui.fonts.size": 20}`).
+- Android: DataStore mit denselben Schlüsselnamen.
+- Eine lokale Schrift `upload:<id>`, die es nicht mehr gibt, fällt auf den Serverwert zurück.
+- „Für alle Geräte übernehmen“ ist ein `PATCH /settings` mit dem lokalen Wert und löscht den lokalen. „Zurücksetzen“ löscht nur den lokalen Wert.
+- Agenten sehen und ändern lokale Werte nie.
+- Alles andere gilt überall.
 
 ## Was die Clients abfangen
 
