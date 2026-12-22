@@ -248,4 +248,14 @@ class HttpApiTest {
         assertEquals('h' to 2L, agoOf(0, 2 * 3_600_000L + 5))
         assertNull(agoOf(null, 1))
     }
+
+    @Test
+    fun scheduleKeepsTheRestAndSetsTheLocalOffset() {
+        val old = BlossomJson.parseToJsonElement("""{"backup":{"enabled":false,"every":"daily","weekday":0,"minute":240},"update":{"enabled":true},"utc_offset_min":0}""") as kotlinx.serialization.json.JsonObject
+        val next = scheduleWith(old, 60, enabled = true, every = "weekly", minute = 90)
+        assertEquals("""{"update":{"enabled":true},"backup":{"enabled":true,"every":"weekly","weekday":0,"minute":90},"utc_offset_min":60}""", next.toString())
+        assertEquals(90, parseClock("1:30"))
+        assertNull(parseClock("24:00"))
+        assertEquals("04:05", clockOf(245))
+    }
 }

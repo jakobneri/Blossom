@@ -1,5 +1,6 @@
 package com.n3ri.blossom.neu
 
+import kotlinx.serialization.json.put
 import android.content.Context
 import com.n3ri.blossom.data.BlossomJson
 import com.n3ri.blossom.data.UuidV7
@@ -47,6 +48,14 @@ class FakeApi(
     private val accounts = setOf("ich@example.org", "owner@example.org", "gast@example.org", "neu@example.org")
     private val clientList = listOf(Client("c1", "Claude", "agent", kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() - 3_600_000)), Client("c2", "Pixel", "android"))
     private val rightsOf = mutableMapOf<String, ClientRights>()
+    private var backupLast: BackupLast? = BackupLast(System.currentTimeMillis() - 86_400_000, true)
+    private var plan: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.buildJsonObject {
+        put("backup", kotlinx.serialization.json.buildJsonObject {
+            put("enabled", false); put("every", "daily"); put("weekday", 0); put("minute", 240)
+        })
+        put("update", kotlinx.serialization.json.buildJsonObject { put("enabled", false) })
+        put("utc_offset_min", 0)
+    }
     private val code = listOf(
         CodeHit("g1", "beispiel", "n1", "load_config", "function", "src/config.rs", "L88", 7, "pub fn load_config(path: &Path) -> Result<Config, ConfigError>", "Reads the file and applies defaults."),
         CodeHit("g1", "beispiel", "n2", "Config", "struct", "src/config.rs", "L12", 4),
@@ -179,6 +188,20 @@ class FakeApi(
         if (old.role == "owner" && list.count { it.role == "owner" } == 1) throw error(409, "conflict", "last owner")
         list.remove(old)
         Unit
+    }
+
+    override suspend fun backup() = answer { BackupStatus(restic = true, rclone = true, driveConnected = true, passwordSet = true, last = backupLast) }
+
+    override suspend fun runBackup() = answer {
+        backupLast = BackupLast(System.currentTimeMillis(), true)
+        Unit
+    }
+
+    override suspend fun schedule() = answer { plan }
+
+    override suspend fun putSchedule(schedule: kotlinx.serialization.json.JsonObject) = answer {
+        plan = schedule
+        plan
     }
 
     override suspend fun clients() = answer { clientList }

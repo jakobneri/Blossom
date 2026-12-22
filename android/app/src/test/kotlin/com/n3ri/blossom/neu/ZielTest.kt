@@ -59,4 +59,9 @@ class ZielTest {
     fun agentsIsARoute() {
         assertEquals(listOf(Ziel.Start, Ziel.Agenten), Ziel.restore(listOf("agenten")))
     }
+
+    @Test
+    fun backupIsARoute() {
+        assertEquals(listOf(Ziel.Start, Ziel.Sichern), Ziel.restore(listOf("sichern")))
+    }
 }

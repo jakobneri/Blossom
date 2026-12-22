@@ -156,4 +156,22 @@
     <string name="neu_agents_unassigned">nicht zugeordnet</string>
     <string name="neu_agents_hint_fields">Was außerhalb dieser Felder liegt, gibt es für den Agenten nicht.</string>
     <string name="neu_agents_saving">Speichern der Rechte</string>
+    <string name="neu_backup_title">Sichern</string>
+    <string name="neu_backup_never">Es wurde noch nie gesichert.</string>
+    <string name="neu_backup_ok">Zuletzt gesichert am %1$s.</string>
+    <string name="neu_backup_failed">Die letzte Sicherung am %1$s ist fehlgeschlagen: %2$s</string>
+    <string name="neu_backup_failed_access">Die letzte Sicherung am %1$s ist fehlgeschlagen: Der Zugang zu Google Drive ist abgelaufen oder widerrufen.</string>
+    <string name="neu_backup_last_ok">Zuletzt erfolgreich gesichert am %1$s.</string>
+    <string name="neu_backup_running">Die Sicherung läuft gerade.</string>
+    <string name="neu_backup_tools">Auf dem Server fehlt: %1$s. Ohne das kann nicht gesichert werden.</string>
+    <string name="neu_backup_not_ready">Gesichert wird erst, wenn Google Drive verbunden und ein Passwort gesetzt ist.</string>
+    <string name="neu_backup_now">Jetzt sichern</string>
+    <string name="neu_backup_saving">Sichern</string>
+    <string name="neu_backup_schedule">Zeitplan der Sicherung</string>
+    <string name="neu_backup_schedule_hint">Es gilt die Ortszeit dieses Geräts. Bei Sommer- und Winterzeit verschiebt sich der Lauf um eine Stunde, bis du den Zeitplan neu speicherst.</string>
+    <string name="neu_backup_daily">täglich</string>
+    <string name="neu_backup_weekly">wöchentlich</string>
+    <string name="neu_backup_time">Uhrzeit (HH:MM)</string>
+    <string name="neu_backup_time_invalid">Das ist keine Uhrzeit wie 04:00.</string>
+    <string name="neu_backup_web">Google Drive, Passwort und Wiederherstellen stellst du im Web ein. Die Sicherung verwaltet nur ein Administrator dieses Servers.</string>
 </resources>

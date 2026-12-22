@@ -248,4 +248,13 @@ class FakeApiTest {
         assertEquals(true, api.rights(null).delete)
         assertEquals(404, failure { api.rights("nope") }.status)
     }
+
+    @Test
+    fun backupRunsAndTheScheduleIsStored() = runBlocking {
+        val before = api.backup().last!!.at
+        api.runBackup()
+        assertEquals(true, api.backup().last!!.at > before)
+        api.putSchedule(scheduleWith(api.schedule(), 60, enabled = true))
+        assertEquals("true", (api.schedule()["backup"] as kotlinx.serialization.json.JsonObject)["enabled"].toString())
+    }
 }
