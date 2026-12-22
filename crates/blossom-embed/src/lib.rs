@@ -121,6 +121,15 @@ mod tests {
 /// Gibt freigegebenen Heap-Speicher ans System zurück (glibc). Nach dem Entladen des
 /// Modells bleiben sonst Hunderte MB in den malloc-Arenen der Worker-Threads liegen.
 pub fn release_memory() {
+    // In Tests trimmen andere Tests (Modell-Entladen) sonst mitten in einer Messung.
+    #[cfg(test)]
+    let _guard = memory_tests::TRIM_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    trim_heap();
+}
+
+fn trim_heap() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: malloc_trim (glibc) hat keine Vorbedingungen; es gibt nur freie Seiten zurück.
     #[allow(unsafe_code)]
@@ -185,6 +194,10 @@ fn parse_vm_rss(status: &str) -> Option<u64> {
 mod memory_tests {
     use super::*;
 
+    /// Serialisiert `release_memory` mit dem RSS-Test; Tests laufen parallel im selben
+    /// Prozess, und ein fremdes Trimmen verfälscht dessen Vorher-Wert.
+    pub(super) static TRIM_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn parses_vm_rss() {
         let status = "Name:\tblossomd\nVmPeak:\t  20000 kB\nVmRSS:\t    8120 kB\nThreads:\t3\n";
@@ -200,9 +213,24 @@ mod memory_tests {
     /// der ONNX Runtime) gibt glibc von selbst nicht zurück, `release_memory` schon.
     #[test]
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[allow(unsafe_code)]
     fn release_memory_returns_heap() {
+        let _guard = TRIM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // Viele kleine Blöcke (< mmap-Schwelle), damit sie im Heap landen; dazwischen
         // kleine Blöcke, die bleiben und jede Heap-Region festhalten.
+        // Automatisches Zurückgeben beim free() abschalten, damit nur `trim_heap` zählt
+        // (Schwelle und Verhalten hängen sonst von Umgebung und Thread-Arena ab).
+        unsafe extern "C" {
+            fn mallopt(param: i32, value: i32) -> i32;
+        }
+        const M_TRIM_THRESHOLD: i32 = -1;
+        const M_MMAP_THRESHOLD: i32 = -3;
+        // SAFETY: mallopt ändert nur Allocator-Parameter.
+        unsafe {
+            mallopt(M_TRIM_THRESHOLD, i32::MAX);
+            mallopt(M_MMAP_THRESHOLD, 1 << 20);
+        }
+        let base = rss_bytes().unwrap();
         let mut pins = Vec::new();
         let mut blocks = Vec::new();
         for i in 0..40_000u32 {
@@ -211,11 +239,12 @@ mod memory_tests {
                 pins.push(std::hint::black_box(vec![1u8; 64]));
             }
         }
+        let peak = rss_bytes().unwrap();
         drop(std::hint::black_box(blocks));
         let held = rss_bytes().unwrap();
-        release_memory();
+        trim_heap();
         let after = rss_bytes().unwrap();
-        eprintln!("rss held {held} after {after}");
+        eprintln!("rss base {base} peak {peak} held {held} after {after}");
         assert!(
             held - after > 40 << 20,
             "trim freed too little: {held} -> {after}"

@@ -430,6 +430,8 @@ export type ServerConfigUnit = 'ratio' | 'seconds' | 'per_minute'
 export interface ServerConfigItem {
   key: string
   value: number
+  /** Wert kommt aus `live-config.toml` und überstimmt die `config.toml`. */
+  overridden: boolean
   default: number
   min: number
   max: number

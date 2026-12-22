@@ -17,6 +17,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -28,12 +29,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.n3ri.blossom.BuildConfig
 import com.n3ri.blossom.R
 import com.n3ri.blossom.container
 import com.n3ri.blossom.ui.theme.Muted
@@ -84,6 +87,9 @@ fun LoginScreen(error: MutableState<String?>, busy: MutableState<Boolean>) {
         ) {
             if (busy.value) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
             else Text("Mit Google anmelden")
+        }
+        if (BuildConfig.DEBUG) {
+            TextButton(onClick = { c.openNeu(true) }) { Text(stringResource(R.string.neu_debug_open)) }
         }
         error.value?.let {
             Spacer(Modifier.height(16.dp))

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="neu_loading">Loading …</string>
+    <string name="neu_load">Load</string>
+    <string name="neu_failed">%1$s failed: %2$s</string>
+    <string name="neu_reason_offline">no connection</string>
+    <string name="neu_reason_unauthorized">not signed in</string>
+    <string name="neu_reason_forbidden">not permitted</string>
+    <string name="neu_reason_not_found">not found</string>
+    <string name="neu_reason_conflict">changed in the meantime</string>
+    <string name="neu_reason_server">server error</string>
+    <string name="neu_retry">Reload</string>
+    <string name="neu_new">new</string>
+    <string name="neu_new_count">%1$d new</string>
+    <string name="neu_unassigned">%1$d not assigned</string>
+    <string name="neu_unassigned_title">Not assigned</string>
+    <string name="neu_empty">Nothing here yet.</string>
+    <plurals name="neu_entries">
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
+    </plurals>
+    <string name="neu_debug_open">New interface with sample data</string>
+    <string name="neu_debug_hint">Debug build only. Changes last until restart.</string>
+    <string name="neu_debug_close">Back to the old interface</string>
+</resources>

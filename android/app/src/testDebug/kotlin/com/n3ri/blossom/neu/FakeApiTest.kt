@@ -1,0 +1,154 @@
+package com.n3ri.blossom.neu
+
+import com.n3ri.blossom.data.BlossomJson
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.encodeToJsonElement
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class FakeApiTest {
+    private val api = FakeApi({ File("../../docs/neu/beispiele/$it.json").readText() }, now = { 1_798_000_000_000 })
+    private val kompost = "019b4c00-0000-7000-8000-000000000104"
+
+    private fun json(target: Target) = BlossomJson.encodeToJsonElement(target)
+
+    private suspend fun failure(block: suspend () -> Unit): ApiError {
+        try {
+            block()
+        } catch (e: ApiError) {
+            return e
+        }
+        fail("expected an ApiError")
+        throw AssertionError()
+    }
+
+    private suspend fun loose() = api.entries(EntryQuery(unassigned = true)).items
+
+    @Test
+    fun countsMatchTheLists() = runBlocking {
+        assertEquals(listOf("reisen", "garten", "server"), api.ui().fields.map { it.id })
+        val all = api.fields()
+        for (field in all.fields) {
+            assertEquals(field.id, api.entries(EntryQuery(field = field.id)).total, field.entries)
+            assertEquals(field.id, api.entries(EntryQuery(field = field.id, new = true)).total, field.newEntries)
+            field.topics.forEach { assertEquals(it.name, api.entries(EntryQuery(topic = it.id)).total, it.entries) }
+        }
+        assertEquals(2L, all.unassigned.entries)
+        assertEquals(all.fields.sumOf { it.entries } + 2, api.entries().total)
+    }
+
+    @Test
+    fun pagesCoverEveryEntryOnce() = runBlocking {
+        val seen = mutableListOf<EntrySummary>()
+        var cursor: String? = null
+        do {
+            val page = api.entries(EntryQuery(limit = 2, cursor = cursor))
+            seen += page.items
+            cursor = page.nextCursor
+        } while (cursor != null)
+        assertEquals(api.entries().items, seen)
+        assertEquals(seen.size, seen.distinctBy { it.id }.size)
+        assertEquals(422, failure { api.entries(EntryQuery(field = "garten", unassigned = true)) }.status)
+        assertEquals(422, failure { api.entries(EntryQuery(cursor = "x")) }.status)
+        assertEquals(422, failure { api.entries(EntryQuery(limit = 201)) }.status)
+    }
+
+    @Test
+    fun readingClearsTheNewMark() = runBlocking {
+        val new = api.entries(EntryQuery(new = true)).items.first()
+        assertTrue(api.entry(new.kind, new.id).isNew)
+        api.markRead(listOf(ReadItem(new.kind, new.id, new.version - 1)))
+        assertTrue("an older version changes nothing", api.entry(new.kind, new.id).isNew)
+        api.markRead(listOf(ReadItem(new.kind, new.id, new.version), ReadItem(EntryKind.Note, "unknown", 1)))
+        assertFalse(api.entry(new.kind, new.id).isNew)
+        assertTrue(api.fields().fields.flatMap { it.newest }.none { it.id == new.id })
+    }
+
+    @Test
+    fun savingFollowsTargetRuleAndTopic() = runBlocking {
+        val chosen = api.save(NewEntry("a", "Tomaten erst im Mai", target = Target(field = "garten", newTopic = "Gemüse")))
+        assertEquals("Gemüse", chosen.entry.placement?.topic?.name)
+        assertEquals(Origin.User, chosen.entry.placement?.origin)
+        assertTrue(api.fields().fields.first { it.id == "garten" }.topics.any { it.name == "Gemüse" && it.entries == 1L })
+
+        assertEquals(Origin.Rule, api.save(NewEntry("b", "Neues Zelt kaufen")).entry.placement?.origin)
+        assertEquals("rule", api.suggest("neues zelt").suggestion?.reason)
+        assertEquals(kompost, api.save(NewEntry("c", "Der Kompost ist voll")).entry.placement?.topic?.id)
+        assertNull("only whole words count", api.suggest("Zeltplatz").suggestion)
+
+        assertNull(api.save(NewEntry("d", "Milch\nund Brot")).entry.placement)
+        assertEquals("Milch", loose().first { it.id == "d" }.title)
+        assertEquals("sending twice means it arrived", 409, failure { api.save(NewEntry("d", "Milch")) }.status)
+        assertEquals(422, failure { api.save(NewEntry("e", " ")) }.status)
+        assertEquals(404, failure { api.save(NewEntry("e", "x", target = Target(field = "nirgends"))) }.status)
+    }
+
+    @Test
+    fun assignAndUndoRestoreThePlacement() = runBlocking {
+        val before = loose()
+        val items = before.map { AssignItem(it.kind, it.id, it.version) }
+        val one = items.first().copy(target = json(Target(field = "reisen")))
+        val done = api.assign(AssignRequest(listOf(one) + items.drop(1), json(Target(topic = kompost))))
+        assertEquals("reisen", done.items.first().placement?.field)
+        assertEquals(kompost, done.items.last().placement?.topic?.id)
+        assertTrue(loose().isEmpty())
+        api.undo(done.undo)
+        assertEquals(before.map { it.id }, loose().map { it.id })
+        assertEquals("every change counts", before.first().version + 2, loose().first().version)
+        val stale = failure { api.undo(done.undo) }
+        assertEquals(409, stale.status)
+        assertEquals(items.size, stale.body!!.conflicts.size)
+    }
+
+    @Test
+    fun assignChangesAllOrNothing() = runBlocking {
+        val items = loose().map { AssignItem(it.kind, it.id, it.version) }
+        val target = json(Target(field = "garten", newTopic = "Neu"))
+        val wrong = items.last().copy(target = json(Target(topic = "unknown")))
+        assertEquals(404, failure { api.assign(AssignRequest(items.dropLast(1) + wrong, target)) }.status)
+        assertEquals(409, failure { api.assign(AssignRequest(listOf(items.first(), items.last().copy(version = 9)), target)) }.status)
+        assertEquals(422, failure { api.assign(AssignRequest(items)) }.status)
+        assertEquals(items.size, loose().size)
+        assertTrue(api.fields().fields.flatMap { it.topics }.none { it.name == "Neu" })
+        val gone = api.assign(AssignRequest(listOf(AssignItem(EntryKind.Knowledge, "019b4c00-0000-7000-8000-000000000002")), JsonNull))
+        assertNull(gone.items.single().placement)
+    }
+
+    @Test
+    fun anOfferedRuleSortsTheNextEntry() = runBlocking {
+        val item = loose().first { it.title == "Anruf am Montag" }
+        val offer = api.assign(AssignRequest(listOf(AssignItem(item.kind, item.id)), json(Target(topic = kompost)))).ruleOffer
+        assertNotNull(offer)
+        api.save(NewEntry("a", "Ein Anruf fehlt noch"))
+        assertEquals(1L, api.createRule(offer!!).assigned)
+        assertEquals(Origin.Rule, api.entry(EntryKind.Note, "a").placement?.origin)
+        assertEquals(kompost, api.suggest("Anruf").suggestion?.topic?.id)
+    }
+
+    @Test
+    fun searchGroupsByField() = runBlocking {
+        val found = api.search("plane")
+        assertEquals("unassigned comes last", null, found.groups.last().field)
+        assertEquals(0.0, found.groups.last().share, 0.0)
+        assertEquals(1.0, found.groups.sumOf { it.share }, 1e-9)
+        assertTrue(found.groups.all { group -> group.hits.all { "**" in it.snippet || "plane" in it.title.lowercase() } })
+        assertTrue("plane" in found.best!!.title.lowercase())
+        assertTrue(api.search("gibtesnicht").groups.isEmpty())
+        assertTrue(api.search(" ").groups.isEmpty())
+    }
+
+    @Test
+    fun offlineFailsLikeTheRealClient() = runBlocking {
+        api.offline = true
+        assertEquals(ApiError.OFFLINE, failure { api.fields() }.status)
+        api.offline = false
+        assertEquals(3, api.fields().fields.size)
+    }
+}
