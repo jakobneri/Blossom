@@ -24,7 +24,14 @@ class Line(val pieces: List<Piece>, val x: Double, val top: Double, val width: D
 class Scene(val frame: Frame, val names: List<StageName>, val lines: List<List<Line>>, val box: Bar = circle(frame))
 
 /** Was die Suche gerade braucht. [visible]: Höhe über der Bildschirmtastatur. */
-data class Typing(val bar: BarSize, val results: FieldSearch?, val visible: Double)
+data class Typing(
+    val bar: BarSize,
+    val results: FieldSearch?,
+    val visible: Double,
+    /** Das Getippte wird ein Eintrag: Die Felder richten sich nach dem Vorschlag, nicht nach Treffern. */
+    val drafting: Boolean = false,
+    val suggest: SuggestResponse? = null,
+)
 
 data class SceneInput(
     val fields: List<FieldText>,
@@ -123,9 +130,10 @@ private fun sceneOf(frame: Frame, blocks: List<Block?>, input: SceneInput, box: 
 fun searchScene(input: SceneInput, typing: Typing): Scene {
     val size = input.size
     val scale = input.scale
-    val results = typing.results?.takeIf { found -> found.groups.any { it.field in input.ids } }
-    val weights = if (results == null) input.parts else searchWeights(input.ids.map { id -> results.groups.find { it.field == id }?.share ?: 0.0 })
-    val lead = if (results == null) -1 else weights.indexOf(weights.max())
+    val results = typing.results?.takeIf { found -> !typing.drafting && found.groups.any { it.field in input.ids } }
+    val draft = if (typing.drafting) draftShares(input.ids, typing.suggest, input.parts) else null
+    val weights = draft?.weights ?: if (results == null) input.parts else searchWeights(input.ids.map { id -> results.groups.find { it.field == id }?.share ?: 0.0 })
+    val lead = draft?.lead ?: if (results == null) -1 else weights.indexOf(weights.max())
     val layout = searchLayout(weights, lead, typing.bar, Size(size.width, typing.visible), scale)
     val textScale = scale * input.textSize
     // Die Leiste hält schon Abstand zum unteren Rand.

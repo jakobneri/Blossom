@@ -63,6 +63,9 @@ class Search(
     val value: String,
     val results: FieldSearch?,
     val message: String,
+    /** Das Getippte wird ein Eintrag; [suggest] ist der Vorschlag dazu, solange er noch aussteht `null`. */
+    val drafting: Boolean = false,
+    val suggest: SuggestResponse? = null,
     val groups: List<BarGroup>,
     /** Gerade geöffnet: Tastatur zeigen, früher Getipptes ist markiert. */
     val focus: Boolean,

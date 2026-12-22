@@ -54,4 +54,6 @@
         <item quantity="one">%1$d Eintrag wartet auf das Senden.</item>
         <item quantity="other">%1$d Einträge warten auf das Senden.</item>
     </plurals>
+    <string name="neu_save_ask">Speichern, wohin?</string>
+    <string name="neu_save_in">Speichern in %1$s</string>
 </resources>
