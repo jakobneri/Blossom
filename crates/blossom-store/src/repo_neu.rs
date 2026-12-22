@@ -788,3 +788,167 @@ impl Repo<'_> {
         )?))
     }
 }
+
+impl Repo<'_> {
+    /// Benennt eine Entität um (Name und normalisierter Name) und erhöht ihre Version.
+    pub fn rename_entity(
+        &self,
+        ws: Id,
+        id: Id,
+        name: &str,
+        norm: &str,
+        ts: Timestamp,
+    ) -> Result<i64> {
+        self.conn.execute(
+            "UPDATE entity SET name = ?3, norm_name = ?4, updated_at = ?5, version = version + 1
+              WHERE owner_id = ?1 AND id = ?2 AND deleted_at IS NULL",
+            params![blob(&ws), blob(&id), name, norm, ts],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT version FROM entity WHERE id = ?1",
+            params![blob(&id)],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Erhöht die Version einer Entität (Verschieben in ein anderes Feld).
+    pub fn touch_entity(&self, ws: Id, id: Id, ts: Timestamp) -> Result<i64> {
+        self.conn.execute(
+            "UPDATE entity SET updated_at = ?3, version = version + 1
+              WHERE owner_id = ?1 AND id = ?2 AND deleted_at IS NULL",
+            params![blob(&ws), blob(&id), ts],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT version FROM entity WHERE id = ?1",
+            params![blob(&id)],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Wie viele Einträge liegen in diesem Thema?
+    pub fn topic_entry_count(&self, topic: Id) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM entry_placement WHERE topic_id = ?1",
+            params![blob(&topic)],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Feste Regeln, die auf dieses Thema zeigen, ziehen mit (neues Thema und dessen Feld).
+    pub fn retarget_rules(
+        &self,
+        ws: Id,
+        from: Id,
+        into: Id,
+        field: &str,
+        ts: Timestamp,
+    ) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE placement_rule SET topic_id = ?3, field_id = ?4, updated_at = ?5,
+                    version = version + 1
+              WHERE owner_id = ?1 AND topic_id = ?2 AND deleted_at IS NULL",
+            params![blob(&ws), blob(&from), blob(&into), field, ts],
+        )?)
+    }
+
+    /// Setzt das Feld der Regeln eines Themas nach (Thema wurde verschoben).
+    pub fn refield_rules(&self, ws: Id, topic: Id, field: &str, ts: Timestamp) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE placement_rule SET field_id = ?3, updated_at = ?4, version = version + 1
+              WHERE owner_id = ?1 AND topic_id = ?2 AND deleted_at IS NULL",
+            params![blob(&ws), blob(&topic), field, ts],
+        )?)
+    }
+
+    /// Alle Einträge von `from` wandern in `into`; ihre `version` bleibt. Anzahl.
+    pub fn move_topic_entries(&self, from: Id, into: Id, ts: Timestamp) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE entry_placement SET topic_id = ?2, updated_at = ?3 WHERE topic_id = ?1",
+            params![blob(&from), blob(&into), ts],
+        )?)
+    }
+
+    /// Entfernt die Themen-Zuordnung zum Feld (Thema wird gelöscht oder zusammengelegt).
+    pub fn drop_topic_field(&self, topic: Id) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM topic_field WHERE topic_id = ?1",
+            params![blob(&topic)],
+        )?;
+        Ok(())
+    }
+}
+
+impl Repo<'_> {
+    /// Entfernt einen schon gelöschten Eintrag endgültig samt Text, Suchindex, Vektoren,
+    /// Kanten, Revisionen und Zuordnung. Das Audit-Protokoll behält nur die ID.
+    /// `false`, wenn es den Eintrag nicht gibt oder er nicht gelöscht ist.
+    pub fn purge_entry(&self, ws: Id, kind: &str, id: Id) -> Result<bool> {
+        let table = match kind {
+            "note" => "note",
+            "knowledge" => "knowledge",
+            _ => return Ok(false),
+        };
+        let live: i64 = self.conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM {table} WHERE owner_id = ?1 AND id = ?2 AND deleted_at IS NOT NULL"
+            ),
+            params![blob(&ws), blob(&id)],
+            |r| r.get(0),
+        )?;
+        if live == 0 {
+            return Ok(false);
+        }
+        let (w, i) = (blob(&ws), blob(&id));
+        self.conn.execute(
+            "DELETE FROM chunk_vec WHERE rowid IN
+                 (SELECT id FROM chunk WHERE owner_kind = ?1 AND owner_ref = ?2)",
+            params![kind, i],
+        )?;
+        self.conn.execute(
+            "DELETE FROM chunk WHERE owner_kind = ?1 AND owner_ref = ?2",
+            params![kind, i],
+        )?;
+        for (k, c) in [("src_kind", "src_id"), ("dst_kind", "dst_id")] {
+            self.conn.execute(
+                &format!("DELETE FROM edge WHERE owner_id = ?1 AND {k} = ?2 AND {c} = ?3"),
+                params![w, kind, i],
+            )?;
+        }
+        self.conn.execute(
+            "DELETE FROM revision WHERE owner_id = ?1 AND entity_kind = ?2 AND entity_id = ?3",
+            params![w, kind, i],
+        )?;
+        self.conn.execute(
+            "DELETE FROM entry_placement WHERE kind = ?1 AND entry_id = ?2",
+            params![kind, i],
+        )?;
+        self.conn.execute(
+            "DELETE FROM entry_read WHERE kind = ?1 AND entry_id = ?2",
+            params![kind, i],
+        )?;
+        self.conn.execute(
+            "DELETE FROM import_map WHERE owner_id = ?1 AND entity_id = ?2",
+            params![w, i],
+        )?;
+        if table == "note" {
+            self.conn
+                .execute("DELETE FROM note_tag WHERE note_id = ?1", params![i])?;
+        }
+        self.conn.execute(
+            &format!("DELETE FROM {table} WHERE owner_id = ?1 AND id = ?2"),
+            params![w, i],
+        )?;
+        Ok(true)
+    }
+}
+
+impl Repo<'_> {
+    /// Alle Einträge in einem Thema als (Art, ID).
+    pub fn topic_entries(&self, topic: Id) -> Result<Vec<(String, Id)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT kind, entry_id FROM entry_placement WHERE topic_id = ?1")?;
+        let rows = stmt.query_map(params![blob(&topic)], |r| Ok((r.get(0)?, id_at(r, 1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}

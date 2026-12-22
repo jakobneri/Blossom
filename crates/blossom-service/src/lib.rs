@@ -38,8 +38,8 @@ mod users;
 mod workspaces;
 
 pub use assign::{
-    AUTO_THRESHOLD, AssignItem, AssignRequest, AssignResponse, MAX_ASSIGN_ITEMS, SuggestRequest,
-    SuggestResponse,
+    AUTO_THRESHOLD, AssignItem, AssignRequest, AssignResponse, EntryCreated, MAX_ASSIGN_ITEMS,
+    NewEntry, SuggestRequest, SuggestResponse,
 };
 pub use audit::AuditEntry;
 pub use blossom_domain as domain;
@@ -99,6 +99,7 @@ pub use stats::{
 pub use suggestions::{FolderSuggestion, LinkSuggestion, NoteSuggestions, TagSuggestion};
 pub use tokens::{Client, ClientKind};
 pub use topics::Target;
+pub use topics::{MergeRequest, NewTopic, TopicPatch};
 pub use workspaces::{Member, WorkspaceInfo};
 
 use std::{

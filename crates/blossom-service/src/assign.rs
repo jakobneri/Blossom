@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use blossom_domain::{Actor, Id, Scope, Source, now};
+use blossom_domain::{Actor, Id, NewNote, Scope, Source, now};
 use blossom_embed::{Kind, quantize, similarity_from_l2};
 use blossom_store::{EntityKind, Repo};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -12,6 +12,7 @@ use crate::{
     audit::record,
     entries::{EntrySummary, Suggestion, TopicRef},
     neu::{EntryKind, headline},
+    rights::ensure_unlocked,
     rules::{best_rule, parsed, tokens},
     topics::{self, Resolved, Target},
 };
@@ -84,9 +85,9 @@ pub struct SuggestResponse {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Spot {
-    field: String,
-    topic: Option<Id>,
+pub(crate) struct Spot {
+    pub(crate) field: String,
+    pub(crate) topic: Option<Id>,
 }
 
 fn invalid(field: &'static str, msg: &str) -> Error {
@@ -104,9 +105,37 @@ fn mentions(toks: &[String], name: &str) -> bool {
 }
 
 impl Service {
+    /// Macht aus einem Ziel einen Vorschlag mit Themenname.
+    pub(crate) fn suggestion_of(
+        &self,
+        actor: &Actor,
+        spot: Spot,
+        c: f64,
+        why: &str,
+    ) -> Option<Suggestion> {
+        let ws = actor.workspace_id();
+        self.store
+            .read(|repo| {
+                let topic = match spot.topic {
+                    Some(id) => repo
+                        .get_entity(ws, id)?
+                        .map(|e| TopicRef { id, name: e.name }),
+                    None => None,
+                };
+                Ok::<_, Error>(Suggestion {
+                    field: spot.field,
+                    topic,
+                    confidence: round(c),
+                    reason: why.into(),
+                })
+            })
+            .ok()
+    }
+
     /// Ziel für einen Text: feste Regel, genannte Themen, dann Embeddings. Speichert nichts.
     pub fn suggest_target(&self, actor: &Actor, req: &SuggestRequest) -> Result<SuggestResponse> {
         if !actor.has(Scope::NotesRead) && !actor.has(Scope::KnowledgeRead) {
+            crate::require(actor, Scope::NotesRead)?;
             return Err(Error::Forbidden(Scope::NotesRead));
         }
         let known = self.known_fields(actor)?;
@@ -140,7 +169,7 @@ impl Service {
     }
 
     /// Mögliche Ziele, bestes zuerst: (Ziel, Sicherheit, Grund).
-    fn ranked_spots(
+    pub(crate) fn ranked_spots(
         &self,
         actor: &Actor,
         title: &str,
@@ -260,9 +289,7 @@ impl Service {
                     EntryKind::Note => Scope::NotesWrite,
                     EntryKind::Knowledge => Scope::KnowledgeWrite,
                 };
-                if !actor.has(scope) {
-                    return Err(Error::Forbidden(scope));
-                }
+                crate::require(actor, scope)?;
                 let kind = if item.kind == EntryKind::Note {
                     "note"
                 } else {
@@ -283,6 +310,9 @@ impl Service {
                     ));
                 }
             }
+            // Gesperrte Einträge: alle oder keiner (423), vor dem Versionsvergleich.
+            let all: Vec<_> = req.items.iter().map(|i| (i.kind, i.id)).collect();
+            ensure_unlocked(repo, actor, &all)?;
             if !conflicts.is_empty() {
                 return Err(Error::Conflicts(conflicts));
             }
@@ -425,5 +455,166 @@ fn snapshot(
                 ts,
             )
         }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewEntry {
+    /// Vom Client erzeugt (Offline-Warteschlange); schon vergeben ist 409.
+    pub id: Option<Id>,
+    /// Fehlt er, ist es die erste Zeile des Texts.
+    pub title: Option<String>,
+    pub text: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Ausdrückliches Ziel; ohne es entscheidet der Server (Regel, Thema, Ähnlichkeit).
+    pub target: Option<Target>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct EntryCreated {
+    #[serde(flatten)]
+    pub entry: EntrySummary,
+    /// Für „Lieber …“ nach dem Speichern.
+    pub alternatives: Vec<Suggestion>,
+}
+
+impl Service {
+    /// Legt eine Notiz an und ordnet sie ein. Gespeichert wird immer; ohne Hinweis bleibt sie
+    /// nicht zugeordnet. Der Ordnerpfad folgt dem Ziel (`<Feld>/<Thema>/<Titel>.md`).
+    pub fn save_entry(&self, actor: &Actor, input: NewEntry) -> Result<EntryCreated> {
+        crate::require(actor, Scope::NotesWrite)?;
+        let ws = actor.workspace_id();
+        let fields = self.list_fields(actor)?.fields;
+        let known: Vec<String> = fields.iter().map(|f| f.id.clone()).collect();
+        let title = input
+            .title
+            .clone()
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| headline(&input.text));
+        if let Some(id) = input.id
+            && self
+                .store
+                .read(|repo| Ok::<_, Error>(repo.get_note(ws, id)?.is_some()))?
+        {
+            return Err(Error::conflict(
+                "an entry with this id already exists",
+                None,
+            ));
+        }
+        // Ziel bestimmen: ausdrücklich oder automatisch.
+        let (wanted, origin, confidence, alternatives) = match &input.target {
+            Some(t) => (Some(t.clone()), "user", None, Vec::new()),
+            None => {
+                let spots = self.ranked_spots(actor, &title, &input.text, &known)?;
+                let mut it = spots.into_iter();
+                let auto = it.next().filter(|s| s.1 >= AUTO_THRESHOLD);
+                let rest: Vec<_> = it.collect();
+                let mut alts = Vec::new();
+                let resolve_ref = |spot: &Spot, c: f64, why: &str| -> Result<Suggestion> {
+                    self.store.read(|repo| {
+                        let topic = match spot.topic {
+                            Some(id) => repo
+                                .get_entity(ws, id)?
+                                .map(|e| TopicRef { id, name: e.name }),
+                            None => None,
+                        };
+                        Ok(Suggestion {
+                            field: spot.field.clone(),
+                            topic,
+                            confidence: round(c),
+                            reason: why.into(),
+                        })
+                    })
+                };
+                match auto {
+                    Some((spot, c, why)) => {
+                        for (s, c2, w) in rest.iter().take(MAX_ALTERNATIVES) {
+                            alts.push(resolve_ref(s, *c2, w)?);
+                        }
+                        let t = Target {
+                            topic: spot.topic,
+                            field: spot.topic.is_none().then(|| spot.field.clone()),
+                            new_topic: None,
+                        };
+                        (
+                            Some(t),
+                            if why == "rule" { "rule" } else { "suggested" },
+                            Some(c),
+                            alts,
+                        )
+                    }
+                    None => {
+                        for (s, c2, w) in rest.iter().take(MAX_ALTERNATIVES) {
+                            alts.push(resolve_ref(s, *c2, w)?);
+                        }
+                        (None, "", None, alts)
+                    }
+                }
+            }
+        };
+        // Pfad: Feldname und Themenname, sonst Inbox.
+        let path = match &wanted {
+            None => None,
+            Some(t) => self.store.read(|repo| {
+                let (field, topic) = match (&t.topic, &t.field) {
+                    (Some(id), _) => (
+                        repo.topic_field_of(ws, *id)?,
+                        repo.get_entity(ws, *id)?.map(|e| e.name),
+                    ),
+                    (None, f) => (f.clone(), t.new_topic.clone()),
+                };
+                let name =
+                    field.and_then(|f| fields.iter().find(|x| x.id == f).map(|x| x.name.clone()));
+                Ok::<_, Error>(name.map(|n| match topic {
+                    Some(tp) => format!("{n}/{}/", tp.replace('/', "-")),
+                    None => format!("{n}/"),
+                }))
+            })?,
+        };
+        let note = self.create_note(
+            actor,
+            NewNote {
+                id: input.id,
+                path,
+                title,
+                body_md: input.text,
+                tags: input.tags,
+                entities: Vec::new(),
+                links: Vec::new(),
+            },
+        )?;
+        if let Some(t) = &wanted {
+            let user_origin = actor.source == Source::Agent && origin == "user";
+            let origin = if user_origin { "agent" } else { origin };
+            self.notify(self.store.write(|repo| {
+                let r = topics::resolve(repo, actor, t, &known)?;
+                let ts = now();
+                let spot = (r.topic, r.topic.is_none().then_some(r.field.as_str()));
+                repo.set_placement(ws, "note", note.id, spot, origin, confidence, ts)?;
+                if matches!(origin, "user" | "agent") {
+                    // Die Notiz entstand mit diesem Ziel: eine Version, kein zweiter Schritt.
+                    return Ok(());
+                }
+                repo.insert_audit(
+                    ws,
+                    actor.client_id,
+                    "placement.auto",
+                    &format!("note:{}", note.id),
+                    ts,
+                )?;
+                Ok(())
+            }))?;
+        }
+        let found = self.summaries_of(actor, &[("note".into(), note.id)], &known, false)?;
+        let entry = found
+            .get(&(EntryKind::Note, note.id))
+            .cloned()
+            .ok_or(Error::NotFound)?;
+        Ok(EntryCreated {
+            entry,
+            alternatives,
+        })
     }
 }

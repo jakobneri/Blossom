@@ -1488,3 +1488,198 @@ async fn assign_rules_and_suggest() {
     let (st, _) = app.admin(Method::DELETE, &uri, None).await;
     assert_eq!(st, StatusCode::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn topics_create_rename_move_merge_delete() {
+    let app = app();
+    app.admin(Method::GET, "/api/v1/fields", None).await;
+    let (st, a) = app
+        .admin(
+            Method::POST,
+            "/api/v1/topics",
+            Some(json!({"name": "Beete", "field": "projekte"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{a}");
+    let (st, dup) = app
+        .admin(
+            Method::POST,
+            "/api/v1/topics",
+            Some(json!({"name": "beete", "field": "projekte"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(dup["error"], "topic_exists");
+    // gleicher Name in anderem Feld ist erlaubt
+    let (st, b) = app
+        .admin(
+            Method::POST,
+            "/api/v1/topics",
+            Some(json!({"name": "Beete", "field": "privat"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{b}");
+    // Eintrag ins erste Thema, dann verschieben
+    let (_, n) = app
+        .admin(
+            Method::POST,
+            "/api/v1/notes",
+            Some(json!({"title": "Erde", "body_md": "x"})),
+        )
+        .await;
+    let nid = n["id"].as_str().unwrap();
+    let aid = a["id"].as_str().unwrap();
+    app.admin(
+        Method::POST,
+        "/api/v1/entries/assign",
+        Some(json!({"items": [{"kind": "note", "id": nid}], "target": {"topic": aid}})),
+    )
+    .await;
+    let (st, moved) = app
+        .admin(
+            Method::PATCH,
+            &format!("/api/v1/topics/{aid}"),
+            Some(json!({"field": "gaming"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{moved}");
+    assert_eq!(moved["field"], "gaming");
+    assert_eq!(moved["entries"], 1);
+    let (_, d) = app
+        .admin(Method::GET, &format!("/api/v1/entries/note/{nid}"), None)
+        .await;
+    assert_eq!(d["placement"]["field"], "gaming");
+    // Umbenennen auf belegten Namen im Zielfeld
+    let (st, _) = app
+        .admin(
+            Method::PATCH,
+            &format!("/api/v1/topics/{aid}"),
+            Some(json!({"field": "privat"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    // nicht leer → Löschen verweigert
+    let (st, _) = app
+        .admin(Method::DELETE, &format!("/api/v1/topics/{aid}"), None)
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    // zusammenlegen
+    let bid = b["id"].as_str().unwrap();
+    let (st, m) = app
+        .admin(
+            Method::POST,
+            &format!("/api/v1/topics/{aid}/merge"),
+            Some(json!({"into": bid})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{m}");
+    assert_eq!(m["entries"], 1);
+    let (_, d) = app
+        .admin(Method::GET, &format!("/api/v1/entries/note/{nid}"), None)
+        .await;
+    assert_eq!(d["placement"]["topic"]["id"], bid);
+    assert_eq!(d["version"], 2); // nur die Zuordnung, Verschieben und Zusammenlegen ändern nichts
+    let (st, _) = app
+        .admin(Method::GET, &format!("/api/v1/topics/{aid}"), None)
+        .await;
+    assert!(st == StatusCode::NOT_FOUND || st == StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn save_entry_with_target_and_without() {
+    let app = app();
+    app.admin(Method::GET, "/api/v1/fields", None).await;
+    let id = "019b4c00-0000-7000-8000-0000000000aa";
+    let (st, e) = app
+        .admin(
+            Method::POST,
+            "/api/v1/entries",
+            Some(json!({"id": id, "text": "Gieskanne kaufen\nBlau.",
+                "target": {"field": "projekte", "new_topic": "Garten"}})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{e}");
+    assert_eq!(e["title"], "Gieskanne kaufen");
+    assert_eq!(e["placement"]["topic"]["name"], "Garten");
+    let (_, d) = app
+        .admin(Method::GET, &format!("/api/v1/entries/note/{id}"), None)
+        .await;
+    assert!(
+        d["path"].as_str().unwrap().starts_with("Projekte/Garten/"),
+        "{d}"
+    );
+    let (st, _) = app
+        .admin(
+            Method::POST,
+            "/api/v1/entries",
+            Some(json!({"id": id, "text": "x"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    // ohne Hinweis: gespeichert, nicht zugeordnet
+    let (st, e) = app
+        .admin(
+            Method::POST,
+            "/api/v1/entries",
+            Some(json!({"text": "Irgendwas Unbestimmtes"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{e}");
+    assert!(e["placement"].is_null());
+}
+
+#[tokio::test]
+async fn purge_only_deleted_entries() {
+    let app = app();
+    let (_, n) = app
+        .admin(
+            Method::POST,
+            "/api/v1/notes",
+            Some(json!({"title": "Weg", "body_md": "geheim"})),
+        )
+        .await;
+    let id = n["id"].as_str().unwrap();
+    let uri = format!("/api/v1/entries/note/{id}?permanent=true");
+    let (st, _) = app.admin(Method::DELETE, &uri, None).await;
+    assert_eq!(st, StatusCode::CONFLICT); // noch nicht im Papierkorb
+    let (st, _) = app
+        .admin(Method::DELETE, &format!("/api/v1/entries/note/{id}"), None)
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    app.admin(Method::DELETE, &format!("/api/v1/notes/{id}"), None)
+        .await;
+    let (st, _) = app.admin(Method::DELETE, &uri, None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = app
+        .admin(Method::GET, &format!("/api/v1/entries/note/{id}"), None)
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (_, s) = app
+        .admin(Method::GET, "/api/v1/search?q=geheim", None)
+        .await;
+    assert!(s.to_string().find("Weg").is_none(), "{s}");
+}
+
+#[tokio::test]
+async fn unassigned_list_carries_suggestions() {
+    let app = app();
+    app.admin(Method::GET, "/api/v1/fields", None).await;
+    app.admin(
+        Method::POST,
+        "/api/v1/rules",
+        Some(json!({"words": ["router"], "target": {"field": "netzwerk"}})),
+    )
+    .await;
+    app.admin(
+        Method::POST,
+        "/api/v1/notes",
+        Some(json!({"title": "Router kaputt", "body_md": "defekt"})),
+    )
+    .await;
+    let (_, l) = app
+        .admin(Method::GET, "/api/v1/entries?unassigned=true", None)
+        .await;
+    let first = &l["items"][0];
+    assert!(first["placement"].is_null(), "{l}");
+    assert_eq!(first["suggestion"]["field"], "netzwerk", "{l}");
+}

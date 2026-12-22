@@ -6,9 +6,10 @@ use axum::{
     http::StatusCode,
 };
 use blossom_service::{
-    AssignRequest, AssignResponse, EntryDetail, EntryKind, EntryPage, EntryQuery, FieldSearch,
-    FieldSearchQuery, FieldsView, NewRule, ReadRequest, RuleList, RulePatch, SavedRule,
-    SuggestRequest, SuggestResponse, domain::Id,
+    AssignRequest, AssignResponse, EntryCreated, EntryDetail, EntryKind, EntryPage, EntryQuery,
+    FieldSearch, FieldSearchQuery, FieldsView, MergeRequest, NewEntry, NewRule, NewTopic,
+    ReadRequest, RuleList, RulePatch, SavedRule, SuggestRequest, SuggestResponse, TopicPatch,
+    TopicView, domain::Id,
 };
 
 use crate::{
@@ -166,5 +167,111 @@ pub async fn delete_rule(
     Query(q): Query<VersionQuery>,
 ) -> ApiResult<StatusCode> {
     blocking(&s, move |svc| svc.delete_rule(&a, id, q.version)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Thema anlegen. Agenten dürfen das. Gibt es den Namen im Feld, ist es 409 `topic_exists`.
+#[utoipa::path(post, path = "/topics", tag = "neu", request_body = NewTopic,
+    responses((status = 201, body = TopicView), (status = 409, body = ErrorBody),
+        (status = 422, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn create_topic(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Json(req): Json<NewTopic>,
+) -> ApiResult<(StatusCode, Json<TopicView>)> {
+    let t = blocking(&s, move |svc| svc.create_topic(&a, req)).await?;
+    Ok((StatusCode::CREATED, Json(t)))
+}
+
+/// Thema umbenennen oder in ein anderes Feld verschieben; Einträge ziehen mit.
+#[utoipa::path(patch, path = "/topics/{id}", tag = "neu", request_body = TopicPatch,
+    params(("id" = String, Path)),
+    responses((status = 200, body = TopicView), (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn update_topic(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Path(id): Path<Id>,
+    Json(req): Json<TopicPatch>,
+) -> ApiResult<Json<TopicView>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.update_topic(&a, id, req)).await?,
+    ))
+}
+
+/// Thema in ein anderes überführen; Antwort ist das Ziel.
+#[utoipa::path(post, path = "/topics/{id}/merge", tag = "neu", request_body = MergeRequest,
+    params(("id" = String, Path)),
+    responses((status = 200, body = TopicView), (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn merge_topic(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Path(id): Path<Id>,
+    Json(req): Json<MergeRequest>,
+) -> ApiResult<Json<TopicView>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.merge_topic(&a, id, req)).await?,
+    ))
+}
+
+/// Leeres Thema löschen.
+#[utoipa::path(delete, path = "/topics/{id}", tag = "neu",
+    params(("id" = String, Path), ("version" = Option<i64>, Query)),
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn delete_topic(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Path(id): Path<Id>,
+    Query(q): Query<VersionQuery>,
+) -> ApiResult<StatusCode> {
+    blocking(&s, move |svc| svc.delete_topic(&a, id, q.version)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Eintrag speichern (Notiz) und einordnen. Eine vergebene `id` ist 409.
+#[utoipa::path(post, path = "/entries", tag = "neu", request_body = NewEntry,
+    responses((status = 201, body = EntryCreated), (status = 409, body = ErrorBody),
+        (status = 422, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn save_entry(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Json(req): Json<NewEntry>,
+) -> ApiResult<(StatusCode, Json<EntryCreated>)> {
+    let e = blocking(&s, move |svc| svc.save_entry(&a, req)).await?;
+    Ok((StatusCode::CREATED, Json(e)))
+}
+
+#[derive(serde::Deserialize)]
+pub struct PurgeQuery {
+    permanent: Option<bool>,
+    version: Option<i64>,
+}
+
+/// Gelöschten Eintrag endgültig entfernen (nur Nutzer). Ohne `permanent=true` ist es 422.
+#[utoipa::path(delete, path = "/entries/{kind}/{id}", tag = "neu",
+    params(("kind" = EntryKind, Path), ("id" = String, Path),
+        ("permanent" = Option<bool>, Query), ("version" = Option<i64>, Query)),
+    responses((status = 204), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn purge_entry(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Path((kind, id)): Path<(EntryKind, Id)>,
+    Query(q): Query<PurgeQuery>,
+) -> ApiResult<StatusCode> {
+    if q.permanent != Some(true) {
+        return Err(blossom_service::Error::Validation(
+            blossom_service::domain::ValidationError::new("permanent", "must be true"),
+        )
+        .into());
+    }
+    blocking(&s, move |svc| svc.purge_entry(&a, kind, id, q.version)).await?;
     Ok(StatusCode::NO_CONTENT)
 }

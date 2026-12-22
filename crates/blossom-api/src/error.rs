@@ -60,6 +60,7 @@ impl IntoResponse for ApiError {
             } => (StatusCode::CONFLICT, "conflict", *current_version),
             Error::Conflicts(_) => (StatusCode::CONFLICT, "conflict", None),
             Error::Ambiguous { .. } => (StatusCode::CONFLICT, "ambiguous", None),
+            Error::TopicExists { .. } => (StatusCode::CONFLICT, "topic_exists", None),
             Error::FieldNotEmpty { .. } => (StatusCode::CONFLICT, "field_not_empty", None),
             Error::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid", None),
             Error::Forbidden(_) | Error::UserOnly | Error::AccountNotAllowed => {
@@ -73,7 +74,7 @@ impl IntoResponse for ApiError {
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", None)
             }
         };
-        let message = match &self.0 {
+        let mut message = match &self.0 {
             Error::Store(_) => "internal error".to_owned(),
             e => e.to_string(),
         };
@@ -83,6 +84,11 @@ impl IntoResponse for ApiError {
         };
         let (candidates, blocked_by, conflicts, entries) = match self.0 {
             Error::Ambiguous { candidates } => (Some(candidates), None, None, None),
+            Error::TopicExists { existing } => {
+                // Die vorhandene ID steht in `message`, damit die Oberfläche zusammenlegen kann.
+                message = format!("{message} ({existing})");
+                (None, None, None, None)
+            }
             Error::Conflicts(items) => (None, None, Some(items), None),
             Error::Locked { entries } => (None, None, None, Some(entries)),
             Error::FieldNotEmpty {
@@ -137,6 +143,7 @@ mod tests {
             id,
             name: "Sicherung".into(),
             entity_type: "topic".into(),
+            field: None,
         };
         let error = Error::Ambiguous {
             candidates: vec![candidate.clone(), candidate],

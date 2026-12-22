@@ -68,6 +68,8 @@ pub struct EntrySummary {
     /// Nur bei nicht zugeordneten Einträgen und nur, wenn es einen Vorschlag gibt.
     pub suggestion: Option<Suggestion>,
     pub is_new: bool,
+    /// Vom Nutzer gesperrt: Agenten können den Eintrag nicht ändern.
+    pub locked: bool,
     /// Durch einen neueren Eintrag ersetzt oder abgelaufen.
     pub expired: bool,
     pub updated_at: Timestamp,
@@ -243,6 +245,7 @@ fn summary(row: EntryRow, known: &[String]) -> EntrySummary {
         },
         placement,
         suggestion: None,
+        locked: false,
         is_new: row.is_new,
         expired: row.expired,
         updated_at: row.updated_at,
@@ -254,6 +257,7 @@ impl Service {
     fn entry_ctx(&self, actor: &Actor) -> Result<(bool, bool, Vec<String>)> {
         let (notes, knowledge) = (actor.has(Scope::NotesRead), actor.has(Scope::KnowledgeRead));
         if !notes && !knowledge {
+            crate::require(actor, Scope::NotesRead)?;
             return Err(Error::Forbidden(Scope::NotesRead));
         }
         let toml = self
@@ -320,11 +324,40 @@ impl Service {
         let next_cursor = more
             .then(|| rows.last().map(|r| encode_cursor(r.updated_at, r.id)))
             .flatten();
+        let mut items: Vec<EntrySummary> = rows
+            .into_iter()
+            .map(|r| self.with_lock(actor, summary(r, &known)))
+            .collect();
+        if q.unassigned {
+            // Vorschlag je nicht zugeordnetem Eintrag; nur eine Seite, nur wenn es einen gibt.
+            for item in &mut items {
+                let text = format!("{}\n{}", item.title, item.preview);
+                item.suggestion = self
+                    .ranked_spots(actor, &item.title, &text, &known)
+                    .ok()
+                    .and_then(|spots| spots.into_iter().next())
+                    .and_then(|(spot, c, why)| self.suggestion_of(actor, spot, c, why));
+            }
+        }
         Ok(EntryPage {
-            items: rows.into_iter().map(|r| summary(r, &known)).collect(),
+            items,
             total,
             next_cursor,
         })
+    }
+
+    /// Setzt `locked` aus der Sperre des Eintrags.
+    fn with_lock(&self, actor: &Actor, mut s: EntrySummary) -> EntrySummary {
+        let kind = if s.kind == EntryKind::Note {
+            "note"
+        } else {
+            "knowledge"
+        };
+        s.locked = self
+            .store
+            .read(|repo| repo.is_entry_locked(actor.workspace_id(), kind, s.id))
+            .unwrap_or(false);
+        s
     }
 
     pub(crate) fn summaries_of(
@@ -347,13 +380,12 @@ impl Service {
             ..EntryFilter::default()
         };
         let (rows, _) = self.rows(actor, &filter, None, items.len() as i64)?;
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                let s = summary(r, known);
-                ((s.kind, s.id), s)
-            })
-            .collect())
+        let mut out = HashMap::new();
+        for r in rows {
+            let s = self.with_lock(actor, summary(r, known));
+            out.insert((s.kind, s.id), s);
+        }
+        Ok(out)
     }
 
     /// Ein Eintrag mit Text und Verbindungen. Markiert nichts als gelesen.
@@ -363,9 +395,7 @@ impl Service {
             EntryKind::Note => (Scope::NotesRead, NodeKind::Note),
             EntryKind::Knowledge => (Scope::KnowledgeRead, NodeKind::Knowledge),
         };
-        if !actor.has(scope) {
-            return Err(Error::Forbidden(scope));
-        }
+        crate::require(actor, scope)?;
         let (text, tags, path, created_at, deleted_at) = match kind {
             EntryKind::Note => {
                 let n = self.get_note(actor, id)?;
@@ -451,7 +481,7 @@ impl Service {
             })
         };
         Ok(EntryDetail {
-            summary: summary(row, &known),
+            summary: self.with_lock(actor, summary(row, &known)),
             text,
             tags,
             path,
@@ -581,6 +611,46 @@ fn topic_mates(repo: &Repo<'_>, ws: Id, row: &EntryRow) -> Result<Vec<(String, I
         .take(3)
         .map(|r| (r.kind, r.id))
         .collect())
+}
+
+impl Service {
+    /// Löscht einen schon gelöschten Eintrag endgültig (nur Nutzer, nie Agenten).
+    pub fn purge_entry(
+        &self,
+        actor: &Actor,
+        kind: EntryKind,
+        id: Id,
+        version: Option<i64>,
+    ) -> Result<()> {
+        if actor.source == blossom_domain::Source::Agent {
+            return Err(Error::UserOnly);
+        }
+        let (scope, k) = match kind {
+            EntryKind::Note => (Scope::NotesWrite, "note"),
+            EntryKind::Knowledge => (Scope::KnowledgeWrite, "knowledge"),
+        };
+        crate::require(actor, scope)?;
+        crate::require_right(actor, blossom_domain::Right::Delete)?;
+        let ws = actor.workspace_id();
+        self.notify(self.store.write(|repo| {
+            let current = match kind {
+                EntryKind::Note => repo.get_note(ws, id)?.map(|n| (n.version, n.deleted_at)),
+                EntryKind::Knowledge => repo
+                    .get_knowledge(ws, id)?
+                    .map(|n| (n.version, n.deleted_at)),
+            };
+            let (current, deleted) = current.ok_or(Error::NotFound)?;
+            if deleted.is_none() {
+                return Err(Error::conflict("entry is not in the trash", Some(current)));
+            }
+            crate::error::check_version(version, current)?;
+            if !repo.purge_entry(ws, k, id)? {
+                return Err(Error::NotFound);
+            }
+            repo.insert_audit(ws, actor.client_id, "purge", &format!("{k}:{id}"), now())?;
+            Ok(())
+        }))
+    }
 }
 
 #[cfg(test)]

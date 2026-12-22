@@ -10,6 +10,9 @@ pub struct EntityCandidate {
     pub name: String,
     #[serde(rename = "type")]
     pub entity_type: String,
+    /// Bei Themen: das Feld, in dem sie liegen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
 }
 
 impl From<Entity> for EntityCandidate {
@@ -18,6 +21,7 @@ impl From<Entity> for EntityCandidate {
             id: e.id,
             name: e.name,
             entity_type: e.entity_type,
+            field: None,
         }
     }
 }
@@ -50,6 +54,9 @@ pub enum Error {
     /// Ein Name passt auf mehrere Entitäten. Der Server rät nicht, der Aufrufer nennt eine ID.
     #[error("name matches {} entities, use an id", .candidates.len())]
     Ambiguous { candidates: Vec<EntityCandidate> },
+    /// Im Zielfeld gibt es schon ein Thema mit diesem Namen; die Oberfläche bietet Zusammenlegen an.
+    #[error("a topic with this name already exists in that field")]
+    TopicExists { existing: Id },
     /// Nur der Nutzer darf das, kein Agent (z. B. Felder anlegen).
     #[error("only the user may do this, not an agent")]
     UserOnly,
