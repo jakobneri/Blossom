@@ -138,6 +138,18 @@ impl Service {
         let configured = settings::fields_in(toml.as_deref());
         let since = now() - USAGE_DAYS * DAY_MS;
 
+        // Beim ersten Aufruf je Workspace einmal aus dem Bestand ableiten (ADR 0026, Punkt 5).
+        let key = format!("derived:{ws}");
+        if self.store.read(|r| r.meta_get(&key))?.is_none() {
+            self.store.write(|repo| {
+                if repo.meta_get(&key)?.is_none() {
+                    crate::derive::run(repo, actor, &configured)?;
+                    repo.meta_set(&key, now())?;
+                }
+                Ok::<_, Error>(())
+            })?;
+        }
+
         let (placed, topics, opened, (total, total_new), newest) = self.store.read(|repo| {
             let user = reader(repo, actor)?;
             let baseline = repo.read_baseline()?;
@@ -712,5 +724,95 @@ mod tests {
         assert!(
             e.to_string().contains("ui.fields[0].name") && e.to_string().contains("weight_day")
         );
+    }
+
+    #[test]
+    fn first_fetch_derives_from_paths_and_never_touches_them() {
+        let (svc, a) = setup("a@example.com");
+        let mk = |path: &str| {
+            svc.create_note(
+                &a,
+                NewNote {
+                    title: path.into(),
+                    path: Some(path.into()),
+                    body_md: "x".into(),
+                    ..NewNote::default()
+                },
+            )
+            .unwrap()
+        };
+        let beete = mk("Projekte/Garten/01-Beete/Plan.md");
+        let idee = mk("Projekte/Idee.md");
+        let zettel = mk("Inbox/Zettel.md");
+        let user_set = mk("Arbeit/Meeting.md");
+        place(
+            &svc,
+            a.workspace_id(),
+            "note",
+            user_set.id,
+            (None, Some("privat")),
+        );
+        svc.store
+            .write(|r| {
+                r.set_placement(
+                    a.workspace_id(),
+                    "note",
+                    user_set.id,
+                    (None, Some("privat")),
+                    "user",
+                    None,
+                    9,
+                )
+            })
+            .unwrap();
+
+        let v = svc.list_fields(&a).unwrap();
+        let projekte = v.fields.iter().find(|f| f.id == "projekte").unwrap();
+        assert_eq!((projekte.entries, projekte.topics.len()), (2, 1));
+        assert_eq!(
+            (projekte.topics[0].name.as_str(), projekte.topics[0].entries),
+            ("Beete", 1)
+        );
+        assert_eq!(v.unassigned.entries, 1);
+        // Vom Nutzer gesetztes bleibt, auch wenn der Pfad etwas anderes sagt.
+        assert_eq!(
+            v.fields.iter().find(|f| f.id == "privat").unwrap().entries,
+            1
+        );
+        assert_eq!(
+            v.fields.iter().find(|f| f.id == "arbeit").unwrap().entries,
+            0
+        );
+        // Pfade bleiben unverändert.
+        assert_eq!(
+            svc.get_note(&a, beete.id).unwrap().path.as_str(),
+            "Projekte/Garten/01-Beete/Plan.md"
+        );
+        assert_eq!(svc.get_note(&a, idee.id).unwrap().version, 1);
+
+        // Zweiter Aufruf legt nichts doppelt an.
+        let again = svc.list_fields(&a).unwrap();
+        assert_eq!(
+            again.fields.iter().map(|f| f.topics.len()).sum::<usize>(),
+            1
+        );
+
+        // Ein neues Feld "Inbox" holt den offenen Zettel nach, ohne Rückfrage.
+        let list = json!([{"id":"projekte","name":"Projekte"},{"id":"privat","name":"Privat"},{"id":"arbeit","name":"Arbeit"},{"id":"inbox","name":"Inbox"}]);
+        svc.update_settings(
+            &a,
+            SettingsPatch {
+                set: json!({"ui.fields": list}).as_object().unwrap().clone(),
+                ..SettingsPatch::default()
+            },
+        )
+        .unwrap();
+        let v = svc.list_fields(&a).unwrap();
+        assert_eq!(
+            v.fields.iter().find(|f| f.id == "inbox").unwrap().entries,
+            1
+        );
+        assert_eq!(v.unassigned.entries, 0);
+        let _ = zettel;
     }
 }

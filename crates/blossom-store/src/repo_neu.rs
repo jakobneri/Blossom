@@ -51,6 +51,14 @@ pub struct TopicRow {
     pub version: i64,
 }
 
+/// Kurzfassung einer Entität für die Ableitung.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntityBrief {
+    pub id: Id,
+    pub name: String,
+    pub norm_name: String,
+}
+
 /// Ein neuer, zugeordneter Eintrag für die Zeile unter dem Feldnamen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewestRow {
@@ -325,5 +333,63 @@ impl Repo<'_> {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn meta_get(&self, key: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM neu_meta WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn meta_set(&self, key: &str, value: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO neu_meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    /// Nicht gelöschte Notizen (ID, Pfad), die nicht zugeordnet sind oder deren Zuordnung
+    /// abgeleitet ist. Nutzer, Agenten, Regeln und Vorschläge bleiben unangetastet.
+    pub fn derivable_notes(&self, ws: Id) -> Result<Vec<(Id, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT n.id, n.path FROM note n
+              WHERE n.owner_id = ?1 AND n.deleted_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM entry_placement p
+                                 WHERE p.kind = 'note' AND p.entry_id = n.id AND p.origin <> 'derived')",
+        )?;
+        let rows = stmt.query_map(params![blob(&ws)], |r| Ok((id_at(r, 0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Wie [`Self::derivable_notes`] für Agent-Wissen.
+    pub fn derivable_knowledge(&self, ws: Id) -> Result<Vec<Id>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT k.id FROM knowledge k
+              WHERE k.owner_id = ?1 AND k.deleted_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM entry_placement p
+                                 WHERE p.kind = 'knowledge' AND p.entry_id = k.id AND p.origin <> 'derived')",
+        )?;
+        let rows = stmt.query_map(params![blob(&ws)], |r| id_at(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Alle nicht gelöschten Entitäten.
+    pub fn entity_briefs(&self, ws: Id) -> Result<Vec<EntityBrief>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, norm_name FROM entity WHERE owner_id = ?1 AND deleted_at IS NULL",
+        )?;
+        let rows = stmt.query_map(params![blob(&ws)], |r| {
+            Ok(EntityBrief {
+                id: id_at(r, 0)?,
+                name: r.get(1)?,
+                norm_name: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }

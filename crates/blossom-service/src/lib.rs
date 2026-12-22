@@ -6,6 +6,7 @@
 
 mod audit;
 mod code_graphs;
+mod derive;
 mod error;
 mod folders;
 mod graph;
