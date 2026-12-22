@@ -37,3 +37,22 @@ fun matchingTopics(fields: List<Field>, filter: String): List<List<Topic>> {
     val any = fields.any { f -> f.topics.any { starts(it.name) } }
     return fields.map { f -> f.topics.filter { if (any) starts(it.name) else it.name.lowercase().contains(q) } }
 }
+
+/** Das Getippte wird ein Eintrag: ein Satz, oder ein Wort ohne Treffer. */
+fun isDrafting(query: String, results: FieldSearch?): Boolean =
+    query.isNotBlank() && (isNote(query) || (results != null && results.groups.none { it.hits.isNotEmpty() }))
+
+/** Anteile der Felder und Lage des Felds, das groß liegt ([lead], -1 = keines), wenn ein Vorschlag da ist. */
+class DraftShares(val weights: List<Double>, val lead: Int)
+
+/**
+ * Beim Tippen eines Eintrags: Felder so groß wie ihr Vorschlag, das vorgeschlagene Feld groß. Ohne Vorschlag
+ * gelten die Anteile der Startseite ([base]).
+ */
+fun draftShares(ids: List<String>, suggest: SuggestResponse?, base: List<Double>): DraftShares {
+    val all = suggest?.let { listOfNotNull(it.suggestion) + it.alternatives }.orEmpty()
+    val strength = ids.map { id -> all.filter { it.field == id }.maxOfOrNull { it.confidence } ?: 0.0 }
+    val total = strength.sum()
+    val lead = suggest?.suggestion?.let { s -> ids.indexOf(s.field) } ?: -1
+    return DraftShares(if (total > 0) strength.map { 0.1 + 0.62 * it / total } else base, lead)
+}

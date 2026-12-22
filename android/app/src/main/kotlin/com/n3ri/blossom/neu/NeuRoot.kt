@@ -291,6 +291,8 @@ private class Finder(query: MutableState<String>) {
     var notice by mutableStateOf<Notice?>(null)
     var busy by mutableStateOf(false)
     var choice by mutableStateOf<Choice?>(null)
+    /** Vorschlag und der Text, zu dem er gehört. */
+    var suggested by mutableStateOf<Pair<String, SuggestResponse?>?>(null)
 
     // Wird bei jedem Zusammensetzen aktualisiert, damit die Aktionen den aktuellen Stand sehen.
     private var api: NeuApi? = null
@@ -372,8 +374,10 @@ private class Finder(query: MutableState<String>) {
     private fun ask(draft: String) {
         val title = splitNote(draft).title ?: draft.trim().lines().first()
         scope?.launch {
-            val suggestion = if (filing == "auto") null else try {
-                api?.suggest(draft)?.suggestion
+            val known = suggested?.takeIf { it.first == draft.trim() }
+            val suggestion = if (filing == "auto") null else if (known != null) known.second?.suggestion else try {
+                val split = splitNote(draft)
+                api?.suggest(split.text, split.title)?.suggestion
             } catch (_: ApiError) {
                 null
             }
@@ -411,6 +415,18 @@ private class Finder(query: MutableState<String>) {
         val resources = LocalResources.current
         val results = answer?.second
         val current = results.takeIf { answer?.first == wanted }
+        val drafting = isDrafting(wanted, current)
+        // Der Vorschlag kommt 300 ms nach der letzten Taste; bis dahin bleibt der letzte stehen.
+        LaunchedEffect(api, wanted, drafting) {
+            if (!drafting || wanted.length < 2) {
+                suggested = null
+                return@LaunchedEffect
+            }
+            delay(300)
+            val split = splitNote(wanted)
+            suggested = wanted to try { api.suggest(split.text, split.title) } catch (_: ApiError) { null }
+        }
+        val suggest = suggested?.takeIf { drafting && it.first == wanted }?.second
         val loose = results?.groups?.find { it.field == null }?.takeIf { it.hits.isNotEmpty() }
         val notice = notice.takeIf { wanted.isEmpty() }
         // Was noch nicht gesendet ist, steht in der leeren Leiste, bis es angekommen ist.
@@ -423,6 +439,7 @@ private class Finder(query: MutableState<String>) {
             message = error?.let { resources.failure(R.string.neu_search, it) }
                 ?: note
                 ?: if (busy) stringResource(R.string.neu_saving)
+                else if (drafting && suggested?.first == wanted) draftLine(suggest, ui.filing.mode, resources)
                 else if (wanted.isEmpty() && waiting > 0) pluralStringResource(R.plurals.neu_waiting, waiting, waiting)
                 else if (current != null && current.groups.all { it.hits.isEmpty() }) stringResource(R.string.neu_nothing_found) else "",
             groups = listOfNotNull(
@@ -436,6 +453,8 @@ private class Finder(query: MutableState<String>) {
                     )
                 },
             ),
+            drafting = drafting,
+            suggest = suggest,
             focus = focus,
             onFocused = { focus = false },
             onChange = { query = it; pendingId = null; this.notice = null },
@@ -447,6 +466,14 @@ private class Finder(query: MutableState<String>) {
                 else ask(query)
             },
         )
+    }
+
+    /** Was Enter mit dem Getippten tut: dort speichern, wo der Vorschlag es hinlegt, oder fragen. */
+    private fun draftLine(suggest: SuggestResponse?, mode: String, r: Resources): String {
+        val first = suggest?.suggestion
+        if (mustAsk(mode, first) || first == null) return r.getString(R.string.neu_save_ask)
+        val place = first.topic?.name ?: fields.find { it.id == first.field }?.name ?: return r.getString(R.string.neu_save_ask)
+        return r.getString(R.string.neu_save_in, place)
     }
 
     private fun noticeLine(n: Notice, r: Resources): String = when (n) {

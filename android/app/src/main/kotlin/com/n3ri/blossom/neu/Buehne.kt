@@ -357,7 +357,7 @@ fun FieldStage(
         val groups = it.groups.size
         val message = it.message.isNotEmpty()
         val bar = remember(it.value, message, groups, size, type, barText) { barSize(it.value, message, groups, size, type, barText) }
-        Typing(bar, it.results, visible)
+        Typing(bar, it.results, visible, it.drafting, it.suggest)
     }
     // Den Satz der Startseite rechnet ein anderer Thread; bei vielen Feldern dauert er länger als ein Bild.
     val home by produceState<Pair<SceneInput, Scene>?>(null, input) { value = input to withContext(Dispatchers.Default) { startScene(input) } }

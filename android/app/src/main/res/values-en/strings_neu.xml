@@ -53,4 +53,6 @@
         <item quantity="one">%1$d entry is waiting to be sent.</item>
         <item quantity="other">%1$d entries are waiting to be sent.</item>
     </plurals>
+    <string name="neu_save_ask">Save, where to?</string>
+    <string name="neu_save_in">Save in %1$s</string>
 </resources>
