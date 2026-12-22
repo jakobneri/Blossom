@@ -235,8 +235,11 @@ mod memory_tests {
         let mut blocks = Vec::new();
         for i in 0..40_000u32 {
             blocks.push(vec![(i % 251) as u8 + 1; 4000]);
-            if i % 500 == 0 {
-                pins.push(std::hint::black_box(vec![1u8; 64]));
+            // Pins so groß, dass sie nicht aus Resten früherer Tests (tcache, Fastbins,
+            // kleine Bins der wiederverwendeten Arena) kommen, sondern zwischen den
+            // Blöcken liegen. Sonst löscht glibc ganze leere Heaps schon beim Freigeben.
+            if i % 100 == 0 {
+                pins.push(std::hint::black_box(vec![1u8; 20_000]));
             }
         }
         let peak = rss_bytes().unwrap();
