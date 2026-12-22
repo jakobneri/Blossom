@@ -48,6 +48,8 @@ pub struct Field {
     pub label: &'static str,
     pub help: &'static str,
     pub kind: Kind,
+    /// Gehört zur neuen Oberfläche (ADR 0026); im Schema nur auf Anfrage.
+    pub neu: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -96,6 +98,15 @@ const fn f(key: &'static str, label: &'static str, help: &'static str, kind: Kin
         label,
         help,
         kind,
+        neu: false,
+    }
+}
+
+/// Schlüssel der neuen Oberfläche (docs/neu/konfiguration.md).
+const fn neu(key: &'static str, label: &'static str, help: &'static str, kind: Kind) -> Field {
+    Field {
+        neu: true,
+        ..f(key, label, help, kind)
     }
 }
 
@@ -149,6 +160,11 @@ pub const SECTIONS: &[Section] = &[
         key: "code.shapes",
         label: "Code-Graph: Formen",
         help: "3D-Form je Symbolart im Code-Graph.",
+    },
+    Section {
+        key: "ui",
+        label: "Neue Oberfläche",
+        help: "Oberfläche mit Feldern unter /neu.",
     },
     Section {
         key: "ui.colors",
@@ -786,6 +802,13 @@ pub const FIELDS: &[Field] = &[
         "OK",
         "Farbe für Erfolgsmeldungen.",
         Kind::Color("#8fe3b0"),
+    ),
+    // ---- ui (neue Oberfläche) -----------------------------------------------
+    neu(
+        "ui.neu_enabled",
+        "Neue Oberfläche",
+        "Schaltet die neue Oberfläche unter /neu ein.",
+        Kind::Bool(false),
     ),
     // ---- ui.font ------------------------------------------------------------
     f(
