@@ -38,7 +38,7 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 | 409 | `topic_exists` | Name im Feld schon vergeben | `existing` ([Beispiel](beispiele/error-topic-exists.json)) |
 | 409 | `ambiguous` | Name passt auf mehrere Themen oder Entitäten | `candidates` ([Beispiel](beispiele/error-ambiguous.json)) |
 | 409 | `topic_not_empty` | Thema enthält noch Einträge | `blocked_by` |
-| 423 | `locked` | Ein Agent will einen Eintrag ändern, den der Nutzer geändert hat | `entries` ([Beispiel](beispiele/error-locked.json)) |
+| 423 | `locked` | Ein Agent will einen Eintrag ändern, den der Nutzer gesperrt hat | `entries` ([Beispiel](beispiele/error-locked.json)) |
 | 409 | `read_only` | `config.toml` ist nicht beschreibbar | |
 | 413 | `too_large` | Hochgeladene Datei über dem Limit | `max_bytes` |
 | 415 | `unsupported_type` | Inhalt ist keine erlaubte Schriftdatei | |
@@ -71,8 +71,8 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 | GET, PUT | `/clients/{id}/rights` | Rechte eines Agenten | [rights](beispiele/client-rights.json) |
 | GET | `/clients/me/rights` | Eigene Rechte (jeder Client) | |
 | GET, PUT | `/clients/default/rights` | Standard für neue Agenten | [default](beispiele/client-rights-default.json) |
-| POST | `/entries/{kind}/{id}/unlock` | Sperre eines Eintrags aufheben | [Anfrage](beispiele/unlock.json) |
-| POST | `/entries/unlock` | Sperren mehrerer Einträge aufheben | [Anfrage](beispiele/unlock-many.json) |
+| POST | `/entries/{kind}/{id}/lock`, `/unlock` | Eintrag sperren oder entsperren (nur Nutzer) | [Anfrage](beispiele/unlock.json) |
+| POST | `/entries/lock`, `/entries/unlock` | Mehrere sperren oder entsperren (nur Nutzer) | [Anfrage](beispiele/lock-many.json) |
 | GET, PATCH | `/server-config` | Betriebswerte aus der `config.toml` | [server-config](beispiele/server-config.json) |
 | GET, POST | `/fonts` | Eigene Schriften auflisten, hochladen | [fonts](beispiele/fonts.json) |
 | DELETE | `/fonts/{id}` | Eigene Schrift löschen | |
@@ -197,8 +197,8 @@ Gehört zu S1b. Neue Server-Funktionen sind rein additiv, die Migrationen nur hi
 Vom Projektinhaber bestätigt oder entschieden. Ändern sie sich, ändert sich dieser Vertrag.
 
 1. Neue und vorhandene Agenten starten mit **offenen Rechten**: alles außer Felder und feste Regeln ändern. Das ist kein Recht, das man vergeben kann, es bleibt immer beim Nutzer. Wer neue Agenten einschränken will, ändert den [Standard für neue Agenten](#standard-für-neue-agenten).
-2. **Themen** dürfen Agenten ohne Rückfrage anlegen, umbenennen, verschieben und zusammenlegen, auch von einem Feld in ein anderes. Dabei wandern alle Einträge mit, auch die gesperrten. Bedingung: Der Agent darf in beiden Feldern schreiben (Recht `save`, beide Felder sichtbar), und jede betroffene Zuordnung bekommt eine Revision und ist darüber rücknehmbar.
-3. **Gesperrt** wird ein vorhandener Eintrag erst, wenn der Nutzer ihn ändert oder selbst einsortiert. Was der Nutzer neu anlegt, ist nicht gesperrt, auch nicht mit `target`. Die Sperre hebt nur der Nutzer auf.
+2. **Themen** dürfen Agenten ohne Rückfrage anlegen, umbenennen, verschieben und zusammenlegen, auch von einem Feld in ein anderes. Bedingung: Der Agent darf in beiden Feldern schreiben (Recht `save`, beide Felder sichtbar), und jede betroffene Zuordnung bekommt eine Revision und ist darüber rücknehmbar. Liegt im betroffenen Thema ein gesperrter Eintrag, scheitern Verschieben in ein anderes Feld und Zusammenlegen (siehe Sperre).
+3. **Gesperrt** ist ein Eintrag nur, wenn der Nutzer ihn **per Knopf** sperrt. Es gibt keine automatische Sperre: Ändern, Einsortieren und Anlegen durch den Nutzer sperren nichts. Agenten dürfen sonst alle Einträge ändern, auch die, die der Nutzer selbst geändert hat; alles bleibt über Revision und Audit rücknehmbar. Sperren und Entsperren kann nur der Nutzer.
 4. Unsichtbare Felder gibt es für einen Agenten nicht: 404, nie 403.
 
 ### Wer ist Nutzer
@@ -256,19 +256,20 @@ Durchgesetzt wird in der Service-Schicht, also für **alle** Lese- und Schreibwe
 
 Jeder neue OAuth-Client wäre sonst wieder offen, auch wenn der Nutzer einen Agenten eingeschränkt hat. Deshalb gibt es eine Vorlage: `GET` und `PUT /clients/default/rights` (nur Nutzer, Form wie oben ohne `client_id` und `name`, [Beispiel](beispiele/client-rights-default.json)). Ein neuer Client startet mit einer Kopie. Der Standard der Vorlage ist offen. Vorhandene Clients ändert die Vorlage nie.
 
-### Sperre für eigene Änderungen
+### Sperre
 
-`EntrySummary` bekommt `locked: boolean`. Es ist ein **eigenes gespeichertes Merkmal**, nicht aus `origin` abgeleitet.
+`EntrySummary` bekommt `locked: boolean`. Es ist ein **eigenes gespeichertes Merkmal**, nicht aus `origin` abgeleitet, und wird nur vom Nutzer per Knopf gesetzt und aufgehoben.
 
-- Gesperrt wird ein vorhandener Eintrag, sobald der Nutzer Titel oder Text ändert oder ihn zuordnet oder verschiebt, auch eine Wiederholung nach dem Entsperren. Beim Anlegen entsteht keine Sperre, auch nicht mit `target`.
-- Die Sperre gilt für **Inhalt und Zuordnung von Einträgen**, nicht für Themen. Ein Thema selbst ist nie gesperrt.
-- Die Prüfung steht in der Service-Schicht an jedem Weg, der Titel, Text, Tags, Ordnerpfad, Verknüpfungen oder Zuordnung eines Eintrags ändert oder ihn löscht: `update_note`, `move_note`, `delete_note`, `update_knowledge`, `forget_knowledge`, `link` (mit einem Eintrag), `move_folder` und `delete_folder` (mit gesperrten Notizen darin), `assign_entries`, `PATCH` und `DELETE` auf `/notes/{id}` und `/knowledge/{id}`.
+- `POST /entries/{kind}/{id}/lock` und `.../unlock` mit `{"version": n}` (optional), **nur Nutzer**, Antwort `EntrySummary`. Beides zählt `version` um eins hoch und lässt Inhalt und `updated_at` unverändert, damit Clients mit Cache den neuen Zustand sehen. Ein Eintrag, der schon im gewünschten Zustand ist, bleibt unverändert (kein Fehler).
+- `POST /entries/lock` und `POST /entries/unlock` mit `{"items": [{"kind", "id", "version"?}]}` (höchstens 200, alle oder keiner) sperren oder entsperren mehrere, Antwort `{"changed": n}` ([Beispiel](beispiele/lock-many.json)).
+- Die Sperre gilt für **Inhalt und Zuordnung von Einträgen**. Ein Thema selbst ist nie gesperrt, auch das Umbenennen.
+- Die Prüfung steht in der Service-Schicht an jedem Weg eines Agenten, der Titel, Text, Tags, Ordnerpfad, Verknüpfungen oder Zuordnung eines Eintrags ändert oder ihn löscht: `update_note`, `move_note`, `delete_note`, `update_knowledge`, `forget_knowledge`, `link` (mit einem Eintrag), `move_folder` und `delete_folder` (mit gesperrten Notizen darin), `assign_entries`, `PATCH` und `DELETE` auf `/notes/{id}` und `/knowledge/{id}`.
 - Auch **Wiederherstellen einer früheren Fassung und Rückgängig per Revision** zählen als Änderung.
 - **Ersetzen:** Nennt ein Agent ausdrücklich einen gesperrten Eintrag als ersetzt, ist das 423. Automatisches Ablaufen überspringt gesperrte Einträge.
-- Ein Agent, der einen gesperrten Eintrag anfasst, bekommt **423 `locked`**, und nichts ändert sich. `entries` nennt alle gesperrten Einträge der Anfrage; bei `assign` und Sammel-Anfragen gilt: alle oder keiner. `message` lautet „changed by the user, ask before changing“. MCP gibt denselben Text als Toolfehler zurück.
-- Zusammenlegen, Umbenennen und Verschieben von Themen verändert Zuordnungen von Einträgen, ist aber nicht gesperrt (Annahme 2). Jede betroffene Zuordnung bekommt eine Revision mit dem Grund `topic_move` oder `topic_merge`; `version` bleibt gleich. Ein Agent darf ein `topic_merge` zurücknehmen, auch wenn gesperrte Einträge darin liegen. Automatisches Einsortieren fasst gesperrte Einträge nie an.
-- `POST /entries/{kind}/{id}/unlock` mit `{"version": n}` hebt die Sperre auf, **nur Nutzer**, Antwort `EntrySummary`. Das zählt `version` um eins hoch und lässt Inhalt und `updated_at` unverändert, damit Clients mit Cache den neuen Zustand sehen.
-- `POST /entries/unlock` mit `{"items": [{"kind", "id", "version"?}]}` (höchstens 200, alle oder keiner) hebt mehrere auf, Antwort `{"unlocked": n}`.
+- Ein Agent, der einen gesperrten Eintrag anfasst, bekommt **423 `locked`**, und nichts ändert sich. `entries` nennt alle gesperrten Einträge der Anfrage; bei `assign` und Sammel-Anfragen gilt: alle oder keiner. `message` lautet „locked by the user, ask before changing“. MCP gibt denselben Text als Toolfehler zurück.
+- **Themen:** Umbenennen ist nie gesperrt, es ändert keine Zuordnung. **Verschieben in ein anderes Feld und Zusammenlegen** ändern die Zuordnung aller Einträge des Themas. Liegt darin (auch in Unterthemen) mindestens ein gesperrter Eintrag, antwortet der Server mit 423 `locked` und nennt alle gesperrten Einträge in `entries`. Nichts ändert sich, der Agent muss den Nutzer um Entsperren bitten. Der Nutzer selbst ist nie gesperrt. Ohne gesperrte Einträge wandern alle mit; jede betroffene Zuordnung bekommt eine Revision mit dem Grund `topic_move` oder `topic_merge`, `version` bleibt gleich.
+- Ein Agent darf eine eigene Themenänderung zurücknehmen, solange darin kein gesperrter Eintrag liegt, sonst 423.
+- Automatisches Einsortieren fasst gesperrte Einträge nie an.
 - Jede Änderung durch einen Agenten erzeugt Revision und Audit-Eintrag.
 
 ### Verlauf der Einstellungen

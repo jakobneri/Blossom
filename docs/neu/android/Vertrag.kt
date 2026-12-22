@@ -66,7 +66,7 @@ data class EntrySummary(
     val expired: Boolean,
     val updatedAt: Long,
     val version: Long,
-    /** Vom Nutzer geändert oder selbst einsortiert; Agenten bekommen 423 `locked`. */
+    /** Vom Nutzer per Knopf gesperrt; Agenten bekommen 423 `locked`. */
     val locked: Boolean = false,
 )
 
@@ -96,7 +96,7 @@ data class EntryDetail(
     val expired: Boolean,
     val updatedAt: Long,
     val version: Long,
-    /** Vom Nutzer geändert oder selbst einsortiert; Agenten bekommen 423 `locked`. */
+    /** Vom Nutzer per Knopf gesperrt; Agenten bekommen 423 `locked`. */
     val locked: Boolean = false,
     val text: String,
     val tags: List<String> = emptyList(),
@@ -256,7 +256,7 @@ data class EntryHit(
     val expired: Boolean,
     val updatedAt: Long,
     val version: Long,
-    /** Vom Nutzer geändert oder selbst einsortiert; Agenten bekommen 423 `locked`. */
+    /** Vom Nutzer per Knopf gesperrt; Agenten bekommen 423 `locked`. */
     val locked: Boolean = false,
     val snippet: String,
     val score: Double,
@@ -476,16 +476,18 @@ data class CodeSymbolHit(
     val doc: String? = null,
 )
 
-/** `POST /entries/{kind}/{id}/unlock`. */
+/** `POST /entries/{kind}/{id}/lock` und `/unlock`. */
 @Serializable
 data class UnlockRequest(val version: Long? = null)
+
+typealias LockRequest = UnlockRequest
 
 @Serializable
 data class UnlockItem(val kind: EntryKind, val id: String, val version: Long? = null)
 
-/** `POST /entries/unlock`, höchstens 200, alle oder keiner. */
+/** `POST /entries/lock` und `/entries/unlock`, höchstens 200, alle oder keiner. */
 @Serializable
 data class UnlockManyRequest(val items: List<UnlockItem>)
 
 @Serializable
-data class UnlockManyResponse(val unlocked: Long)
+data class UnlockManyResponse(val changed: Long)

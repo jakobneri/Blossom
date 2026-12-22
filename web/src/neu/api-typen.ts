@@ -54,7 +54,7 @@ export interface EntrySummary extends EntryRef {
   /** Nur bei nicht zugeordneten Einträgen und nur, wenn es einen Vorschlag gibt. */
   suggestion: Suggestion | null
   is_new: boolean
-  /** Vom Nutzer geändert oder selbst einsortiert: Agenten bekommen 423 `locked`. Aufheben nur der Nutzer. */
+  /** Vom Nutzer per Knopf gesperrt: Agenten bekommen 423 `locked`. Sperren und Aufheben nur der Nutzer. */
   locked: boolean
   /** Durch einen neueren Eintrag ersetzt oder abgelaufen. */
   expired: boolean
@@ -390,14 +390,19 @@ export interface ClientRights {
 /** `GET, PUT /clients/default/rights`: Vorlage für neue Agenten. */
 export type DefaultRights = Omit<ClientRights, 'client_id' | 'name'>
 
+/** `POST /entries/{kind}/{id}/lock` und `/unlock`. */
 export interface UnlockRequest {
   version?: number
 }
+export type LockRequest = UnlockRequest
 
+/** `POST /entries/lock` und `/entries/unlock`. */
 export interface UnlockManyRequest {
   /** Höchstens 200, alle oder keiner. */
   items: (EntryRef & { version?: number })[]
 }
+
+export type LockManyRequest = UnlockManyRequest
 
 export type ClientRightsUpdate = Omit<ClientRights, 'client_id' | 'name' | 'updated_at' | 'version'> & {
   version?: number

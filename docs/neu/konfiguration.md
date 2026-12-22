@@ -66,7 +66,7 @@ Wohin neue Einträge kommen. Das gilt für jeden Weg, auf dem der Server automat
 - `unsure`: feste Regel und Thema ordnen zu. Ein Embedding ordnet nur zu, wenn `confidence` mindestens 0,9 beträgt (Annahme), sonst bleibt der Eintrag nicht zugeordnet und `suggestion` ist gesetzt.
 - `ask`: nur feste Regeln ordnen automatisch zu. Alles andere bleibt nicht zugeordnet, mit `suggestion`, wenn es einen gibt. Das Einsortieren übernimmt dann der Nutzer über den Punkt.
 - `learn = true`: Einträge, die der Nutzer selbst zugeordnet oder verschoben hat (`origin: user`), zählen für Vorschläge als Beispiele. `false`: sie zählen nicht, Vorschläge stützen sich nur auf Regeln, Themennamen und Themeninhalt. Lernen legt nie selbst eine feste Regel an; das bleibt `rule_offer`.
-- Die Sperre eigener Änderungen und die offenen Themenrechte der Agenten sind bewusst keine Schalter. Schwellen für „doppelt“ und „verwandt“ stehen unter [Betriebswerte](#betriebswerte).
+- Die Sperre einzelner Einträge (nur per Knopf) und die offenen Themenrechte der Agenten sind bewusst keine Schalter. Schwellen für „doppelt“ und „verwandt“ stehen unter [Betriebswerte](#betriebswerte).
 
 ### `[ui.time]`
 
