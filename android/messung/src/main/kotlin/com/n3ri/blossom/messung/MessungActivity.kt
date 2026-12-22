@@ -19,6 +19,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.view.WindowInsets
 import android.widget.TextView
 import com.n3ri.blossom.neu.Frame
 import com.n3ri.blossom.neu.Size
@@ -42,12 +43,27 @@ private const val MOVE_MS = 700L
 private const val HOLD_MS = 500L
 private const val SECONDS_PER_RUN = 8L
 private val COUNTS = listOf(5, 8, 12)
+private const val VERSION = "1.2"
 private val SCENES = listOf("Wechsel", "Ziehen")
 
-class Result(val label: String, val frames: Int, val deltas: List<Double>, val period: Double)
+class Metrics(
+    val draw: MutableList<Double> = ArrayList(), val issue: MutableList<Double> = ArrayList(),
+    val gpu: MutableList<Double> = ArrayList(), val total: MutableList<Double> = ArrayList(),
+    var late: Int = 0, var count: Int = 0,
+)
+
+class Result(
+    val label: String, val frames: Int, val deltas: List<Double>, val hzStart: Float, val hzEnd: Float,
+    val metrics: Metrics,
+)
 
 /** Zeichnet die Felder wie die App (Keile, Namen, Punkt) und treibt die Bewegung über Choreographer. */
-class FieldView(context: Context, private val onDone: (List<Result>) -> Unit) : View(context) {
+class FieldView(
+    context: Context,
+    private val takeMetrics: () -> Metrics,
+    private val onDone: (List<Result>) -> Unit,
+) : View(context) {
+    private var hzStart = 0f
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER }
     private val black = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
@@ -62,7 +78,6 @@ class FieldView(context: Context, private val onDone: (List<Result>) -> Unit) : 
     private var started = 0L
     private var deltas = ArrayList<Double>()
     private var running = false
-    private var period = 16.6
     private var from: Frame? = null
     private var to: Frame? = null
     private var segmentStart = 0L
@@ -74,7 +89,6 @@ class FieldView(context: Context, private val onDone: (List<Result>) -> Unit) : 
     fun begin() {
         results.clear()
         runs = ArrayDeque(COUNTS.flatMap { n -> SCENES.map { n to it } })
-        period = 1000.0 / (display?.refreshRate ?: 60f)
         keepScreenOn = true
         next()
     }
@@ -100,6 +114,8 @@ class FieldView(context: Context, private val onDone: (List<Result>) -> Unit) : 
         )
         frame = scaled(startFrame(parts, dp, right = true), density)
         deltas = ArrayList()
+        takeMetrics() // alte Werte verwerfen
+        hzStart = display?.refreshRate ?: 0f
         last = 0L
         started = 0L
         open = false
@@ -125,7 +141,7 @@ class FieldView(context: Context, private val onDone: (List<Result>) -> Unit) : 
             invalidate()
             if (now - started >= SECONDS_PER_RUN * 1000) {
                 val c = current!!
-                results += Result("${c.first} Felder, ${c.second}", deltas.size, deltas, period)
+                results += Result("${c.first} Felder, ${c.second}", deltas.size, deltas, hzStart, display?.refreshRate ?: 0f, takeMetrics())
                 next()
             } else Choreographer.getInstance().postFrameCallback(this)
         }
@@ -194,38 +210,95 @@ class MessungActivity : Activity() {
     private lateinit var start: Button
     private lateinit var field: FieldView
     private lateinit var root: FrameLayout
-    private lateinit var panel: ScrollView
+    private lateinit var panel: LinearLayout
+    private var metrics = Metrics()
+    private val thread = android.os.HandlerThread("frame-metrics").apply { start() }
+
+    private fun drain(): Metrics = synchronized(this) { metrics.also { metrics = Metrics() } }
+
+    private fun requestHighRate() {
+        // 1) Modus mit der höchsten Rate bei gleicher Auflösung wählen.
+        val d = windowManager.defaultDisplay
+        val cur = d.mode
+        val best = d.supportedModes.filter {
+            it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight
+        }.maxByOrNull { it.refreshRate }
+        val lp = window.attributes
+        if (best != null) { lp.preferredDisplayModeId = best.modeId; lp.preferredRefreshRate = best.refreshRate }
+        window.attributes = lp
+        // 2) Ab Android 15 beurteilt das System die Rate pro View; ohne Wunsch bleibt eine Animation ohne Touch bei 60 Hz.
+        if (Build.VERSION.SDK_INT >= 35) field.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_HIGH)
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root = FrameLayout(this)
-        field = FieldView(this) { showResults(it) }
+        field = FieldView(this, { drain() }) { showResults(it) }
         field.visibility = View.GONE
         root.addView(field, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 64, 32, 32)
-        }
-        start = Button(this).apply { text = "Messung starten (ca. 50 s)"; setOnClickListener { run() } }
-        copy = Button(this).apply { text = "Ergebnis kopieren"; visibility = View.GONE; setOnClickListener { copyOut() } }
+        val d = resources.displayMetrics.density
+        val pad = (20 * d).toInt()
+        // Text oben (scrollbar), große Knöpfe unten im Daumenbereich.
         out = TextView(this).apply {
             setTextIsSelectable(true)
             typeface = android.graphics.Typeface.MONOSPACE
-            textSize = 12f
+            textSize = 13f
+            setTextColor(Color.BLACK)
             text = "Halte das Handy ruhig, Energiesparmodus aus. Die Messung zeigt 5, 8 und 12 Felder, " +
                 "je einmal beim Öffnen/Schließen und beim Ziehen des Punkts, jeweils 8 s."
         }
-        box.addView(start); box.addView(copy); box.addView(out)
-        panel = ScrollView(this).apply { setBackgroundColor(Color.WHITE); addView(box) }
+        val scroll = ScrollView(this).apply { addView(out) }
+        fun big(label: String, click: () -> Unit) = Button(this).apply {
+            text = label
+            textSize = 18f
+            minimumHeight = (64 * d).toInt()
+            setOnClickListener { click() }
+        }
+        start = big("Messung starten (ca. 50 s)") { run() }
+        copy = big("Ergebnis kopieren") { copyOut() }.apply { visibility = View.GONE }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(copy, LinearLayout.LayoutParams(-1, -2).apply { topMargin = pad / 2 })
+            addView(start, LinearLayout.LayoutParams(-1, -2).apply { topMargin = pad / 2 })
+        }
+        panel = box
+        panel.setBackgroundColor(Color.WHITE)
+        // Ab Android 15 zeichnet die App hinter Statusleiste, Kamera-Ausschnitt und Navigationsleiste.
+        panel.setOnApplyWindowInsetsListener { v, insets ->
+            val i = if (Build.VERSION.SDK_INT >= 30) {
+                insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                    .let { intArrayOf(it.left, it.top, it.right, it.bottom) }
+            } else @Suppress("DEPRECATION") intArrayOf(
+                insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
+            )
+            v.setPadding(i[0] + pad, i[1] + pad, i[2] + pad, i[3] + pad)
+            insets
+        }
         root.addView(panel, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
+        window.addOnFrameMetricsAvailableListener({ _, fm, _ ->
+            synchronized(this) {
+                val m = metrics
+                m.count++
+                m.draw += fm.getMetric(android.view.FrameMetrics.DRAW_DURATION) / 1e6
+                m.issue += fm.getMetric(android.view.FrameMetrics.COMMAND_ISSUE_DURATION) / 1e6
+                m.total += fm.getMetric(android.view.FrameMetrics.TOTAL_DURATION) / 1e6
+                if (Build.VERSION.SDK_INT >= 31) {
+                    m.gpu += fm.getMetric(android.view.FrameMetrics.GPU_DURATION) / 1e6
+                    if (fm.getMetric(android.view.FrameMetrics.TOTAL_DURATION) > fm.getMetric(android.view.FrameMetrics.DEADLINE)) m.late++
+                }
+            }
+        }, android.os.Handler(thread.looper))
     }
 
     private fun run() {
         panel.visibility = View.GONE
         field.visibility = View.VISIBLE
+        requestHighRate()
         field.post { field.begin() }
     }
 
@@ -233,22 +306,28 @@ class MessungActivity : Activity() {
         field.visibility = View.GONE
         panel.visibility = View.VISIBLE
         val d = resources.displayMetrics
-        val hz = windowManager.defaultDisplay.refreshRate
+        val disp = windowManager.defaultDisplay
+        val modes = disp.supportedModes.map { it.refreshRate }.distinct().sorted().joinToString { "%.0f".format(it) }
         val sb = StringBuilder()
-        sb.appendLine("Blossom Felder-Messung 1.0")
+        sb.appendLine("Blossom Felder-Messung $VERSION")
         sb.appendLine("Gerät: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})")
-        sb.appendLine("Bildwiederholrate: %.1f Hz (Sollzeit %.1f ms)".format(hz, 1000.0 / hz))
+        sb.appendLine("Bildwiederholrate: ${"%.1f".format(disp.refreshRate)} Hz aktuell, Modi: $modes Hz, angefordert: ${"%.0f".format(disp.supportedModes.maxOf { it.refreshRate })} Hz")
         sb.appendLine("Bildschirm: ${d.widthPixels}x${d.heightPixels} px, Dichte ${d.density}")
+        sb.appendLine("Aussetzer: Bildabstand > 1,5x Median des Abschnitts; verspätet: Bild fertig nach seiner Frist (FrameMetrics)")
         sb.appendLine()
+        fun pct(l: List<Double>, p: Double): Double { if (l.isEmpty()) return 0.0; val x = l.sorted(); return x[((x.size - 1) * p).toInt()] }
         for (r in list) {
             val s = r.deltas.sorted()
             if (s.isEmpty()) continue
-            fun q(p: Double) = s[((s.size - 1) * p).toInt()]
-            val jank = s.count { it > r.period * 1.5 }
-            val big = s.count { it > r.period * 3 }
+            val med = pct(s, 0.5)
+            val jank = s.count { it > med * 1.5 }
+            val fast = s.count { it < 10.5 } * 100.0 / s.size
+            val m = r.metrics
             sb.appendLine(r.label)
-            sb.appendLine("  Bilder ${r.frames}, Median %.1f ms, p95 %.1f, p99 %.1f, max %.1f".format(q(0.5), q(0.95), q(0.99), s.last()))
-            sb.appendLine("  Aussetzer (>1,5x Sollzeit): $jank (%.1f %%), schwere (>3x): $big".format(jank * 100.0 / s.size))
+            sb.appendLine("  Rate: Median %.1f ms = %.0f Hz (Anzeige %.0f -> %.0f Hz), Bilder <10,5 ms: %.0f %%".format(med, 1000 / med, r.hzStart, r.hzEnd, fast))
+            sb.appendLine("  Bilder ${r.frames}, p95 %.1f, p99 %.1f, max %.1f ms; Aussetzer: $jank (%.1f %%), >3x: ${s.count { it > med * 3 }}".format(pct(s, 0.95), pct(s, 0.99), s.last(), jank * 100.0 / s.size))
+            sb.appendLine("  Zeichnen (UI) Median %.2f / p95 %.2f / max %.2f ms; Befehle %.2f; GPU %.2f / p95 %.2f; gesamt %.2f / p95 %.2f; verspätet ${m.late} von ${m.count}".format(
+                pct(m.draw, .5), pct(m.draw, .95), m.draw.maxOrNull() ?: 0.0, pct(m.issue, .5), pct(m.gpu, .5), pct(m.gpu, .95), pct(m.total, .5), pct(m.total, .95)))
         }
         out.text = sb.toString()
         copy.visibility = View.VISIBLE
