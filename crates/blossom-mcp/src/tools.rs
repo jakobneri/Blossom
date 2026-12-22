@@ -107,6 +107,13 @@ fn tool_error(e: &Error) -> String {
                 .collect();
             format!("ambiguous: {e}: {}", list.join("; "))
         }
+        Error::Locked { entries } => {
+            let list: Vec<String> = entries
+                .iter()
+                .map(|e| format!("{} {}", e.kind, e.id))
+                .collect();
+            format!("{e}: {}", list.join(", "))
+        }
         Error::Store(err) => {
             tracing::error!(error = %err, "mcp tool failed");
             "internal error".into()

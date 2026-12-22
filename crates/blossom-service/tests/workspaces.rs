@@ -11,6 +11,7 @@ fn actor_for(svc: &Service, email: &str) -> Actor {
         client_id: None,
         source: Source::Web,
         scopes: vec![Scope::Admin],
+        rights: Default::default(),
     }
 }
 

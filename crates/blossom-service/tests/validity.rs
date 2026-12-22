@@ -23,6 +23,7 @@ fn setup() -> (Service, Actor) {
             Scope::KnowledgeWrite,
             Scope::Admin,
         ],
+        rights: Default::default(),
     };
     (svc, actor)
 }
@@ -52,6 +53,7 @@ fn setup_with_embedder(related_threshold: f64, duplicate_threshold: f64) -> (Ser
             Scope::KnowledgeWrite,
             Scope::Admin,
         ],
+        rights: Default::default(),
     };
     (svc, actor)
 }

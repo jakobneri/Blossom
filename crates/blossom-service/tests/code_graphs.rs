@@ -10,6 +10,7 @@ fn actor(svc: &Service, email: &str, scopes: Vec<Scope>) -> Actor {
         client_id: None,
         source: Source::Web,
         scopes,
+        rights: Default::default(),
     }
 }
 

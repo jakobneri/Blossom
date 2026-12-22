@@ -16,6 +16,7 @@ mod maintenance;
 pub mod metrics;
 mod neu;
 mod notes;
+mod rights;
 mod server_config;
 mod session;
 mod settings;
@@ -66,6 +67,8 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         code_graphs::delete, code_graphs::graph,
         import::vault, import::backup, import::blossom, import::list, import::get,
         metrics::stats, admin::audit, admin::clients, admin::revoke_client,
+        rights::get, rights::put, rights::me, rights::default_get, rights::default_put,
+        rights::lock, rights::unlock, rights::lock_many, rights::unlock_many,
         session::info, session::login_token, session::login_password, session::logout,
         session::setup_status, session::setup,
         settings::get, settings::schema, settings::update,
@@ -222,7 +225,17 @@ pub fn router(service: AppState) -> Router {
         .route("/audit", get(admin::audit))
         .route("/stats", get(metrics::stats))
         .route("/clients", get(admin::clients))
-        .route("/clients/{id}", axum::routing::delete(admin::revoke_client));
+        .route("/clients/{id}", axum::routing::delete(admin::revoke_client))
+        .route("/clients/me/rights", get(rights::me))
+        .route(
+            "/clients/default/rights",
+            get(rights::default_get).put(rights::default_put),
+        )
+        .route("/clients/{id}/rights", get(rights::get).put(rights::put))
+        .route("/entries/lock", post(rights::lock_many))
+        .route("/entries/unlock", post(rights::unlock_many))
+        .route("/entries/{kind}/{id}/lock", post(rights::lock))
+        .route("/entries/{kind}/{id}/unlock", post(rights::unlock));
 
     Router::new()
         // Ohne Präfix für Uptime-Checks und Reverse-Proxy-Health-Probes.

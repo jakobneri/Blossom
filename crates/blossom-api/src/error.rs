@@ -25,6 +25,12 @@ pub struct ErrorBody {
     /// Bei `field_not_empty`: was das Feld noch enthält.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<BlockedBy>,
+    /// Bei `right_missing`: das fehlende Recht (`read`, `save`, `delete`, `settings`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub right: Option<String>,
+    /// Bei `locked`: alle gesperrten Einträge der Anfrage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entries: Option<Vec<blossom_service::LockedEntry>>,
 }
 
 /// Was ein Feld noch enthält.
@@ -60,6 +66,8 @@ impl IntoResponse for ApiError {
                 (StatusCode::FORBIDDEN, "forbidden", None)
             }
             Error::ReadOnly => (StatusCode::CONFLICT, "read_only", None),
+            Error::RightMissing(_) => (StatusCode::FORBIDDEN, "right_missing", None),
+            Error::Locked { .. } => (StatusCode::LOCKED, "locked", None),
             Error::Store(e) => {
                 tracing::error!(error = %e, "internal error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", None)
@@ -69,9 +77,14 @@ impl IntoResponse for ApiError {
             Error::Store(_) => "internal error".to_owned(),
             e => e.to_string(),
         };
-        let (candidates, blocked_by, conflicts) = match self.0 {
-            Error::Ambiguous { candidates } => (Some(candidates), None, None),
-            Error::Conflicts(items) => (None, None, Some(items)),
+        let right = match &self.0 {
+            Error::RightMissing(r) => Some((*r).to_owned()),
+            _ => None,
+        };
+        let (candidates, blocked_by, conflicts, entries) = match self.0 {
+            Error::Ambiguous { candidates } => (Some(candidates), None, None, None),
+            Error::Conflicts(items) => (None, None, Some(items), None),
+            Error::Locked { entries } => (None, None, None, Some(entries)),
             Error::FieldNotEmpty {
                 field,
                 topics,
@@ -84,8 +97,9 @@ impl IntoResponse for ApiError {
                     entries,
                 }),
                 None,
+                None,
             ),
-            _ => (None, None, None),
+            _ => (None, None, None, None),
         };
         let body = ErrorBody {
             error: code,
@@ -94,6 +108,8 @@ impl IntoResponse for ApiError {
             candidates,
             conflicts,
             blocked_by,
+            right,
+            entries,
         };
         let mut res = (status, Json(body)).into_response();
         if status == StatusCode::UNAUTHORIZED {

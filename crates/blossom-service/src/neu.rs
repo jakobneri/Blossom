@@ -30,7 +30,7 @@ pub enum EntryKind {
 }
 
 impl EntryKind {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Note => "note",
             Self::Knowledge => "knowledge",
@@ -140,6 +140,7 @@ impl Service {
 
     /// Felder aus den Einstellungen mit Themen, Zahlen, Gewicht und Farbtönen.
     pub fn list_fields(&self, actor: &Actor) -> Result<FieldsView> {
+        crate::require_right(actor, blossom_domain::Right::Read)?;
         let (notes, knowledge) = readable(actor)?;
         let ws = actor.workspace_id();
         // Teams haben bis W4 keine eigene Datei: sie zeigen die Startfelder.
@@ -359,6 +360,7 @@ mod tests {
             client_id: None,
             source: Source::Web,
             scopes: vec![Scope::Admin],
+            rights: Default::default(),
         };
         (svc, actor)
     }

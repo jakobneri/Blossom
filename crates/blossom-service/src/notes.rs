@@ -1,5 +1,5 @@
 use blossom_domain::{
-    Actor, FolderPath, Id, NewNote, NodeKind, Note, NotePatch, NotePath, NoteSummary, Scope,
+    Actor, FolderPath, Id, NewNote, NodeKind, Note, NotePatch, NotePath, NoteSummary, Right, Scope,
     Timestamp, normalize_tags, now, slugify, validate_body, validate_title,
 };
 use blossom_store::{EntityKind, NoteFilter, Repo};
@@ -11,7 +11,9 @@ use crate::{
     clamp_limit,
     error::check_version,
     graph::{add_note_links, index_note, relink_incoming, set_mentions},
-    require,
+    neu::EntryKind as EntryRef,
+    require, require_right,
+    rights::ensure_unlocked,
 };
 
 /// Wie oft bei einem abgeleiteten Pfad ein Suffix `(n)` probiert wird.
@@ -229,6 +231,7 @@ impl Service {
     /// Soft-Delete. Zweites Löschen ist ein No-op.
     pub fn delete_note(&self, actor: &Actor, id: Id, version: Option<i64>) -> Result<Note> {
         require(actor, Scope::NotesWrite)?;
+        require_right(actor, Right::Delete)?;
         let current = self.get_note(actor, id)?;
         if current.deleted_at.is_some() {
             return Ok(current);
@@ -298,6 +301,7 @@ impl Service {
     ) -> Result<Note> {
         self.notify(self.store.write(|repo| {
             let mut note = repo.get_note(actor.owner_id, id)?.ok_or(Error::NotFound)?;
+            ensure_unlocked(repo, actor, &[(EntryRef::Note, id)])?;
             check_version(expected, note.version)?;
             let before = note.clone();
             change(repo, &mut note)?;

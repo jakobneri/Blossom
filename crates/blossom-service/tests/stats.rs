@@ -25,6 +25,7 @@ fn setup(cfg: MetricsConfig) -> (Service, Actor, Arc<AtomicUsize>) {
             Scope::KnowledgeRead,
             Scope::Admin,
         ],
+        rights: Default::default(),
     };
     (svc, actor, wakes)
 }
