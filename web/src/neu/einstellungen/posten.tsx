@@ -6,6 +6,7 @@ import { text, type TextKey } from '../texte/index.ts'
 import type { SettingsApi } from './daten.ts'
 import { Choice, Clock, Color, current, Row, Slider } from './Regler.tsx'
 import CurveEditor from './Kurve.tsx'
+import { FontChoice, FontManager } from './Schriften.tsx'
 
 export type AreaId =
   | 'aussehen'
@@ -120,7 +121,7 @@ export const ITEMS: Item[] = [
     label: 'einstellungen.font.heading',
     words: ['schrift', 'font', 'überschrift', 'helvetica', 'heros'],
     render: (c) => (
-      <Choice key="fh" c={c} id="ui.fonts.heading" label="einstellungen.font.heading" hint="einstellungen.font.heading.hint"
+      <FontChoice key="fh" c={c} id="ui.fonts.heading" label="einstellungen.font.heading" hint="einstellungen.font.heading.hint"
         options={[
           ['heros', 'einstellungen.font.heros'], ['helvetica', 'einstellungen.font.helvetica'], ['archivo', 'einstellungen.font.archivo'],
           ['anybody', 'einstellungen.font.anybody'], ['atkinson', 'einstellungen.font.atkinson'], ['literata', 'einstellungen.font.literata'],
@@ -134,7 +135,7 @@ export const ITEMS: Item[] = [
     label: 'einstellungen.font.body',
     words: ['schrift', 'font', 'text', 'atkinson'],
     render: (c) => (
-      <Choice key="fb" c={c} id="ui.fonts.body" label="einstellungen.font.body"
+      <FontChoice key="fb" c={c} id="ui.fonts.body" label="einstellungen.font.body"
         options={[['atkinson', 'einstellungen.font.atkinson'], ['literata', 'einstellungen.font.literata']]} />
     ),
   },
@@ -145,9 +146,17 @@ export const ITEMS: Item[] = [
     label: 'einstellungen.font.code',
     words: ['schrift', 'font', 'code', 'befehl', 'mono'],
     render: (c) => (
-      <Choice key="fc" c={c} id="ui.fonts.code" label="einstellungen.font.code"
+      <FontChoice key="fc" c={c} id="ui.fonts.code" label="einstellungen.font.code"
         options={[['atkinson-mono', 'einstellungen.font.atkinson_mono'], ['jetbrains-mono', 'einstellungen.font.jetbrains']]} />
     ),
+  },
+  {
+    id: 'ui.fonts.upload',
+    area: 'aussehen',
+    group: 'einstellungen.group.fonts',
+    label: 'einstellungen.fonts.own',
+    words: ['schrift', 'font', 'hochladen', 'upload', 'eigene', 'datei'],
+    render: () => <FontManager key="upload" />,
   },
   {
     id: 'ui.fonts.size',

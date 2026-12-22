@@ -7,12 +7,15 @@ import { isDark, isEvening } from '../kern/zeit.ts'
 import { text, type TextKey } from '../texte/index.ts'
 import { AREAS, isArea, summary, type Area } from './bereiche.ts'
 import { useSettings, type SettingsApi } from './daten.ts'
+import Agenten from './Agenten.tsx'
 import Datei from './Datei.tsx'
 import Felder from './Felder.tsx'
 import { ITEMS, type AreaId, type Item } from './posten.tsx'
 import { findItems } from './suche.ts'
 import Server, { loadHealth, serverSummary, type Health } from './Server.tsx'
+import { FontsContext, useFonts, useUploadedFonts } from './Schriften.tsx'
 import Speichern from './Speichern.tsx'
+import Verlauf from './Verlauf.tsx'
 import Vorschau from './Vorschau.tsx'
 import './einstellungen.css'
 
@@ -21,6 +24,7 @@ const BASE = 'einstellungen'
 export default function Einstellungen() {
   const c = useSettings()
   const path = usePath()
+  const fonts = useFonts()
   const [query, setQuery] = useState('')
   const [health, setHealth] = useState<Health | null>(null)
   const areaId = path.split('/')[1] ?? ''
@@ -43,6 +47,8 @@ export default function Einstellungen() {
     if (c.data) applyTokens(document.documentElement, cssTokens(c.ui, dark, systemReduced), dark)
   }, [c.data, c.ui, dark, systemReduced])
 
+  useUploadedFonts(c, fonts[0])
+
   if (!c.data) {
     if (c.error) return <p className="message" role="alert">{errorText(text('kern.load'), c.error)}</p>
     return <p className="message">{text('kern.loading')}</p>
@@ -53,6 +59,7 @@ export default function Einstellungen() {
   const still = reducesMotion(c.ui.motion, systemReduced)
 
   return (
+    <FontsContext value={fonts}>
     <div className="settings" data-still={still || undefined}>
       <div className="settings-main">
         <header>
@@ -93,6 +100,7 @@ export default function Einstellungen() {
         <Vorschau ui={c.ui} evening={evening} dark={dark} label={text('einstellungen.preview')} />
       </aside>
     </div>
+    </FontsContext>
   )
 }
 
@@ -114,6 +122,9 @@ function Overview({ c, health }: { c: SettingsApi; health: Health | null }) {
   const serverLine = health ? serverSummary(health) : ''
   return (
     <nav className="overview" aria-label={text('einstellungen.title')}>
+      <div className="recent">
+        <Verlauf c={c} limit={2} />
+      </div>
       {AREAS.map((a) => (
         <button key={a.id} type="button" onClick={() => navigate(`${BASE}/${a.id}`)}>
           <b>{text(a.title)}</b>
@@ -151,8 +162,17 @@ function AreaView({ c, area }: { c: SettingsApi; area: Area }) {
       return <Speichern c={c} />
     case 'server':
       return <Server />
+    case 'agenten':
+      return <Agenten c={c} />
     case 'datei':
-      return <Datei c={c} />
+      return (
+        <>
+          <Datei c={c} />
+          <Group title="einstellungen.history">
+            <Verlauf c={c} />
+          </Group>
+        </>
+      )
     default:
   }
   const groups = itemsByGroup(area.id)
