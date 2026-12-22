@@ -11,6 +11,7 @@ mod derive;
 mod entries;
 mod error;
 mod folders;
+mod fonts;
 mod graph;
 pub mod graph_analysis;
 mod graphview;
@@ -60,6 +61,7 @@ pub use entries::{
 };
 pub use error::{ConflictItem, EntityCandidate, Error, LockedEntry, Result};
 pub use folders::{FolderEntry, FolderListing, FolderOpResult};
+pub use fonts::{Font, FontFile, MAX_FONT_BYTES, font_mime};
 pub use graph::{EntityDetail, NodeRef, Relation, SearchHit, SearchQuery, SearchScope};
 pub use graph_analysis::{
     AffectedLayer, AffectedNode, AffectedResult, AnalysisNode, CentralNode, ClusterRef,
