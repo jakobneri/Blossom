@@ -4,6 +4,7 @@ import { useI18n } from '../i18n.tsx'
 import { linkProps } from '../router.ts'
 import { LogoutIcon } from '../components/Icons.tsx'
 import ImportSettings from './ImportSettings.tsx'
+import { useSettings } from '../settings.tsx'
 
 export default function SettingsView() {
   const { t } = useI18n()
@@ -25,6 +26,7 @@ export default function SettingsView() {
         </button>
       </header>
       <LanguageCard />
+      <InterfaceCard />
       <Status />
       <UpdateCard />
       <ScheduleCard />
@@ -45,6 +47,36 @@ export default function SettingsView() {
         <h3>{t('settings.importExportTitle')}</h3>
         <p className="muted">{t('settings.importExportDesc')}</p>
       </section>
+    </section>
+  )
+}
+
+function InterfaceCard() {
+  const { t } = useI18n()
+  const { values, loaded, preview, save } = useSettings()
+  const [busy, setBusy] = useState(false)
+  const enabled = (values.ui as { neu_enabled?: boolean }).neu_enabled
+  // Ältere Server kennen den Schalter nicht.
+  if (!loaded || enabled === undefined) return null
+  const choose = async (next: boolean) => {
+    setBusy(true)
+    preview('ui.neu_enabled', next)
+    await save()
+    if (next) location.assign('/neu')
+    else setBusy(false)
+  }
+  return (
+    <section className="card">
+      <h3>{t('settings.interfaceTitle')}</h3>
+      <p className="muted">{t('settings.interfaceDesc')}</p>
+      <div className="tabs" role="group" aria-label={t('settings.interfaceTitle')}>
+        <button type="button" className={enabled ? 'active' : ''} aria-pressed={enabled} disabled={busy} onClick={() => choose(true)}>
+          {t('settings.interfaceNew')}
+        </button>
+        <button type="button" className={enabled ? '' : 'active'} aria-pressed={!enabled} disabled={busy} onClick={() => choose(false)}>
+          {t('settings.interfaceOld')}
+        </button>
+      </div>
     </section>
   )
 }
