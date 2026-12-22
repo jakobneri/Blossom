@@ -1,6 +1,7 @@
 // Satz: Größe und Lage von Feldname und Textzeilen in einem Keil. Reine Funktionen ohne DOM.
 // Vorlage ist der Prototyp (Namen füllen ihr Feld, Text läuft darunter an derselben Kante);
 // Maße kommen aus docs/neu/design.md.
+import type { EntryRef } from '../api-typen.ts'
 import type { Point, Polygon, Size } from './engine.ts'
 
 export interface Rect {
@@ -26,11 +27,19 @@ export interface Margins {
 export interface Keepout {
   center: Point
   radius: number
+  /** Zusätzlich frei zu halten, z. B. die Leiste der Suche (mit Abstand). */
+  rect?: Rect
 }
 
 export interface Line {
+  /** Öffnet diesen Eintrag. */
+  ref?: EntryRef
+  /** `x` ist dann der rechte Rand der Zeile. */
+  right?: boolean
   text: string
-  kind: 'new' | 'topics'
+  kind: 'new' | 'topics' | 'hit-title' | 'hit-best-title' | 'hit-text'
+  /** Text mit hervorgehobenen Stellen (Suchtreffer); ersetzt `text` beim Zeichnen. */
+  parts?: { t: string; hit: boolean }[]
   x: number
   y: number
   fs: number
@@ -49,6 +58,8 @@ export interface FieldText {
   /** Neue Einträge; 0 = keine Zeile dafür. */
   fresh: number
   freshText: (count: number) => string
+  /** Titel der neuesten neuen Einträge (`Field.newest`), neuester zuerst. */
+  newest?: { title: string; ref: EntryRef }[]
   topics: string[]
 }
 
@@ -63,6 +74,8 @@ export interface FitOptions {
   /** Kleinste und größte Größe des Namens. */
   fsMin?: number
   fsMax?: number
+  /** `left` oder `right` erzwingt die Ausrichtung; sonst gilt am Handy rechts, wo ein Feld nur am rechten Rand liegt. */
+  align?: 'left' | 'right'
 }
 
 /** Tinte der Großbuchstaben liegt bei Heros zwischen 0,13 und 0,85 der Zeile (Zeilenhöhe 1). */
@@ -124,6 +137,10 @@ export function rectFits(rect: Rect, walls: Wall[], sign: number, keepout: Keepo
       if (distance < wall.margin) return false
     }
   }
+  if (keepout.rect) {
+    const k = keepout.rect
+    if (rect.x < k.x + k.w && rect.x + rect.w > k.x && rect.y < k.y + k.h && rect.y + rect.h > k.y) return false
+  }
   const nx = Math.min(Math.max(keepout.center[0], rect.x), rect.x + rect.w)
   const ny = Math.min(Math.max(keepout.center[1], rect.y), rect.y + rect.h)
   return Math.hypot(nx - keepout.center[0], ny - keepout.center[1]) >= keepout.radius
@@ -139,15 +156,19 @@ interface Variant {
   topicLines: number
   /** Nur die Zahl der neuen Einträge statt eines Satzes. */
   short?: boolean
+  /** Zeilen je Titel eines neuen Eintrags; 0 = nur die Zahl. */
+  titleLines?: number
 }
 
+/** Gewichte sind Wurzeln der Flächenfaktoren des Prototyps (1, 0,6, 0,56, 0,5, 0,34, 0,25). */
 const VARIANTS = (compact: boolean): Variant[] => [
-  { weight: 1, fresh: true, topicLines: compact ? 2 : 3 },
-  { weight: 0.7, fresh: true, topicLines: 2 },
-  { weight: 0.6, fresh: true, topicLines: 1 },
-  { weight: 0.5, fresh: true, topicLines: 0 },
-  { weight: 0.34, fresh: true, topicLines: 0, short: true },
-  { weight: 0.25, fresh: false, topicLines: 0 },
+  { weight: 1, fresh: true, titleLines: 1, topicLines: compact ? 2 : 3 },
+  { weight: 0.77, fresh: true, titleLines: 1, topicLines: 2 },
+  { weight: 0.75, fresh: true, titleLines: 2, topicLines: 2 },
+  { weight: 0.71, fresh: true, titleLines: 0, topicLines: 1 },
+  { weight: 0.58, fresh: true, titleLines: 0, topicLines: 0 },
+  { weight: 0.5, fresh: true, titleLines: 0, topicLines: 0, short: true },
+  { weight: 0.45, fresh: false, topicLines: 0 },
 ]
 
 /** Größen aus design.md: Rechner 23/20 px, Handy 16/15 px, Zeilenhöhe 1,6. */
@@ -206,11 +227,37 @@ function wrapTopics(
   return lines.length ? lines : null
 }
 
+/** Wörter auf höchstens `maxLines` Zeilen verteilen; passt es nicht, `null` (nichts wird abgeschnitten). */
+function wrapWords(
+  value: string,
+  measure: Measure,
+  fs: number,
+  width: (line: number) => number,
+  maxLines: number,
+): string[] | null {
+  const words = value.split(/\s+/).filter(Boolean)
+  const lines: string[] = []
+  let at = 0
+  for (let n = 0; n < maxLines && at < words.length; n++) {
+    const limit = width(n)
+    let line = ''
+    while (at < words.length) {
+      const next = line ? `${line} ${words[at]}` : words[at]
+      if ((measure.body(next, true) * fs) / 100 > limit) break
+      line = next
+      at++
+    }
+    if (!line) return null
+    lines.push(line)
+  }
+  return at < words.length ? null : lines
+}
+
 /**
  * Größter Name samt Text in einem Keil. Der Name steht links oben im freien Raum, Zeilen darunter
  * an derselben Kante. Wird es eng, fällt zuerst Text weg, nie der Name.
  */
-export function fitField(polygon: Polygon, field: FieldText, o: FitOptions): Placed | null {
+function fitLeft(polygon: Polygon, field: FieldText, o: FitOptions): Placed | null {
   if (polygon.length < 3) return null
   const sign = orientation(polygon)
   const wall = walls(polygon, o.size, o.margins)
@@ -231,7 +278,9 @@ export function fitField(polygon: Polygon, field: FieldText, o: FitOptions): Pla
     const w = nameWidth * fs
     const h = inkHeight * fs
     if (w > box.right - box.left || h > box.bottom - box.top) return null
-    const freshText = v.fresh && field.fresh > 0 ? (v.short ? `${field.fresh}` : field.freshText(field.fresh)) : ''
+    const wanted = o.compact ? 1 : 2
+    const titles = v.fresh && v.titleLines && !v.short && field.newest?.length ? field.newest.slice(0, wanted) : []
+    const freshText = v.fresh && field.fresh > 0 && !titles.length ? (v.short ? `${field.fresh}` : field.freshText(field.fresh)) : ''
     const topicLines = field.topics.length ? v.topicLines : 0
     let best: Placed | null = null
     const rows = 18
@@ -244,7 +293,22 @@ export function fitField(polygon: Polygon, field: FieldText, o: FitOptions): Pla
         const lines: Line[] = []
         let cursor = y + h + gap
         let failed = false
-        if (freshText) {
+        if (titles.length) {
+          for (const item of titles) {
+            const parts = wrapWords(item.title, o.measure, sizes.fresh, (n) => {
+              const free = freeWidth(x, cursor + n * sizes.freshLh, sizes.freshLh, wide * 1.6, sizes.fresh * 4, ok)
+              return free ? free - 2 * LABEL_PAD * sizes.fresh : 0
+            }, v.titleLines ?? 1)
+            if (!parts) {
+              failed = true
+              break
+            }
+            parts.forEach((text, n) =>
+              lines.push({ text, kind: 'new', x, y: cursor + n * sizes.freshLh, fs: sizes.fresh, lh: sizes.freshLh, ref: item.ref }),
+            )
+            cursor += parts.length * sizes.freshLh + 5 * o.scale
+          }
+        } else if (freshText) {
           const lw = (o.measure.body(freshText, true) * sizes.fresh) / 100 + 2 * LABEL_PAD * sizes.fresh
           if (!ok({ x, y: cursor, w: lw, h: sizes.freshLh })) failed = true
           else lines.push({ text: freshText, kind: 'new', x, y: cursor, fs: sizes.fresh, lh: sizes.freshLh })
@@ -296,14 +360,226 @@ export function fitField(polygon: Polygon, field: FieldText, o: FitOptions): Pla
   if (result || (field.fresh === 0 && field.topics.length === 0 && o.fsMin !== undefined)) return result
   // Notlösung: nur der Name, so klein wie nötig.
   const bare: FieldText = { ...field, fresh: 0, topics: [] }
-  const small = fitField(polygon, bare, { ...o, fsMin: 9, fsMax: 20 * o.scale })
+  const small = fitLeft(polygon, bare, { ...o, fsMin: 9, fsMax: 20 * o.scale })
   if (small || o.margins.edge < 4) return small
   // Letzter Ausweg bei sehr vielen Feldern auf kleinem Bildschirm: engere Ränder, der Name bleibt.
   const tight = { edge: Math.max(2, o.margins.edge / 4), neighbour: Math.max(2, o.margins.neighbour / 4) }
-  return fitField(polygon, bare, { ...o, margins: tight, fsMin: 7, fsMax: 20 * o.scale })
+  return fitLeft(polygon, bare, { ...o, margins: tight, fsMin: 7, fsMax: 20 * o.scale })
+}
+
+function flipKeepout(k: Keepout, width: number): Keepout {
+  return {
+    ...k,
+    center: [width - k.center[0], k.center[1]],
+    rect: k.rect && { ...k.rect, x: width - k.rect.x - k.rect.w },
+  }
+}
+
+/** Berührt das Vieleck den rechten, nicht aber den linken Fensterrand (über mindestens 90 px)? */
+export function alignsRight(polygon: Polygon, size: Size, scale: number): boolean {
+  const along = (value: number) =>
+    polygon.some((a, i) => {
+      const b = polygon[(i + 1) % polygon.length]
+      return Math.abs(a[0] - value) < 0.5 && Math.abs(b[0] - value) < 0.5 && Math.hypot(a[1] - b[1], 0) > 90 * scale
+    })
+  return along(size.width) && !along(0)
+}
+
+/**
+ * Größter Name samt Text in einem Keil. Am Handy steht der Satz in Feldern am rechten Rand
+ * rechtsbündig (wie im Prototyp): gespiegelt gerechnet, Ergebnis zurückgespiegelt.
+ */
+export function fitField(polygon: Polygon, field: FieldText, o: FitOptions): Placed | null {
+  const right = o.align === 'right' || (o.align === undefined && o.compact && alignsRight(polygon, o.size, o.scale))
+  if (!right) return fitLeft(polygon, field, o)
+  const W = o.size.width
+  const flip = (p: Point): Point => [W - p[0], p[1]]
+  const placed = fitLeft(polygon.map(flip), field, { ...o, keepout: flipKeepout(o.keepout, W) })
+  if (!placed) return null
+  const width = (o.measure.name(field.name) / 100) * placed.name.fs
+  return {
+    ...placed,
+    name: { ...placed.name, x: W - placed.name.x - width },
+    lines: placed.lines.map((l) => ({ ...l, x: W - l.x, right: true })),
+  }
 }
 
 /** Name in einem schmalen Keil des Fächers: so groß, wie der Keil an seiner Stelle hoch ist. */
 export function fitName(polygon: Polygon, name: string, o: FitOptions): Placed | null {
   return fitField(polygon, { name, fresh: 0, freshText: () => '', topics: [] }, { ...o, fsMin: 9, fsMax: 40 * o.scale })
+}
+
+// ---------- Suchtreffer ----------
+
+export interface HitBlock {
+  title: string
+  /** Auszug oder ganzer Text; Treffer stehen in `**…**`. */
+  text: string
+  ref: EntryRef
+  /** Bester Treffer: große Überschrift und ganzer Text. */
+  best?: boolean
+}
+
+export interface HitsText {
+  name: string
+  hits: HitBlock[]
+}
+
+interface Token {
+  t: string
+  hit: boolean
+}
+
+/** `**Treffer**` in Wörter mit Marke zerlegen. */
+export function tokens(source: string): Token[] {
+  const out: Token[] = []
+  let space = false
+  source.split('**').forEach((piece, i) => {
+    const words = piece.split(/\s+/)
+    words.forEach((word, n) => {
+      if (n > 0) space = true
+      if (!word) return
+      out.push({ t: space && out.length ? ` ${word}` : word, hit: i % 2 === 1 })
+      space = false
+    })
+  })
+  return out
+}
+
+/** Tokens auf Zeilen verteilen; `rest` sind die nicht untergebrachten (Zeile endet dann mit „ …“). */
+function wrapTokens(
+  words: Token[],
+  measure: Measure,
+  fs: number,
+  widthOf: (line: number) => number,
+  maxLines: number,
+): Token[][] {
+  const lines: Token[][] = []
+  let at = 0
+  for (let n = 0; n < maxLines && at < words.length; n++) {
+    const limit = widthOf(n)
+    const line: Token[] = []
+    while (at < words.length) {
+      const joined = [...line, words[at]].map((w) => w.t).join('')
+      if ((measure.body(joined, false) * fs) / 100 > limit) break
+      line.push(line.length ? words[at] : { ...words[at], t: words[at].t.trimStart() })
+      at++
+    }
+    if (!line.length) break
+    lines.push(line)
+  }
+  if (at < words.length && lines.length) {
+    const last = lines[lines.length - 1]
+    const limit = widthOf(lines.length - 1)
+    while (last.length > 1 && (measure.body(`${last.map((w) => w.t).join('')} …`, false) * fs) / 100 > limit) last.pop()
+    last[last.length - 1] = { ...last[last.length - 1], t: `${last[last.length - 1].t.replace(/[,.;:]$/, '')} …` }
+  }
+  return lines
+}
+
+function fitHitsLeft(polygon: Polygon, field: HitsText, o: FitOptions): Placed | null {
+  if (polygon.length < 3 || !field.hits.length) return null
+  const sign = orientation(polygon)
+  const wall = walls(polygon, o.size, o.margins)
+  const ok = (r: Rect) => rectFits(r, wall, sign, o.keepout)
+  const xs = polygon.map((p) => p[0])
+  const ys = polygon.map((p) => p[1])
+  const box = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }
+  const body = (o.compact ? 15 : 18) * o.scale
+  const nameWidth = o.measure.name(field.name) / 100
+  const inkHeight = INK_BOTTOM - INK_TOP + (hasDescender(field.name) ? DESCENDER : 0)
+  const gap = (o.compact ? 8 : 12) * o.scale
+  const fsMax = o.fsMax ?? (o.compact ? 64 : 120) * o.scale
+  const fsMin = o.fsMin ?? 16
+  const wide = (o.compact ? 26 : 40) * body
+
+  const place = (fs: number): Placed | null => {
+    const w = nameWidth * fs
+    const h = inkHeight * fs
+    if (w > box.right - box.left || h > box.bottom - box.top) return null
+    let best: Placed | null = null
+    const rows = 14
+    const cols = 5
+    for (let r = 0; r <= rows; r++) {
+      const y = lerp(box.top, box.bottom - h, r / rows)
+      for (let c = 0; c <= cols; c++) {
+        const x = lerp(box.left, box.right - w, c / cols)
+        if (!ok({ x, y, w, h })) continue
+        const lines: Line[] = []
+        let cursor = y + h + gap
+        let blocks = 0
+        for (const hit of field.hits) {
+          const titleFs = (hit.best ? 1.9 : 1.15) * body
+          const titleLh = Math.round(titleFs * 1.25)
+          const textLh = Math.round(body * 1.45)
+          const start = lines.length
+          const startCursor = cursor
+          const titleWords = tokens(hit.title)
+          const freeAt = (yy: number, hh: number, min: number) => freeWidth(x, yy, hh, wide, min, ok)
+          const titleLines = wrapTokens(titleWords, o.measure, titleFs, (n) => freeAt(cursor + n * titleLh, titleLh, titleFs * 4), hit.best ? 2 : 1)
+          if (!titleLines.length) break
+          titleLines.forEach((l, n) =>
+            lines.push({
+              text: l.map((q) => q.t).join(''),
+              parts: l.map((q) => ({ t: q.t, hit: q.hit })),
+              kind: hit.best ? 'hit-best-title' : 'hit-title',
+              x,
+              y: cursor + n * titleLh,
+              fs: titleFs,
+              lh: titleLh,
+              ref: hit.ref,
+            }),
+          )
+          cursor += titleLines.length * titleLh
+          const textLinesWanted = hit.best ? 9 : 2
+          const textY = cursor
+          const textLines = wrapTokens(tokens(hit.text), o.measure, body, (n) => freeAt(textY + n * textLh, textLh, body * 4), textLinesWanted)
+          textLines.forEach((l, n) =>
+            lines.push({
+              text: l.map((q) => q.t).join(''),
+              parts: l.map((q) => ({ t: q.t, hit: q.hit })),
+              kind: 'hit-text',
+              x,
+              y: textY + n * textLh,
+              fs: body,
+              lh: textLh,
+              ref: hit.ref,
+            }),
+          )
+          cursor += textLines.length * textLh
+          // Ein Block ohne Textzeile zählt nur, wenn es der letzte Platz war.
+          if (!textLines.length && field.hits.length > 1 && blocks > 0) {
+            lines.length = start
+            cursor = startCursor
+            break
+          }
+          blocks++
+          cursor += gap
+        }
+        if (!blocks) continue
+        const value = fs * (0.55 + (0.45 * blocks) / field.hits.length) + Math.min(lines.length, 12) * 3 * o.scale - (y - box.top) * 0.002 - (x - box.left) * 0.001
+        if (!best || value > best.value) best = { name: { x, y: y - INK_TOP * fs, fs }, lines, value }
+      }
+    }
+    return best
+  }
+
+  let result: Placed | null = null
+  for (let fs = fsMax; fs >= fsMin; fs *= 0.86) {
+    const found = place(fs)
+    if (found && (!result || found.value > result.value)) result = found
+  }
+  return result
+}
+
+/** Name und Treffer eines Felds in der Suche; am rechten Rand rechtsbündig wie `fitField`. */
+export function fitHits(polygon: Polygon, field: HitsText, o: FitOptions): Placed | null {
+  const right = o.align === 'right' || (o.align === undefined && o.compact && alignsRight(polygon, o.size, o.scale))
+  if (!right) return fitHitsLeft(polygon, field, o)
+  const W = o.size.width
+  const flip = (p: Point): Point => [W - p[0], p[1]]
+  const placed = fitHitsLeft(polygon.map(flip), field, { ...o, keepout: flipKeepout(o.keepout, W) })
+  if (!placed) return null
+  const width = (o.measure.name(field.name) / 100) * placed.name.fs
+  return { ...placed, name: { ...placed.name, x: W - placed.name.x - width }, lines: placed.lines.map((l) => ({ ...l, x: W - l.x, right: true })) }
 }

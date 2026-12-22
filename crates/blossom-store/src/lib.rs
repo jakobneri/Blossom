@@ -94,6 +94,36 @@ impl Store {
         Self::init(conn)
     }
 
+    /// Prüft eine Datenbankdatei (`PRAGMA integrity_check`) mit der eingebauten SQLite samt
+    /// sqlite-vec, ohne Migration und ohne Schreibzugriff. Gibt `Ok(())` nur bei "ok" zurück,
+    /// sonst die Meldungen von SQLite (Strukturhinweise, keine Eintragsinhalte).
+    pub fn verify_file(path: &Path) -> Result<()> {
+        register_sqlite_vec();
+        let conn = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        let mut stmt = conn.prepare("PRAGMA integrity_check")?;
+        let lines: Vec<String> = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        if lines.len() == 1 && lines[0] == "ok" {
+            // Eine leere, gültige SQLite-Datei (falscher Pfad) besteht die Prüfung ebenfalls.
+            if migrate::user_version(&conn)? == 0 {
+                return Err(StoreError::Internal(
+                    "database has no schema (user_version 0)".into(),
+                ));
+            }
+            Ok(())
+        } else {
+            let shown: Vec<_> = lines.iter().take(20).cloned().collect();
+            Err(StoreError::Internal(format!(
+                "integrity_check reported problems: {}",
+                shown.join("; ")
+            )))
+        }
+    }
+
     /// Flüchtige Datenbank für Tests.
     pub fn open_in_memory() -> Result<Self> {
         register_sqlite_vec();

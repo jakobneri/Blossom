@@ -11,6 +11,7 @@ export default function Start() {
   const [data, setData] = useState<FieldsResponse | null>(null)
   const [error, setError] = useState<unknown>(null)
 
+  const [reload, setReload] = useState(0)
   useEffect(() => {
     let active = true
     api.fields().then(
@@ -20,9 +21,9 @@ export default function Start() {
     return () => {
       active = false
     }
-  }, [api])
+  }, [api, reload])
 
   if (error) return <p className="message" role="alert">{errorText(text('kern.load'), error)}</p>
   if (!data) return <p className="message">{text('kern.loading')}</p>
-  return <Felder data={data} />
+  return <Felder data={data} onChanged={() => setReload((n) => n + 1)} />
 }

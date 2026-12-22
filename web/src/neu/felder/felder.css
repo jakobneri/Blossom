@@ -47,10 +47,26 @@
   transition: opacity var(--motion-text);
 }
 
-.fluss p {
+.fluss p,
+.fluss button {
   position: absolute;
   white-space: nowrap;
   font-weight: 500;
+  margin: 0;
+}
+
+.fluss button {
+  pointer-events: auto;
+  text-align: left;
+  min-height: 0;
+}
+
+.fluss:not(.da) button {
+  pointer-events: none;
+}
+
+.fluss button:hover {
+  text-decoration: underline;
 }
 
 .fluss .neu {
@@ -126,41 +142,109 @@
 .seite {
   position: absolute;
   inset: 0;
-  padding: var(--edge);
   overflow: auto;
   touch-action: pan-y;
   user-select: text;
   -webkit-user-select: text;
+  overscroll-behavior: contain;
+  /* Text läuft über dem Fächer aus, statt abgeschnitten zu werden. */
+  mask-image: linear-gradient(#000 calc(var(--fan-top, 100%) - 80px), transparent calc(var(--fan-top, 100%) - 8px));
 }
 
-.seite h1 {
-  font-size: clamp(34px, 7vw, 88px);
-  margin-bottom: 0.35em;
+/* ---------- Suche: Der Punkt wird zur schwarzen Leiste ---------- */
+
+.leiste {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 24px;
+  color: var(--dot-ink);
+  z-index: 3;
 }
 
-.seite ul {
-  list-style: none;
-  padding: 0;
-  font: 700 clamp(20px, 2.4vw, 29px) / 1.25 var(--font-heading);
-  letter-spacing: var(--heading-spacing);
+.leiste input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: inherit;
+  font: inherit;
+  font-size: calc(var(--text-size) * 1.2);
+  caret-color: currentColor;
 }
 
-.seite li {
-  padding: 0.12em 0;
+.leiste input::placeholder {
+  color: color-mix(in oklab, currentColor 55%, transparent);
 }
 
-.seite mark {
-  margin-left: 0.6em;
-  background: var(--new);
-  color: var(--new-ink);
-  font: 700 14px / 1 var(--font-body);
-  letter-spacing: 0;
-  padding: 0.2em 0.45em;
-}
-
-.seite .zurueck {
-  margin-top: 1.4em;
+.leiste .einst,
+.leiste .leer {
+  flex: none;
+  color: color-mix(in oklab, currentColor 70%, transparent);
+  font-size: var(--text-size);
+  background: none;
+  border: 0;
   min-height: var(--touch);
+}
+
+.leiste .einst {
   text-decoration: underline;
+  cursor: pointer;
+}
+
+.suchen .punkt {
+  cursor: text;
+  pointer-events: none;
+}
+
+.suchen .punkt .strich {
+  display: none;
+}
+
+.suchen .hinweis {
+  display: none;
+}
+
+.fluss .hit-title,
+.fluss .hit-best-title,
+.fluss .hit-text {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  white-space: pre;
+  color: inherit;
+  font: inherit;
+  font-size: inherit;
+}
+
+.fluss .hit-title,
+.fluss .hit-best-title {
+  font-family: var(--font-heading);
   font-weight: 700;
+}
+
+.fluss .hit-text {
+  font-family: var(--font-body);
+}
+
+.fluss mark {
+  background: var(--dot);
+  color: var(--dot-ink);
+  font-weight: inherit;
+  padding: 0 0.08em;
+  margin: 0 -0.08em;
+}
+
+.fluss button.hit-title,
+.fluss button.hit-best-title,
+.fluss button.hit-text {
+  cursor: pointer;
 }

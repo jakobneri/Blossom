@@ -34,7 +34,7 @@ sudo install -m 0644 deploy/blossomd.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now blossomd
 ```
 
-Update: `deploy/update.sh [main|<tag>]` baut aus dem Repo-Klon, sichert die Datenbank mit `blossomd snapshot` (`VACUUM INTO`) und prüft den Snapshot (Integritätsprüfung mit `sqlite3` oder `python3`, sonst Dateikopf und Größe; fehlt, leer oder defekt: Abbruch vor dem Tausch; ohne Datenbank bei installiertem Binary ebenfalls, außer `BLOSSOM_ALLOW_NO_DB=1`; eine Erstinstallation ohne Binary braucht keinen; nur der Snapshot: `update.sh --snapshot-only`), tauscht das Binary, startet neu und rollt bei fehlgeschlagenem Health-Check automatisch zurück (`--rollback` manuell, `--status` zum Prüfen). Migrationen laufen beim Start. Für einen Claude-Code-Deploy-Worker auf dem Server: `deploy/ops/CLAUDE.md`.
+Update: `deploy/update.sh [main|<tag>]` baut aus dem Repo-Klon, sichert die Datenbank mit `blossomd snapshot` (`VACUUM INTO`) und prüft den Snapshot (Integritätsprüfung mit dem frisch gebauten `blossomd verify` (gleiche SQLite wie der Server), ohne Binary mit `sqlite3` oder `python3`, sonst Dateikopf und Größe; fehlt, leer oder defekt: Abbruch vor dem Tausch; ohne Datenbank bei installiertem Binary ebenfalls, außer `BLOSSOM_ALLOW_NO_DB=1`; eine Erstinstallation ohne Binary braucht keinen; nur der Snapshot: `update.sh --snapshot-only`), tauscht das Binary, startet neu und rollt bei fehlgeschlagenem Health-Check automatisch zurück (`--rollback` manuell, `--status` zum Prüfen). Migrationen laufen beim Start. Für einen Claude-Code-Deploy-Worker auf dem Server: `deploy/ops/CLAUDE.md`.
 
 ## Update im Browser (systemd, optional)
 
