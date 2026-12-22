@@ -10,6 +10,12 @@ export const backupRun = async (): Promise<void> => {
   if (mocked()) return (await mock()).run()
   await request('POST', '/backup/run')
 }
+/** Das Passwort geht nur in diese eine Anfrage; angezeigt, gespeichert oder geloggt wird es nirgends. */
+export const setBackupPassword = async (password: string): Promise<BackupStatus> =>
+  mocked() ? (await mock()).setPassword() : request('POST', '/backup/password', { password })
+export const disconnectDrive = async (): Promise<BackupStatus> => (mocked() ? (await mock()).disconnect() : request('DELETE', '/backup/drive'))
+/** Start der Google-Einwilligung, eine Seite des Servers (kein API-Aufruf). */
+export const DRIVE_CONSENT = '/oauth/google/backup'
 export const getSchedule = async (): Promise<Schedules> => (mocked() ? (await mock()).schedule() : request('GET', '/schedule'))
 export const putSchedule = async (s: Schedules): Promise<Schedules> => (mocked() ? (await mock()).saveSchedule(s) : request('PUT', '/schedule', s))
 

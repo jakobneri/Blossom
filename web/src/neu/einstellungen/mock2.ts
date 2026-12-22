@@ -7,20 +7,32 @@ let schedules: Schedules = {
   update: { enabled: false, every: 'weekly', weekday: 6, minute: 180 },
   utc_offset_min: 60,
 }
-let last = { at: NOW - 6 * 3600_000, ok: true, message: 'ok' }
+// `?sicherung=neu` zeigt den Zustand vor der Einrichtung.
+const fresh = new URLSearchParams(location.search).get('sicherung') === 'neu'
+let last: BackupStatus['last'] = fresh ? null : { at: NOW - 6 * 3600_000, ok: true, message: 'ok', last_ok_at: NOW - 6 * 3600_000 }
+let connected = !fresh
+let passwordSet = !fresh
 export const backup = async (): Promise<BackupStatus> => ({
   restic: true,
   rclone: true,
   drive_available: true,
-  drive_connected: true,
-  drive_account: 'konto@example.org',
-  password_set: true,
+  drive_connected: connected,
+  drive_account: connected ? 'konto@example.org' : null,
+  password_set: passwordSet,
   running: false,
   repository: 'drive',
   last,
 })
 export const run = async () => {
-  last = { at: Date.now(), ok: true, message: 'ok' }
+  last = { at: Date.now(), ok: true, message: 'ok', last_ok_at: Date.now() }
+}
+export const setPassword = async () => {
+  passwordSet = true
+  return backup()
+}
+export const disconnect = async () => {
+  connected = false
+  return backup()
 }
 export const schedule = async () => schedules
 export const saveSchedule = async (s: Schedules) => (schedules = s)
