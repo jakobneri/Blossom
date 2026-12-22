@@ -1,12 +1,13 @@
 // Bereich „Agenten“: wer verbunden ist, wann zuletzt, und was jeder Agent darf. Nur der Nutzer ändert Rechte.
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useState } from 'react'
 import { ApiError, errorText } from '../kern/api.ts'
 import { fieldTones } from '../kern/farben.ts'
 import { text, type TextKey } from '../texte/index.ts'
 import type { SettingsApi } from './daten.ts'
 import { getDefaultRights, getRights, listAgents, personalWorkspace, putDefaultRights, putRights } from './netz.ts'
+import { isMissing } from './fehlt.ts'
 import { lastSeen } from './format.ts'
-import type { Client, ClientRights, ClientRightsUpdate, DefaultRights } from './s1b-typen.ts'
+import type { Client, ClientRights, DefaultRights } from './s1b-typen.ts'
 
 const RIGHTS: [keyof Pick<ClientRights, 'read' | 'save' | 'delete' | 'settings'>, TextKey][] = [
   ['read', 'einstellungen.agents.read'],
@@ -19,6 +20,9 @@ export default function Agenten({ c }: { c: SettingsApi }) {
   const [agents, setAgents] = useState<Client[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [workspace, setWorkspace] = useState<string | null>(null)
+  // Kennt der Server die Rechte noch nicht, steht das einmal oben, die Agenten bleiben sichtbar.
+  const [noRights, setNoRights] = useState(false)
+  const [noDefault, setNoDefault] = useState(false)
   useEffect(() => {
     let active = true
     personalWorkspace().then((id) => active && setWorkspace(id), () => undefined)
@@ -33,10 +37,17 @@ export default function Agenten({ c }: { c: SettingsApi }) {
 
   if (error) return <p className="hint warn" role="alert">{errorText(text('kern.load'), error)}</p>
   if (!agents) return <p className="hint">{text('kern.loading')}</p>
+  const unknown = noRights || (noDefault && agents.length === 0)
   return (
     <div className="agents">
-      <p className="hint">{text('einstellungen.agents.only_you')}</p>
-      <p className="hint">{text('einstellungen.agents.open')}</p>
+      {unknown ? (
+        <p className="quiet">{text('einstellungen.agents.missing')}</p>
+      ) : (
+        <>
+          <p className="hint">{text('einstellungen.agents.only_you')}</p>
+          <p className="hint">{text('einstellungen.agents.open')}</p>
+        </>
+      )}
       {agents.length === 0 && <p className="quiet">{text('einstellungen.agents.none')}</p>}
       {agents.map((agent) => (
         <Rights
@@ -45,18 +56,20 @@ export default function Agenten({ c }: { c: SettingsApi }) {
           workspace={workspace}
           title={agent.name}
           note={text('einstellungen.agents.last_seen', { when: lastSeen(agent.last_seen) })}
-          load={() => getRights(agent.id)}
-          save={(body) => putRights(agent.id, body)}
+          agentId={agent.id}
+          onMissing={() => setNoRights(true)}
         />
       ))}
-      <Rights
-        c={c}
-        workspace={workspace}
-        title={text('einstellungen.agents.default')}
-        note={text('einstellungen.agents.default_hint')}
-        load={getDefaultRights}
-        save={putDefaultRights}
-      />
+      {!unknown && (
+        <Rights
+          c={c}
+          workspace={workspace}
+          title={text('einstellungen.agents.default')}
+          note={text(noDefault ? 'einstellungen.agents.default_missing' : 'einstellungen.agents.default_hint')}
+          agentId={null}
+          onMissing={() => setNoDefault(true)}
+        />
+      )}
     </div>
   )
 }
@@ -69,28 +82,35 @@ function Rights({
   workspace,
   title,
   note,
-  load,
-  save: put,
+  agentId,
+  onMissing,
 }: {
   c: SettingsApi
   workspace: string | null
   title: string
   note: string
-  load: () => Promise<Loaded>
-  save: (body: ClientRightsUpdate) => Promise<Loaded>
+  /** `null` ist die Vorlage für neue Agenten. */
+  agentId: string | null
+  onMissing: () => void
 }) {
   const [rights, setRights] = useState<Loaded | null>(null)
   const [error, setError] = useState<unknown>(null)
-  const reload = useCallback(async () => {
-    try {
-      setRights(await load())
-    } catch (e) {
-      setError(e)
+  const load = useCallback((): Promise<Loaded> => (agentId === null ? getDefaultRights() : getRights(agentId)), [agentId])
+  const missing = useEffectEvent(onMissing)
+  useEffect(() => {
+    let active = true
+    load().then(
+      (r) => active && setRights(r),
+      (e: unknown) => {
+        if (!active) return
+        if (isMissing(e)) missing()
+        else setError(e)
+      },
+    )
+    return () => {
+      active = false
     }
   }, [load])
-  useEffect(() => {
-    void reload()
-  }, [reload])
   const id = useId()
 
   const save = async (change: Partial<Loaded>) => {
@@ -99,12 +119,13 @@ function Rights({
     setRights(next)
     try {
       const { read, save: s, delete: d, settings, fields, unassigned } = next
-      setRights(await put({ version: rights.version, read, save: s, delete: d, settings, fields, unassigned }))
+      const body = { version: rights.version, read, save: s, delete: d, settings, fields, unassigned }
+      setRights(await (agentId === null ? putDefaultRights(body) : putRights(agentId, body)))
       setError(null)
     } catch (e) {
       setError(e)
-      if (e instanceof ApiError && e.status === 409) await reload()
-      else setRights(rights)
+      const stale = e instanceof ApiError && e.status === 409
+      setRights(stale ? await load().catch(() => rights) : rights)
     }
   }
 
@@ -124,7 +145,7 @@ function Rights({
     <section className="agent group">
       <h2>{title}</h2>
       <p className="quiet">{note}</p>
-      {error !== null && <p className="hint warn" role="alert">{errorText(text('einstellungen.agents.saving'), error)}</p>}
+      {error !== null && <p className="hint warn" role="alert">{errorText(text(rights ? 'einstellungen.agents.saving' : 'kern.load'), error)}</p>}
       {rights && (
         <>
           <p className="label" id={`r-${id}`}>{text('einstellungen.agents.may')}</p>
