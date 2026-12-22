@@ -15,6 +15,8 @@ const de = {
   'kern.new_count': '{count} neu',
   'kern.unassigned': '{count} nicht zugeordnet',
   'kern.fields': 'Felder',
+  'felder.dot': 'Suchen und speichern',
+  'felder.back': 'Zurück',
 }
 
 const en: Record<keyof typeof de, string> = {
@@ -33,6 +35,8 @@ const en: Record<keyof typeof de, string> = {
   'kern.new_count': '{count} new',
   'kern.unassigned': '{count} not assigned',
   'kern.fields': 'Fields',
+  'felder.dot': 'Search and save',
+  'felder.back': 'Back',
 }
 
 export default { de, en }
