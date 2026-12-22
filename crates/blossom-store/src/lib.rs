@@ -13,10 +13,10 @@ use rusqlite::Connection;
 pub use migrate::SCHEMA_VERSION;
 pub use repo::{
     AuditRow, ChunkHit, ClientRow, CodeRow, CodeSymbolSearchRow, EntityBrief, EntityKind,
-    GraphNodeRow, ImportJobRow, ImportMapRow, KnowledgeFilter, MemberRow, MembershipRow,
-    MetricDailyRow, MetricRow, NewToken, NewestRow, NoteFilter, OAuthClientRow, PendingChunk,
-    PlacementCount, Repo, RevisionRow, SessionRow, TokenRow, TopicRow, UserRow, VecHit,
-    WorkspaceRow,
+    EntryFilter, EntryRow, GraphNodeRow, ImportJobRow, ImportMapRow, KnowledgeFilter, MemberRow,
+    MembershipRow, MetricDailyRow, MetricRow, NewToken, NewestRow, NoteFilter, OAuthClientRow,
+    PendingChunk, PlacementCount, Repo, RevisionRow, SessionRow, TokenRow, TopicRow, UserRow,
+    VecHit, WorkspaceRow,
 };
 
 #[derive(Debug, thiserror::Error)]

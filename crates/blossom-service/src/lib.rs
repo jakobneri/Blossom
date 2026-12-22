@@ -7,6 +7,7 @@
 mod audit;
 mod code_graphs;
 mod derive;
+mod entries;
 mod error;
 mod folders;
 mod graph;
@@ -43,6 +44,10 @@ pub use code_graphs::{
     CodeAffectedLayer, CodeAffectedResult, CodeAffectedSymbol, CodeEdgeGroup, CodeExplainResult,
     CodeExplainedEdge, CodeGraphRef, CodeGraphView, CodeGraphViewEdge, CodeGraphViewNode,
     CodeGraphViewQuery, CodePathResult, CodePathStep, CodeSymbol, CodeSymbolHit, ImportCodeGraph,
+};
+pub use entries::{
+    Author, EntryDetail, EntryHit, EntryLink, EntryPage, EntryQuery, EntrySummary, EntryTitleRef,
+    FieldHits, FieldSearch, FieldSearchQuery, Placement, Suggestion, TopicRef,
 };
 pub use error::{EntityCandidate, Error, Result};
 pub use folders::{FolderEntry, FolderListing, FolderOpResult};
