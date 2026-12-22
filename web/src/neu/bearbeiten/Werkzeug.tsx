@@ -15,7 +15,7 @@ interface Props {
   onMove: () => void
   /** Der Eintrag ist gelöscht; die Seite geht zurück. */
   onDeleted: () => void
-  /** Der Eintrag hat sich geändert (gesperrt, Fassung zurückgeholt); die Seite lädt neu. */
+  /** Der Eintrag hat sich geändert (gesperrt, Fassung wiederhergestellt); die Seite lädt neu. */
   onChanged: () => void
 }
 
