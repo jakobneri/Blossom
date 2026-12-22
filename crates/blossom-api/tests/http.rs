@@ -1281,3 +1281,94 @@ async fn teams_and_workspace_header() {
     assert_eq!(members[0]["email"], "jakob@example.com");
     assert_eq!(members[0]["role"], "owner");
 }
+
+#[tokio::test]
+async fn fields_and_read_marks() {
+    let app = app();
+    let (status, v) = app.admin(Method::GET, "/api/v1/fields", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["fields"].as_array().unwrap().len(), 5);
+    assert_eq!(v["fields"][4]["id"], "arbeit");
+    assert_eq!(v["fields"][0]["newest"], json!([]));
+    assert_eq!(v["fields"][0]["tones"]["day"], "#f7bccb");
+    assert_eq!(v["unassigned"], json!({"entries": 0, "new_entries": 0}));
+    assert_eq!(v["settings_version"], 0);
+    let (status, _) = app.call(Method::GET, "/api/v1/fields", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Eine Notiz von einem Agenten ist neu, bis der Nutzer sie liest.
+    let owner = app.svc.ensure_owner("jakob@example.com").unwrap();
+    let (_, writer) = app
+        .svc
+        .create_api_token(
+            owner,
+            "writer",
+            ClientKind::Agent,
+            &[Scope::NotesWrite, Scope::NotesRead],
+        )
+        .unwrap();
+    let (status, note) = app
+        .call(
+            Method::POST,
+            "/api/v1/notes",
+            Some(&writer),
+            Some(json!({"title": "Neu", "body_md": "x"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, v) = app.admin(Method::GET, "/api/v1/fields", None).await;
+    assert_eq!(v["unassigned"], json!({"entries": 1, "new_entries": 1}));
+    let read = json!({"items": [{"kind": "note", "id": note["id"], "version": 1}]});
+    let (status, _) = app
+        .admin(Method::POST, "/api/v1/entries/read", Some(read.clone()))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, v) = app.admin(Method::GET, "/api/v1/fields", None).await;
+    assert_eq!(v["unassigned"], json!({"entries": 1, "new_entries": 0}));
+    // Unbekannte Schlüssel in der Anfrage lehnt der Server ab.
+    let (status, _) = app
+        .admin(
+            Method::POST,
+            "/api/v1/entries/read",
+            Some(json!({"items": [], "extra": 1})),
+        )
+        .await;
+    assert!(status.is_client_error());
+
+    // Felder ändern: Nutzer ja, Agent nein, ungültig 422.
+    let patch = |fields: Value| json!({"set": {"ui.fields": fields}});
+    let ok = patch(json!([{"name": "Reisen"}, {"name": "Garten", "color": "oklch(0.8 0.15 120)"}]));
+    let (status, _) = app
+        .call(
+            Method::PATCH,
+            "/api/v1/settings",
+            Some(&writer),
+            Some(ok.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, s) = app.admin(Method::PATCH, "/api/v1/settings", Some(ok)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(s["values"]["ui"]["fields"][0]["id"], "reisen");
+    let (_, v) = app.admin(Method::GET, "/api/v1/fields", None).await;
+    assert_eq!(v["fields"].as_array().unwrap().len(), 2);
+    assert_eq!(v["settings_version"], 1);
+    let many: Vec<Value> = (0..13).map(|i| json!({"name": format!("F{i}")})).collect();
+    let (status, e) = app
+        .admin(Method::PATCH, "/api/v1/settings", Some(patch(json!(many))))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(e["error"], "invalid");
+
+    // Fremder Workspace: 404.
+    let (status, _) = app
+        .call_ws(
+            Method::GET,
+            "/api/v1/fields",
+            &app.admin,
+            &blossom_service::domain::Id::new().to_string(),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

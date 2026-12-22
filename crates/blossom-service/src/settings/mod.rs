@@ -3,10 +3,14 @@
 //! dieselbe Datei; Kommentare und Reihenfolge bleiben beim Ändern erhalten.
 
 mod catalog;
+mod fields;
+mod tones;
 
 pub use catalog::{FIELDS, Field, Kind, SECTIONS, SHAPES, Section};
+pub use fields::{FieldConfig, MAX_FIELDS, start_fields};
+pub use tones::{FieldColors, FieldTones, field_tones};
 
-use blossom_domain::{Actor, Scope, Timestamp, ValidationError, now};
+use blossom_domain::{Actor, Scope, Source, Timestamp, ValidationError, now};
 use blossom_store::EntityKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -138,15 +142,17 @@ impl Service {
             check_version(patch.version, version)?;
             let next = match &patch.toml {
                 Some(text) => {
-                    let doc = parse(text)?;
+                    let mut doc = parse(text)?;
                     let problems = analyze(&doc).1;
                     if !problems.is_empty() {
                         return Err(invalid(problems.join("; ")));
                     }
-                    text.clone()
+                    fields::fill_ids(&mut doc);
+                    doc.to_string()
                 }
                 None => apply(&current, &patch.set, &patch.reset)?,
             };
+            check_fields_change(repo, actor, &current, &next)?;
             if next.len() > MAX_SETTINGS_BYTES {
                 return Err(invalid(format!(
                     "settings file larger than {MAX_SETTINGS_BYTES} bytes"
@@ -170,6 +176,35 @@ impl Service {
     }
 }
 
+/// Felder legt nur der Nutzer an, ändert und entfernt sie (ADR 0026); ein Feld mit Themen
+/// oder Einträgen bleibt, für jeden Weg, auch beim Ersetzen der ganzen Datei.
+fn check_fields_change(
+    repo: &blossom_store::Repo<'_>,
+    actor: &Actor,
+    before: &str,
+    after: &str,
+) -> Result<()> {
+    let list = |text: &str| parse(text).map(|d| fields::effective(&d).0);
+    let (old, new) = (list(before)?, list(after)?);
+    if old == new {
+        return Ok(());
+    }
+    if actor.source == Source::Agent {
+        return Err(Error::UserOnly);
+    }
+    for gone in old.iter().filter(|o| !new.iter().any(|n| n.id == o.id)) {
+        let (topics, entries) = repo.field_usage(actor.workspace_id(), &gone.id)?;
+        if topics > 0 || entries > 0 {
+            return Err(Error::FieldNotEmpty {
+                field: gone.id.clone(),
+                topics,
+                entries,
+            });
+        }
+    }
+    Ok(())
+}
+
 fn invalid(message: impl Into<String>) -> Error {
     Error::Validation(ValidationError::new("settings", message))
 }
@@ -189,8 +224,26 @@ fn view(toml: String, version: i64, updated_at: Option<Timestamp>) -> Settings {
         Ok(doc) => analyze(&doc),
         Err(e) => (Vec::new(), vec![e.to_string()]),
     };
-    let changed = set.iter().map(|(k, _)| (*k).to_owned()).collect();
+    let mut changed: Vec<String> = set.iter().map(|(k, _)| (*k).to_owned()).collect();
     let mut values = Map::new();
+    let list = match parse(&toml) {
+        Ok(doc) => {
+            let has_list = doc
+                .get("ui")
+                .and_then(Item::as_table_like)
+                .is_some_and(|ui| ui.contains_key("fields"));
+            if has_list {
+                changed.push("ui.fields".to_owned());
+            }
+            fields::effective(&doc).0
+        }
+        Err(_) => start_fields(),
+    };
+    insert_nested(
+        &mut values,
+        "ui.fields",
+        serde_json::to_value(list).unwrap_or(Json::Null),
+    );
     for f in FIELDS {
         let v = set
             .iter()
@@ -206,6 +259,12 @@ fn view(toml: String, version: i64, updated_at: Option<Timestamp>) -> Settings {
         changed,
         warnings,
     }
+}
+
+/// Wirksame Felder aus einer gespeicherten Datei; ohne Datei oder ohne Liste die Startfelder.
+pub(crate) fn fields_in(toml: Option<&str>) -> Vec<FieldConfig> {
+    toml.and_then(|t| parse(t).ok())
+        .map_or_else(start_fields, |doc| fields::effective(&doc).0)
 }
 
 /// Wirksamer Wert eines Schlüssels: aus der gespeicherten Datei, sonst der Standard.
@@ -238,8 +297,12 @@ fn analyze(doc: &DocumentMut) -> (Vec<(&'static str, Json)>, Vec<String>) {
     let mut leaves = Vec::new();
     let mut problems = Vec::new();
     collect(doc.as_table(), "", &mut leaves, &mut problems);
+    problems.extend(fields::problems_in(doc));
     let mut set = Vec::new();
     for (key, value) in leaves {
+        if key == "ui.fields" {
+            continue; // Liste aus Blöcken, siehe `fields`
+        }
         match catalog::field(&key) {
             Some(f) => match check(&f.kind, value) {
                 Ok(v) => set.push((f.key, v)),
@@ -267,6 +330,7 @@ fn collect<'a>(
             Item::Value(Value::InlineTable(t)) => collect(t, &key, out, problems),
             Item::Value(v) => out.push((key, v)),
             Item::Table(t) => collect(t, &key, out, problems),
+            Item::ArrayOfTables(_) if key == "ui.fields" => {}
             Item::ArrayOfTables(_) => problems.push(format!("{key}: arrays of tables not allowed")),
             Item::None => {}
         }
@@ -411,6 +475,15 @@ fn apply(current: &str, set: &Map<String, Json>, reset: &[String]) -> Result<Str
         let key = key.trim();
         if key == "*" {
             doc = parse(SETTINGS_HEADER)?;
+        } else if key == "ui.fields" {
+            fields::remove(&mut doc);
+        } else if let Some((id, name)) = key
+            .strip_prefix("ui.fields.")
+            .and_then(|r| r.split_once('.'))
+        {
+            if let Err(e) = fields::reset_one(&mut doc, id, name) {
+                problems.push(format!("{key}: {e}"));
+            }
         } else if catalog::field(key).is_some()
             || FIELDS.iter().any(|f| f.key.starts_with(&format!("{key}.")))
         {
@@ -420,6 +493,21 @@ fn apply(current: &str, set: &Map<String, Json>, reset: &[String]) -> Result<Str
         }
     }
     for (key, v) in set {
+        if key == "ui.fields" {
+            if let Err(e) = fields::set_all(&mut doc, v) {
+                problems.push(format!("{key}: {e}"));
+            }
+            continue;
+        }
+        if let Some((id, name)) = key
+            .strip_prefix("ui.fields.")
+            .and_then(|r| r.split_once('.'))
+        {
+            if let Err(e) = fields::set_one(&mut doc, id, name, v) {
+                problems.push(format!("{key}: {e}"));
+            }
+            continue;
+        }
         let Some(f) = catalog::field(key) else {
             problems.push(format!("{key}: unknown key"));
             continue;

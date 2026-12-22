@@ -14,6 +14,7 @@ mod import;
 mod knowledge;
 mod maintenance;
 pub mod metrics;
+mod neu;
 mod notes;
 mod server_config;
 mod session;
@@ -69,6 +70,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         session::setup_status, session::setup,
         settings::get, settings::schema, settings::update,
         server_config::get, server_config::update,
+        neu::fields, neu::mark_read,
         workspaces::list, workspaces::create, workspaces::members, workspaces::set_member,
         workspaces::remove_member,
     ),
@@ -82,6 +84,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         (name = "code-graphs", description = "Importierte Code-Graphen (Graphify)"),
         (name = "import", description = "Import aus Fremdquellen (Obsidian, Markdown-ZIP)"),
         (name = "settings", description = "Nutzer-Einstellungen (TOML-Datei, ADR 0012)"),
+        (name = "neu", description = "Felder, Themen und Gelesen-Marken der neuen Oberfläche (ADR 0026)"),
         (name = "workspaces", description = "Teams, Mitglieder und Rollen (ADR 0021); Workspace-Wahl per Header X-Workspace"),
         (name = "system", description = "Status, Audit, Clients"),
     )
@@ -179,6 +182,8 @@ pub fn router(service: AppState) -> Router {
         .route("/import/blossom", post(import::blossom))
         .route("/import", get(import::list))
         .route("/import/{id}", get(import::get))
+        .route("/fields", get(neu::fields))
+        .route("/entries/read", post(neu::mark_read))
         .route("/settings", get(settings::get).patch(settings::update))
         .route("/settings/schema", get(settings::schema))
         .route(

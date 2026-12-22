@@ -10,7 +10,7 @@ use utoipa::ToSchema;
 /// Fehlerantwort aller Endpunkte.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ErrorBody {
-    /// Maschinenlesbar: `not_found`, `conflict`, `read_only`, `ambiguous`, `invalid`, `forbidden`, `unauthorized`, `rate_limited`, `internal`.
+    /// Maschinenlesbar: `not_found`, `conflict`, `read_only`, `ambiguous`, `field_not_empty`, `invalid`, `forbidden`, `unauthorized`, `rate_limited`, `internal`.
     pub error: &'static str,
     pub message: String,
     /// Bei `conflict`: aktuelle Version des Objekts.
@@ -19,6 +19,17 @@ pub struct ErrorBody {
     /// Bei `ambiguous`: alle Entitäten, auf die der Name passt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub candidates: Option<Vec<EntityCandidate>>,
+    /// Bei `field_not_empty`: was das Feld noch enthält.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked_by: Option<BlockedBy>,
+}
+
+/// Was ein Feld noch enthält.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BlockedBy {
+    pub field: String,
+    pub topics: i64,
+    pub entries: i64,
 }
 
 #[derive(Debug)]
@@ -39,8 +50,9 @@ impl IntoResponse for ApiError {
                 current_version, ..
             } => (StatusCode::CONFLICT, "conflict", *current_version),
             Error::Ambiguous { .. } => (StatusCode::CONFLICT, "ambiguous", None),
+            Error::FieldNotEmpty { .. } => (StatusCode::CONFLICT, "field_not_empty", None),
             Error::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid", None),
-            Error::Forbidden(_) | Error::AccountNotAllowed => {
+            Error::Forbidden(_) | Error::UserOnly | Error::AccountNotAllowed => {
                 (StatusCode::FORBIDDEN, "forbidden", None)
             }
             Error::ReadOnly => (StatusCode::CONFLICT, "read_only", None),
@@ -53,15 +65,28 @@ impl IntoResponse for ApiError {
             Error::Store(_) => "internal error".to_owned(),
             e => e.to_string(),
         };
-        let candidates = match self.0 {
-            Error::Ambiguous { candidates } => Some(candidates),
-            _ => None,
+        let (candidates, blocked_by) = match self.0 {
+            Error::Ambiguous { candidates } => (Some(candidates), None),
+            Error::FieldNotEmpty {
+                field,
+                topics,
+                entries,
+            } => (
+                None,
+                Some(BlockedBy {
+                    field,
+                    topics,
+                    entries,
+                }),
+            ),
+            _ => (None, None),
         };
         let body = ErrorBody {
             error: code,
             message,
             current_version,
             candidates,
+            blocked_by,
         };
         let mut res = (status, Json(body)).into_response();
         if status == StatusCode::UNAUTHORIZED {
@@ -102,5 +127,24 @@ mod tests {
         let first = serde_json::json!({"id": id, "name": "Sicherung", "type": "topic"});
         assert_eq!(body["candidates"][0], first);
         assert!(body.get("current_version").is_none());
+    }
+
+    #[tokio::test]
+    async fn field_not_empty_names_what_blocks() {
+        let error = Error::FieldNotEmpty {
+            field: "garten".into(),
+            topics: 2,
+            entries: 7,
+        };
+        let res = ApiError(error).into_response();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        let bytes = axum::body::to_bytes(res.into_body(), 4096).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"], "field_not_empty");
+        assert_eq!(body["message"], "field still contains topics or entries");
+        assert_eq!(
+            body["blocked_by"],
+            serde_json::json!({ "field": "garten", "topics": 2, "entries": 7 })
+        );
     }
 }

@@ -14,8 +14,8 @@ pub use migrate::SCHEMA_VERSION;
 pub use repo::{
     AuditRow, ChunkHit, ClientRow, CodeRow, CodeSymbolSearchRow, EntityKind, GraphNodeRow,
     ImportJobRow, ImportMapRow, KnowledgeFilter, MemberRow, MembershipRow, MetricDailyRow,
-    MetricRow, NewToken, NoteFilter, OAuthClientRow, PendingChunk, Repo, RevisionRow, SessionRow,
-    TokenRow, UserRow, VecHit, WorkspaceRow,
+    MetricRow, NewToken, NewestRow, NoteFilter, OAuthClientRow, PendingChunk, PlacementCount, Repo,
+    RevisionRow, SessionRow, TokenRow, TopicRow, UserRow, VecHit, WorkspaceRow,
 };
 
 #[derive(Debug, thiserror::Error)]
