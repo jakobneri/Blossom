@@ -67,18 +67,19 @@ export function CodeSeite({
           {text('code.back')}
         </button>
       )}
-      <header>
-        <p className="neu-code-art">
-          {d.eltern && s.kind !== 'file' ? text('code.kindOf', { kind: text(`code.kind.${s.kind}`) }) : text(`code.kind.${s.kind}`)}
-          {d.eltern && s.kind !== 'file' && (
-            <>
-              {' '}
-              <button type="button" className="neu-code-mehr" onClick={() => onOpen(d.eltern!.key)}>
-                {d.eltern.name}
-              </button>
-            </>
-          )}
-        </p>
+      <div className="neu-code-haupt">
+      <p className="neu-code-art">
+        {d.eltern && s.kind !== 'file' ? text('code.kindOf', { kind: text(`code.kind.${s.kind}`) }) : text(`code.kind.${s.kind}`)}
+        {d.eltern && s.kind !== 'file' && (
+          <>
+            {' '}
+            <button type="button" className="neu-code-mehr" onClick={() => onOpen(d.eltern!.key)}>
+              {d.eltern.name}
+            </button>
+          </>
+        )}
+      </p>
+      <header className="neu-code-name">
         <h1>{s.name}</h1>
         {s.signatur && s.signatur !== s.name && <p className="neu-code-sig">{s.signatur}</p>}
         {ort && (
@@ -111,6 +112,7 @@ export function CodeSeite({
           <StellenGruppe titel={text('code.group.uses')} stellen={d.benutzt} hier={hier} onOpen={onOpen} />
           <StellenGruppe titel={text('code.group.imports')} stellen={d.importiert} onOpen={onOpen} />
         </div>
+      </div>
       </div>
       <footer>
         {d.reichweite && d.reichweite.stellen > 0 && (
