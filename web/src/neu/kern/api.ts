@@ -224,6 +224,8 @@ const REASONS: Record<number, TextKey> = {
   403: 'kern.reason.forbidden',
   404: 'kern.reason.not_found',
   409: 'kern.reason.conflict',
+  422: 'kern.reason.invalid',
+  423: 'kern.reason.locked',
 }
 
 /** „{Aktion} fehlgeschlagen: {Grund}“ nach dem Glossar. */
