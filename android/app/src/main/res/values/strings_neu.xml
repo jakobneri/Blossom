@@ -26,4 +26,28 @@
     </plurals>
     <string name="neu_debug_open">Neue Oberfläche mit Beispieldaten</string>
     <string name="neu_debug_hint">Nur im Debug-Build. Änderungen gelten bis zum Neustart.</string>
+    <string name="neu_saving">Speichert …</string>
+    <string name="neu_save">Speichern</string>
+    <string name="neu_assign">Zuordnen</string>
+    <string name="neu_undo_action">Rückgängig</string>
+    <string name="neu_saved">Gespeichert.</string>
+    <string name="neu_saved_in">Gespeichert in %1$s.</string>
+    <string name="neu_rather">Lieber</string>
+    <string name="neu_elsewhere">woanders</string>
+    <string name="neu_moved_one">Liegt jetzt hier.</string>
+    <string name="neu_placed_one">Liegt jetzt in %1$s.</string>
+    <string name="neu_placed_many">%1$d Einträge zugeordnet.</string>
+    <string name="neu_undo">Rückgängig</string>
+    <string name="neu_undone">Wieder am alten Platz.</string>
+    <string name="neu_rule">Alles mit „%1$s“ immer hierher</string>
+    <string name="neu_rule_done">Alles mit „%1$s“ kommt ab jetzt hierher.</string>
+    <string name="neu_rule_done_place">Alles mit „%1$s“ kommt ab jetzt in %2$s.</string>
+    <string name="neu_queued">Keine Verbindung. Der Eintrag wird gesendet, sobald das Netz wieder da ist.</string>
+    <string name="neu_where">Wohin mit %1$s?</string>
+    <string name="neu_later">später zuordnen</string>
+    <string name="neu_cancel">abbrechen</string>
+    <string name="neu_topic_filter">Thema suchen oder neu anlegen</string>
+    <string name="neu_topic_new">%1$s, neues Thema in %2$s</string>
+    <string name="neu_suggested">Vorschlag</string>
+    <string name="neu_field_only">Nur in %1$s</string>
 </resources>

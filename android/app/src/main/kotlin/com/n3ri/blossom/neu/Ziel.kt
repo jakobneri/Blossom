@@ -10,6 +10,8 @@ sealed interface Ziel {
     data object Leiste : Ziel { override val key = "leiste" }
     data object NichtZugeordnet : Ziel { override val key = "nicht-zugeordnet" }
     data object Einstellungen : Ziel { override val key = "einstellungen" }
+    /** „Wohin mit …?“ für einen Text oder Einträge; der Zustand liegt in der Oberfläche und übersteht keinen Neustart. */
+    data object Wohin : Ziel { override val key = "wohin" }
 
     companion object {
         fun parse(key: String): Ziel? {
@@ -21,19 +23,20 @@ sealed interface Ziel {
                 "leiste" -> Leiste
                 "nicht-zugeordnet" -> NichtZugeordnet
                 "einstellungen" -> Einstellungen
+                "wohin" -> Wohin
                 else -> null
             }
         }
 
         /** Gespeicherter Stapel. Unbekannte Ziele fallen weg, unten liegt immer der Start. */
-        fun restore(keys: List<String>): List<Ziel> = listOf(Start) + keys.mapNotNull(::parse).filter { it != Start }
+        fun restore(keys: List<String>): List<Ziel> = listOf(Start) + keys.mapNotNull(::parse).filter { it != Start && it != Wohin }
     }
 }
 
 /** Stapel nach [target]. Ein Eintrag und die Leiste führen zurück, wo man herkam, alles andere zum Start. */
 fun open(stack: List<Ziel>, target: Ziel): List<Ziel> = when (target) {
     stack.last() -> stack
-    is Ziel.Eintrag, Ziel.Leiste -> stack + target
+    is Ziel.Eintrag, Ziel.Leiste, Ziel.Wohin -> stack + target
     Ziel.Start -> listOf(Ziel.Start)
     else -> listOf(Ziel.Start, target)
 }

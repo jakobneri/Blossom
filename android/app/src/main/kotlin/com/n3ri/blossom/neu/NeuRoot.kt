@@ -1,6 +1,17 @@
 package com.n3ri.blossom.neu
 
 import androidx.activity.ComponentActivity
+import kotlinx.serialization.json.JsonElement
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import com.n3ri.blossom.data.UuidV7
+import com.n3ri.blossom.data.BlossomJson
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.text.BasicTextField
+import android.content.res.Resources
+import android.content.Context
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -64,7 +75,11 @@ private fun colorOf(hex: String, fallback: Color) =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
 
 /** Zuletzt Geladenes je Schlüssel, damit beim Zurückgehen nichts flackert. */
-private class Vorrat { val values = mutableStateMapOf<String, Any>() }
+private class Vorrat {
+    val values = mutableStateMapOf<String, Any>()
+    /** Zählt hoch, wenn sich Einträge geändert haben: Gezeigtes bleibt stehen und lädt im Hintergrund nach. */
+    var stamp by mutableIntStateOf(0)
+}
 
 /**
  * Neue Oberfläche. Start und offenes Feld liegen auf einer gemeinsamen Bühne, damit sich die Felder
@@ -90,6 +105,7 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
     val now by minuteOfDay()
     val systemDark = isSystemInDarkTheme()
     val go: (Ziel) -> Unit = { stack = open(stack, it) }
+    val pop = { stack = back(stack) ?: stack }
     val plain = isDark(DEFAULT_UI.time, now, systemDark).let { if (it) Paint(Color.Black, Color.White) else Paint(Color.White, Color.Black) }
 
     Load(store, "ui", plain, { api.ui() }) { ui ->
@@ -114,6 +130,12 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
                             }
                         }
                     is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint)
+                    Ziel.Wohin -> {
+                        val choice = finder.choice
+                        // Nach einem Neustart oder wenn nichts zu wählen ist, bleibt hier nichts zu tun.
+                        if (choice == null) LaunchedEffect(Unit) { pop() }
+                        else Wohin(all, choice, ground, ::paint, { finder.choose(it, pop) }, { finder.later(pop) }, pop)
+                    }
                     // Die Einstellungen bekommen einen eigenen Bildschirm, bis dahin führt nichts dorthin.
                     is Ziel.Feld, Ziel.Start, Ziel.Leiste, Ziel.Einstellungen ->
                         Stage(api, store, all, ui, isEvening(ui.time, now), dark, target, stage, finder, ::paint, go)
@@ -146,7 +168,7 @@ private fun <T : Any> Load(
 ) {
     var attempt by remember(name) { mutableIntStateOf(0) }
     var error by remember(name) { mutableStateOf<ApiError?>(null) }
-    LaunchedEffect(store, name, attempt) {
+    LaunchedEffect(store, name, attempt, store.stamp) {
         error = null
         try {
             store.values[name] = load()
@@ -226,7 +248,7 @@ private fun Stage(
             finder.focus = true
             go(Ziel.Leiste)
         },
-        search = if (target == Ziel.Leiste) finder.shown(api, all, go) else null,
+        search = if (target == Ziel.Leiste) finder.shown(api, store, all, ui, go) else null,
         state = state,
     ) { index, heading, below ->
         val field = all.fields[index]
@@ -242,16 +264,132 @@ private fun Stage(
     }
 }
 
-/** Eingabe und letzte Antwort der Suche. Bleibt beim Öffnen eines Treffers und beim Schließen der Leiste stehen. */
+/** Was nach Speichern, Zuordnen oder Rückgängig unter der Leiste steht. */
+private sealed interface Notice {
+    data class Saved(val entry: EntryDetail, val place: String?, val others: List<Suggestion>) : Notice
+    data class Moved(val count: Int, val place: String?, val undo: JsonElement, val offer: NewRule?) : Notice
+    data class Rule(val word: String, val place: String?) : Notice
+    data object Undone : Notice
+    data object Queued : Notice
+    data object Arrived : Notice
+    data class Failed(val action: Int, val error: Throwable) : Notice
+}
+
+/** Was in „Wohin mit …?“ zugeordnet wird: ein [draft], der noch nicht gespeichert ist, oder vorhandene [items]. */
+private class Choice(val title: String, val draft: String?, val items: List<AssignItem>, val suggestion: Suggestion?)
+
+/**
+ * Eingabe und letzte Antwort der Suche, dazu Speichern und Zuordnen. Bleibt beim Öffnen eines Treffers und beim
+ * Schließen der Leiste stehen.
+ */
 private class Finder(query: MutableState<String>) {
     var query by query
     /** Letzte Antwort und die Eingabe, zu der sie gehört. */
     var answer by mutableStateOf<Pair<String, FieldSearch>?>(null)
     var error by mutableStateOf<ApiError?>(null)
     var focus by mutableStateOf(false)
+    var notice by mutableStateOf<Notice?>(null)
+    var busy by mutableStateOf(false)
+    var choice by mutableStateOf<Choice?>(null)
+
+    // Wird bei jedem Zusammensetzen aktualisiert, damit die Aktionen den aktuellen Stand sehen.
+    private var api: NeuApi? = null
+    private var store: Vorrat? = null
+    private var fields: List<Field> = emptyList()
+    private var filing = "auto"
+    private var scope: CoroutineScope? = null
+    private var context: Context? = null
+    private var go: (Ziel) -> Unit = {}
+    /** Bleibt gleich, bis der Eintrag angekommen ist: ein zweiter Versuch darf nichts doppelt anlegen. */
+    private var pendingId: String? = null
+
+    private fun placeOf(placement: Placement?) =
+        placement?.let { it.topic?.name ?: fields.find { f -> f.id == it.field }?.name }
+
+    private fun launch(work: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope?.launch {
+            try { work() } finally { busy = false }
+        }
+    }
+
+    private fun changed() { store?.let { it.stamp++ } }
+
+    private fun saved(draft: String, target: Target?) = launch {
+        val api = api ?: return@launch
+        val id = pendingId ?: UuidV7.generate().also { pendingId = it }
+        val split = splitNote(draft)
+        val entry = NewEntry(id = id, text = split.text, title = split.title, target = target)
+        try {
+            val result = api.save(entry)
+            pendingId = null; query = ""; choice = null
+            notice = Notice.Saved(result.entry, placeOf(result.entry.placement), result.alternatives)
+            changed()
+        } catch (e: ApiError) {
+            when (e.status) {
+                ApiError.OFFLINE -> context?.let { c ->
+                    Warteschlange.of(c).add(entry)
+                    Warteschlange.schedule(c)
+                    pendingId = null; query = ""; choice = null
+                    notice = Notice.Queued
+                } ?: run { notice = Notice.Failed(R.string.neu_save, e) }
+                // Schon angekommen, etwa weil die Antwort beim ersten Versuch verloren ging.
+                409 -> { pendingId = null; query = ""; choice = null; notice = Notice.Arrived; changed() }
+                else -> notice = Notice.Failed(R.string.neu_save, e)
+            }
+        }
+    }
+
+    private fun assigned(request: AssignRequest) = launch {
+        val api = api ?: return@launch
+        try {
+            val res = api.assign(request)
+            val places = res.items.map { placeOf(it.placement) }.toSet()
+            notice = Notice.Moved(res.items.size, places.singleOrNull(), res.undo, res.ruleOffer)
+            choice = null
+            changed()
+        } catch (e: ApiError) {
+            notice = Notice.Failed(R.string.neu_assign, e)
+        }
+    }
+
+    private fun targetOf(target: Target) = BlossomJson.encodeToJsonElement(Target.serializer(), target)
+
+    /** Ein Ziel in „Wohin mit …?“ ist gewählt. */
+    fun choose(target: Target, leave: () -> Unit) {
+        val c = choice ?: return
+        if (c.draft != null) saved(c.draft, target) else assigned(AssignRequest(c.items, targetOf(target)))
+        leave()
+    }
+
+    /** „Später zuordnen“: der Server legt den Eintrag ab, wo er will, oder lässt ihn offen. */
+    fun later(leave: () -> Unit) {
+        choice?.draft?.let { saved(it, null) }
+        leave()
+    }
+
+    private fun ask(draft: String) {
+        val title = splitNote(draft).title ?: draft.trim().lines().first()
+        scope?.launch {
+            val suggestion = if (filing == "auto") null else try {
+                api?.suggest(draft)?.suggestion
+            } catch (_: ApiError) {
+                null
+            }
+            if (filing == "auto" || !mustAsk(filing, suggestion)) saved(draft, null)
+            else {
+                choice = Choice(title, draft, emptyList(), suggestion)
+                go(Ziel.Wohin)
+            }
+        }
+    }
 
     @Composable
-    fun shown(api: NeuApi, all: FieldsResponse, go: (Ziel) -> Unit): Search {
+    fun shown(api: NeuApi, store: Vorrat, all: FieldsResponse, ui: UiConfig, go: (Ziel) -> Unit): Search {
+        this.api = api; this.store = store; this.fields = all.fields; this.filing = ui.filing.mode; this.go = go
+        scope = rememberCoroutineScope()
+        context = LocalContext.current
         val wanted = query.trim()
         // Auch nach der Rückkehr von einem Eintrag oder neuen Zahlen der Felder wird neu gesucht.
         LaunchedEffect(api, wanted, all) {
@@ -274,12 +412,17 @@ private class Finder(query: MutableState<String>) {
         val results = answer?.second
         val current = results.takeIf { answer?.first == wanted }
         val loose = results?.groups?.find { it.field == null }?.takeIf { it.hits.isNotEmpty() }
+        val notice = notice.takeIf { wanted.isEmpty() }
+        val note = notice?.let { noticeLine(it, resources) }
         return Search(
             value = query,
             results = results,
             message = error?.let { resources.failure(R.string.neu_search, it) }
-                ?: if (current != null && current.groups.all { it.hits.isEmpty() }) stringResource(R.string.neu_nothing_found) else "",
+                ?: note
+                ?: if (busy) stringResource(R.string.neu_saving)
+                else if (current != null && current.groups.all { it.hits.isEmpty() }) stringResource(R.string.neu_nothing_found) else "",
             groups = listOfNotNull(
+                noticeGroup(notice, resources, go),
                 loose?.let { group ->
                     val hit = group.hits.first()
                     BarGroup(
@@ -291,10 +434,121 @@ private class Finder(query: MutableState<String>) {
             ),
             focus = focus,
             onFocused = { focus = false },
-            onChange = { query = it },
-            // Eine Antwort auf eine ältere Eingabe öffnet nichts.
-            onSubmit = { current?.best?.let { go(Ziel.Eintrag(it.kind, it.id)) } },
+            onChange = { query = it; pendingId = null; this.notice = null },
+            onSubmit = {
+                // Eine Antwort auf eine ältere Eingabe öffnet nichts.
+                val best = current?.best
+                if (wanted.isEmpty()) Unit
+                else if (!isNote(wanted) && best != null) go(Ziel.Eintrag(best.kind, best.id))
+                else ask(query)
+            },
         )
+    }
+
+    private fun noticeLine(n: Notice, r: Resources): String = when (n) {
+        is Notice.Saved -> n.place?.let { r.getString(R.string.neu_saved_in, it) } ?: r.getString(R.string.neu_saved)
+        is Notice.Moved -> if (n.count == 1) n.place?.let { r.getString(R.string.neu_placed_one, it) } ?: r.getString(R.string.neu_moved_one)
+        else r.getString(R.string.neu_placed_many, n.count)
+        is Notice.Rule -> n.place?.let { r.getString(R.string.neu_rule_done_place, n.word, it) } ?: r.getString(R.string.neu_rule_done, n.word)
+        Notice.Undone -> r.getString(R.string.neu_undone)
+        Notice.Queued -> r.getString(R.string.neu_queued)
+        Notice.Arrived -> r.getString(R.string.neu_saved)
+        is Notice.Failed -> r.failure(n.action, n.error)
+    }
+
+    private fun noticeGroup(n: Notice?, r: Resources, go: (Ziel) -> Unit): BarGroup? = when (n) {
+        is Notice.Saved -> {
+            val rather = n.others.take(2).map { s ->
+                val name = s.topic?.name ?: fields.find { it.id == s.field }?.name ?: s.field
+                val target = if (s.topic != null) Target(topic = s.topic.id) else Target(field = s.field)
+                BarLink(name) { assigned(AssignRequest(listOf(AssignItem(n.entry.kind, n.entry.id, n.entry.version)), targetOf(target))) }
+            }
+            val elsewhere = BarLink(r.getString(R.string.neu_elsewhere)) {
+                choice = Choice(n.entry.title, null, listOf(AssignItem(n.entry.kind, n.entry.id, n.entry.version)), null)
+                go(Ziel.Wohin)
+            }
+            BarGroup(r.getString(R.string.neu_rather).takeIf { rather.isNotEmpty() } ?: "", rather, elsewhere)
+        }
+        is Notice.Moved -> {
+            val undo = BarLink(r.getString(R.string.neu_undo)) {
+                launch {
+                    try {
+                        api?.undo(n.undo)
+                        notice = Notice.Undone
+                        changed()
+                    } catch (e: ApiError) {
+                        notice = Notice.Failed(R.string.neu_undo_action, e)
+                    }
+                }
+            }
+            val offer = n.offer
+            val always = offer?.let { rule ->
+                BarLink(r.getString(R.string.neu_rule, rule.words.first())) {
+                    launch {
+                        try {
+                            api?.createRule(rule)
+                            notice = Notice.Rule(rule.words.first(), n.place)
+                            changed()
+                        } catch (e: ApiError) {
+                            notice = Notice.Failed(R.string.neu_save, e)
+                        }
+                    }
+                }
+            }
+            BarGroup("", listOf(undo), always)
+        }
+        else -> null
+    }
+}
+
+/** „Wohin mit …?“: alle Felder mit ihren Themen; ein unbekannter Name legt ein Thema an. */
+@Composable
+private fun Wohin(
+    all: FieldsResponse,
+    choice: Choice,
+    ground: Paint,
+    paint: (String?) -> Paint,
+    choose: (Target) -> Unit,
+    later: () -> Unit,
+    cancel: () -> Unit,
+) {
+    var typed by rememberSaveable { mutableStateOf("") }
+    val matches = remember(all, typed) { matchingTopics(all.fields, typed) }
+    val unknown = typed.isNotBlank() && matches.all { it.isEmpty() }
+    Page(ground) {
+        Title(stringResource(R.string.neu_where, choice.title), ground)
+        BasicTextField(
+            value = typed,
+            onValueChange = { typed = it },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = 8.dp),
+            textStyle = LocalTextStyle.current.copy(color = ground.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+            cursorBrush = SolidColor(ground.ink),
+            singleLine = true,
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), Alignment.CenterStart) {
+                    if (typed.isEmpty()) Text(stringResource(R.string.neu_topic_filter), color = ground.ink.copy(alpha = 0.6f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    inner()
+                }
+            },
+        )
+        all.fields.forEachIndexed { i, field ->
+            val own = paint(field.id)
+            val topics = matches[i]
+            if (!unknown && topics.isEmpty()) return@forEachIndexed
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(own.ground).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                if (unknown) Line(stringResource(R.string.neu_topic_new, typed.trim(), field.name), own) { choose(Target(field = field.id, newTopic = typed.trim())) }
+                else {
+                    Text(field.name, Modifier.padding(top = 6.dp), color = own.ink.copy(alpha = 0.75f), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    for (topic in topics) {
+                        val mark = if (choice.suggestion?.topic?.id == topic.id) stringResource(R.string.neu_suggested) else null
+                        Line(topic.name, own, mark) { choose(Target(topic = topic.id)) }
+                    }
+                    if (typed.isBlank()) Line(stringResource(R.string.neu_field_only, field.name), own) { choose(Target(field = field.id)) }
+                }
+            }
+        }
+        if (choice.draft != null) Line(stringResource(R.string.neu_later), ground, onClick = later)
+        Line(stringResource(R.string.neu_cancel), ground, onClick = cancel)
     }
 }
 
