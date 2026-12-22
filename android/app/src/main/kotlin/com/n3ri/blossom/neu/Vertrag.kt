@@ -513,3 +513,15 @@ data class CodeHit(
     val signature: String? = null,
     val doc: String? = null,
 )
+
+/** Ein Workspace der Oberfläche heißt Persönlich oder Team; [role] ist `guest`, `member`, `admin` oder `owner`. */
+@Serializable
+data class WorkspaceInfo(val id: String, val kind: String, val name: String, val slug: String = "", val role: String)
+
+@Serializable
+data class Member(val userId: String, val email: String, val name: String? = null, val role: String)
+
+/** Rollen in aufsteigender Reihenfolge; wer verwalten darf, ist Administrator oder Inhaber. */
+val ROLES = listOf("guest", "member", "admin", "owner")
+
+fun canManage(role: String) = role == "admin" || role == "owner"

@@ -38,6 +38,13 @@ class FakeApi(
     private val rules = mutableListOf(load<SavedRule>("rule-saved").rule)
     private val entries = LinkedHashMap<String, EntryDetail>()
     private val trash = LinkedHashMap<String, EntryDetail>()
+    private val teams = listOf(WorkspaceInfo("u1", "personal", "Persönlich", "me", "owner"), WorkspaceInfo("t1", "team", "Garten-WG", "garten", "admin"))
+    private val people = mutableMapOf("t1" to mutableListOf(
+        Member("u1", "ich@example.org", "Ich", "admin"),
+        Member("u2", "owner@example.org", null, "owner"),
+        Member("u3", "gast@example.org", "Gast", "guest"),
+    ))
+    private val accounts = setOf("ich@example.org", "owner@example.org", "gast@example.org", "neu@example.org")
     private val code = listOf(
         CodeHit("g1", "beispiel", "n1", "load_config", "function", "src/config.rs", "L88", 7, "pub fn load_config(path: &Path) -> Result<Config, ConfigError>", "Reads the file and applies defaults."),
         CodeHit("g1", "beispiel", "n2", "Config", "struct", "src/config.rs", "L12", 4),
@@ -147,6 +154,29 @@ class FakeApi(
         val raw = undo.jsonObject.getValue("items").jsonArray
         val items = BlossomJson.decodeFromJsonElement<AssignRequest>(undo).items
         assignAll(AssignRequest(items.zip(raw) { item, source -> item.copy(target = source.jsonObject["target"]) }))
+    }
+
+    override suspend fun workspaces() = answer { teams }
+
+    override suspend fun members(workspace: String) = answer { (people[workspace] ?: missing()).toList() }
+
+    override suspend fun setMember(workspace: String, email: String, role: String) = answer {
+        val list = people[workspace] ?: missing()
+        if (role !in ROLES) invalid("unknown role")
+        if (email !in accounts) missing()
+        val at = list.indexOfFirst { it.email == email }
+        val old = list.getOrNull(at)
+        if (old?.role == "owner" && role != "owner" && list.count { it.role == "owner" } == 1) throw error(409, "conflict", "last owner")
+        if (at >= 0) list[at] = old!!.copy(role = role) else list += Member("u${list.size + 1}", email, null, role)
+        Unit
+    }
+
+    override suspend fun removeMember(workspace: String, userId: String) = answer {
+        val list = people[workspace] ?: missing()
+        val old = list.find { it.userId == userId } ?: missing()
+        if (old.role == "owner" && list.count { it.role == "owner" } == 1) throw error(409, "conflict", "last owner")
+        list.remove(old)
+        Unit
     }
 
     override suspend fun symbols(query: String, limit: Int) = answer {

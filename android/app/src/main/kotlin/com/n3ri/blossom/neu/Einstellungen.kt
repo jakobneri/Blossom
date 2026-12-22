@@ -43,7 +43,7 @@ internal fun settingsOf(ui: UiConfig): List<Choice2> {
 }
 
 @Composable
-internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Paint) {
+internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Paint, go: (Ziel) -> Unit = {}) {
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -80,5 +80,6 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
                 }
             }
         }
+        Line(stringResource(R.string.neu_team_title), ground) { go(Ziel.Team) }
     }
 }

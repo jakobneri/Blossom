@@ -107,4 +107,20 @@
     <string name="neu_version_line">%1$s, version %2$d</string>
     <string name="neu_here">here</string>
     <string name="neu_code_title">Code</string>
+    <string name="neu_team_title">Team</string>
+    <string name="neu_team_only_you">You are not in a team. You create a team in the teams page.</string>
+    <string name="neu_team_your_role">Your role: %1$s.</string>
+    <string name="neu_team_member">%1$s, %2$s</string>
+    <string name="neu_team_remove">remove</string>
+    <string name="neu_team_invite">Invite</string>
+    <string name="neu_team_invite_role">Role: %1$s</string>
+    <string name="neu_team_invite_hint">You can invite anyone who already has an account on this server. They join right away.</string>
+    <string name="neu_team_email">Email address</string>
+    <string name="neu_team_changing">Changing the members</string>
+    <string name="neu_team_no_account">There is no account with this email address here</string>
+    <string name="neu_team_last_owner">A team needs at least one owner</string>
+    <string name="neu_role_guest">guest</string>
+    <string name="neu_role_member">member</string>
+    <string name="neu_role_admin">administrator</string>
+    <string name="neu_role_owner">owner</string>
 </resources>

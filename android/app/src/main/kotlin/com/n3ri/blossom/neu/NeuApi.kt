@@ -24,6 +24,13 @@ interface NeuApi {
     /** [undo] ist [AssignResponse.undo], unverändert. */
     suspend fun undo(undo: JsonElement): AssignResponse
     suspend fun search(query: String, perField: Int = 5): FieldSearch
+    /** Persönlicher Workspace und Teams des Nutzers. */
+    suspend fun workspaces(): List<WorkspaceInfo>
+    suspend fun members(workspace: String): List<Member>
+    /** Fügt hinzu oder ändert die Rolle; [email] gehört zu einem Konto dieser Instanz (sonst 404). */
+    suspend fun setMember(workspace: String, email: String, role: String)
+    /** 409, wenn es der letzte Inhaber ist. */
+    suspend fun removeMember(workspace: String, userId: String)
     /** Symbole und Dateien aus den Code-Graphen; ohne Graph oder Recht eine leere Liste. */
     suspend fun symbols(query: String, limit: Int = 20): List<CodeHit>
     suspend fun createRule(rule: NewRule): SavedRule

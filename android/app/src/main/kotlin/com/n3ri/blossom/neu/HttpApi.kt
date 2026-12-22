@@ -66,6 +66,18 @@ class HttpApi(
     override suspend fun search(query: String, perField: Int): FieldSearch =
         get("/search/fields", "q" to query, "per_field" to perField.toString())
 
+    override suspend fun workspaces(): List<WorkspaceInfo> = get("/workspaces")
+
+    override suspend fun members(workspace: String): List<Member> = get("/workspaces/$workspace/members")
+
+    override suspend fun setMember(workspace: String, email: String, role: String) {
+        call(HttpMethod.Put, "/workspaces/$workspace/members", memberBody(email, role))
+    }
+
+    override suspend fun removeMember(workspace: String, userId: String) {
+        call(HttpMethod.Delete, "/workspaces/$workspace/members/$userId", null)
+    }
+
     override suspend fun symbols(query: String, limit: Int): List<CodeHit> =
         get("/code-graphs/symbols", "q" to query, "limit" to limit.toString())
 
@@ -200,4 +212,9 @@ internal fun readList(text: String): List<Fassung> = try {
 internal fun settingRequest(key: String, value: JsonElement?): String = buildJsonObject {
     if (value == null) put("reset", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(key))))
     else put("set", buildJsonObject { put(key, value) })
+}.toString()
+
+internal fun memberBody(email: String, role: String): String = buildJsonObject {
+    put("email", email)
+    put("role", role)
 }.toString()

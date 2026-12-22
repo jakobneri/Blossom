@@ -223,4 +223,17 @@ class FakeApiTest {
         assertEquals("Reads the file and applies defaults.", api.symbols("load_config").single().doc)
         assertEquals(422, failure { api.symbols("a") }.status)
     }
+
+    @Test
+    fun membersCanBeInvitedChangedAndRemoved() = runBlocking {
+        assertEquals(listOf("team"), api.workspaces().filter { it.kind == "team" }.map { it.kind })
+        api.setMember("t1", "neu@example.org", "member")
+        val added = api.members("t1").single { it.email == "neu@example.org" }
+        api.setMember("t1", "neu@example.org", "admin")
+        assertEquals("admin", api.members("t1").single { it.email == "neu@example.org" }.role)
+        assertEquals(404, failure { api.setMember("t1", "fremd@example.org", "member") }.status)
+        assertEquals(409, failure { api.removeMember("t1", "u2") }.status)
+        api.removeMember("t1", added.userId)
+        assertEquals(3, api.members("t1").size)
+    }
 }

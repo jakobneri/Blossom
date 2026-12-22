@@ -132,7 +132,8 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
                                 Entries(page, ground, go)
                             }
                         }
-                    Ziel.Einstellungen -> Einstellungen(api, store, ui, ground)
+                    Ziel.Einstellungen -> Einstellungen(api, store, ui, ground, go)
+                    Ziel.Team -> Team(api, store, ground, ::paint)
                     Ziel.Papierkorb -> Papierkorb(api, store, ground, ::paint)
                     is Ziel.Code -> Code(api, store, target.query, ground)
                     is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint, finder, go, pop)
@@ -164,7 +165,7 @@ private fun minuteOfDay() = remember { mutableIntStateOf(LocalTime.now().run { h
 
 /** Zeigt Bekanntes sofort und lädt im Hintergrund nach. Ein Fehler zählt nur, solange es nichts zu zeigen gibt. */
 @Composable
-private fun <T : Any> Load(
+internal fun <T : Any> Load(
     store: Vorrat,
     name: String,
     paint: Paint,
@@ -887,7 +888,7 @@ private fun Papierkorb(api: NeuApi, store: Vorrat, ground: Paint, paint: (String
 
 /** Eingabefeld für Titel und Text beim Ändern. */
 @Composable
-private fun TextInput(value: String, onChange: (String) -> Unit, label: String, paint: Paint, bold: Boolean, singleLine: Boolean) =
+internal fun TextInput(value: String, onChange: (String) -> Unit, label: String, paint: Paint, bold: Boolean, singleLine: Boolean) =
     BasicTextField(
         value = value,
         onValueChange = onChange,
