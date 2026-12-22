@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as e from '../../src/neu/felder/engine.ts'
 import { fitStart } from '../../src/neu/felder/anfang.ts'
+import { flow } from '../../src/neu/felder/fluss.ts'
 import { fitName, INK_BOTTOM, INK_TOP, rectFits, walls, type FitOptions, type Measure } from '../../src/neu/felder/satz.ts'
 
 /** Feste Breiten statt DOM: jedes Zeichen 0,55 em (Name) und 0,5 em (Text). */
@@ -94,4 +95,19 @@ test('Neues steht vor den Themen und öffnet seinen Eintrag', () => {
   assert.ok(placed.rows[0].p.fresh)
   assert.deepEqual(placed.rows[0].p.act, { open: ref })
   assert.deepEqual(placed.rows[1].words[0].act, { topic: 't1' })
+})
+
+test('nummerierter Schritt: links rückt die Folgezeile ein, rechts bleibt die Kante', () => {
+  const words = 'Neue Images laden und danach die Container neu erstellen lassen'.split(' ').map((t) => ({ t }))
+  const paragraph = { words, fs: 20, lh: 28, indent: 40, number: 1 }
+  // Ein breiter Streifen: nichts begrenzt die Zeile außer `maxWidth`.
+  const edges: [number, number, number][] = [[1, 0, 1000], [-1, 0, 1000], [0, 1, 1000], [0, -1, 1000]]
+  const set = (right: boolean) => flow(edges, { measure, obstacles: [], maxWidth: 260 }, 500, 100, [paragraph], right)
+  const left = set(false)!.rows
+  assert.ok(left.length > 1)
+  assert.equal(left[0].x, 500)
+  assert.ok(left.slice(1).every((r) => r.x === 540))
+  const right = set(true)!.rows
+  assert.ok(right.length > 1)
+  assert.ok(right.every((r) => r.x === 500))
 })
