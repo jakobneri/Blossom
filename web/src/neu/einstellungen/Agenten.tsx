@@ -9,6 +9,9 @@ import { isMissing } from './fehlt.ts'
 import { lastSeen } from './format.ts'
 import type { Client, ClientRights, DefaultRights } from './s1b-typen.ts'
 
+/** Die Sichtbarkeit je Feld setzt der Server noch nicht durch (kommt mit einem späteren Update). Bis dahin zeigt die Oberfläche sie nicht, damit sie keine Wirkung vortäuscht. */
+export const FIELD_VISIBILITY = false
+
 const RIGHTS: [keyof Pick<ClientRights, 'read' | 'save' | 'delete' | 'settings'>, TextKey][] = [
   ['read', 'einstellungen.agents.read'],
   ['save', 'einstellungen.agents.save'],
@@ -156,32 +159,36 @@ function Rights({
               </button>
             ))}
           </div>
-          <p className="label" id={`f-${id}`}>{text('einstellungen.agents.sees')}</p>
-          <div className="chips" role="group" aria-labelledby={`f-${id}`}>
-            {c.ui.fields.map((f) => {
-              const tones = fieldTones(f, c.ui.colors.calm)
-              const on = visible === undefined || visible.includes(f.id)
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  role="switch"
-                  aria-checked={on}
-                  className="chip"
-                  style={on ? { background: tones.day, color: tones.text_day } : undefined}
-                  onClick={() => toggleField(f.id)}
-                >
-                  {f.name}
+          {FIELD_VISIBILITY && (
+            <>
+              <p className="label" id={`f-${id}`}>{text('einstellungen.agents.sees')}</p>
+              <div className="chips" role="group" aria-labelledby={`f-${id}`}>
+                {c.ui.fields.map((f) => {
+                  const tones = fieldTones(f, c.ui.colors.calm)
+                  const on = visible === undefined || visible.includes(f.id)
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="switch"
+                      aria-checked={on}
+                      className="chip"
+                      style={on ? { background: tones.day, color: tones.text_day } : undefined}
+                      onClick={() => toggleField(f.id)}
+                    >
+                      {f.name}
+                    </button>
+                  )
+                })}
+                <button type="button" role="switch" aria-checked={rights.unassigned} className="chip plain" onClick={() => save({ unassigned: !rights.unassigned })}>
+                  {text('einstellungen.agents.unassigned')}
                 </button>
-              )
-            })}
-            <button type="button" role="switch" aria-checked={rights.unassigned} className="chip plain" onClick={() => save({ unassigned: !rights.unassigned })}>
-              {text('einstellungen.agents.unassigned')}
-            </button>
-          </div>
-          <p className="hint">
-            {text('einstellungen.agents.hint_fields')} {text('einstellungen.agents.teams')}
-          </p>
+              </div>
+              <p className="hint">
+                {text('einstellungen.agents.hint_fields')} {text('einstellungen.agents.teams')}
+              </p>
+            </>
+          )}
         </>
       )}
     </section>

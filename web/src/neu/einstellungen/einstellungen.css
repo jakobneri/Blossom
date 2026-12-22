@@ -645,3 +645,7 @@ a.link {
 .upload input[type='password'] {
   max-width: 100%;
 }
+
+.history li {
+  overflow-wrap: anywhere;
+}

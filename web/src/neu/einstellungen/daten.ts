@@ -297,6 +297,6 @@ export function useSettings(): SettingsApi {
 
 /** Probleme einer 422-Antwort, falls vorhanden. */
 export function problemText(error: unknown): string | null {
-  if (error instanceof ApiError && error.status === 422) return (error.body as Partial<ApiErrorBody>).message ?? null
+  if (error instanceof ApiError && error.status === 422) return ((error.body as Partial<ApiErrorBody>).message ?? '').replace(/^invalid input: settings: /, '') || null
   return null
 }

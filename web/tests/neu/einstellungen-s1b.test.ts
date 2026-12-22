@@ -16,3 +16,8 @@ test('history entries read in words, a missing value is the default', () => {
   const change = { version: 5, at: 0, author: { kind: 'agent' as const, name: 'X' }, undo_of: null, undone_by: null, truncated: false, changes: [{ key: 'ui.colors.calm', old: 100, new: 60 }] }
   assert.equal(describe(change), 'ui.colors.calm von 100 auf 60')
 })
+
+test('format: fields show their names, long values are cut', () => {
+  assert.equal(formatValue([{ id: 'a', name: 'Privat' }, { id: 'b', name: 'Gaming' }]), '[Privat, Gaming]')
+  assert.ok(formatValue('x'.repeat(200)).length <= 60)
+})
