@@ -309,7 +309,11 @@ fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
             .unwrap_or("config.toml")
     ));
     let result = (|| {
-        let mut f = std::fs::File::create(&tmp)?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        let mut f = opts.open(&tmp)?;
         #[cfg(unix)]
         if let Ok(meta) = std::fs::metadata(path) {
             f.set_permissions(meta.permissions())?;
@@ -486,6 +490,18 @@ mod tests {
         write_atomic(&file, "a = 2\n").unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "a = 2\n");
         assert!(!dir.join(".c.toml.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn new_file_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp("mode");
+        let file = dir.join("c.toml");
+        write_atomic(&file, "a = 1\n").unwrap();
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
