@@ -164,7 +164,7 @@ Nodes: Notizen, Knowledge-Einträge, Entitäten, Tags (optional einblendbar), Co
 | `similar` | System: Top-k (k=5) nächste Nachbarn über Embeddings, Schwelle 0,75, beim Schreiben aktualisiert |
 | `tagged` | Tags |
 
-**Entity-Resolution ohne LLM:** normalisierter Name + Aliase exakt, sonst Embedding-Ähnlichkeit des Namens > 0,9 → Merge-Vorschlag in der Webapp, kein Auto-Merge.
+**Entity-Resolution ohne LLM:** normalisierter Name + Aliase exakt, sonst Embedding-Ähnlichkeit des Namens > 0,9 → Merge-Vorschlag in der Webapp, kein Auto-Merge. Passt ein Name auf mehrere Entitäten, wird nicht geraten: 409 `ambiguous` mit allen Treffern, der Aufrufer nennt eine ID. Importe lassen solche Namen unverknüpft.
 
 **Abgeleitete Kanten-Konfidenz und Graph-Analyse (ADR 0009):** Kanten tragen keine eigene Konfidenz-Spalte, sondern werden bei der Abfrage deterministisch eingeordnet: `similar` → `semantic`, `links_to`/`tagged` oder `origin == system` (außer `similar`) → `extracted`, `mentions`/`supersedes`/`relation:*` von `agent`, `user` oder `llm` → `stated`. Auf dem im Speicher geladenen Graph (inkl. Louvain-Themenclustern aus ADR 0006) arbeiten zustandslose Analyse-Abfragen mit `owner_id`- und Scope-Prüfung: `shortest_path` (Dijkstra mit Hub-Penalty und Weakest-Link-Konfidenz), `explain_node` (gruppiert nach Relation und Konfidenz), `affected` (geschichtete strukturelle Nachbarschaft ohne `similar`/`tagged` mit Hub-Dämpfung ab > 6 expliziten Kanten) sowie `graph_insights` (zentrale Knoten ohne Besitzer-Entität und Tags, plus Cross-Topic-Brücken zwischen Clustern). Abgelaufene Wissenseinträge bleiben im Graph mit `expired: true` sichtbar (ADR 0013).
 

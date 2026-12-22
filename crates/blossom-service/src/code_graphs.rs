@@ -233,18 +233,20 @@ impl Service {
                 find_existing_code_graph(repo, actor.owner_id, &name, repo_url.as_deref())?;
 
             let entity_id = match project.as_deref() {
-                Some(project_name) => Some(
-                    resolve_entity(
-                        repo,
-                        actor,
-                        &EntityRef {
-                            name: project_name.to_owned(),
-                            entity_type: Some("project".to_owned()),
-                        },
-                        ts,
-                    )?
-                    .id,
-                ),
+                Some(project_name) => {
+                    let project = EntityRef {
+                        name: project_name.to_owned(),
+                        entity_type: Some("project".to_owned()),
+                    };
+                    match resolve_entity(repo, actor, &project, ts) {
+                        Ok(e) => Some(e.id),
+                        // Der Import kann nicht nachfragen: vorhandene Verknüpfung behalten.
+                        Err(Error::Ambiguous { .. }) => {
+                            existing.as_ref().and_then(|prev| prev.entity_id)
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
                 None => None,
             };
 
