@@ -70,13 +70,13 @@ import java.time.LocalTime
 import kotlinx.coroutines.delay
 
 /** Untergrund und Schrift eines Bildschirms. */
-private data class Paint(val ground: Color, val ink: Color)
+internal data class Paint(val ground: Color, val ink: Color)
 
-private fun colorOf(hex: String, fallback: Color) =
+internal fun colorOf(hex: String, fallback: Color) =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
 
 /** Zuletzt Geladenes je Schlüssel, damit beim Zurückgehen nichts flackert. */
-private class Vorrat {
+internal class Vorrat {
     val values = mutableStateMapOf<String, Any>()
     /** Zählt hoch, wenn sich Einträge geändert haben: Gezeigtes bleibt stehen und lädt im Hintergrund nach. */
     var stamp by mutableIntStateOf(0)
@@ -130,6 +130,7 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
                                 Entries(page, ground, go)
                             }
                         }
+                    Ziel.Einstellungen -> Einstellungen(api, store, ui, ground)
                     Ziel.Papierkorb -> Papierkorb(api, store, ground, ::paint)
                     is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint, finder, go, pop)
                     Ziel.Wohin -> {
@@ -139,7 +140,7 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
                         else Wohin(all, choice, ground, ::paint, { finder.choose(it, pop) }, { finder.later(pop) }, pop)
                     }
                     // Die Einstellungen bekommen einen eigenen Bildschirm, bis dahin führt nichts dorthin.
-                    is Ziel.Feld, Ziel.Start, Ziel.Leiste, Ziel.Einstellungen ->
+                    is Ziel.Feld, Ziel.Start, Ziel.Leiste ->
                         Stage(api, store, all, ui, isEvening(ui.time, now), dark, target, stage, finder, ::paint, go)
                 }
             }
@@ -434,7 +435,8 @@ private class Finder(query: MutableState<String>) {
         val drafting = isDrafting(wanted, current)
         // Der Vorschlag kommt 300 ms nach der letzten Taste; bis dahin bleibt der letzte stehen.
         LaunchedEffect(api, wanted, drafting) {
-            if (!drafting || wanted.length < 2) {
+            // Entscheidet Blossom allein, braucht es keinen Vorschlag vom Server.
+            if (!drafting || wanted.length < 2 || ui.filing.mode == "auto") {
                 suggested = null
                 return@LaunchedEffect
             }
@@ -455,13 +457,20 @@ private class Finder(query: MutableState<String>) {
             message = error?.let { resources.failure(R.string.neu_search, it) }
                 ?: note
                 ?: if (busy) stringResource(R.string.neu_saving)
-                else if (drafting && suggested?.first == wanted) draftLine(suggest, ui.filing.mode, resources)
+                else if (drafting && ui.filing.mode != "auto" && suggested?.first == wanted) draftLine(suggest, ui.filing.mode, resources)
                 else if (wanted.isEmpty() && waiting > 0) pluralStringResource(R.plurals.neu_waiting, waiting, waiting)
                 else if (current != null && current.groups.all { it.hits.isEmpty() }) stringResource(R.string.neu_nothing_found) else "",
             groups = listOfNotNull(
                 noticeGroup(notice, resources, go),
                 // Mit leerer Leiste stehen die Befehle da.
-                if (wanted.isEmpty() && notice == null) BarGroup("", listOf(BarLink(resources.getString(R.string.neu_trash_title)) { go(Ziel.Papierkorb) }), null) else null,
+                if (wanted.isEmpty() && notice == null) BarGroup(
+                    "",
+                    listOf(
+                        BarLink(resources.getString(R.string.neu_settings_title)) { go(Ziel.Einstellungen) },
+                        BarLink(resources.getString(R.string.neu_trash_title)) { go(Ziel.Papierkorb) },
+                    ),
+                    null,
+                ) else null,
                 loose?.let { group ->
                     val hit = group.hits.first()
                     BarGroup(
@@ -846,7 +855,7 @@ private fun Bars(ink: Color) {
 }
 
 @Composable
-private fun Page(paint: Paint, content: @Composable () -> Unit) {
+internal fun Page(paint: Paint, content: @Composable () -> Unit) {
     Bars(paint.ink)
     Box(Modifier.fillMaxSize().background(paint.ground)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(18.dp)) { content() }
@@ -854,7 +863,7 @@ private fun Page(paint: Paint, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Title(text: String, paint: Paint) = Text(
+internal fun Title(text: String, paint: Paint) = Text(
     text,
     Modifier.padding(bottom = 16.dp).semantics { heading() },
     color = paint.ink,
@@ -866,7 +875,7 @@ private fun Title(text: String, paint: Paint) = Text(
 
 /** Antippbare Zeile, mindestens 48 dp hoch. [mark] steht weiß dahinter. */
 @Composable
-private fun Line(text: String, paint: Paint, mark: String? = null, onClick: () -> Unit) = Row(
+internal fun Line(text: String, paint: Paint, mark: String? = null, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
         .heightIn(min = 48.dp).padding(vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,

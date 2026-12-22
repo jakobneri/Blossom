@@ -204,4 +204,16 @@ class FakeApiTest {
         assertEquals(0L, api.entries(EntryQuery(deleted = true)).total)
         assertEquals(404, failure { api.entry(b.kind, b.id) }.status)
     }
+
+    @Test
+    fun aSettingChangesWhatUiReads() = runBlocking {
+        assertEquals("auto", api.ui().filing.mode)
+        api.setSetting("ui.filing.mode", kotlinx.serialization.json.JsonPrimitive("ask"))
+        api.setSetting("ui.fonts.size", kotlinx.serialization.json.JsonPrimitive(22))
+        assertEquals("ask", api.ui().filing.mode)
+        assertEquals(22, api.ui().fonts.size)
+        api.setSetting("ui.filing.mode", null)
+        assertEquals("auto", api.ui().filing.mode)
+        assertEquals(422, failure { api.setSetting("editor.x", null) }.status)
+    }
 }

@@ -33,6 +33,8 @@ interface NeuApi {
      * Danach stimmt die gezeigte Fassung nicht mehr, der Eintrag ist neu zu laden.
      */
     suspend fun update(kind: EntryKind, id: String, version: Long, title: String?, text: String)
+    /** Setzt einen Schlüssel der Einstellungen, etwa `ui.filing.mode`; [value] `null` setzt auf den Standard zurück. */
+    suspend fun setSetting(key: String, value: JsonElement?)
     /** Frühere Fassungen, neueste zuerst; eine Fassung, in der der Eintrag gelöscht ist, trägt [Fassung.deleted]. */
     suspend fun versions(kind: EntryKind, id: String): List<Fassung>
     /** Setzt den Eintrag auf [fassung] zurück; aus dem Papierkorb heißt das Wiederherstellen. [version] ist der heutige Stand. */
