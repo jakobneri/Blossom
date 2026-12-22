@@ -1,0 +1,13 @@
+.neu-teams ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.neu-teams button {
+  all: unset; box-sizing: border-box; cursor: pointer; width: 100%; min-height: var(--touch);
+  display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 1rem; align-items: baseline;
+  padding: 0.75rem 1rem; border: 2px solid var(--ink); font-family: var(--font-body);
+}
+.neu-teams button[aria-checked='true'] { background: var(--ink); color: var(--ground); }
+.neu-teams strong { font-family: var(--font-heading); font-size: 1.25rem; }
+.neu-teams span, .neu-teams small, .neu-teams em { grid-column: 1 / -1; font-style: normal; opacity: 0.7; }
+.neu-teams strong + span { grid-column: 1; }
+.neu-teams em { grid-column: 2; grid-row: 1; justify-self: end; }
+.neu-teams b { grid-column: 2; grid-row: 2; justify-self: end; }
+.neu-teams button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }

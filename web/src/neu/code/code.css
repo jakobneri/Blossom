@@ -1,0 +1,35 @@
+/* Code-Suche (W4). Farben kommen aus den Tokens des Gerüsts, die Rückfallwerte gelten bis dahin.
+   Schwarz ist die Farbe von allem aus dem Code (Konzept). */
+.neu-code-seite, .neu-code-treffer {
+  --c-bg: #000;
+  --c-text: #fff;
+  --c-leise: rgb(255 255 255 / 0.6);
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-family: var(--font-body);
+  padding: 1.25rem;
+}
+.neu-code-seite code, .neu-code-stelle code, .neu-code-sig {
+  font-family: var(--font-code);
+}
+.neu-code-seite h1 { font-family: var(--font-heading); font-size: clamp(2rem, 6vw, 5rem); line-height: 1; margin: 0.25rem 0; overflow-wrap: anywhere; }
+.neu-code-art, .neu-code-leise, .neu-code-ort, .neu-code-kopf, .neu-code-gruppe small { color: var(--c-leise); }
+.neu-code-lead { font-size: 1.15rem; max-width: 42rem; }
+.neu-code-spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.5rem; }
+.neu-code-gruppe h3 { font-size: 0.85rem; font-weight: 600; margin: 1rem 0 0.4rem; }
+.neu-code-gruppe small { margin-left: 0.4em; font-weight: 400; }
+.neu-code-gruppe ul { list-style: none; margin: 0; padding: 0; }
+.neu-code-gruppe li button, .neu-code-stelle {
+  all: unset; box-sizing: border-box; cursor: pointer; width: 100%;
+  display: flex; gap: 0.75rem; justify-content: space-between; align-items: baseline; padding: 0.3rem 0;
+}
+.neu-code-stelle { display: grid; grid-template-columns: auto 1fr; padding: 0.6rem 0; }
+.neu-code-stelle .neu-code-ort { grid-column: 2; justify-self: end; }
+.neu-code-gruppe li button span { color: var(--c-leise); font-size: 0.85rem; }
+.neu-code-seite button:focus-visible, .neu-code-stelle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.neu-code-mehr, .neu-code-zurueck, .neu-code-ortknopf { all: unset; cursor: pointer; text-decoration: underline; }
+.neu-code-ortknopf { color: var(--c-leise); font-family: var(--font-code); font-size: 0.9rem; }
+.neu-code-aussen { color: var(--c-leise); font-size: 0.85rem; }
+.neu-code-seite footer { margin-top: 2rem; }
+@media (prefers-reduced-motion: no-preference) { .neu-code-seite { animation: neu-code-ein var(--motion-text); } }
+@keyframes neu-code-ein { from { opacity: 0; } }
