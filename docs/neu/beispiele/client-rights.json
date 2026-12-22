@@ -1,0 +1,12 @@
+{
+  "client_id": "019b4c00-0000-7000-8000-000000000201",
+  "name": "Claude",
+  "version": 2,
+  "updated_at": 1766404800000,
+  "read": true,
+  "save": true,
+  "delete": false,
+  "settings": true,
+  "fields": { "019b4c00-0000-7000-8000-000000000001": [ "projekte", "netzwerk" ] },
+  "unassigned": false
+}

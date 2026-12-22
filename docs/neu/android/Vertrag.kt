@@ -66,6 +66,8 @@ data class EntrySummary(
     val expired: Boolean,
     val updatedAt: Long,
     val version: Long,
+    /** Vom Nutzer per Knopf gesperrt; Agenten bekommen 423 `locked`. */
+    val locked: Boolean = false,
 )
 
 /** `relation`: links_to, linked_from, same_topic oder similar. */
@@ -94,6 +96,8 @@ data class EntryDetail(
     val expired: Boolean,
     val updatedAt: Long,
     val version: Long,
+    /** Vom Nutzer per Knopf gesperrt; Agenten bekommen 423 `locked`. */
+    val locked: Boolean = false,
     val text: String,
     val tags: List<String> = emptyList(),
     val path: String? = null,
@@ -232,6 +236,9 @@ data class Rule(
 )
 
 @Serializable
+data class RulePage(val items: List<Rule>, val total: Long, val nextCursor: String? = null)
+
+@Serializable
 data class SavedRule(val rule: Rule, val assigned: Long)
 
 // ---------- Suche ----------
@@ -249,6 +256,8 @@ data class EntryHit(
     val expired: Boolean,
     val updatedAt: Long,
     val version: Long,
+    /** Vom Nutzer per Knopf gesperrt; Agenten bekommen 423 `locked`. */
+    val locked: Boolean = false,
     val snippet: String,
     val score: Double,
 )
@@ -278,6 +287,9 @@ data class BlockedBy(val field: String? = null, val topics: Long, val entries: L
 @Serializable
 data class Candidate(val id: String, val name: String, val type: String, val field: String? = null)
 
+@Serializable
+data class EntryRefDto(val kind: EntryKind, val id: String)
+
 /** `error`: Codes siehe docs/neu/vertrag.md. */
 @Serializable
 data class ApiErrorBody(
@@ -288,6 +300,13 @@ data class ApiErrorBody(
     val existing: Topic? = null,
     val candidates: List<Candidate> = emptyList(),
     val blockedBy: BlockedBy? = null,
+    /** Bei `right_missing`: read, save, delete oder settings. */
+    val right: String? = null,
+    /** Bei `locked`: die gesperrten Einträge. */
+    val entries: List<EntryRefDto> = emptyList(),
+    /** Bei `conflict` beim Zurücknehmen einer Einstellung. */
+    val conflictingKeys: List<String> = emptyList(),
+    val maxBytes: Long? = null,
 )
 
 // ---------- Einstellungen (`values.ui` aus `GET /settings`) ----------
@@ -315,6 +334,10 @@ data class ColorsConfig(
 )
 
 /** [dark]: evening, system, always oder never. */
+/** [mode]: auto, unsure oder ask. */
+@Serializable
+data class FilingConfig(val mode: String = "auto", val learn: Boolean = true)
+
 @Serializable
 data class TimeConfig(
     val dayFrom: String = "07:00",
@@ -324,7 +347,7 @@ data class TimeConfig(
 
 /**
  * [heading]: heros, helvetica, archivo, anybody, atkinson oder literata; [body]: atkinson oder literata;
- * [code]: atkinson-mono oder jetbrains-mono.
+ * [code]: atkinson-mono oder jetbrains-mono. Jeder Wert darf auch `upload:<id>` einer eigenen Schrift sein.
  */
 @Serializable
 data class FontsConfig(
@@ -362,7 +385,109 @@ data class UiConfig(
     val side: String = "right",
     val fields: List<FieldConfig>,
     val colors: ColorsConfig = ColorsConfig(),
+    val filing: FilingConfig = FilingConfig(),
     val time: TimeConfig = TimeConfig(),
     val fonts: FontsConfig = FontsConfig(),
     val motion: MotionConfig = MotionConfig(),
 )
+
+// ---------- Sicherheit und Betrieb (S1b, siehe docs/neu/vertrag.md) ----------
+
+/** `GET, PUT /clients/{id}/rights`, nur Nutzer. Beim PUT sendet man nur [version] und die Rechte; fehlende gelten als Standard. */
+@Serializable
+data class ClientRights(
+    val clientId: String? = null,
+    val name: String? = null,
+    val version: Long = 0,
+    val updatedAt: Long? = null,
+    val read: Boolean = true,
+    val save: Boolean = true,
+    val delete: Boolean = true,
+    val settings: Boolean = true,
+    /** Je Workspace-ID die sichtbaren Felder; fehlt ein Workspace, sind dort alle sichtbar. */
+    val fields: Map<String, List<String>> = emptyMap(),
+    val unassigned: Boolean = true,
+)
+
+@Serializable
+data class SettingChangeAuthor(val kind: String, val name: String? = null)
+
+/** [old] und [new]: beliebiges JSON, `null` = Standard. */
+@Serializable
+data class SettingChangeValue(val key: String, val old: JsonElement? = null, val new: JsonElement? = null)
+
+@Serializable
+data class SettingsChange(
+    val version: Long,
+    val at: Long,
+    val author: SettingChangeAuthor,
+    val changes: List<SettingChangeValue>,
+    val undoOf: Long? = null,
+    val undoneBy: Long? = null,
+    val truncated: Boolean = false,
+)
+
+@Serializable
+data class SettingsHistoryPage(val items: List<SettingsChange>, val total: Long, val nextCursor: String? = null)
+
+/** [unit]: ratio, seconds oder per_minute. */
+@Serializable
+data class ServerConfigItem(
+    val key: String,
+    val value: Double,
+    val default: Double,
+    val min: Double,
+    val max: Double,
+    val unit: String,
+)
+
+@Serializable
+data class ServerConfigResponse(val items: List<ServerConfigItem>)
+
+@Serializable
+data class ServerConfigPatch(val set: Map<String, Double> = emptyMap(), val reset: List<String> = emptyList())
+
+/** [format]: woff2, woff, ttf oder otf. [value] ist der Wert für `ui.fonts.*`. */
+@Serializable
+data class Font(
+    val id: String,
+    val name: String,
+    val format: String,
+    val size: Long,
+    val createdAt: Long,
+    val url: String,
+    val value: String,
+)
+
+@Serializable
+data class FontPage(val items: List<Font>, val total: Long, val nextCursor: String? = null)
+
+@Serializable
+data class CodeSymbolHit(
+    val graphId: String,
+    val graphName: String,
+    val key: String,
+    val label: String,
+    val kind: String,
+    val sourceFile: String? = null,
+    val sourceLocation: String? = null,
+    val degree: Long,
+    val signature: String? = null,
+    val doc: String? = null,
+)
+
+/** `POST /entries/{kind}/{id}/lock` und `/unlock`. */
+@Serializable
+data class UnlockRequest(val version: Long? = null)
+
+typealias LockRequest = UnlockRequest
+
+@Serializable
+data class UnlockItem(val kind: EntryKind, val id: String, val version: Long? = null)
+
+/** `POST /entries/lock` und `/entries/unlock`, höchstens 200, alle oder keiner. */
+@Serializable
+data class UnlockManyRequest(val items: List<UnlockItem>)
+
+@Serializable
+data class UnlockManyResponse(val changed: Long)

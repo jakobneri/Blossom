@@ -1,0 +1,1 @@
+{ "set": { "limits.requests_per_minute": 900 }, "reset": [ "embed.similar_threshold" ] }

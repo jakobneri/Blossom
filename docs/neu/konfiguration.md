@@ -53,6 +53,21 @@ Fehlt die `id`, bildet der Server sie beim Speichern aus dem Namen (`ä` wird `a
 
 Im selben Abschnitt stehen bis zum Umstieg die Farben der alten Oberfläche (`accent`, `background`, `text` …). Sie wirken nicht auf die neue.
 
+### `[ui.filing]`
+
+Wohin neue Einträge kommen. Das gilt für jeden Weg, auf dem der Server automatisch einsortiert (Speichern, Import, Ableitung), auch wenn ein Agent speichert. Ein ausdrückliches Ziel (`target`, `field`/`topic` bei MCP) gilt immer.
+
+| Name | Standard | Möglich |
+|---|---|---|
+| `mode` | `"auto"` | `"auto"`, `"unsure"`, `"ask"` |
+| `learn` | `true` | `true`, `false` |
+
+- `auto`: wie in [vertrag.md](vertrag.md#speichern): feste Regel, Thema, Embedding über der Schwelle.
+- `unsure`: feste Regel und Thema ordnen zu. Ein Embedding ordnet nur zu, wenn `confidence` mindestens 0,9 beträgt (Annahme), sonst bleibt der Eintrag nicht zugeordnet und `suggestion` ist gesetzt.
+- `ask`: nur feste Regeln ordnen automatisch zu. Alles andere bleibt nicht zugeordnet, mit `suggestion`, wenn es einen gibt. Das Einsortieren übernimmt dann der Nutzer über den Punkt.
+- `learn = true`: Einträge, die der Nutzer selbst zugeordnet oder verschoben hat (`origin: user`), zählen für Vorschläge als Beispiele. `false`: sie zählen nicht, Vorschläge stützen sich nur auf Regeln, Themennamen und Themeninhalt. Lernen legt nie selbst eine feste Regel an; das bleibt `rule_offer`.
+- Die Sperre einzelner Einträge (nur per Knopf) und die offenen Themenrechte der Agenten sind bewusst keine Schalter. Schwellen für „doppelt“ und „verwandt“ stehen unter [Betriebswerte](#betriebswerte).
+
 ### `[ui.time]`
 
 | Name | Standard | Möglich |
@@ -66,9 +81,9 @@ Im selben Abschnitt stehen bis zum Umstieg die Farben der alten Oberfläche (`ac
 
 | Name | Standard | Möglich |
 |---|---|---|
-| `heading` | `"heros"` | `"heros"`, `"helvetica"`, `"archivo"`, `"anybody"`, `"atkinson"`, `"literata"` |
-| `body` | `"atkinson"` | `"atkinson"`, `"literata"` |
-| `code` | `"atkinson-mono"` | `"atkinson-mono"`, `"jetbrains-mono"` |
+| `heading` | `"heros"` | `"heros"`, `"helvetica"`, `"archivo"`, `"anybody"`, `"atkinson"`, `"literata"` oder `"upload:<id>"` |
+| `body` | `"atkinson"` | `"atkinson"`, `"literata"` oder `"upload:<id>"` |
+| `code` | `"atkinson-mono"` | `"atkinson-mono"`, `"jetbrains-mono"` oder `"upload:<id>"` |
 | `size` | `18` | 14 bis 26, Textgröße in px bzw. sp |
 
 `"helvetica"` nutzt nur eine auf dem Gerät installierte Schrift, sonst springt Heros ein. Eigene Schriftdateien folgen mit S1b.
@@ -132,7 +147,7 @@ curve = [0.34, 1.56, 0.64, 1]
 
 **Abgelehnt (409 `field_not_empty`):** ein Feld verschwindet, in dem noch Themen oder Einträge liegen. Das gilt für jeden Weg: `set`, `reset` (auch `*`) und das Ersetzen der ganzen Datei. Eine geänderte `id` ist ein entferntes und ein neues Feld.
 
-**Abgelehnt (403):** Agenten ändern `ui.fields`. Alle anderen Schlüssel dürfen sie wie bisher setzen.
+**Abgelehnt (403):** Agenten ändern `ui.fields`, auch mittelbar: `reset` mit `*`, der Schlüssel `ui` als Ganzes und das Ersetzen der ganzen Datei (`toml`) sind für Agenten 403, sobald sie die Felder berührten. Alle anderen Schlüssel dürfen sie wie bisher setzen, wenn ihnen das Recht `settings` bleibt.
 
 **Gespeichert mit Hinweis** (`hints` in der Antwort):
 
@@ -142,6 +157,7 @@ curve = [0.34, 1.56, 0.64, 1]
 | `low_contrast` | Text auf seiner Fläche unter Kontrast 4,5 |
 | `similar_colors` | zwei Feldfarben liegen in OKLab weniger als 0,06 auseinander |
 | `new_mark_hidden` | Markierung für Neues hat auf einem Feld weniger als Kontrast 1,3 |
+| `font_missing` | eine gewählte eigene Schrift gibt es nicht mehr, es gilt der Standard |
 
 Beim Lesen ist der Server nachsichtig (ADR 0012): Ein ungültiger Wert wird zum Standard, ein Feld ohne gültige `id` oder `name` wird übergangen, `warnings` nennt beides.
 
@@ -154,6 +170,27 @@ Beim Lesen ist der Server nachsichtig (ADR 0012): Ein ungültiger Wert wird zum 
   - Alle anderen Schlüssel wie bisher, z. B. `"ui.motion.open.curve": [0.34, 1.56, 0.64, 1]`.
 - `reset` nimmt auch `ui.fields.<id>.<name>`. Startfelder werden beim ersten Ändern vollständig in die Datei geschrieben.
 - `GET /settings/schema` zeigt die Schlüssel der neuen Oberfläche nur mit `?include=neu`. Die alte Einstellungsseite baut sich aus dem Schema und bliebe sonst nicht unverändert. Neue Arten: `any_color`, `time`, `curve`, `fields`.
+
+## Verlauf und Rechte
+
+Jede Änderung über `PATCH /settings` steht im Verlauf ([vertrag.md](vertrag.md#verlauf-der-einstellungen)), mit Urheber und alten Werten. Wer `PATCH /settings` ruft, sieht darin keine Rechte: Rechte je Agent liegen nicht in der Einstellungs-Datei und lassen sich über `set`, `reset` und `toml` nicht ändern. Agenten brauchen für Änderungen das Recht `settings`.
+
+## Betriebswerte
+
+Diese Werte stehen in der `config.toml` des Servers, nicht in der Einstellungs-Datei des Nutzers. Über `GET` und `PATCH /server-config` ändert sie nur ein Nutzer mit Scope `admin`, und nur diese Schlüssel. Der Server lädt sie beim Schreiben neu.
+
+| Schlüssel | Standard | Möglich | Einheit |
+|---|---|---|---|
+| `embed.similar_threshold` | `0.75` | 0,5 bis 1 | Ähnlichkeit |
+| `embed.related_threshold` | `0.8` | 0,5 bis 1 | Ähnlichkeit |
+| `embed.duplicate_threshold` | `0.95` | 0,5 bis 1 | Ähnlichkeit |
+| `embed.unload_after_idle_secs` | `600` | 60 bis 1800, nie „nie“ | Sekunden |
+| `limits.requests_per_minute` | `600` | 1 bis 6000 | Anfragen je Minute |
+| `limits.auth_requests_per_minute` | `30` | 1 bis 600 | Anfragen je Minute |
+
+Es gilt `similar_threshold <= related_threshold <= duplicate_threshold`, sonst 422. Beide Limits und die Entladezeit lassen sich über die Oberfläche nicht ausschalten: Die Anmelde-Bremse schützt vor dem Raten von Passwörtern und Tokens, und eine Entladezeit von „nie“ widerspricht dem Speicherziel (Leerlauf unter 50 MB). Wer ein Limit von Hand in der Datei auf 0 setzt, behält es, die Oberfläche zeigt es dann als „aus“ und lässt es nur auf einen gültigen Wert setzen.
+
+Alles andere ist nie sichtbar und nie schreibbar: Secrets, Pfade, Ports, Adressen, Anmeldedaten. Weitere Schlüssel kommen nur über einen PR, der diese Liste ändert.
 
 ## Einschalten
 
@@ -168,7 +205,14 @@ Zum Entwickeln ohne Server: `cd web && npm run dev`, dann `/neu?mock=1&felder=8`
 
 ## Je Gerät
 
-`ui.side` und `ui.fonts.*` darf ein Gerät für sich überschreiben. Der Wert liegt nur auf dem Gerät und geht vor. Alles andere gilt überall.
+`ui.side` und `ui.fonts.*` (`heading`, `body`, `code`, `size`) darf ein Gerät für sich überschreiben. Der Wert liegt **nur lokal auf dem Gerät**, nie auf dem Server, und geht vor. Fehlt er, gilt der Serverwert aus `GET /settings`.
+
+- Web: `localStorage`, Schlüssel `blossom.neu.device`, JSON mit denselben Namen (`{"ui.side": "left", "ui.fonts.size": 20}`).
+- Android: DataStore mit denselben Schlüsselnamen.
+- Eine lokale Schrift `upload:<id>`, die es nicht mehr gibt, fällt auf den Serverwert zurück.
+- „Für alle Geräte übernehmen“ ist ein `PATCH /settings` mit dem lokalen Wert und löscht den lokalen. „Zurücksetzen“ löscht nur den lokalen Wert.
+- Agenten sehen und ändern lokale Werte nie.
+- Alles andere gilt überall.
 
 ## Was die Clients abfangen
 
