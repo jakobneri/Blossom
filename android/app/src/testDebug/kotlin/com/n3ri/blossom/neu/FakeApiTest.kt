@@ -216,4 +216,11 @@ class FakeApiTest {
         assertEquals("auto", api.ui().filing.mode)
         assertEquals(422, failure { api.setSetting("editor.x", null) }.status)
     }
+
+    @Test
+    fun symbolsFindLabelsAndPaths() = runBlocking {
+        assertEquals(listOf("load_config", "Config"), api.symbols("config").map { it.label })
+        assertEquals("Reads the file and applies defaults.", api.symbols("load_config").single().doc)
+        assertEquals(422, failure { api.symbols("a") }.status)
+    }
 }

@@ -38,6 +38,11 @@ class FakeApi(
     private val rules = mutableListOf(load<SavedRule>("rule-saved").rule)
     private val entries = LinkedHashMap<String, EntryDetail>()
     private val trash = LinkedHashMap<String, EntryDetail>()
+    private val code = listOf(
+        CodeHit("g1", "beispiel", "n1", "load_config", "function", "src/config.rs", "L88", 7, "pub fn load_config(path: &Path) -> Result<Config, ConfigError>", "Reads the file and applies defaults."),
+        CodeHit("g1", "beispiel", "n2", "Config", "struct", "src/config.rs", "L12", 4),
+        CodeHit("g1", "beispiel", "n3", "main", "function", "src/main.rs", "L3", 2, "fn main()", null),
+    )
 
     init {
         val search: FieldSearch = load("search")
@@ -142,6 +147,11 @@ class FakeApi(
         val raw = undo.jsonObject.getValue("items").jsonArray
         val items = BlossomJson.decodeFromJsonElement<AssignRequest>(undo).items
         assignAll(AssignRequest(items.zip(raw) { item, source -> item.copy(target = source.jsonObject["target"]) }))
+    }
+
+    override suspend fun symbols(query: String, limit: Int) = answer {
+        if (query.length !in 2..100) invalid("q must be 2 to 100 characters")
+        code.filter { query.lowercase() in it.label.lowercase() || query.lowercase() in (it.sourceFile ?: "").lowercase() }.take(limit)
     }
 
     override suspend fun search(query: String, perField: Int) = answer {

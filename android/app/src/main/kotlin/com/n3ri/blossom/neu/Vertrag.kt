@@ -498,3 +498,18 @@ data class UnlockManyRequest(val items: List<UnlockItem>)
 
 @Serializable
 data class UnlockManyResponse(val changed: Long)
+
+/** Ein Symbol oder eine Datei aus einem Code-Graphen; [signature] und [doc] fehlen bei älteren Importen. */
+@Serializable
+data class CodeHit(
+    val graphId: String,
+    val graphName: String,
+    val key: String,
+    val label: String,
+    val kind: String? = null,
+    val sourceFile: String? = null,
+    val sourceLocation: String? = null,
+    val degree: Long = 0,
+    val signature: String? = null,
+    val doc: String? = null,
+)
