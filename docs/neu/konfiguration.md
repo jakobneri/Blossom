@@ -177,7 +177,7 @@ Jede Änderung über `PATCH /settings` steht im Verlauf ([vertrag.md](vertrag.md
 
 ## Betriebswerte
 
-Diese Werte stehen in der `config.toml` des Servers, nicht in der Einstellungs-Datei des Nutzers. Über `GET` und `PATCH /server-config` ändert sie nur ein Nutzer mit Scope `admin`, und nur diese Schlüssel. Der Server lädt sie beim Schreiben neu.
+Diese Werte gehören dem Server, nicht der Einstellungs-Datei des Nutzers. Die `config.toml` liefert sie weiterhin; änderbar sind sie über `GET` und `PATCH /server-config` nur für einen Nutzer mit Scope `admin`, und nur diese Schlüssel. Geänderte Werte stehen in `live-config.toml` im Datenverzeichnis und **überstimmen die `config.toml`** (`overridden: true` in der Antwort), die `config.toml` selbst wird nie geschrieben. Der Server lädt die Werte beim Schreiben neu.
 
 | Schlüssel | Standard | Möglich | Einheit |
 |---|---|---|---|

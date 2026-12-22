@@ -40,10 +40,34 @@ export interface NeuApi {
   save(body: NewEntry): Promise<SavedEntry>
   assign(body: AssignRequest): Promise<AssignResponse>
   addRule(rule: NewRule): Promise<SavedRule>
+  /** Titel und Text ändern; 409 `conflict`, wenn `version` nicht mehr die aktuelle ist. */
+  update(kind: EntryKind, id: Id, patch: EntryPatch): Promise<void>
+  /** Frühere Fassungen, neueste zuerst. */
+  versions(kind: EntryKind, id: Id): Promise<Fassung[]>
+  /** Holt eine frühere Fassung zurück; das ist selbst eine neue Fassung. */
+  restoreVersion(kind: EntryKind, id: Id, fassung: number, version: number): Promise<void>
+  /** Sperren und Aufheben nur der Nutzer. */
+  lock(kind: EntryKind, id: Id, version?: number): Promise<void>
+  unlock(kind: EntryKind, id: Id, version?: number): Promise<void>
   /** Stellen im Code, deren Name oder Datei passt; die beste zuerst. */
   symbols(query: string): Promise<CodeHit[]>
   /** Ansicht eines Code-Graphen für die Seite einer Stelle. */
   code(graph?: Id): Promise<CodeAnsicht | null>
+}
+
+/** Was beim Ändern mitgeht; bei Agent-Wissen steht der Titel in der ersten Zeile des Texts und `title` entfällt. */
+export interface EntryPatch {
+  version: number
+  title?: string
+  text?: string
+}
+
+/** Eine frühere Fassung eines Eintrags. */
+export interface Fassung {
+  version: number
+  ts: number
+  title: string
+  text: string
 }
 
 export interface CodeHit extends Stelle {
@@ -95,6 +119,9 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   return data as T
 }
 
+/** Pfad der alten Endpunkte, über die Ändern und frühere Fassungen laufen. */
+const path = (kind: EntryKind) => (kind === 'note' ? 'notes' : 'knowledge')
+
 const httpApi: NeuApi = {
   async session() {
     csrf = (await request<{ csrf_token: string }>('GET', '/session')).csrf_token
@@ -117,6 +144,26 @@ const httpApi: NeuApi = {
   save: (body) => request('POST', '/entries', body),
   assign: (body) => request('POST', '/entries/assign', body),
   addRule: (rule) => request('POST', '/rules', rule),
+  async update(kind, id, patch) {
+    const body = kind === 'note' ? { version: patch.version, title: patch.title, body_md: patch.text } : { version: patch.version, content: patch.text }
+    await request('PATCH', `/${path(kind)}/${id}`, body)
+  },
+  async versions(kind, id) {
+    const list = await request<{ version: number; ts: number; snapshot: { title?: string; body_md?: string; content?: string } }[]>('GET', `/${path(kind)}/${id}/revisions`)
+    return list.map((r) => {
+      const body = r.snapshot.body_md ?? r.snapshot.content ?? ''
+      return { version: r.version, ts: r.ts, title: r.snapshot.title ?? body.split('\n')[0], text: body }
+    })
+  },
+  async restoreVersion(kind, id, fassung, version) {
+    await request('POST', `/${path(kind)}/${id}/revisions/${fassung}/restore?version=${version}`)
+  },
+  async lock(kind, id, version) {
+    await request('POST', `/entries/${kind}/${id}/lock`, { version })
+  },
+  async unlock(kind, id, version) {
+    await request('POST', `/entries/${kind}/${id}/unlock`, { version })
+  },
   async symbols(query) {
     const hits = await request<(CodeSymbolHit & { signature?: string | null; doc?: string | null })[]>('GET', `/code-graphs/symbols?q=${encodeURIComponent(query)}&limit=30`)
     return hits.map((h) => ({

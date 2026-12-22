@@ -1,4 +1,5 @@
 // Eine Datei je Bereich, damit Pakete sich nicht in die Quere kommen. Schlüssel beginnen mit dem Dateinamen.
+import bearbeiten from './bearbeiten.ts'
 import code from './code.ts'
 import einstellungen from './einstellungen.ts'
 import kern from './kern.ts'
@@ -6,9 +7,9 @@ import teams from './teams.ts'
 
 export type Locale = 'de' | 'en'
 
-const de = { ...kern.de, ...einstellungen.de, ...code.de, ...teams.de }
+const de = { ...kern.de, ...einstellungen.de, ...code.de, ...teams.de, ...bearbeiten.de }
 export type TextKey = keyof typeof de
-const en: Record<TextKey, string> = { ...kern.en, ...einstellungen.en, ...code.en, ...teams.en }
+const en: Record<TextKey, string> = { ...kern.en, ...einstellungen.en, ...code.en, ...teams.en, ...bearbeiten.en }
 
 export const TEXTS: Record<Locale, Record<TextKey, string>> = { de, en }
 

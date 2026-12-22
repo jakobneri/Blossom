@@ -75,7 +75,7 @@ fn main() -> anyhow::Result<()> {
 }
 
 async fn run(
-    config: Config,
+    mut config: Config,
     config_path: Option<std::path::PathBuf>,
     started: Instant,
 ) -> anyhow::Result<()> {
@@ -85,9 +85,8 @@ async fn run(
     let flush = Arc::new(MetricsWake::default());
     let secrets = config::Secrets::load(config.auth.secrets_file.as_deref())?;
     let harden = blossom_api::harden::Harden::new(harden_config(&config)?);
-    let live_config = Arc::new(live_config::LiveConfig::new(
-        &config,
-        config_path.clone(),
+    let live_config = Arc::new(live_config::LiveConfig::load(
+        &mut config,
         harden.clone(),
         Arc::clone(&service_ref),
         Arc::clone(&notify),

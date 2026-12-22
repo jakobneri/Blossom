@@ -7,6 +7,8 @@ set -eu
 D=${BLOSSOM_DATA:-/data}
 Q='"'
 chown blossom:blossom "$D" 2>/dev/null || true
+# Ordner für `blossomd snapshot /data/snapshots/...` (setup.sh gibt den Befehl aus); fehlt er, scheitert der Snapshot.
+install -d -o blossom -g blossom -m 0750 "$D/snapshots" 2>/dev/null || true
 
 if [ ! -f "$D/config.toml" ]; then
   cat > "$D/config.toml" <<CFG
