@@ -174,4 +174,20 @@
     <string name="neu_backup_time">Uhrzeit (HH:MM)</string>
     <string name="neu_backup_time_invalid">Das ist keine Uhrzeit wie 04:00.</string>
     <string name="neu_backup_web">Google Drive, Passwort und Wiederherstellen stellst du im Web ein. Die Sicherung verwaltet nur ein Administrator dieses Servers.</string>
+    <string name="neu_fields_title">Felder</string>
+    <string name="neu_fields_count">%1$d von %2$d Feldern</string>
+    <string name="neu_fields_many">Empfohlen sind bis %1$d. Am Handy wird es eng.</string>
+    <string name="neu_fields_name">Name des Felds (bis 14 Zeichen)</string>
+    <string name="neu_fields_new_name">Feld %1$d</string>
+    <string name="neu_fields_color">Farbe (#rrggbb)</string>
+    <string name="neu_fields_color_dark">Farbe, dunkel (#rrggbb oder auto)</string>
+    <string name="neu_fields_weight_day">Größe am Tag</string>
+    <string name="neu_fields_weight_evening">Größe am Abend</string>
+    <string name="neu_fields_weight_hint">Je höher das Gewicht, desto größer das Feld. Schriftfarben stellst du im Web ein.</string>
+    <string name="neu_fields_up">nach oben</string>
+    <string name="neu_fields_down">nach unten</string>
+    <string name="neu_fields_remove">Feld entfernen</string>
+    <string name="neu_fields_add">Neues Feld</string>
+    <string name="neu_fields_agents">Neue Felder legst nur du an. Agenten legen Themen darunter an.</string>
+    <string name="neu_fields_not_empty">Feld entfernen fehlgeschlagen: Es enthält noch Themen (%1$d) und Einträge (%2$d). Erst verschieben.</string>
 </resources>

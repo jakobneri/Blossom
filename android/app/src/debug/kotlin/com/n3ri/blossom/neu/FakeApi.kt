@@ -14,6 +14,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** [FakeApi] mit den Beispielen, die der Debug-Build als Assets mitbringt. */
 fun fakeApi(context: Context, delayMs: Long = 150) =
@@ -76,7 +77,15 @@ class FakeApi(
 
     override suspend fun setSetting(key: String, value: JsonElement?) = answer {
         if (!key.startsWith("ui.")) invalid("unknown key")
-        overrides[key] = value
+        val parts = key.split('.')
+        if (parts.size == 4 && parts[1] == "fields") {
+            // Ein Wert eines Felds: die ganze Liste mit dem geänderten Feld ersetzen.
+            val root = withOverrides(BlossomJson.parseToJsonElement(example("settings")))
+            val list = root.jsonObject["values"]!!.jsonObject["ui"]!!.jsonObject["fields"]!!.jsonArray
+            overrides["ui.fields"] = kotlinx.serialization.json.JsonArray(list.map { f ->
+                if (f.jsonObject["id"]?.jsonPrimitive?.content == parts[2]) JsonObject(f.jsonObject + (parts[3] to value!!)) else f
+            })
+        } else overrides[key] = value
         Unit
     }
 

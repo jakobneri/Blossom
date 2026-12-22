@@ -116,6 +116,7 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
             }
         }
         for (row in colorsOf(ui)) ColorSetting(row, ground, busy, ::store)
+        Line(stringResource(R.string.neu_fields_title), ground) { go(Ziel.Felder) }
         Line(stringResource(R.string.neu_agents_title), ground) { go(Ziel.Agenten) }
         Line(stringResource(R.string.neu_backup_title), ground) { go(Ziel.Sichern) }
         Line(stringResource(R.string.neu_team_title), ground) { go(Ziel.Team) }
