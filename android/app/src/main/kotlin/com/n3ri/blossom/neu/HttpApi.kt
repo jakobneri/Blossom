@@ -1,0 +1,112 @@
+package com.n3ri.blossom.neu
+
+import com.n3ri.blossom.data.BlossomJson
+import io.ktor.client.HttpClient
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.content.TextContent
+import java.io.IOException
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonElement
+
+/**
+ * [NeuApi] über `/api/v1`. [token] liefert ein gültiges Token oder `null` ohne Anmeldung, mit `true`
+ * ein frisch erneuertes. [loggedOut] läuft, wenn der Server auch das frische ablehnt.
+ */
+class HttpApi(
+    private val http: HttpClient,
+    private val server: () -> String,
+    private val token: suspend (refresh: Boolean) -> String?,
+    private val loggedOut: suspend () -> Unit,
+) : NeuApi {
+    override suspend fun ui() = readUi(get<JsonElement>("/settings"))
+
+    override suspend fun fields(): FieldsResponse = get("/fields")
+
+    override suspend fun entries(query: EntryQuery): EntryPage = get(
+        "/entries",
+        "field" to query.field,
+        "topic" to query.topic,
+        "unassigned" to "true".takeIf { query.unassigned },
+        "new" to "true".takeIf { query.new },
+        "limit" to query.limit.toString(),
+        "cursor" to query.cursor,
+    )
+
+    override suspend fun entry(kind: EntryKind, id: String): EntryDetail =
+        get("/entries/${if (kind == EntryKind.Note) "note" else "knowledge"}/$id")
+
+    override suspend fun markRead(items: List<ReadItem>) {
+        call(HttpMethod.Post, "/entries/read", BlossomJson.encodeToString(ReadRequest(items)))
+    }
+
+    override suspend fun suggest(text: String, title: String?): SuggestResponse =
+        post("/entries/suggest", SuggestRequest(text, title))
+
+    override suspend fun save(entry: NewEntry): SavedEntry = post("/entries", entry)
+
+    override suspend fun assign(request: AssignRequest): AssignResponse = post("/entries/assign", request)
+
+    override suspend fun undo(undo: JsonElement): AssignResponse = post("/entries/assign", undo)
+
+    override suspend fun search(query: String, perField: Int): FieldSearch =
+        get("/search/fields", "q" to query, "per_field" to perField.toString())
+
+    override suspend fun createRule(rule: NewRule): SavedRule = post("/rules", rule)
+
+    private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, String?>): T =
+        read(call(HttpMethod.Get, path, null, query.toList()))
+
+    private suspend inline fun <reified B, reified T> post(path: String, body: B): T =
+        read(call(HttpMethod.Post, path, BlossomJson.encodeToString(body)))
+
+    private inline fun <reified T> read(text: String): T = try {
+        BlossomJson.decodeFromString(text)
+    } catch (e: SerializationException) {
+        throw ApiError(ApiError.UNREADABLE, cause = e)
+    }
+
+    private suspend fun call(
+        method: HttpMethod,
+        path: String,
+        json: String?,
+        query: List<Pair<String, String?>> = emptyList(),
+    ): String = try {
+        var (status, text) = attempt(method, path, json, query, token(false) ?: throw ApiError(401))
+        if (status == 401) {
+            val (again, answer) = attempt(method, path, json, query, token(true) ?: throw ApiError(401))
+            if (again == 401) loggedOut()
+            status = again
+            text = answer
+        }
+        if (status !in 200..299) {
+            throw ApiError(status, runCatching { BlossomJson.decodeFromString<ApiErrorBody>(text) }.getOrNull())
+        }
+        text
+    } catch (e: IOException) {
+        throw ApiError(ApiError.OFFLINE, cause = e)
+    }
+
+    private suspend fun attempt(
+        method: HttpMethod,
+        path: String,
+        json: String?,
+        query: List<Pair<String, String?>>,
+        token: String,
+    ): Pair<Int, String> {
+        val res = http.request(server() + "/api/v1" + path) {
+            this.method = method
+            header(HttpHeaders.Authorization, "Bearer $token")
+            header(HttpHeaders.Accept, "application/json")
+            query.forEach { (key, value) -> if (value != null) parameter(key, value) }
+            if (json != null) setBody(TextContent(json, ContentType.Application.Json))
+        }
+        return res.status.value to res.bodyAsText()
+    }
+}
