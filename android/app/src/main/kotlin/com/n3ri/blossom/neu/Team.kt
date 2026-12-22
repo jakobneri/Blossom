@@ -68,12 +68,13 @@ private fun TeamBlock(api: NeuApi, team: WorkspaceInfo, ground: Paint) {
         scope.launch {
             try {
                 work()
-                store.stamp++
             } catch (e: ApiError) {
                 val reason = memberReason(e)
                 problem = if (reason != null) resources.getString(R.string.neu_failed, resources.getString(R.string.neu_team_changing), resources.getString(reason))
                 else resources.failure(R.string.neu_team_changing, e)
             } finally {
+                // Auch nach einem Fehler neu laden: die Liste zeigt dann den Stand des Servers.
+                store.stamp++
                 busy = false
             }
         }
