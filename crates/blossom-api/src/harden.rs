@@ -9,7 +9,10 @@ use std::{
     collections::HashMap,
     hash::{BuildHasher, RandomState},
     net::{IpAddr, SocketAddr},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -54,6 +57,9 @@ pub struct Harden(Arc<Inner>);
 
 struct Inner {
     config: HardenConfig,
+    /// Aktuelle Limits (aus `config`, im Betrieb änderbar), 0 = aus.
+    general: AtomicU32,
+    auth: AtomicU32,
     hasher: RandomState,
     buckets: Mutex<HashMap<(Class, u64), Bucket>>,
 }
@@ -76,17 +82,27 @@ const PRUNE_AT: usize = 4096;
 impl Harden {
     pub fn new(config: HardenConfig) -> Self {
         Self(Arc::new(Inner {
+            general: AtomicU32::new(config.requests_per_minute),
+            auth: AtomicU32::new(config.auth_requests_per_minute),
             config,
             hasher: RandomState::new(),
             buckets: Mutex::new(HashMap::new()),
         }))
     }
 
+    /// Ändert die Limits im Betrieb (Anfragen pro Minute, 0 = aus).
+    pub fn set_limits(&self, requests_per_minute: u32, auth_requests_per_minute: u32) {
+        self.0.general.store(requests_per_minute, Ordering::Relaxed);
+        self.0
+            .auth
+            .store(auth_requests_per_minute, Ordering::Relaxed);
+    }
+
     /// Zieht ein Token ab. `Err` enthält die Wartezeit bis zum nächsten Token.
     fn take(&self, class: Class, key: u64, now: Instant) -> Result<(), Duration> {
         let per_minute = match class {
-            Class::General => self.0.config.requests_per_minute,
-            Class::Auth => self.0.config.auth_requests_per_minute,
+            Class::General => self.0.general.load(Ordering::Relaxed),
+            Class::Auth => self.0.auth.load(Ordering::Relaxed),
         };
         if per_minute == 0 {
             return Ok(()); // 0 = aus
@@ -224,6 +240,24 @@ fn security_headers(h: &mut HeaderMap, hsts: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limits_change_at_runtime() {
+        let h = Harden::new(HardenConfig {
+            requests_per_minute: 1,
+            ..Default::default()
+        });
+        let t0 = Instant::now();
+        assert!(h.take(Class::General, 1, t0).is_ok());
+        assert!(h.take(Class::General, 1, t0).is_err());
+        h.set_limits(600, 30);
+        // Neuer Bucket mit dem neuen Limit.
+        assert!(h.take(Class::General, 2, t0).is_ok());
+        assert!(h.take(Class::General, 2, t0).is_ok());
+        h.set_limits(1, 1);
+        assert!(h.take(Class::Auth, 3, t0).is_ok());
+        assert!(h.take(Class::Auth, 3, t0).is_err());
+    }
 
     #[test]
     fn bucket_refills_over_time() {

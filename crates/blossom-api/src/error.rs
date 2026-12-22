@@ -10,7 +10,7 @@ use utoipa::ToSchema;
 /// Fehlerantwort aller Endpunkte.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ErrorBody {
-    /// Maschinenlesbar: `not_found`, `conflict`, `ambiguous`, `invalid`, `forbidden`, `unauthorized`, `rate_limited`, `internal`.
+    /// Maschinenlesbar: `not_found`, `conflict`, `read_only`, `ambiguous`, `invalid`, `forbidden`, `unauthorized`, `rate_limited`, `internal`.
     pub error: &'static str,
     pub message: String,
     /// Bei `conflict`: aktuelle Version des Objekts.
@@ -43,6 +43,7 @@ impl IntoResponse for ApiError {
             Error::Forbidden(_) | Error::AccountNotAllowed => {
                 (StatusCode::FORBIDDEN, "forbidden", None)
             }
+            Error::ReadOnly => (StatusCode::CONFLICT, "read_only", None),
             Error::Store(e) => {
                 tracing::error!(error = %e, "internal error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", None)
