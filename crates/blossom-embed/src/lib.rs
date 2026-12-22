@@ -213,6 +213,7 @@ mod memory_tests {
     /// der ONNX Runtime) gibt glibc von selbst nicht zurück, `release_memory` schon.
     #[test]
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[allow(unsafe_code)]
     fn release_memory_returns_heap() {
         let _guard = TRIM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // Viele kleine Blöcke (< mmap-Schwelle), damit sie im Heap landen; dazwischen
@@ -225,7 +226,6 @@ mod memory_tests {
         const M_TRIM_THRESHOLD: i32 = -1;
         const M_MMAP_THRESHOLD: i32 = -3;
         // SAFETY: mallopt ändert nur Allocator-Parameter.
-        #[allow(unsafe_code)]
         unsafe {
             mallopt(M_TRIM_THRESHOLD, i32::MAX);
             mallopt(M_MMAP_THRESHOLD, 1 << 20);
