@@ -70,6 +70,9 @@ pub struct NewestRow {
     pub updated_at: Timestamp,
 }
 
+/// Thema, Feld und Herkunft einer Zuordnung.
+pub type PlacementRow = (Option<Id>, Option<String>, String);
+
 impl Repo<'_> {
     /// Zeitpunkt, vor dem Geänderte als gelesen gelten.
     pub fn read_baseline(&self) -> Result<Timestamp> {
@@ -584,5 +587,204 @@ impl Repo<'_> {
             })
         })?;
         Ok((rows.collect::<rusqlite::Result<_>>()?, total))
+    }
+}
+
+/// Eine feste Regel.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuleRow {
+    pub id: Id,
+    /// JSON-Liste der Wörter.
+    pub words: String,
+    pub field_id: String,
+    pub topic_id: Option<Id>,
+    pub created_at: Timestamp,
+    pub version: i64,
+}
+
+/// Titel und Text eines Eintrags, auf den Regeln und Vorschläge schauen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextRow {
+    pub kind: String,
+    pub id: Id,
+    pub title: String,
+    pub text: String,
+}
+
+fn rule_from_row(r: &Row<'_>) -> rusqlite::Result<RuleRow> {
+    Ok(RuleRow {
+        id: id_at(r, 0)?,
+        words: r.get(1)?,
+        field_id: r.get(2)?,
+        topic_id: opt_id_at(r, 3)?,
+        created_at: r.get(4)?,
+        version: r.get(5)?,
+    })
+}
+
+const RULE_COLS: &str = "id, words, field_id, topic_id, created_at, version";
+
+impl Repo<'_> {
+    pub fn list_rules(&self, ws: Id) -> Result<Vec<RuleRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {RULE_COLS} FROM placement_rule
+              WHERE owner_id = ?1 AND deleted_at IS NULL ORDER BY created_at, id"
+        ))?;
+        let rows = stmt.query_map(params![blob(&ws)], rule_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn get_rule(&self, ws: Id, id: Id) -> Result<Option<RuleRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {RULE_COLS} FROM placement_rule
+                      WHERE owner_id = ?1 AND id = ?2 AND deleted_at IS NULL"
+                ),
+                params![blob(&ws), blob(&id)],
+                rule_from_row,
+            )
+            .optional()?)
+    }
+
+    pub fn insert_rule(&self, ws: Id, r: &RuleRow, ts: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO placement_rule
+                 (id, owner_id, words, field_id, topic_id, created_at, updated_at, version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)",
+            params![
+                blob(&r.id),
+                blob(&ws),
+                r.words,
+                r.field_id,
+                opt_blob(&r.topic_id),
+                ts,
+                r.version
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_rule(&self, ws: Id, r: &RuleRow, ts: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "UPDATE placement_rule SET words = ?3, field_id = ?4, topic_id = ?5,
+                    version = ?6, updated_at = ?7
+              WHERE owner_id = ?1 AND id = ?2",
+            params![
+                blob(&ws),
+                blob(&r.id),
+                r.words,
+                r.field_id,
+                opt_blob(&r.topic_id),
+                r.version,
+                ts
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_rule(&self, ws: Id, id: Id, version: i64, ts: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "UPDATE placement_rule SET deleted_at = ?3, version = ?4, updated_at = ?3
+              WHERE owner_id = ?1 AND id = ?2",
+            params![blob(&ws), blob(&id), ts, version],
+        )?;
+        Ok(())
+    }
+
+    /// Einträge, die eine Regel neu zuordnen darf: nicht zugeordnet oder nur abgeleitet,
+    /// vorgeschlagen oder per Regel zugeordnet. Nutzer und Agenten bleiben unberührt.
+    pub fn rule_candidates(&self, ws: Id) -> Result<Vec<TextRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT 'note', n.id, n.title, n.body_md FROM note n
+              WHERE n.owner_id = ?1 AND n.deleted_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM entry_placement p WHERE p.kind = 'note'
+                                AND p.entry_id = n.id AND p.origin IN ('user', 'agent'))
+             UNION ALL
+             SELECT 'knowledge', k.id, '', k.content FROM knowledge k
+              WHERE k.owner_id = ?1 AND k.deleted_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM entry_placement p WHERE p.kind = 'knowledge'
+                                AND p.entry_id = k.id AND p.origin IN ('user', 'agent'))",
+        )?;
+        let rows = stmt.query_map(params![blob(&ws)], |r| {
+            Ok(TextRow {
+                kind: r.get(0)?,
+                id: id_at(r, 1)?,
+                title: r.get(2)?,
+                text: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Ordnet ein Thema um (Feld) und liefert den Namen; für Verschieben und Zusammenlegen.
+    pub fn topic_by_name_in_field(&self, ws: Id, field: &str, norm: &str) -> Result<Option<Id>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT e.id FROM topic_field tf JOIN entity e ON e.id = tf.topic_id
+                  WHERE tf.owner_id = ?1 AND tf.field_id = ?2 AND e.norm_name = ?3
+                    AND e.deleted_at IS NULL",
+                params![blob(&ws), field, norm],
+                |r| id_at(r, 0),
+            )
+            .optional()?)
+    }
+
+    /// Feld eines Themas.
+    pub fn topic_field_of(&self, ws: Id, topic: Id) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT tf.field_id FROM topic_field tf JOIN entity e ON e.id = tf.topic_id
+                  WHERE tf.owner_id = ?1 AND tf.topic_id = ?2 AND e.deleted_at IS NULL",
+                params![blob(&ws), blob(&topic)],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Zuordnung eines Eintrags: (Thema, Feld, Herkunft).
+    pub fn placement_of(&self, kind: &str, entry: Id) -> Result<Option<PlacementRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT topic_id, field_id, origin FROM entry_placement WHERE kind = ?1 AND entry_id = ?2",
+                params![kind, blob(&entry)],
+                |r| Ok((opt_id_at(r, 0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn clear_placement(&self, kind: &str, entry: Id) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM entry_placement WHERE kind = ?1 AND entry_id = ?2",
+            params![kind, blob(&entry)],
+        )?;
+        Ok(())
+    }
+}
+
+impl Repo<'_> {
+    /// Erhöht die Version eines Eintrags, ohne `updated_at` oder den Pfad anzufassen.
+    pub fn bump_entry_version(&self, ws: Id, kind: &str, entry: Id) -> Result<Option<i64>> {
+        let table = match kind {
+            "note" => "note",
+            "knowledge" => "knowledge",
+            _ => return Ok(None),
+        };
+        let n = self.conn.execute(
+            &format!("UPDATE {table} SET version = version + 1 WHERE owner_id = ?1 AND id = ?2"),
+            params![blob(&ws), blob(&entry)],
+        )?;
+        if n == 0 {
+            return Ok(None);
+        }
+        Ok(Some(self.conn.query_row(
+            &format!("SELECT version FROM {table} WHERE id = ?1"),
+            params![blob(&entry)],
+            |r| r.get(0),
+        )?))
     }
 }

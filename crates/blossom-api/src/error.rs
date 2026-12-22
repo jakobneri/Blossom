@@ -3,7 +3,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use blossom_service::{EntityCandidate, Error};
+use blossom_service::{ConflictItem, EntityCandidate, Error};
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -19,6 +19,9 @@ pub struct ErrorBody {
     /// Bei `ambiguous`: alle Entitäten, auf die der Name passt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub candidates: Option<Vec<EntityCandidate>>,
+    /// Bei `conflict` in einer Sammel-Anfrage: die Einträge mit neuerer Version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conflicts: Option<Vec<ConflictItem>>,
     /// Bei `field_not_empty`: was das Feld noch enthält.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<BlockedBy>,
@@ -49,6 +52,7 @@ impl IntoResponse for ApiError {
             Error::Conflict {
                 current_version, ..
             } => (StatusCode::CONFLICT, "conflict", *current_version),
+            Error::Conflicts(_) => (StatusCode::CONFLICT, "conflict", None),
             Error::Ambiguous { .. } => (StatusCode::CONFLICT, "ambiguous", None),
             Error::FieldNotEmpty { .. } => (StatusCode::CONFLICT, "field_not_empty", None),
             Error::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid", None),
@@ -65,8 +69,9 @@ impl IntoResponse for ApiError {
             Error::Store(_) => "internal error".to_owned(),
             e => e.to_string(),
         };
-        let (candidates, blocked_by) = match self.0 {
-            Error::Ambiguous { candidates } => (Some(candidates), None),
+        let (candidates, blocked_by, conflicts) = match self.0 {
+            Error::Ambiguous { candidates } => (Some(candidates), None, None),
+            Error::Conflicts(items) => (None, None, Some(items)),
             Error::FieldNotEmpty {
                 field,
                 topics,
@@ -78,14 +83,16 @@ impl IntoResponse for ApiError {
                     topics,
                     entries,
                 }),
+                None,
             ),
-            _ => (None, None),
+            _ => (None, None, None),
         };
         let body = ErrorBody {
             error: code,
             message,
             current_version,
             candidates,
+            conflicts,
             blocked_by,
         };
         let mut res = (status, Json(body)).into_response();

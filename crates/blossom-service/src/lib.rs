@@ -4,6 +4,7 @@
 //! Jede Änderung schreibt eine `revision` und einen `audit`-Eintrag in derselben
 //! Transaktion. Löschen ist Soft-Delete.
 
+mod assign;
 mod audit;
 mod code_graphs;
 mod derive;
@@ -23,6 +24,7 @@ mod notes;
 pub mod oauth;
 mod recall;
 mod server_config;
+mod rules;
 mod session;
 pub mod settings;
 mod setup;
@@ -30,9 +32,14 @@ mod snapshot;
 mod stats;
 mod suggestions;
 mod tokens;
+mod topics;
 mod users;
 mod workspaces;
 
+pub use assign::{
+    AUTO_THRESHOLD, AssignItem, AssignRequest, AssignResponse, MAX_ASSIGN_ITEMS, SuggestRequest,
+    SuggestResponse,
+};
 pub use audit::AuditEntry;
 pub use blossom_domain as domain;
 pub use blossom_domain::{KnowledgeDetail, KnowledgeRef, RelatedKnowledge};
@@ -49,7 +56,7 @@ pub use entries::{
     Author, EntryDetail, EntryHit, EntryLink, EntryPage, EntryQuery, EntrySummary, EntryTitleRef,
     FieldHits, FieldSearch, FieldSearchQuery, Placement, Suggestion, TopicRef,
 };
-pub use error::{EntityCandidate, Error, Result};
+pub use error::{ConflictItem, EntityCandidate, Error, Result};
 pub use folders::{FolderEntry, FolderListing, FolderOpResult};
 pub use graph::{EntityDetail, NodeRef, Relation, SearchHit, SearchQuery, SearchScope};
 pub use graph_analysis::{
@@ -76,6 +83,7 @@ pub use recall::RecallItem;
 pub use server_config::{
     SPECS as SERVER_CONFIG_SPECS, ServerConfigBackend, ServerConfigItem, ServerConfigPatch,
 };
+pub use rules::{NewRule, Rule, RuleList, RulePatch, SavedRule};
 pub use session::{
     GoogleIdentity, NewSession, SESSION_COOKIE, SESSION_TTL_MS, SessionAuth, SessionInfo,
 };
@@ -88,6 +96,7 @@ pub use stats::{
 };
 pub use suggestions::{FolderSuggestion, LinkSuggestion, NoteSuggestions, TagSuggestion};
 pub use tokens::{Client, ClientKind};
+pub use topics::Target;
 pub use workspaces::{Member, WorkspaceInfo};
 
 use std::{

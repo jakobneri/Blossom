@@ -6,8 +6,9 @@ use axum::{
     http::StatusCode,
 };
 use blossom_service::{
-    EntryDetail, EntryKind, EntryPage, EntryQuery, FieldSearch, FieldSearchQuery, FieldsView,
-    ReadRequest, domain::Id,
+    AssignRequest, AssignResponse, EntryDetail, EntryKind, EntryPage, EntryQuery, FieldSearch,
+    FieldSearchQuery, FieldsView, NewRule, ReadRequest, RuleList, RulePatch, SavedRule,
+    SuggestRequest, SuggestResponse, domain::Id,
 };
 
 use crate::{
@@ -79,4 +80,91 @@ pub async fn search_fields(
     Ok(Json(
         blocking(&s, move |svc| svc.search_fields(&a, &q)).await?,
     ))
+}
+
+/// Ziel für einen Text vorschlagen (feste Regel, genanntes Thema, ähnliche Einträge).
+#[utoipa::path(post, path = "/entries/suggest", tag = "neu", request_body = SuggestRequest,
+    responses((status = 200, body = SuggestResponse), (status = 422, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn suggest(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Json(req): Json<SuggestRequest>,
+) -> ApiResult<Json<SuggestResponse>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.suggest_target(&a, &req)).await?,
+    ))
+}
+
+/// Einträge zuordnen oder lösen (höchstens 200, alle oder keiner). 409 mit `conflicts`.
+#[utoipa::path(post, path = "/entries/assign", tag = "neu", request_body = AssignRequest,
+    responses((status = 200, body = AssignResponse), (status = 409, body = ErrorBody),
+        (status = 422, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn assign(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Json(req): Json<AssignRequest>,
+) -> ApiResult<Json<AssignResponse>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.assign_entries(&a, req)).await?,
+    ))
+}
+
+/// Feste Regeln: Wörter, die einen Eintrag immer in ein Feld oder Thema legen.
+#[utoipa::path(get, path = "/rules", tag = "neu",
+    responses((status = 200, body = RuleList)), security(("bearer" = [])))]
+pub async fn rules(State(s): State<AppState>, WsAuth(a): WsAuth) -> ApiResult<Json<RuleList>> {
+    Ok(Json(blocking(&s, move |svc| svc.list_rules(&a)).await?))
+}
+
+/// Regel anlegen (nur Nutzer); ordnet passende, noch freie Einträge sofort ein.
+#[utoipa::path(post, path = "/rules", tag = "neu", request_body = NewRule,
+    responses((status = 201, body = SavedRule), (status = 403, body = ErrorBody),
+        (status = 422, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn create_rule(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Json(req): Json<NewRule>,
+) -> ApiResult<(StatusCode, Json<SavedRule>)> {
+    let r = blocking(&s, move |svc| svc.create_rule(&a, req)).await?;
+    Ok((StatusCode::CREATED, Json(r)))
+}
+
+/// Regel ändern (nur Nutzer).
+#[utoipa::path(patch, path = "/rules/{id}", tag = "neu", request_body = RulePatch,
+    params(("id" = String, Path)),
+    responses((status = 200, body = SavedRule), (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn update_rule(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Path(id): Path<Id>,
+    Json(req): Json<RulePatch>,
+) -> ApiResult<Json<SavedRule>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.update_rule(&a, id, req)).await?,
+    ))
+}
+
+#[derive(serde::Deserialize)]
+pub struct VersionQuery {
+    version: Option<i64>,
+}
+
+/// Regel löschen (nur Nutzer). Schon zugeordnete Einträge bleiben, wo sie sind.
+#[utoipa::path(delete, path = "/rules/{id}", tag = "neu",
+    params(("id" = String, Path), ("version" = Option<i64>, Query)),
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn delete_rule(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Path(id): Path<Id>,
+    Query(q): Query<VersionQuery>,
+) -> ApiResult<StatusCode> {
+    blocking(&s, move |svc| svc.delete_rule(&a, id, q.version)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

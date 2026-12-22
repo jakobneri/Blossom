@@ -30,6 +30,7 @@ const TABLES: &[&str] = &[
     "entry_placement",
     "entry_read",
     "neu_meta",
+    "placement_rule",
 ];
 
 fn temp_db(name: &str) -> std::path::PathBuf {

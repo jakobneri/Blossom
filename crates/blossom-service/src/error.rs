@@ -22,6 +22,14 @@ impl From<Entity> for EntityCandidate {
     }
 }
 
+/// Ein Eintrag mit veralteter Version in einer Sammel-Anfrage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ConflictItem {
+    pub kind: String,
+    pub id: Id,
+    pub current_version: i64,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("not found")]
@@ -36,6 +44,9 @@ pub enum Error {
         message: String,
         current_version: Option<i64>,
     },
+    /// Sammel-Anfrage: einzelne Einträge haben eine neuere Version; nichts wurde geändert.
+    #[error("{} entries changed since they were read", .0.len())]
+    Conflicts(Vec<ConflictItem>),
     /// Ein Name passt auf mehrere Entitäten. Der Server rät nicht, der Aufrufer nennt eine ID.
     #[error("name matches {} entities, use an id", .candidates.len())]
     Ambiguous { candidates: Vec<EntityCandidate> },
