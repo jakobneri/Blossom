@@ -1,7 +1,14 @@
 //! Felder, Themen und Gelesen-Marken der neuen Oberfläche (ADR 0026, docs/neu/vertrag.md).
 
-use axum::{Json, extract::State, http::StatusCode};
-use blossom_service::{FieldsView, ReadRequest};
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+    http::StatusCode,
+};
+use blossom_service::{
+    EntryDetail, EntryKind, EntryPage, EntryQuery, FieldSearch, FieldSearchQuery, FieldsView,
+    ReadRequest, domain::Id,
+};
 
 use crate::{
     AppState,
@@ -29,4 +36,47 @@ pub async fn mark_read(
 ) -> ApiResult<StatusCode> {
     blocking(&s, move |svc| svc.mark_entries_read(&a, req)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Einträge auflisten, neueste Änderung zuerst. Filter gelten zusammen; `unassigned` mit
+/// `field` oder `topic` ist 422.
+#[utoipa::path(get, path = "/entries", tag = "neu", params(EntryQuery),
+    responses((status = 200, body = EntryPage), (status = 422, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn entries(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Query(q): Query<EntryQuery>,
+) -> ApiResult<Json<EntryPage>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.list_entries(&a, &q)).await?,
+    ))
+}
+
+/// Ein Eintrag mit Text und Verbindungen. Markiert nichts als gelesen.
+#[utoipa::path(get, path = "/entries/{kind}/{id}", tag = "neu",
+    params(("kind" = EntryKind, Path), ("id" = String, Path)),
+    responses((status = 200, body = EntryDetail), (status = 404, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn entry(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Path((kind, id)): Path<(EntryKind, Id)>,
+) -> ApiResult<Json<EntryDetail>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.get_entry(&a, kind, id)).await?,
+    ))
+}
+
+/// Suche wie `/search`, Treffer nach Feld gruppiert.
+#[utoipa::path(get, path = "/search/fields", tag = "neu", params(FieldSearchQuery),
+    responses((status = 200, body = FieldSearch)), security(("bearer" = [])))]
+pub async fn search_fields(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Query(q): Query<FieldSearchQuery>,
+) -> ApiResult<Json<FieldSearch>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.search_fields(&a, &q)).await?,
+    ))
 }

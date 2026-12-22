@@ -70,7 +70,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         session::setup_status, session::setup,
         settings::get, settings::schema, settings::update,
         server_config::get, server_config::update,
-        neu::fields, neu::mark_read,
+        neu::fields, neu::mark_read, neu::entries, neu::entry, neu::search_fields,
         workspaces::list, workspaces::create, workspaces::members, workspaces::set_member,
         workspaces::remove_member,
     ),
@@ -183,7 +183,10 @@ pub fn router(service: AppState) -> Router {
         .route("/import", get(import::list))
         .route("/import/{id}", get(import::get))
         .route("/fields", get(neu::fields))
+        .route("/entries", get(neu::entries))
         .route("/entries/read", post(neu::mark_read))
+        .route("/entries/{kind}/{id}", get(neu::entry))
+        .route("/search/fields", get(neu::search_fields))
         .route("/settings", get(settings::get).patch(settings::update))
         .route("/settings/schema", get(settings::schema))
         .route(
