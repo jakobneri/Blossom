@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.n3ri.blossom.container
 import com.n3ri.blossom.BuildConfig
 import com.n3ri.blossom.data.ServerVersion
+import com.n3ri.blossom.neu.NeuRoot
 import com.n3ri.blossom.update.UpdateState
 import com.n3ri.blossom.ui.theme.BackgroundBrush
 import com.n3ri.blossom.ui.theme.Rose
@@ -107,6 +108,13 @@ class Nav(val stack: MutableList<Screen>) {
 @Composable
 fun BlossomRoot(loginError: MutableState<String?>, loginBusy: MutableState<Boolean>) {
     val c = LocalContext.current.container
+    if (BuildConfig.DEBUG) {
+        val neu by c.neuOpen.collectAsState()
+        if (neu) {
+            NeuRoot(c.neuApi, onClose = { c.openNeu(false) })
+            return
+        }
+    }
     val tokens by c.auth.tokens.collectAsState()
     Box(Modifier.fillMaxSize().background(BackgroundBrush)) {
         if (tokens == null) LoginScreen(loginError, loginBusy) else MainScreen()
