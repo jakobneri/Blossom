@@ -23,8 +23,8 @@ mod neu;
 mod notes;
 pub mod oauth;
 mod recall;
-mod server_config;
 mod rules;
+mod server_config;
 mod session;
 pub mod settings;
 mod setup;
@@ -80,10 +80,10 @@ pub use neu::{
 };
 pub use notes::{NoteQuery, Revision};
 pub use recall::RecallItem;
+pub use rules::{NewRule, Rule, RuleList, RulePatch, SavedRule};
 pub use server_config::{
     SPECS as SERVER_CONFIG_SPECS, ServerConfigBackend, ServerConfigItem, ServerConfigPatch,
 };
-pub use rules::{NewRule, Rule, RuleList, RulePatch, SavedRule};
 pub use session::{
     GoogleIdentity, NewSession, SESSION_COOKIE, SESSION_TTL_MS, SessionAuth, SessionInfo,
 };
