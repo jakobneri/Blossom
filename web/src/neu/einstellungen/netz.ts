@@ -1,7 +1,7 @@
 // Aufrufe für Agenten, Verlauf und Schriften. Im Dev-Server mit `?mock=1` antwortet mock-s1b.ts.
 import type { Page } from '../api-typen.ts'
 import { ApiError, request } from '../kern/api.ts'
-import type { Client, ClientRights, ClientRightsUpdate, Font, SettingsChange } from './s1b-typen.ts'
+import type { Client, ClientRights, ClientRightsUpdate, DefaultRights, Font, SettingsChange, WorkspaceRef } from './s1b-typen.ts'
 
 export const mocked = () => import.meta.env.DEV && sessionStorage.getItem('neu_mock') === '1'
 const mock = () => import('./mock-s1b.ts')
@@ -17,6 +17,20 @@ export async function getRights(id: string): Promise<ClientRights> {
 
 export async function putRights(id: string, body: ClientRightsUpdate): Promise<ClientRights> {
   return mocked() ? (await mock()).putRights(id, body) : request('PUT', `/clients/${id}/rights`, body)
+}
+
+export async function getDefaultRights(): Promise<DefaultRights> {
+  return mocked() ? (await mock()).getRights('default') : request('GET', '/clients/default/rights')
+}
+
+export async function putDefaultRights(body: ClientRightsUpdate): Promise<DefaultRights> {
+  return mocked() ? (await mock()).putRights('default', body) : request('PUT', '/clients/default/rights', body)
+}
+
+/** Der persönliche Workspace trägt die ID des Nutzers; nur er ist hier einstellbar. */
+export async function personalWorkspace(): Promise<string | null> {
+  const all = mocked() ? await (await mock()).workspaces() : await request<WorkspaceRef[]>('GET', '/workspaces')
+  return all.find((w) => w.kind === 'personal')?.id ?? null
 }
 
 export async function history(): Promise<SettingsChange[]> {

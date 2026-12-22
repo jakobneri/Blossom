@@ -12,12 +12,21 @@ export interface ClientRights {
   save: boolean
   delete: boolean
   settings: boolean
-  /** `null` = alle Felder sichtbar. */
-  fields: FieldId[] | null
+  /** Je Workspace-ID die sichtbaren Felder; fehlt ein Workspace, sind dort alle sichtbar. */
+  fields: Record<Id, FieldId[]>
   unassigned: boolean
 }
 
+/** `GET, PUT /clients/default/rights`: Vorlage für neue Agenten. */
+export type DefaultRights = Omit<ClientRights, 'client_id' | 'name'>
+
 export type ClientRightsUpdate = Omit<ClientRights, 'client_id' | 'name' | 'updated_at' | 'version'> & { version?: number }
+
+export interface WorkspaceRef {
+  id: Id
+  kind: 'personal' | 'team'
+  name: string
+}
 
 /** Antwort von `GET /clients` (heute schon vorhanden). */
 export interface Client {

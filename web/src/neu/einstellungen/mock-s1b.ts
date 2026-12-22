@@ -1,6 +1,6 @@
 // Erfundene Daten für Agenten, Verlauf und Schriften, nur im Dev-Server.
 import { ApiError } from '../kern/api.ts'
-import type { Client, ClientRights, ClientRightsUpdate, Font, SettingsChange } from './s1b-typen.ts'
+import type { Client, ClientRights, ClientRightsUpdate, Font, SettingsChange, WorkspaceRef } from './s1b-typen.ts'
 
 const NOW = Date.now()
 const CLIENTS: Client[] = [
@@ -16,11 +16,12 @@ let log: SettingsChange[] = [
 let uploads: Font[] = []
 
 export const clients = async () => CLIENTS
+export const workspaces = async (): Promise<WorkspaceRef[]> => [{ id: 'u1', kind: 'personal', name: 'Persönlich' }]
 
 export async function getRights(id: string): Promise<ClientRights> {
   const client = CLIENTS.find((c) => c.id === id)
   return (
-    rights.get(id) ?? { client_id: id, name: client?.name ?? id, version: 0, updated_at: null, read: true, save: true, delete: true, settings: true, fields: null, unassigned: true }
+    rights.get(id) ?? { client_id: id, name: client?.name ?? id, version: 0, updated_at: null, read: true, save: true, delete: true, settings: true, fields: {}, unassigned: true }
   )
 }
 

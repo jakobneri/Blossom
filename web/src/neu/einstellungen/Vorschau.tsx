@@ -11,8 +11,15 @@ const centre = (polygons: Polygon[]) => {
   return [all.reduce((s, p) => s + p[0], 0) / all.length, all.reduce((s, p) => s + p[1], 0) / all.length] as const
 }
 
-export default function Vorschau({ ui, evening, dark, label }: { ui: UiConfig; evening: boolean; dark: boolean; label: string }) {
-  const box = useRef<SVGSVGElement>(null)
+interface Props {
+  ui: UiConfig
+  evening: boolean
+  dark: boolean
+  label: string
+}
+
+export default function Vorschau({ ui, evening, dark, label }: Props) {
+  const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<Size>({ width: 520, height: 800 })
   useLayoutEffect(() => {
     const el = box.current
@@ -33,8 +40,47 @@ export default function Vorschau({ ui, evening, dark, label }: { ui: UiConfig; e
     return { frame, list: wedges(frame, size) }
   }, [ui.fields, ui.side, evening, size])
 
+  const flat = size.height < 220
+  if (flat) {
+    // Flache Vorschau am Handy: Streifen nebeneinander, Namen nur, wo sie ganz hineinpassen.
+    const parts = shares(
+      ui.fields.map((f) => ({ weight_day: f.weight_day, weight_evening: f.weight_evening, usage: 1 })),
+      evening,
+      true,
+    )
+    const dotR = Math.min(14, size.height / 5)
+    const usable = size.width - dotR * 2 - 12
+    const fontSize = Math.min(14, size.height / 5)
+    let x = 0
+    return (
+      <div ref={box} className="preview-box">
+      <svg className="preview" viewBox={`0 0 ${size.width} ${size.height}`} role="img" aria-label={label}>
+        {ui.fields.map((f, i) => {
+          const tones = fieldTones(f, ui.colors.calm)
+          const width = (i === ui.fields.length - 1 ? usable - x : usable * parts[i])
+          const left = x
+          x += width
+          const fits = width >= f.name.length * fontSize * 0.62 + 12
+          return (
+            <g key={f.id || i}>
+              <rect x={left} y={0} width={Math.max(0, width) + 0.5} height={size.height} fill={dark ? tones.evening : tones.day} />
+              {fits && (
+                <text x={left + 8} y={size.height / 2} dominantBaseline="middle" fontSize={fontSize} fill={dark ? tones.text_evening : tones.text_day}>
+                  {f.name}
+                </text>
+              )}
+            </g>
+          )
+        })}
+        <rect x={usable} y={0} width={size.width - usable} height={size.height} fill="var(--settings)" />
+        <circle cx={size.width - dotR - 6} cy={size.height / 2} r={dotR} fill="var(--dot)" stroke="var(--settings-ink)" strokeWidth={1} />
+      </svg>
+      </div>
+    )
+  }
   return (
-    <svg ref={box} className="preview" viewBox={`0 0 ${size.width} ${size.height}`} role="img" aria-label={label}>
+    <div ref={box} className="preview-box">
+    <svg className="preview" viewBox={`0 0 ${size.width} ${size.height}`} role="img" aria-label={label}>
       {ui.fields.map((f, i) => {
         const tones = fieldTones(f, ui.colors.calm)
         const [x, y] = centre(shapes.list[i] ?? [])
@@ -52,5 +98,6 @@ export default function Vorschau({ ui, evening, dark, label }: { ui: UiConfig; e
       })}
       <circle cx={shapes.frame.dot[0]} cy={shapes.frame.dot[1]} r={shapes.frame.radius} fill="var(--dot)" />
     </svg>
+    </div>
   )
 }

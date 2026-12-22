@@ -18,7 +18,7 @@ const de = {
   'einstellungen.later': 'Dieser Bereich kommt mit dem zweiten Teil der Einstellungen.',
   'einstellungen.later.short': 'folgt',
   'einstellungen.more': 'und {n} weitere',
-  'einstellungen.find': 'Einstellung suchen, zum Beispiel „dunkel“',
+  'einstellungen.find': 'Einstellung suchen',
   'einstellungen.find_none': 'Keine Einstellung zu „{query}“.',
   'einstellungen.preview': 'Vorschau der Felder mit den aktuellen Einstellungen',
   'einstellungen.reset': 'Zurücksetzen',
@@ -155,7 +155,7 @@ const de = {
   'einstellungen.history': 'Verlauf',
   'einstellungen.sum.agenten': 'Rechte je Agent',
   'einstellungen.agents.only_you': 'Nur du änderst Rechte. Ein Agent kann sie weder lesen noch ändern.',
-  'einstellungen.agents.open': 'Agenten dürfen Themen anlegen, umbenennen, verschieben und zusammenlegen, ohne zu fragen. Felder und feste Regeln änderst nur du.',
+  'einstellungen.agents.open': 'Agenten dürfen Einträge ändern und Themen anlegen, umbenennen, verschieben und zusammenlegen, auch in andere Felder. Felder, feste Regeln und Rechte änderst nur du. Gesperrt ist nur, was du am Eintrag selbst sperrst.',
   'einstellungen.agents.none': 'Es ist noch kein Agent verbunden.',
   'einstellungen.agents.last_seen': 'Zuletzt {when}.',
   'einstellungen.agents.never': 'noch nie',
@@ -197,6 +197,9 @@ const de = {
   'einstellungen.fonts.err.type': 'Dateityp nicht unterstützt',
   'einstellungen.fonts.err.large': 'Datei größer als 1 MB',
   'einstellungen.fonts.err.name': 'Name schon vergeben',
+  'einstellungen.agents.default': 'Neue Agenten',
+  'einstellungen.agents.default_hint': 'Vorlage für jeden Agenten, der sich neu verbindet. Vorhandene Agenten ändert sie nicht.',
+  'einstellungen.agents.teams': 'In Teams sieht ein Agent alle Felder, bis die Felder eines Teams einstellbar sind.',
 }
 
 const en: Record<keyof typeof de, string> = {
@@ -218,7 +221,7 @@ const en: Record<keyof typeof de, string> = {
   'einstellungen.later': 'This area comes with the second part of the settings.',
   'einstellungen.later.short': 'coming later',
   'einstellungen.more': 'and {n} more',
-  'einstellungen.find': 'Find a setting, for example "dark"',
+  'einstellungen.find': 'Find a setting',
   'einstellungen.find_none': 'No setting for "{query}".',
   'einstellungen.preview': 'Preview of the fields with the current settings',
   'einstellungen.reset': 'Reset',
@@ -355,7 +358,7 @@ const en: Record<keyof typeof de, string> = {
   'einstellungen.history': 'History',
   'einstellungen.sum.agenten': 'Rights per agent',
   'einstellungen.agents.only_you': 'Only you change rights. An agent can neither read nor change them.',
-  'einstellungen.agents.open': 'Agents may create, rename, move and merge topics without asking. Only you change fields and fixed rules.',
+  'einstellungen.agents.open': 'Agents may change entries and create, rename, move and merge topics, also into other fields. Only you change fields, fixed rules and rights. Only what you lock on the entry itself is locked.',
   'einstellungen.agents.none': 'No agent is connected yet.',
   'einstellungen.agents.last_seen': 'Last seen {when}.',
   'einstellungen.agents.never': 'never',
@@ -397,6 +400,9 @@ const en: Record<keyof typeof de, string> = {
   'einstellungen.fonts.err.type': 'file type not supported',
   'einstellungen.fonts.err.large': 'file larger than 1 MB',
   'einstellungen.fonts.err.name': 'name already taken',
+  'einstellungen.agents.default': 'New agents',
+  'einstellungen.agents.default_hint': 'Template for every agent that connects from now on. It does not change existing agents.',
+  'einstellungen.agents.teams': 'In teams an agent sees all fields until a team\'s fields can be set.',
 }
 
 export default { de, en }
