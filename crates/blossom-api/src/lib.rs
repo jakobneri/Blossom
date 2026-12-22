@@ -72,7 +72,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         server_config::get, server_config::update,
         neu::fields, neu::mark_read, neu::entries, neu::entry, neu::search_fields,
         neu::suggest, neu::assign, neu::rules, neu::create_rule, neu::update_rule, neu::delete_rule,
-        neu::save_entry, neu::create_topic, neu::update_topic, neu::merge_topic, neu::delete_topic,
+        neu::save_entry, neu::purge_entry, neu::create_topic, neu::update_topic, neu::merge_topic, neu::delete_topic,
         workspaces::list, workspaces::create, workspaces::members, workspaces::set_member,
         workspaces::remove_member,
     ),
@@ -200,7 +200,10 @@ pub fn router(service: AppState) -> Router {
             "/rules/{id}",
             axum::routing::patch(neu::update_rule).delete(neu::delete_rule),
         )
-        .route("/entries/{kind}/{id}", get(neu::entry))
+        .route(
+            "/entries/{kind}/{id}",
+            get(neu::entry).delete(neu::purge_entry),
+        )
         .route("/search/fields", get(neu::search_fields))
         .route("/settings", get(settings::get).patch(settings::update))
         .route("/settings/schema", get(settings::schema))

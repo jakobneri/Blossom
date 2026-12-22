@@ -1627,3 +1627,57 @@ async fn save_entry_with_target_and_without() {
     assert_eq!(st, StatusCode::CREATED, "{e}");
     assert!(e["placement"].is_null());
 }
+
+#[tokio::test]
+async fn purge_only_deleted_entries() {
+    let app = app();
+    let (_, n) = app
+        .admin(
+            Method::POST,
+            "/api/v1/notes",
+            Some(json!({"title": "Weg", "body_md": "geheim"})),
+        )
+        .await;
+    let id = n["id"].as_str().unwrap();
+    let uri = format!("/api/v1/entries/note/{id}?permanent=true");
+    let (st, _) = app.admin(Method::DELETE, &uri, None).await;
+    assert_eq!(st, StatusCode::CONFLICT); // noch nicht im Papierkorb
+    let (st, _) = app
+        .admin(Method::DELETE, &format!("/api/v1/entries/note/{id}"), None)
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    app.admin(Method::DELETE, &format!("/api/v1/notes/{id}"), None)
+        .await;
+    let (st, _) = app.admin(Method::DELETE, &uri, None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = app
+        .admin(Method::GET, &format!("/api/v1/entries/note/{id}"), None)
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (_, s) = app
+        .admin(Method::GET, "/api/v1/search?q=geheim", None)
+        .await;
+    assert!(s.to_string().find("Weg").is_none(), "{s}");
+}
+
+#[tokio::test]
+async fn unassigned_list_carries_suggestions() {
+    let app = app();
+    app.admin(Method::GET, "/api/v1/fields", None).await;
+    app.admin(
+        Method::POST,
+        "/api/v1/rules",
+        Some(json!({"words": ["router"], "target": {"field": "netzwerk"}})),
+    )
+    .await;
+    app.admin(
+        Method::POST,
+        "/api/v1/notes",
+        Some(json!({"title": "Router kaputt", "body_md": "defekt"})),
+    )
+    .await;
+    let (_, l) = app.admin(Method::GET, "/api/v1/entries?unassigned=true", None).await;
+    let first = &l["items"][0];
+    assert!(first["placement"].is_null(), "{l}");
+    assert_eq!(first["suggestion"]["field"], "netzwerk", "{l}");
+}

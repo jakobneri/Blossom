@@ -320,8 +320,20 @@ impl Service {
         let next_cursor = more
             .then(|| rows.last().map(|r| encode_cursor(r.updated_at, r.id)))
             .flatten();
+        let mut items: Vec<EntrySummary> = rows.into_iter().map(|r| summary(r, &known)).collect();
+        if q.unassigned {
+            // Vorschlag je nicht zugeordnetem Eintrag; nur eine Seite, nur wenn es einen gibt.
+            for item in &mut items {
+                let text = format!("{}\n{}", item.title, item.preview);
+                item.suggestion = self
+                    .ranked_spots(actor, &item.title, &text, &known)
+                    .ok()
+                    .and_then(|spots| spots.into_iter().next())
+                    .and_then(|(spot, c, why)| self.suggestion_of(actor, spot, c, why));
+            }
+        }
         Ok(EntryPage {
-            items: rows.into_iter().map(|r| summary(r, &known)).collect(),
+            items,
             total,
             next_cursor,
         })
@@ -839,5 +851,46 @@ mod tests {
             .groups
             .is_empty()
         );
+    }
+}
+
+impl Service {
+    /// Löscht einen schon gelöschten Eintrag endgültig (nur Nutzer, nie Agenten).
+    pub fn purge_entry(
+        &self,
+        actor: &Actor,
+        kind: EntryKind,
+        id: Id,
+        version: Option<i64>,
+    ) -> Result<()> {
+        if actor.source == blossom_domain::Source::Agent {
+            return Err(Error::UserOnly);
+        }
+        let (scope, k) = match kind {
+            EntryKind::Note => (Scope::NotesWrite, "note"),
+            EntryKind::Knowledge => (Scope::KnowledgeWrite, "knowledge"),
+        };
+        if !actor.has(scope) {
+            return Err(Error::Forbidden(scope));
+        }
+        let ws = actor.workspace_id();
+        self.notify(self.store.write(|repo| {
+            let current = match kind {
+                EntryKind::Note => repo.get_note(ws, id)?.map(|n| (n.version, n.deleted_at)),
+                EntryKind::Knowledge => repo
+                    .get_knowledge(ws, id)?
+                    .map(|n| (n.version, n.deleted_at)),
+            };
+            let (current, deleted) = current.ok_or(Error::NotFound)?;
+            if deleted.is_none() {
+                return Err(Error::conflict("entry is not in the trash", Some(current)));
+            }
+            crate::error::check_version(version, current)?;
+            if !repo.purge_entry(ws, k, id)? {
+                return Err(Error::NotFound);
+            }
+            repo.insert_audit(ws, actor.client_id, "purge", &format!("{k}:{id}"), now())?;
+            Ok(())
+        }))
     }
 }

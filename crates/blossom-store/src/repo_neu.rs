@@ -877,3 +877,67 @@ impl Repo<'_> {
         Ok(())
     }
 }
+
+impl Repo<'_> {
+    /// Entfernt einen schon gelöschten Eintrag endgültig samt Text, Suchindex, Vektoren,
+    /// Kanten, Revisionen und Zuordnung. Das Audit-Protokoll behält nur die ID.
+    /// `false`, wenn es den Eintrag nicht gibt oder er nicht gelöscht ist.
+    pub fn purge_entry(&self, ws: Id, kind: &str, id: Id) -> Result<bool> {
+        let table = match kind {
+            "note" => "note",
+            "knowledge" => "knowledge",
+            _ => return Ok(false),
+        };
+        let live: i64 = self.conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM {table} WHERE owner_id = ?1 AND id = ?2 AND deleted_at IS NOT NULL"
+            ),
+            params![blob(&ws), blob(&id)],
+            |r| r.get(0),
+        )?;
+        if live == 0 {
+            return Ok(false);
+        }
+        let (w, i) = (blob(&ws), blob(&id));
+        self.conn.execute(
+            "DELETE FROM chunk_vec WHERE rowid IN
+                 (SELECT id FROM chunk WHERE owner_kind = ?1 AND owner_ref = ?2)",
+            params![kind, i],
+        )?;
+        self.conn.execute(
+            "DELETE FROM chunk WHERE owner_kind = ?1 AND owner_ref = ?2",
+            params![kind, i],
+        )?;
+        for (k, c) in [("src_kind", "src_id"), ("dst_kind", "dst_id")] {
+            self.conn.execute(
+                &format!("DELETE FROM edge WHERE owner_id = ?1 AND {k} = ?2 AND {c} = ?3"),
+                params![w, kind, i],
+            )?;
+        }
+        self.conn.execute(
+            "DELETE FROM revision WHERE owner_id = ?1 AND entity_kind = ?2 AND entity_id = ?3",
+            params![w, kind, i],
+        )?;
+        self.conn.execute(
+            "DELETE FROM entry_placement WHERE kind = ?1 AND entry_id = ?2",
+            params![kind, i],
+        )?;
+        self.conn.execute(
+            "DELETE FROM entry_read WHERE kind = ?1 AND entry_id = ?2",
+            params![kind, i],
+        )?;
+        self.conn.execute(
+            "DELETE FROM import_map WHERE owner_id = ?1 AND entity_id = ?2",
+            params![w, i],
+        )?;
+        if table == "note" {
+            self.conn
+                .execute("DELETE FROM note_tag WHERE note_id = ?1", params![i])?;
+        }
+        self.conn.execute(
+            &format!("DELETE FROM {table} WHERE owner_id = ?1 AND id = ?2"),
+            params![w, i],
+        )?;
+        Ok(true)
+    }
+}

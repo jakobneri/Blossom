@@ -84,9 +84,9 @@ pub struct SuggestResponse {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Spot {
-    field: String,
-    topic: Option<Id>,
+pub(crate) struct Spot {
+    pub(crate) field: String,
+    pub(crate) topic: Option<Id>,
 }
 
 fn invalid(field: &'static str, msg: &str) -> Error {
@@ -104,6 +104,33 @@ fn mentions(toks: &[String], name: &str) -> bool {
 }
 
 impl Service {
+    /// Macht aus einem Ziel einen Vorschlag mit Themenname.
+    pub(crate) fn suggestion_of(
+        &self,
+        actor: &Actor,
+        spot: Spot,
+        c: f64,
+        why: &str,
+    ) -> Option<Suggestion> {
+        let ws = actor.workspace_id();
+        self.store
+            .read(|repo| {
+                let topic = match spot.topic {
+                    Some(id) => repo
+                        .get_entity(ws, id)?
+                        .map(|e| TopicRef { id, name: e.name }),
+                    None => None,
+                };
+                Ok::<_, Error>(Suggestion {
+                    field: spot.field,
+                    topic,
+                    confidence: round(c),
+                    reason: why.into(),
+                })
+            })
+            .ok()
+    }
+
     /// Ziel für einen Text: feste Regel, genannte Themen, dann Embeddings. Speichert nichts.
     pub fn suggest_target(&self, actor: &Actor, req: &SuggestRequest) -> Result<SuggestResponse> {
         if !actor.has(Scope::NotesRead) && !actor.has(Scope::KnowledgeRead) {
@@ -140,7 +167,7 @@ impl Service {
     }
 
     /// Mögliche Ziele, bestes zuerst: (Ziel, Sicherheit, Grund).
-    fn ranked_spots(
+    pub(crate) fn ranked_spots(
         &self,
         actor: &Actor,
         title: &str,

@@ -246,3 +246,32 @@ pub async fn save_entry(
     let e = blocking(&s, move |svc| svc.save_entry(&a, req)).await?;
     Ok((StatusCode::CREATED, Json(e)))
 }
+
+#[derive(serde::Deserialize)]
+pub struct PurgeQuery {
+    permanent: Option<bool>,
+    version: Option<i64>,
+}
+
+/// Gelöschten Eintrag endgültig entfernen (nur Nutzer). Ohne `permanent=true` ist es 422.
+#[utoipa::path(delete, path = "/entries/{kind}/{id}", tag = "neu",
+    params(("kind" = EntryKind, Path), ("id" = String, Path),
+        ("permanent" = Option<bool>, Query), ("version" = Option<i64>, Query)),
+    responses((status = 204), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn purge_entry(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Path((kind, id)): Path<(EntryKind, Id)>,
+    Query(q): Query<PurgeQuery>,
+) -> ApiResult<StatusCode> {
+    if q.permanent != Some(true) {
+        return Err(blossom_service::Error::Validation(
+            blossom_service::domain::ValidationError::new("permanent", "must be true"),
+        )
+        .into());
+    }
+    blocking(&s, move |svc| svc.purge_entry(&a, kind, id, q.version)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
