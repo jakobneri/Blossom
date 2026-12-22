@@ -1,10 +1,50 @@
-// Texte für Teams. Begriffe und Ton: docs/neu/glossar.md.
+// Texte für Teams. Begriffe und Ton: docs/neu/glossar.md. „Workspace“ kommt in der Oberfläche nicht vor.
 const de = {
   'teams.title': 'Teams',
+  'teams.personal': 'Persönlich',
+  'teams.switchTo': 'Wechseln zu',
+  'teams.active': 'Aktiv',
+  'teams.readOnly': 'Nur lesen',
+  'teams.role.guest': 'Gast',
+  'teams.role.member': 'Mitglied',
+  'teams.role.admin': 'Administrator',
+  'teams.role.owner': 'Inhaber',
+  'teams.fields': '{n} Felder',
+  'teams.fields1': '1 Feld',
+  'teams.entries': '{n} Einträge',
+  'teams.entries1': '1 Eintrag',
+  'teams.new': '{n} neu',
+  'teams.nothingNew': 'nichts Neues',
+  'teams.startFields': 'Dieses Team nutzt noch die Startfelder.',
+  'teams.guestHint': 'Als Gast kannst du lesen, aber nichts ändern.',
+  'teams.none': 'Du gehörst keinem Team an.',
+  'teams.loading': 'Lädt …',
+  'teams.loadFailed': 'Laden fehlgeschlagen: {reason}',
+  'teams.switchFailed': 'Wechseln fehlgeschlagen: {reason}',
 }
 
 const en: Record<keyof typeof de, string> = {
   'teams.title': 'Teams',
+  'teams.personal': 'Personal',
+  'teams.switchTo': 'Switch to',
+  'teams.active': 'Active',
+  'teams.readOnly': 'Read only',
+  'teams.role.guest': 'Guest',
+  'teams.role.member': 'Member',
+  'teams.role.admin': 'Administrator',
+  'teams.role.owner': 'Owner',
+  'teams.fields': '{n} fields',
+  'teams.fields1': '1 field',
+  'teams.entries': '{n} entries',
+  'teams.entries1': '1 entry',
+  'teams.new': '{n} new',
+  'teams.nothingNew': 'nothing new',
+  'teams.startFields': 'This team still uses the starter fields.',
+  'teams.guestHint': 'As a guest you can read but not change anything.',
+  'teams.none': 'You do not belong to a team.',
+  'teams.loading': 'Loading …',
+  'teams.loadFailed': 'Loading failed: {reason}',
+  'teams.switchFailed': 'Switching failed: {reason}',
 }
 
 export default { de, en }
