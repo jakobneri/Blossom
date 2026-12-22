@@ -217,6 +217,19 @@ mod memory_tests {
         let _guard = TRIM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // Viele kleine Blöcke (< mmap-Schwelle), damit sie im Heap landen; dazwischen
         // kleine Blöcke, die bleiben und jede Heap-Region festhalten.
+        // Automatisches Zurückgeben beim free() abschalten, damit nur `trim_heap` zählt
+        // (Schwelle und Verhalten hängen sonst von Umgebung und Thread-Arena ab).
+        unsafe extern "C" {
+            fn mallopt(param: i32, value: i32) -> i32;
+        }
+        const M_TRIM_THRESHOLD: i32 = -1;
+        const M_MMAP_THRESHOLD: i32 = -3;
+        // SAFETY: mallopt ändert nur Allocator-Parameter.
+        #[allow(unsafe_code)]
+        unsafe {
+            mallopt(M_TRIM_THRESHOLD, i32::MAX);
+            mallopt(M_MMAP_THRESHOLD, 1 << 20);
+        }
         let base = rss_bytes().unwrap();
         let mut pins = Vec::new();
         let mut blocks = Vec::new();
