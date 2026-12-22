@@ -13,6 +13,9 @@ import { onlyUnknownKeys } from './fehlt.ts'
 import Felder from './Felder.tsx'
 import { ITEMS, type AreaId, type Item } from './posten.tsx'
 import { findItems } from './suche.ts'
+import Import from './Import.tsx'
+import Protokoll from './Protokoll.tsx'
+import Update from './Update.tsx'
 import Server, { loadHealth, serverSummary, type Health } from './Server.tsx'
 import { FontsContext, useFonts, useUploadedFonts } from './Schriften.tsx'
 import Pflege from './Pflege.tsx'
@@ -190,11 +193,32 @@ function AreaView({ c, area }: { c: SettingsApi; area: Area }) {
         </>
       )
     case 'server':
-      return <Server />
+      return (
+        <>
+          <Server />
+          <Group title="einstellungen.update.title">
+            <Update />
+          </Group>
+        </>
+      )
     case 'agenten':
-      return <Agenten c={c} />
+      return (
+        <>
+          <Agenten c={c} />
+          <Group title="einstellungen.audit.title">
+            <Protokoll />
+          </Group>
+        </>
+      )
     case 'sichern':
-      return <Sichern c={c} />
+      return (
+        <>
+          <Sichern c={c} />
+          <Group title="einstellungen.import.title">
+            <Import />
+          </Group>
+        </>
+      )
     case 'pflege':
       return <Pflege />
     case 'team':

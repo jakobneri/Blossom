@@ -9,6 +9,10 @@ import CurveEditor from './Kurve.tsx'
 import { FontChoice, FontManager } from './Schriften.tsx'
 import { BackupSetup } from './Drive.tsx'
 import { BackupSchedule } from './Sichern.tsx'
+import Import from './Import.tsx'
+import Protokoll from './Protokoll.tsx'
+import Sprache from './Sprache.tsx'
+import Update from './Update.tsx'
 
 export type AreaId =
   | 'aussehen'
@@ -251,6 +255,38 @@ export const ITEMS: Item[] = [
     label: 'einstellungen.drive.title',
     words: ['backup', 'sichern', 'sicherung', 'google', 'drive', 'passwort', 'password', 'verschlüsselung'],
     render: () => <BackupSetup key="setup" />,
+  },
+  {
+    id: 'import',
+    area: 'sichern',
+    group: 'einstellungen.import.title',
+    label: 'einstellungen.import.title',
+    words: ['import', 'importieren', 'obsidian', 'markdown', 'zip', 'übernehmen', 'anderer server'],
+    render: () => <Import key="import" />,
+  },
+  {
+    id: 'update',
+    area: 'server',
+    group: 'einstellungen.update.title',
+    label: 'einstellungen.update.title',
+    words: ['update', 'aktualisieren', 'version', 'neu starten', 'upgrade'],
+    render: () => <Update key="update" />,
+  },
+  {
+    id: 'audit',
+    area: 'agenten',
+    group: 'einstellungen.audit.title',
+    label: 'einstellungen.audit.title',
+    words: ['protokoll', 'audit', 'log', 'änderungen', 'agenten', 'wer hat'],
+    render: () => <Protokoll key="audit" />,
+  },
+  {
+    id: 'language',
+    area: 'aussehen',
+    group: 'einstellungen.language',
+    label: 'einstellungen.language',
+    words: ['sprache', 'language', 'deutsch', 'english', 'englisch'],
+    render: () => <Sprache key="language" />,
   },
   {
     id: 'editor.autosave_ms',
