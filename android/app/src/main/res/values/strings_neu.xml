@@ -108,4 +108,20 @@
     <string name="neu_version_line">%1$s, Fassung %2$d</string>
     <string name="neu_here">hierher</string>
     <string name="neu_code_title">Code</string>
+    <string name="neu_team_title">Team</string>
+    <string name="neu_team_only_you">Du bist in keinem Team. Ein Team legst du in der Oberfläche der Teams an.</string>
+    <string name="neu_team_your_role">Deine Rolle: %1$s.</string>
+    <string name="neu_team_member">%1$s, %2$s</string>
+    <string name="neu_team_remove">entfernen</string>
+    <string name="neu_team_invite">Einladen</string>
+    <string name="neu_team_invite_role">Rolle: %1$s</string>
+    <string name="neu_team_invite_hint">Einladen kannst du alle, die auf diesem Server schon ein Konto haben. Sie sind sofort dabei.</string>
+    <string name="neu_team_email">E-Mail-Adresse</string>
+    <string name="neu_team_changing">Ändern der Mitglieder</string>
+    <string name="neu_team_no_account">Zu dieser E-Mail-Adresse gibt es hier kein Konto</string>
+    <string name="neu_team_last_owner">Ein Team braucht mindestens einen Inhaber</string>
+    <string name="neu_role_guest">Gast</string>
+    <string name="neu_role_member">Mitglied</string>
+    <string name="neu_role_admin">Administrator</string>
+    <string name="neu_role_owner">Inhaber</string>
 </resources>

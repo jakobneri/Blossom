@@ -221,4 +221,12 @@ class HttpApiTest {
         loop.join()
         assertEquals(ApiError.OFFLINE, failure { api.fields() }.status)
     }
+
+    @Test
+    fun memberBodyNamesEmailAndRole() {
+        assertEquals("{\"email\":\"a@example.org\",\"role\":\"admin\"}", memberBody("a@example.org", "admin"))
+        assertEquals(listOf("guest", "member", "admin"), grantable("admin"))
+        assertEquals(ROLES, grantable("owner"))
+        assertTrue(canManage("admin") && !canManage("member"))
+    }
 }
