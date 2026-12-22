@@ -37,9 +37,40 @@ internal fun settingsOf(ui: UiConfig): List<Choice2> {
             text("right" to R.string.neu_set_right, "left" to R.string.neu_set_left)),
         Choice2("ui.motion.reduce", R.string.neu_set_reduce, null, JsonPrimitive(ui.motion.reduce),
             text("system" to R.string.neu_set_reduce_system, "on" to R.string.neu_set_yes, "off" to R.string.neu_set_no)),
+        Choice2("ui.fonts.heading", R.string.neu_set_heading, R.string.neu_set_heading_hint, JsonPrimitive(ui.fonts.heading),
+            text("heros" to R.string.neu_set_heading_heros, "atkinson" to R.string.neu_set_heading_atkinson)),
+        Choice2("ui.motion.speed", R.string.neu_set_speed, R.string.neu_set_speed_hint, JsonPrimitive(ui.motion.speed),
+            listOf(50, 75, 100, 150, 200).map { JsonPrimitive(it) to 0 }),
         Choice2("ui.fonts.size", R.string.neu_set_size, null, JsonPrimitive(ui.fonts.size),
             listOf(16, 18, 20, 22, 24).map { JsonPrimitive(it) to 0 }),
     )
+}
+
+/** Eine Farbe als `#rrggbb`. [key] ist der Schlüssel in den Einstellungen. */
+internal class ColorRow(val key: String, val label: Int, val current: String)
+
+/** Farben, die am Handy wirken: Punkt, Leiste und Markierung für Neues, je hell und dunkel. */
+internal fun colorsOf(ui: UiConfig): List<ColorRow> = listOf(
+    ColorRow("ui.colors.dot", R.string.neu_set_color_dot, ui.colors.dot),
+    ColorRow("ui.colors.dot_dark", R.string.neu_set_color_dot_dark, ui.colors.dotDark),
+    ColorRow("ui.colors.new", R.string.neu_set_color_new, ui.colors.new),
+    ColorRow("ui.colors.new_dark", R.string.neu_set_color_new_dark, ui.colors.newDark),
+)
+
+/** `#rrggbb`, Groß- und Kleinschreibung egal; andere Schreibweisen (etwa `oklch`) stellt das Web ein. */
+internal fun validColor(text: String): String? = text.trim().takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) }?.lowercase()
+
+@Composable
+private fun ColorSetting(row: ColorRow, ground: Paint, busy: Boolean, set: (String, JsonElement?) -> Unit) {
+    var typed by remember(row.key, row.current) { mutableStateOf(row.current) }
+    val valid = validColor(typed)
+    Column(Modifier.padding(bottom = 18.dp)) {
+        Text(stringResource(row.label), color = ground.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        TextInput(typed, { typed = it }, stringResource(row.label), ground, bold = false, singleLine = true)
+        if (typed.isNotBlank() && valid == null) Text(stringResource(R.string.neu_set_color_invalid), color = ground.ink, fontSize = 15.sp)
+        if (valid != null && valid != row.current.lowercase()) Line(stringResource(R.string.neu_set_apply), ground) { if (!busy) set(row.key, JsonPrimitive(valid)) }
+        Line(stringResource(R.string.neu_set_reset), ground) { if (!busy) set(row.key, null) }
+    }
 }
 
 @Composable
@@ -49,13 +80,13 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    fun set(setting: Choice2, value: JsonElement) {
-        if (busy || value == setting.current) return
+    fun store(key: String, value: JsonElement?) {
+        if (busy) return
         busy = true
         error = null
         scope.launch {
             try {
-                api.setSetting(setting.key, value)
+                api.setSetting(key, value)
                 // Aussehen und Verhalten kommen aus den Einstellungen: neu laden.
                 store.stamp++
             } catch (e: ApiError) {
@@ -64,6 +95,10 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
                 busy = false
             }
         }
+    }
+
+    fun set(setting: Choice2, value: JsonElement) {
+        if (value != setting.current) store(setting.key, value)
     }
 
     Page(ground) {
@@ -80,6 +115,7 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
                 }
             }
         }
+        for (row in colorsOf(ui)) ColorSetting(row, ground, busy, ::store)
         Line(stringResource(R.string.neu_team_title), ground) { go(Ziel.Team) }
     }
 }

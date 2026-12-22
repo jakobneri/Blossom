@@ -123,4 +123,17 @@
     <string name="neu_role_member">member</string>
     <string name="neu_role_admin">administrator</string>
     <string name="neu_role_owner">owner</string>
+    <string name="neu_set_heading">Font of the names</string>
+    <string name="neu_set_heading_hint">Set more fonts in the web app; here Heros and Atkinson apply, anything else falls back to Heros.</string>
+    <string name="neu_set_heading_heros">Heros</string>
+    <string name="neu_set_heading_atkinson">Atkinson</string>
+    <string name="neu_set_speed">Speed of movement in percent</string>
+    <string name="neu_set_speed_hint">200 means everything runs twice as fast.</string>
+    <string name="neu_set_color_dot">Dot, light (#rrggbb)</string>
+    <string name="neu_set_color_dot_dark">Dot, dark (#rrggbb)</string>
+    <string name="neu_set_color_new">New, light (#rrggbb)</string>
+    <string name="neu_set_color_new_dark">New, dark (#rrggbb)</string>
+    <string name="neu_set_color_invalid">This is not a color like #0a0a0a.</string>
+    <string name="neu_set_apply">Apply</string>
+    <string name="neu_set_reset">Reset to default</string>
 </resources>
