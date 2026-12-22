@@ -8,7 +8,8 @@
         { "key": "ui.colors.calm", "old": 100, "new": 60 }
       ],
       "undo_of": null,
-      "undone_by": null
+      "undone_by": null,
+      "truncated": false
     },
     {
       "version": 4,
@@ -19,7 +20,8 @@
         { "key": "ui.time.evening_from", "old": "20:00", "new": "19:30" }
       ],
       "undo_of": null,
-      "undone_by": null
+      "undone_by": null,
+      "truncated": false
     }
   ],
   "total": 2,

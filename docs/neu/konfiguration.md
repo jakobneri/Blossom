@@ -147,7 +147,7 @@ curve = [0.34, 1.56, 0.64, 1]
 
 **Abgelehnt (409 `field_not_empty`):** ein Feld verschwindet, in dem noch Themen oder Einträge liegen. Das gilt für jeden Weg: `set`, `reset` (auch `*`) und das Ersetzen der ganzen Datei. Eine geänderte `id` ist ein entferntes und ein neues Feld.
 
-**Abgelehnt (403):** Agenten ändern `ui.fields`. Alle anderen Schlüssel dürfen sie wie bisher setzen.
+**Abgelehnt (403):** Agenten ändern `ui.fields`, auch mittelbar: `reset` mit `*`, der Schlüssel `ui` als Ganzes und das Ersetzen der ganzen Datei (`toml`) sind für Agenten 403, sobald sie die Felder berührten. Alle anderen Schlüssel dürfen sie wie bisher setzen, wenn ihnen das Recht `settings` bleibt.
 
 **Gespeichert mit Hinweis** (`hints` in der Antwort):
 
@@ -157,6 +157,7 @@ curve = [0.34, 1.56, 0.64, 1]
 | `low_contrast` | Text auf seiner Fläche unter Kontrast 4,5 |
 | `similar_colors` | zwei Feldfarben liegen in OKLab weniger als 0,06 auseinander |
 | `new_mark_hidden` | Markierung für Neues hat auf einem Feld weniger als Kontrast 1,3 |
+| `font_missing` | eine gewählte eigene Schrift gibt es nicht mehr, es gilt der Standard |
 
 Beim Lesen ist der Server nachsichtig (ADR 0012): Ein ungültiger Wert wird zum Standard, ein Feld ohne gültige `id` oder `name` wird übergangen, `warnings` nennt beides.
 
@@ -180,12 +181,14 @@ Diese Werte stehen in der `config.toml` des Servers, nicht in der Einstellungs-D
 
 | Schlüssel | Standard | Möglich | Einheit |
 |---|---|---|---|
-| `embed.similar_threshold` | `0.75` | 0 bis 1 | Ähnlichkeit |
-| `embed.related_threshold` | `0.8` | 0 bis 1 | Ähnlichkeit |
-| `embed.duplicate_threshold` | `0.95` | 0 bis 1 | Ähnlichkeit |
-| `embed.unload_after_idle_secs` | `600` | 0 bis 86400, 0 = nie | Sekunden |
-| `limits.requests_per_minute` | `600` | 0 bis 6000, 0 = aus | Anfragen je Minute |
-| `limits.auth_requests_per_minute` | `30` | 0 bis 600, 0 = aus | Anfragen je Minute |
+| `embed.similar_threshold` | `0.75` | 0,5 bis 1 | Ähnlichkeit |
+| `embed.related_threshold` | `0.8` | 0,5 bis 1 | Ähnlichkeit |
+| `embed.duplicate_threshold` | `0.95` | 0,5 bis 1 | Ähnlichkeit |
+| `embed.unload_after_idle_secs` | `600` | 60 bis 1800, nie „nie“ | Sekunden |
+| `limits.requests_per_minute` | `600` | 1 bis 6000 | Anfragen je Minute |
+| `limits.auth_requests_per_minute` | `30` | 1 bis 600 | Anfragen je Minute |
+
+Es gilt `similar_threshold <= related_threshold <= duplicate_threshold`, sonst 422. Beide Limits und die Entladezeit lassen sich über die Oberfläche nicht ausschalten: Die Anmelde-Bremse schützt vor dem Raten von Passwörtern und Tokens, und eine Entladezeit von „nie“ widerspricht dem Speicherziel (Leerlauf unter 50 MB). Wer ein Limit von Hand in der Datei auf 0 setzt, behält es, die Oberfläche zeigt es dann als „aus“ und lässt es nur auf einen gültigen Wert setzen.
 
 Alles andere ist nie sichtbar und nie schreibbar: Secrets, Pfade, Ports, Adressen, Anmeldedaten. Weitere Schlüssel kommen nur über einen PR, der diese Liste ändert.
 

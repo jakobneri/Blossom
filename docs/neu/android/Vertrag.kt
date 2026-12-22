@@ -393,7 +393,7 @@ data class UiConfig(
 
 // ---------- Sicherheit und Betrieb (S1b, siehe docs/neu/vertrag.md) ----------
 
-/** `GET, PUT /clients/{id}/rights`, nur Nutzer. Beim PUT sendet man nur [version] und die Rechte. [fields] `null` = alle. */
+/** `GET, PUT /clients/{id}/rights`, nur Nutzer. Beim PUT sendet man nur [version] und die Rechte; fehlende gelten als Standard. */
 @Serializable
 data class ClientRights(
     val clientId: String? = null,
@@ -404,7 +404,8 @@ data class ClientRights(
     val save: Boolean = true,
     val delete: Boolean = true,
     val settings: Boolean = true,
-    val fields: List<String>? = null,
+    /** Je Workspace-ID die sichtbaren Felder; fehlt ein Workspace, sind dort alle sichtbar. */
+    val fields: Map<String, List<String>> = emptyMap(),
     val unassigned: Boolean = true,
 )
 
@@ -423,6 +424,7 @@ data class SettingsChange(
     val changes: List<SettingChangeValue>,
     val undoOf: Long? = null,
     val undoneBy: Long? = null,
+    val truncated: Boolean = false,
 )
 
 @Serializable
@@ -473,3 +475,17 @@ data class CodeSymbolHit(
     val signature: String? = null,
     val doc: String? = null,
 )
+
+/** `POST /entries/{kind}/{id}/unlock`. */
+@Serializable
+data class UnlockRequest(val version: Long? = null)
+
+@Serializable
+data class UnlockItem(val kind: EntryKind, val id: String, val version: Long? = null)
+
+/** `POST /entries/unlock`, höchstens 200, alle oder keiner. */
+@Serializable
+data class UnlockManyRequest(val items: List<UnlockItem>)
+
+@Serializable
+data class UnlockManyResponse(val unlocked: Long)

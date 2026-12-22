@@ -7,6 +7,6 @@
   "save": true,
   "delete": false,
   "settings": true,
-  "fields": [ "projekte", "netzwerk" ],
+  "fields": { "019b4c00-0000-7000-8000-000000000001": [ "projekte", "netzwerk" ] },
   "unassigned": false
 }

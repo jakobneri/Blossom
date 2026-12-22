@@ -266,6 +266,7 @@ export type ErrorCode =
   | 'locked'
   | 'too_large'
   | 'unsupported_type'
+  | 'read_only'
   | 'invalid'
   | 'rate_limited'
   | 'internal'
@@ -359,7 +360,7 @@ export interface UiConfig {
 }
 
 export interface SettingsHint {
-  code: 'many_fields' | 'low_contrast' | 'similar_colors' | 'new_mark_hidden'
+  code: 'many_fields' | 'low_contrast' | 'similar_colors' | 'new_mark_hidden' | 'font_missing'
   /** Betroffene Schlüssel, z. B. `ui.fields.garten.color`. */
   keys: string[]
   message: string
@@ -381,9 +382,21 @@ export interface ClientRights {
   delete: boolean
   /** Einstellungen außer `ui.fields`. */
   settings: boolean
-  /** `null` = alle Felder sichtbar. */
-  fields: FieldId[] | null
+  /** Je Workspace-ID die sichtbaren Felder; fehlt ein Workspace, sind dort alle sichtbar. */
+  fields: Record<Id, FieldId[]>
   unassigned: boolean
+}
+
+/** `GET, PUT /clients/default/rights`: Vorlage für neue Agenten. */
+export type DefaultRights = Omit<ClientRights, 'client_id' | 'name'>
+
+export interface UnlockRequest {
+  version?: number
+}
+
+export interface UnlockManyRequest {
+  /** Höchstens 200, alle oder keiner. */
+  items: (EntryRef & { version?: number })[]
 }
 
 export type ClientRightsUpdate = Omit<ClientRights, 'client_id' | 'name' | 'updated_at' | 'version'> & {
@@ -401,6 +414,8 @@ export interface SettingsChange {
   undo_of: number | null
   /** Gesetzt, wenn sie schon zurückgenommen wurde. */
   undone_by: number | null
+  /** Wert zu groß zum Speichern: nicht zurücknehmbar. */
+  truncated: boolean
 }
 
 export type ServerConfigUnit = 'ratio' | 'seconds' | 'per_minute'

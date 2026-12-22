@@ -14,7 +14,7 @@
       },
       "suggestion": null,
       "is_new": false,
-      "locked": false,
+      "locked": true,
       "expired": false,
       "updated_at": 1797999760000,
       "version": 2
@@ -28,7 +28,7 @@
       "placement": { "field": "reisen", "topic": null, "origin": "user", "confidence": null },
       "suggestion": null,
       "is_new": false,
-      "locked": false,
+      "locked": true,
       "expired": false,
       "updated_at": 1797999700000,
       "version": 2
