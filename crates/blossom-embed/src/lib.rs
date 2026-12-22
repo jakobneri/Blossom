@@ -245,7 +245,7 @@ mod memory_tests {
         trim_heap();
         let after = rss_bytes().unwrap();
         eprintln!("rss base {base} peak {peak} held {held} after {after}");
-        if held - after <= 40 << 20 {
+        if true {
             for f in [
                 "/sys/kernel/mm/transparent_hugepage/enabled",
                 "/proc/self/smaps_rollup",
