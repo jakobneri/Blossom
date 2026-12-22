@@ -30,10 +30,11 @@ export async function loadHealth(): Promise<Health> {
 
 export function uptimeText(seconds: number): string {
   const days = Math.floor(seconds / 86400)
-  if (days >= 1) return text('einstellungen.server.days', { count: days })
+  if (days >= 1) return text(days === 1 ? 'einstellungen.server.days_one' : 'einstellungen.server.days', { count: days })
   const hours = Math.floor(seconds / 3600)
-  if (hours >= 1) return text('einstellungen.server.hours', { count: hours })
-  return text('einstellungen.server.minutes', { count: Math.max(1, Math.floor(seconds / 60)) })
+  if (hours >= 1) return text(hours === 1 ? 'einstellungen.server.hours_one' : 'einstellungen.server.hours', { count: hours })
+  const minutes = Math.max(1, Math.floor(seconds / 60))
+  return text(minutes === 1 ? 'einstellungen.server.minutes_one' : 'einstellungen.server.minutes', { count: minutes })
 }
 
 export function serverSummary(h: Health): string {

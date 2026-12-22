@@ -634,3 +634,14 @@ a.link {
 .password .label {
   min-width: 11em;
 }
+
+.fonts pre {
+  font-family: var(--font-code);
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.upload input[type='url'],
+.upload input[type='password'] {
+  max-width: 100%;
+}

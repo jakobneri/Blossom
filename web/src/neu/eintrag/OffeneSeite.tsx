@@ -1,9 +1,10 @@
 // Inhalt eines geöffneten Felds: Feld mit Themen und Einträgen, oder ein einzelner Eintrag.
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
-import type { EntryDetail, EntryLink, EntrySummary, EntryTitle, Field, Page } from '../api-typen.ts'
+import type { EntryDetail, EntryLink, EntrySummary, EntryTitle, Field, Page, Topic } from '../api-typen.ts'
 import { errorText } from '../kern/api.ts'
 import Aendern from '../bearbeiten/Aendern.tsx'
 import Themen from '../bearbeiten/Themen.tsx'
+import { useZiehen, type Fracht, type Ziel } from '../bearbeiten/Ziehen.tsx'
 import Werkzeug from '../bearbeiten/Werkzeug.tsx'
 import { useNeu } from '../kern/kontext.ts'
 import { BODY_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
@@ -31,6 +32,8 @@ interface Props {
   actions: NoticeActions
   loose: LooseActions
   busy: boolean
+  /** Feld im Fächer unter dem Zeiger; nur auf Feldseiten, für das Ziehen. */
+  fieldAtPoint?: (x: number, y: number) => string | null
 }
 
 const date = (ts: number) => new Date(ts).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long' })
@@ -60,7 +63,7 @@ const inWords = (n: number) => text('eintrag.numbers').split(' ')[n] ?? String(n
 
 // ---------- Feld ----------
 
-function FeldSeite({ field, fields, route, go, size, compact, scale, notice, actions, loose, onRead }: Props & { field: Field }) {
+function FeldSeite({ field, fields, route, go, size, compact, scale, notice, actions, loose, onRead, fieldAtPoint }: Props & { field: Field }) {
   const { api } = useNeu()
   // Mehrere Einträge auf einmal: Auswahl, dann „Verschieben“.
   const [selecting, setSelecting] = useState(false)
@@ -76,7 +79,46 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
   const heading = useHeading(title, compact ? size.width - 36 * scale : Math.min(size.width * 0.59, 940 * scale), (compact ? (topic ? 76 : 104) : topic ? 150 : 212) * scale)
   const count = topic ? topic.entries : field.entries
   const fresh = topic ? topic.new_entries : field.new_entries
+  // Ziehen zum Verschieben: Einträge auf ein Thema oder ein Feld im Fächer, Themen auf ein anderes Thema oder Feld.
+  const [ask, setAsk] = useState<{ from: Topic; into: Topic } | null>(null)
+  const [dragError, setDragError] = useState<string | null>(null)
+  const drag = useZiehen({
+    at: (x, y) => {
+      const el = document.elementsFromPoint(x, y).find((n): n is HTMLElement => n instanceof HTMLElement && !!n.dataset.dropTopic)
+      const topicHit = el && field.topics.find((t) => t.id === el.dataset.dropTopic)
+      if (topicHit) return { kind: 'topic', topic: topicHit }
+      const id = fieldAtPoint?.(x, y)
+      const f = id ? fields.find((g) => g.id === id) : null
+      return f ? { kind: 'field', field: f } : null
+    },
+    describe: (z: Ziel) => text('ziehen.to', { name: z.kind === 'topic' ? z.topic.name : z.field.name }),
+    onDrop: async (fracht: Fracht, ziel: Ziel) => {
+      setDragError(null)
+      if (fracht.kind === 'entries') {
+        if (ziel.kind === 'field') return loose.move(fracht.items, ziel.field.id)
+        const todo = fracht.items.filter((e) => e.placement?.topic?.id !== ziel.topic.id)
+        if (todo.length) loose.assign(todo.map((e) => ({ kind: e.kind, id: e.id, version: e.version, target: { topic: ziel.topic.id } })))
+        return
+      }
+      if (ziel.kind === 'topic') {
+        if (ziel.topic.id !== fracht.topic.id) setAsk({ from: fracht.topic, into: ziel.topic })
+        return
+      }
+      try {
+        await api.updateTopic(fracht.topic.id, { field: ziel.field.id, version: fracht.topic.version })
+        onRead()
+        go({ field: ziel.field.id, topic: fracht.topic.id, entry: null })
+      } catch (e) {
+        setDragError(errorText(text('thema.failed'), e))
+      }
+    },
+  })
+  const pull = (e: EntrySummary): Fracht => {
+    const items = selecting && picked.has(e.id) ? entriesAll.filter((x) => picked.has(x.id)) : [e]
+    return { kind: 'entries', items, label: items.length > 1 ? text('eintrag.count_other', { count: items.length }) : e.title }
+  }
   const open = (e: EntrySummary) => {
+    if (drag.wasDragged()) return
     if (!selecting) return go({ ...route, entry: { kind: e.kind, id: e.id } })
     const next = new Set(picked)
     if (!next.delete(e.id)) next.add(e.id)
@@ -86,6 +128,7 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
   // Was gerade gespeichert wurde, steht oben und weiß, bis man weitergeht.
   const saved = notice?.kind === 'saved' ? notice.entry.id : null
   const items = (data?.items ?? []).map((e) => (e.id === saved ? { ...e, is_new: true } : e)).sort((a, b) => Number(b.id === saved) - Number(a.id === saved))
+  const entriesAll = items
   const fresher = items.filter((e) => e.is_new)
   // Ersetztes steht zuletzt.
   const rest = items.filter((e) => !e.is_new).sort((a, b) => Number(a.expired) - Number(b.expired))
@@ -111,11 +154,46 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
         </p>
       </div>
       <Themen field={field} fields={fields} topic={topic} go={go} onChanged={onRead} />
+      {ask && (
+        <div className="konfrage" role="alertdialog" aria-label={text('thema.merge')}>
+          <p>{text('ziehen.merge_ask', { from: ask.from.name, into: ask.into.name })}</p>
+          <button
+            type="button"
+            autoFocus
+            onClick={async () => {
+              const pair = ask
+              setAsk(null)
+              try {
+                await api.mergeTopic(pair.from.id, { into: pair.into.id, version: pair.from.version })
+                onRead()
+                go({ field: pair.into.field, topic: pair.into.id, entry: null })
+              } catch (e) {
+                setDragError(errorText(text('thema.failed'), e))
+              }
+            }}
+          >
+            {text('ziehen.merge_yes')}
+          </button>
+          <button type="button" onClick={() => setAsk(null)}>
+            {text('ziehen.merge_no')}
+          </button>
+        </div>
+      )}
+      {dragError && <p role="alert">{dragError}</p>}
+      {drag.ghost}
       <a className="papierkorb-link" href={`${BASE}/papierkorb`} onClick={(e) => { e.preventDefault(); navigate('papierkorb') }}>{text('papierkorb.link')}</a>
       <div className="spalten">
         <nav className="themen" aria-label={text('eintrag.topics')}>
           {field.topics.map((t) => (
-            <button key={t.id} type="button" aria-current={t.id === topic?.id ? 'true' : undefined} onClick={() => go({ ...route, topic: t.id === topic?.id ? null : t.id })}>
+            <button
+              key={t.id}
+              type="button"
+              data-drop-topic={t.id}
+              data-over={drag.over?.kind === 'topic' && drag.over.topic.id === t.id ? '' : undefined}
+              aria-current={t.id === topic?.id ? 'true' : undefined}
+              onPointerDown={(ev) => drag.begin(ev, { kind: 'topic', topic: t, label: t.name })}
+              onClick={() => !drag.wasDragged() && go({ ...route, topic: t.id === topic?.id ? null : t.id })}
+            >
               {t.name}
               <small>{t.entries}</small>
             </button>
@@ -161,11 +239,11 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
           ) : (
             <>
               {lead.map((e, i) => (
-                <Karte key={e.id} e={e} kind={i ? 'mittel' : 'gross'} onOpen={open} marked={marked(e)} />
+                <Karte key={e.id} e={e} kind={i ? 'mittel' : 'gross'} onOpen={open} marked={marked(e)} onDown={(ev) => drag.begin(ev, pull(e))} />
               ))}
               <div className="klein">
                 {others.map((e) => (
-                  <Karte key={e.id} e={e} kind="klein" onOpen={open} marked={marked(e)} />
+                  <Karte key={e.id} e={e} kind="klein" onOpen={open} marked={marked(e)} onDown={(ev) => drag.begin(ev, pull(e))} />
                 ))}
               </div>
             </>
@@ -176,10 +254,10 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
   )
 }
 
-function Karte({ e, kind, onOpen, marked }: { e: EntrySummary; kind: 'gross' | 'mittel' | 'klein'; onOpen: (e: EntrySummary) => void; marked?: boolean }) {
+function Karte({ e, kind, onOpen, marked, onDown }: { e: EntrySummary; kind: 'gross' | 'mittel' | 'klein'; onOpen: (e: EntrySummary) => void; marked?: boolean; onDown?: (ev: React.PointerEvent) => void }) {
   const body = plain(e.preview)
   return (
-    <button type="button" className={`karte ${kind}${e.is_new ? ' neu' : ''}${e.expired ? ' alt' : ''}`} aria-pressed={marked} onClick={() => onOpen(e)}>
+    <button type="button" className={`karte ${kind}${e.is_new ? ' neu' : ''}${e.expired ? ' alt' : ''}`} aria-pressed={marked} onPointerDown={onDown} onClick={() => onOpen(e)}>
       <span>
         <b>
           {e.title}
@@ -200,7 +278,7 @@ const short = (value: string, limit: number) => (value.length > limit ? `${value
 function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, notice, actions, loose, busy }: Props) {
   const { api, dark } = useNeu()
   const ref = route.entry!
-  // `again` zählt, wenn der Eintrag sich geändert hat (gespeichert, gesperrt, Fassung zurückgeholt).
+  // `again` zählt, wenn der Eintrag sich geändert hat (gespeichert, gesperrt, Fassung wiederhergestellt).
   const [again, setAgain] = useState(0)
   const [editing, setEditing] = useState(false)
   const { data, error } = useLoad<EntryDetail>(() => api.entry(ref.kind, ref.id), `${ref.kind}/${ref.id}`, `${notice?.kind ?? ''}/${again}`)
