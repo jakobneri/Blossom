@@ -217,6 +217,7 @@ mod memory_tests {
         let _guard = TRIM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // Viele kleine Blöcke (< mmap-Schwelle), damit sie im Heap landen; dazwischen
         // kleine Blöcke, die bleiben und jede Heap-Region festhalten.
+        let base = rss_bytes().unwrap();
         let mut pins = Vec::new();
         let mut blocks = Vec::new();
         for i in 0..40_000u32 {
@@ -225,11 +226,12 @@ mod memory_tests {
                 pins.push(std::hint::black_box(vec![1u8; 64]));
             }
         }
+        let peak = rss_bytes().unwrap();
         drop(std::hint::black_box(blocks));
         let held = rss_bytes().unwrap();
         trim_heap();
         let after = rss_bytes().unwrap();
-        eprintln!("rss held {held} after {after}");
+        eprintln!("rss base {base} peak {peak} held {held} after {after}");
         assert!(
             held - after > 40 << 20,
             "trim freed too little: {held} -> {after}"
