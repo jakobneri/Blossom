@@ -230,6 +230,7 @@ const REASONS: Record<number, TextKey> = {
 
 /** „{Aktion} fehlgeschlagen: {Grund}“ nach dem Glossar. */
 export function errorText(action: string, error: unknown): string {
-  const key = error instanceof ApiError ? (REASONS[error.status] ?? 'kern.reason.server') : 'kern.reason.server'
+  const empty = error instanceof ApiError && (error.body.error === 'field_not_empty' || error.body.error === 'topic_not_empty')
+  const key = empty ? 'kern.reason.not_empty' : error instanceof ApiError ? (REASONS[error.status] ?? 'kern.reason.server') : 'kern.reason.server'
   return text('kern.failed', { action, reason: text(key) })
 }
