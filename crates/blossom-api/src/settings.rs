@@ -2,9 +2,9 @@
 
 use axum::{
     Json,
-    extract::{Query, State},
+    extract::{Path, Query, State},
 };
-use blossom_service::{Settings, SettingsPatch, SettingsSchema};
+use blossom_service::{Settings, SettingsHistory, SettingsPatch, SettingsSchema};
 use serde::Deserialize;
 
 use crate::{
@@ -54,5 +54,53 @@ pub async fn update(
 ) -> ApiResult<Json<Settings>> {
     Ok(Json(
         blocking(&s, move |svc| svc.update_settings(&a, p)).await?,
+    ))
+}
+
+#[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HistoryQuery {
+    /// Nur Einträge mit kleinerer `version` (aus `next_cursor`).
+    pub cursor: Option<String>,
+    /// Standard 50, höchstens 200.
+    pub limit: Option<usize>,
+}
+
+/// Verlauf der Einstellungen, neueste zuerst. Nur Nutzer, Agenten bekommen 403.
+#[utoipa::path(get, path = "/settings/history", tag = "settings", params(HistoryQuery),
+    responses((status = 200, body = SettingsHistory), (status = 403, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn history(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Query(q): Query<HistoryQuery>,
+) -> ApiResult<Json<SettingsHistory>> {
+    let cursor = match q.cursor.as_deref() {
+        None => None,
+        Some(c) => Some(c.parse::<i64>().map_err(|_| {
+            blossom_service::Error::Validation(blossom_service::domain::ValidationError::new(
+                "cursor",
+                "not a cursor",
+            ))
+        })?),
+    };
+    Ok(Json(
+        blocking(&s, move |svc| svc.settings_history(&a, cursor, q.limit)).await?,
+    ))
+}
+
+/// Eine Änderung zurücknehmen. Nur Nutzer. 409 bei Konflikt (`conflicting_keys`).
+#[utoipa::path(post, path = "/settings/history/{version}/undo", tag = "settings",
+    params(("version" = i64, Path, description = "Version der Änderung")),
+    responses((status = 200, body = Settings), (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn undo(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(version): Path<i64>,
+) -> ApiResult<Json<Settings>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.undo_settings(&a, version)).await?,
     ))
 }
