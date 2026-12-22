@@ -66,6 +66,9 @@ class HttpApi(
     override suspend fun search(query: String, perField: Int): FieldSearch =
         get("/search/fields", "q" to query, "per_field" to perField.toString())
 
+    override suspend fun symbols(query: String, limit: Int): List<CodeHit> =
+        get("/code-graphs/symbols", "q" to query, "limit" to limit.toString())
+
     override suspend fun createRule(rule: NewRule): SavedRule = post("/rules", rule)
 
     override suspend fun lock(kind: EntryKind, id: String, version: Long?) {

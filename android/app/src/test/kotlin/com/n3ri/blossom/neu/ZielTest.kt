@@ -42,4 +42,11 @@ class ZielTest {
         assertEquals(listOf(Ziel.Start, Ziel.Leiste, Ziel.Wohin), walk(Ziel.Leiste, Ziel.Wohin))
         assertEquals(listOf(Ziel.Start, Ziel.Leiste), back(walk(Ziel.Leiste, Ziel.Wohin)))
     }
+
+    @Test
+    fun codeKeepsAColonInTheQuery() {
+        val code = Ziel.Code("Store::open")
+        assertEquals(listOf(Ziel.Start, code), Ziel.restore(listOf(code.key)))
+        assertEquals(listOf(Ziel.Start), Ziel.restore(listOf("code:")))
+    }
 }

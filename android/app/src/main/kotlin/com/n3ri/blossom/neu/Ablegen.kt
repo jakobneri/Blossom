@@ -56,3 +56,14 @@ fun draftShares(ids: List<String>, suggest: SuggestResponse?, base: List<Double>
     val lead = suggest?.suggestion?.let { s -> ids.indexOf(s.field) } ?: -1
     return DraftShares(if (total > 0) strength.map { 0.1 + 0.62 * it / total } else base, lead)
 }
+
+/** `myFunction`, `Store::open`, `main.rs` oder `run()`: So schreibt man nur Code (wie im Web). */
+fun looksLikeCode(query: String): Boolean = Regex("[a-z][A-Z]|_|\\(|::|^\\w+\\.\\w+$").containsMatchIn(query)
+
+/** Der Suchbegriff für Code: ohne ein angehängtes `()`, mindestens zwei Zeichen. */
+fun codeQuery(query: String): String? = query.trim().replace(Regex("\\(\\)?$"), "").takeIf { it.length in 2..100 }
+
+/** Code zeigt sich, wenn die Eingabe danach aussieht, genau so heißt oder sonst nichts zu finden ist (wie im Web). */
+fun showsCode(query: String, hits: List<CodeHit>, results: FieldSearch?): Boolean =
+    hits.isNotEmpty() && (looksLikeCode(query) || results == null || results.groups.none { it.hits.isNotEmpty() } ||
+        hits[0].label.equals(query, ignoreCase = true))

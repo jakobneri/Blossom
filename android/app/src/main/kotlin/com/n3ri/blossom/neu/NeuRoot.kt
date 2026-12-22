@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -133,6 +134,7 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
                         }
                     Ziel.Einstellungen -> Einstellungen(api, store, ui, ground)
                     Ziel.Papierkorb -> Papierkorb(api, store, ground, ::paint)
+                    is Ziel.Code -> Code(api, store, target.query, ground)
                     is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint, finder, go, pop)
                     Ziel.Wohin -> {
                         val choice = finder.choice
@@ -291,6 +293,7 @@ private class Finder(query: MutableState<String>) {
     /** Letzte Antwort und die Eingabe, zu der sie gehört. */
     var answer by mutableStateOf<Pair<String, FieldSearch>?>(null)
     var error by mutableStateOf<ApiError?>(null)
+    var codeHits by mutableStateOf<Pair<String, List<CodeHit>>?>(null)
     var focus by mutableStateOf(false)
     var notice by mutableStateOf<Notice?>(null)
     var busy by mutableStateOf(false)
@@ -430,9 +433,20 @@ private class Finder(query: MutableState<String>) {
                 error = e
             }
         }
+        // Code-Treffer: fehlt der Graph oder das Recht, fehlen nur diese Treffer.
+        LaunchedEffect(api, wanted) {
+            val q = codeQuery(wanted)
+            if (q == null) {
+                codeHits = null
+                return@LaunchedEffect
+            }
+            if (codeHits?.first != wanted) delay(300)
+            codeHits = wanted to try { api.symbols(q) } catch (_: ApiError) { emptyList() }
+        }
         val resources = LocalResources.current
         val results = answer?.second
         val current = results.takeIf { answer?.first == wanted }
+        val code = codeHits?.takeIf { it.first == wanted }?.second.orEmpty().takeIf { showsCode(wanted, it, current) }.orEmpty()
         val drafting = isDrafting(wanted, current)
         // Der Vorschlag kommt 300 ms nach der letzten Taste; bis dahin bleibt der letzte stehen.
         LaunchedEffect(api, wanted, drafting) {
@@ -471,6 +485,11 @@ private class Finder(query: MutableState<String>) {
                         BarLink(resources.getString(R.string.neu_trash_title)) { go(Ziel.Papierkorb) },
                     ),
                     null,
+                ) else null,
+                if (code.isNotEmpty()) BarGroup(
+                    stringResource(R.string.neu_code_title),
+                    code.take(3).map { hit -> BarLink(hit.label) { go(Ziel.Code(wanted)) } },
+                    if (code.size > 3) BarLink(stringResource(R.string.neu_more, code.size - 3)) { go(Ziel.Code(wanted)) } else null,
                 ) else null,
                 loose?.let { group ->
                     val hit = group.hits.first()
@@ -787,6 +806,25 @@ private fun Entry(
         }
     }
 }
+
+/** Treffer aus den Code-Graphen: Name, Ort, Signatur und erste Zeile der Doku. */
+@Composable
+private fun Code(api: NeuApi, store: Vorrat, query: String, ground: Paint) =
+    Load(store, "code:$query", ground, { api.symbols(codeQuery(query) ?: query, 50) }) { hits ->
+        Page(ground) {
+            Title(stringResource(R.string.neu_code_title), ground)
+            if (hits.isEmpty()) Text(stringResource(R.string.neu_nothing_found), color = ground.ink, fontSize = 17.sp)
+            for (hit in hits) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Text(hit.label, color = ground.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    val place = listOfNotNull(hit.kind, hit.sourceFile?.let { f -> hit.sourceLocation?.let { "$f:$it" } ?: f }, hit.graphName).joinToString(" · ")
+                    Text(place, color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp)
+                    hit.signature?.let { Text(it, color = ground.ink, fontSize = 15.sp, fontFamily = FontFamily.Monospace) }
+                    hit.doc?.let { Text(it, color = ground.ink, fontSize = 15.sp) }
+                }
+            }
+        }
+    }
 
 /** Der Papierkorb: wiederherstellen oder endgültig löschen. */
 @Composable

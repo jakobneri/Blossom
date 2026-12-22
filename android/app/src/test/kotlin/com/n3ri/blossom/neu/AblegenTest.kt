@@ -68,4 +68,20 @@ class DraftSharesTest {
         assertFalse(isDrafting("Zwiebel", null))
         assertFalse(isDrafting("  ", none))
     }
+
+    @Test
+    fun codeShowsWhenTheInputLooksLikeCodeOrNothingElseMatches() {
+        assertTrue(looksLikeCode("loadConfig"))
+        assertTrue(looksLikeCode("Store::open"))
+        assertTrue(looksLikeCode("main.rs"))
+        assertFalse(looksLikeCode("Tomaten"))
+        assertEquals("run", codeQuery("run()"))
+        assertNull(codeQuery("a"))
+        val hit = CodeHit("g", "n", "k", "tomaten", null, null, null, 0)
+        assertTrue(showsCode("loadConfig", listOf(hit), null))
+        assertTrue(showsCode("Tomaten", listOf(hit), null))
+        assertFalse(showsCode("Tomaten", emptyList(), null))
+        val found = FieldSearch("x", listOf(FieldHits("f", 1.0, 1, false, emptyList())))
+        assertTrue(showsCode("xyz", listOf(hit), found))
+    }
 }

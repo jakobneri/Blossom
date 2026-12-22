@@ -24,6 +24,8 @@ interface NeuApi {
     /** [undo] ist [AssignResponse.undo], unverändert. */
     suspend fun undo(undo: JsonElement): AssignResponse
     suspend fun search(query: String, perField: Int = 5): FieldSearch
+    /** Symbole und Dateien aus den Code-Graphen; ohne Graph oder Recht eine leere Liste. */
+    suspend fun symbols(query: String, limit: Int = 20): List<CodeHit>
     suspend fun createRule(rule: NewRule): SavedRule
     /** Sperrt oder entsperrt einen Eintrag für Agenten; zählt `version` hoch. Nur der Nutzer darf das. */
     suspend fun lock(kind: EntryKind, id: String, version: Long? = null)
