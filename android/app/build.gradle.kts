@@ -50,6 +50,9 @@ android {
         }
     }
 
+    // Beispieldaten für die FakeApi, nur im Debug-Build.
+    sourceSets.getByName("debug").assets.srcDir("../../docs/neu/beispiele")
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

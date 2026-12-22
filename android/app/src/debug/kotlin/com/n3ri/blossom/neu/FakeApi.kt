@@ -1,0 +1,267 @@
+package com.n3ri.blossom.neu
+
+import android.content.Context
+import com.n3ri.blossom.data.BlossomJson
+import com.n3ri.blossom.data.UuidV7
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+
+/** [FakeApi] mit den Beispielen, die der Debug-Build als Assets mitbringt. */
+fun fakeApi(context: Context, delayMs: Long = 150) =
+    FakeApi({ name -> context.assets.open("$name.json").use { it.readBytes().decodeToString() } }, delayMs)
+
+/**
+ * [NeuApi] ohne Server, nur im Debug-Build. Beginnt mit docs/neu/beispiele, merkt sich Änderungen bis
+ * zum Neustart und hält sich an die Regeln aus docs/neu/vertrag.md. Statt nach Bedeutung sortiert sie
+ * nur nach Regeln und Themennamen ein. Zahlen zählt sie aus den vorhandenen Einträgen.
+ */
+class FakeApi(
+    private val example: (name: String) -> String,
+    private val delayMs: Long = 0,
+    private val now: () -> Long = System::currentTimeMillis,
+) : NeuApi {
+    /** Jede Anfrage scheitert wie ohne Netz. */
+    @Volatile
+    var offline = false
+
+    private val lock = Mutex()
+    private val base: FieldsResponse = load("fields")
+    private val topics = base.fields.flatMap { it.topics }.toMutableList()
+    private val rules = mutableListOf(load<SavedRule>("rule-saved").rule)
+    private val entries = LinkedHashMap<String, EntryDetail>()
+
+    init {
+        val search: FieldSearch = load("search")
+        val details = listOf(load<EntryDetail>("entry"), load<SavedEntry>("entry-saved").entry) + listOfNotNull(search.best)
+        val lists = load<EntryPage>("entries").items + load<EntryPage>("entries-unassigned").items
+        (details + lists.map(::detail)).forEach { entries.putIfAbsent(it.id, it) }
+    }
+
+    override suspend fun ui() = answer { readUi(BlossomJson.parseToJsonElement(example("settings"))) }
+
+    override suspend fun fields() = answer {
+        val all = entries.values.sortedByDescending { it.updatedAt }
+        val fields = base.fields.map { field ->
+            val inside = all.filter { it.placement?.field == field.id }
+            field.copy(
+                entries = inside.size.toLong(),
+                newEntries = inside.count { it.isNew }.toLong(),
+                newest = inside.filter { it.isNew }.take(2).map { EntryTitle(it.kind, it.id, it.title) },
+                topics = topics.filter { it.field == field.id }.map { topic ->
+                    val own = inside.filter { it.placement?.topic?.id == topic.id }
+                    topic.copy(entries = own.size.toLong(), newEntries = own.count { it.isNew }.toLong())
+                },
+            )
+        }
+        val loose = all.filter { it.placement == null }
+        FieldsResponse(fields, Unassigned(loose.size.toLong(), loose.count { it.isNew }.toLong()), base.settingsVersion)
+    }
+
+    override suspend fun entries(query: EntryQuery) = answer {
+        if (query.unassigned && (query.field != null || query.topic != null)) invalid("unassigned excludes field and topic")
+        if (query.limit !in 1..200) invalid("limit must be 1 to 200")
+        val start = if (query.cursor == null) 0 else query.cursor.toIntOrNull() ?: invalid("unknown cursor")
+        val found = entries.values.filter {
+            (query.field == null || it.placement?.field == query.field) &&
+                (query.topic == null || it.placement?.topic?.id == query.topic) &&
+                (!query.unassigned || it.placement == null) &&
+                (!query.new || it.isNew)
+        }.sortedByDescending { it.updatedAt }
+        val end = start + query.limit
+        EntryPage(found.drop(start).take(query.limit).map(::summary), found.size.toLong(), end.toString().takeIf { end < found.size })
+    }
+
+    override suspend fun entry(kind: EntryKind, id: String) = answer { find(kind, id) }
+
+    override suspend fun markRead(items: List<ReadItem>) = answer {
+        if (items.size > 200) invalid("at most 200 entries")
+        for (item in items) {
+            val entry = entries[item.id]?.takeIf { it.kind == item.kind } ?: continue
+            if (item.version >= entry.version) entries[item.id] = entry.copy(isNew = false)
+        }
+    }
+
+    override suspend fun suggest(text: String, title: String?) = answer {
+        val all = guesses("${title.orEmpty()} $text")
+        SuggestResponse(all.firstOrNull(), all.drop(1).take(3))
+    }
+
+    override suspend fun save(entry: NewEntry) = answer {
+        if (entry.text.isBlank()) invalid("text is empty")
+        val id = entry.id ?: UuidV7.generate()
+        entries[id]?.let { throw error(409, "conflict", "id exists").with(currentVersion = it.version) }
+        val title = entry.title ?: entry.text.trim().lineSequence().first().trimStart('#', ' ').take(120)
+        val all = guesses("$title ${entry.text}")
+        val guess = all.firstOrNull()
+        val placement = entry.target?.let { place(it) }
+            ?: guess?.let { Placement(it.field, it.topic, if (it.reason == "rule") Origin.Rule else Origin.Suggested, it.confidence) }
+        val time = now()
+        val saved = EntryDetail(
+            EntryKind.Note, id, title, preview(entry.text), Author("user"), placement,
+            isNew = false, expired = false, updatedAt = time, version = 1, text = entry.text, createdAt = time,
+        )
+        entries[id] = saved
+        SavedEntry(saved, all.filter { it.topic != placement?.topic }.take(3))
+    }
+
+    override suspend fun assign(request: AssignRequest) = answer { assignAll(request) }
+
+    override suspend fun undo(undo: JsonElement) = answer {
+        // Beim Einlesen wird aus einem `null`-Ziel ein fehlendes, deshalb kommt es aus den Rohdaten.
+        val raw = undo.jsonObject.getValue("items").jsonArray
+        val items = BlossomJson.decodeFromJsonElement<AssignRequest>(undo).items
+        assignAll(AssignRequest(items.zip(raw) { item, source -> item.copy(target = source.jsonObject["target"]) }))
+    }
+
+    override suspend fun search(query: String, perField: Int) = answer {
+        if (perField !in 1..20) invalid("per_field must be 1 to 20")
+        val wanted = words(query).toList()
+        val hits = entries.values.mapNotNull { entry ->
+            val title = entry.title.lowercase()
+            val text = entry.text.lowercase()
+            val score = wanted.sumOf { (if (it in title) 2.0 else 0.0) + (if (it in text) 1.0 else 0.0) }
+            if (score > 0 && wanted.all { it in title || it in text }) hit(entry, wanted, score) else null
+        }.sortedByDescending { it.score }
+        val placed = hits.filter { it.placement != null }.sumOf { it.score }
+        val groups = hits.groupBy { it.placement?.field }.map { (field, own) ->
+            val share = if (field == null) 0.0 else own.sumOf { it.score } / placed
+            FieldHits(field, share, own.size.toLong(), own.size > perField, own.take(perField))
+        }.sortedWith(compareBy({ it.field == null }, { -it.share }))
+        FieldSearch(query, groups, hits.firstOrNull()?.let { entries[it.id] })
+    }
+
+    override suspend fun createRule(rule: NewRule) = answer {
+        if (rule.words.size !in 1..20 || rule.words.any { it.isBlank() }) invalid("a rule needs 1 to 20 words")
+        val target = place(rule.target)
+        val created = Rule(UuidV7.generate(), rule.words, target.field, target.topic, now(), 1)
+        rules += created
+        val moved = entries.values.filter {
+            it.placement?.origin != Origin.User && it.placement?.origin != Origin.Agent &&
+                ruleFor("${it.title} ${it.text}") == created
+        }
+        moved.forEach { entries[it.id] = it.copy(placement = target.copy(origin = Origin.Rule), suggestion = null) }
+        SavedRule(created, moved.size.toLong())
+    }
+
+    // ---------- Einordnen ----------
+
+    private fun assignAll(request: AssignRequest): AssignResponse {
+        if (request.items.size !in 1..200) invalid("1 to 200 entries")
+        val old = request.items.map { find(it.kind, it.id) }
+        val stale = request.items.zip(old).filter { (item, entry) -> item.version != null && item.version != entry.version }
+        if (stale.isNotEmpty()) {
+            val conflicts = stale.map { (_, entry) -> VersionConflict(entry.kind, entry.id, entry.version) }
+            throw error(409, "conflict", "${stale.size} of ${old.size} entries changed").with(conflicts = conflicts)
+        }
+        // Erst alle Ziele lesen, dann ändern: alle oder keiner.
+        val targets = request.items.map { item ->
+            when (val raw = item.target ?: request.target ?: invalid("target is missing")) {
+                is JsonNull -> null
+                else -> BlossomJson.decodeFromJsonElement<Target>(raw).also(::check)
+            }
+        }
+        val changed = old.zip(targets).map { (entry, target) ->
+            entry.copy(placement = target?.let { place(it) }, suggestion = null, version = entry.version + 1)
+        }
+        changed.forEach { entries[it.id] = it }
+        val undo = AssignRequest(
+            changed.zip(old).map { (entry, before) ->
+                val back = before.placement?.let { if (it.topic != null) Target(topic = it.topic.id) else Target(field = it.field) }
+                AssignItem(entry.kind, entry.id, entry.version, back?.let(BlossomJson::encodeToJsonElement) ?: JsonNull)
+            },
+        )
+        // Eine Regel lohnt sich, wenn alles ins selbe Thema geht und noch keine das Wort kennt.
+        val topic = changed.map { it.placement?.topic }.distinct().singleOrNull()
+        val word = Regex("\\p{L}{5,}").find(changed.first().title)?.value
+        val offer = if (topic != null && word != null && ruleFor(word) == null) NewRule(listOf(word), Target(topic = topic.id)) else null
+        return AssignResponse(changed.map(::summary), BlossomJson.encodeToJsonElement(undo), offer)
+    }
+
+    private fun check(target: Target) {
+        val ok = if (target.topic != null) target.field == null && target.newTopic == null else target.field != null
+        if (!ok) invalid("target needs topic, field or field with new_topic")
+        if (target.newTopic != null && target.newTopic.trim().length !in 1..60) invalid("topic name needs 1 to 60 characters")
+        if (target.topic != null && topics.none { it.id == target.topic }) missing()
+        if (target.field != null && base.fields.none { it.id == target.field }) missing()
+    }
+
+    private fun place(target: Target): Placement {
+        check(target)
+        if (target.topic != null) {
+            return topics.first { it.id == target.topic }.let { Placement(it.field, TopicRef(it.id, it.name), Origin.User) }
+        }
+        val field = target.field!!
+        val name = target.newTopic?.trim() ?: return Placement(field, null, Origin.User)
+        val topic = topics.find { it.field == field && it.name.equals(name, ignoreCase = true) }
+            ?: Topic(UuidV7.generate(), name, field, 0, 0, now(), 1).also { topics += it }
+        return Placement(field, TopicRef(topic.id, topic.name), Origin.User)
+    }
+
+    /** Das längste passende Wort gewinnt, dann die ältere Regel. */
+    private fun ruleFor(text: String): Rule? {
+        val present = words(text)
+        fun length(rule: Rule) = rule.words.filter { it.lowercase() in present }.maxOfOrNull { it.length } ?: 0
+        return rules.filter { length(it) > 0 }.maxByOrNull(::length)
+    }
+
+    private fun guesses(text: String): List<Suggestion> {
+        val present = words(text)
+        val rule = ruleFor(text)?.let { Suggestion(it.field, it.topic, 1.0, "rule") }
+        val named = topics.filter { present.containsAll(words(it.name)) }
+            .map { Suggestion(it.field, TopicRef(it.id, it.name), 0.9, "topic") }
+        return (listOfNotNull(rule) + named).distinctBy { it.field to it.topic?.id }
+    }
+
+    // ---------- Hilfen ----------
+
+    private suspend fun <T> answer(block: () -> T): T {
+        delay(delayMs)
+        if (offline) throw ApiError(ApiError.OFFLINE)
+        return lock.withLock { block() }
+    }
+
+    private inline fun <reified T> load(name: String): T = BlossomJson.decodeFromString(example(name))
+
+    private fun find(kind: EntryKind, id: String) = entries[id]?.takeIf { it.kind == kind } ?: missing()
+
+    private fun words(text: String) = Regex("[\\p{L}\\p{N}]+").findAll(text.lowercase()).map { it.value }.toSet()
+
+    private fun preview(text: String) = text.trim().lineSequence().joinToString(" ").take(200)
+
+    private fun hit(entry: EntryDetail, wanted: List<String>, score: Double): EntryHit {
+        val pattern = Regex(wanted.joinToString("|") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
+        val snippet = preview(entry.text).replace(pattern) { "**${it.value}**" }
+        return with(entry) {
+            EntryHit(
+                kind, id, title, preview, author, placement, suggestion, isNew, expired, updatedAt, version, locked, snippet, score,
+            )
+        }
+    }
+
+    private fun summary(entry: EntryDetail) = with(entry) {
+        EntrySummary(kind, id, title, preview, author, placement, suggestion, isNew, expired, updatedAt, version, locked)
+    }
+
+    private fun detail(entry: EntrySummary) = with(entry) {
+        EntryDetail(
+            kind, id, title, preview, author, placement, suggestion, isNew, expired, updatedAt, version, locked,
+            text = preview, createdAt = updatedAt,
+        )
+    }
+
+    private fun error(status: Int, code: String, message: String) = ApiError(status, ApiErrorBody(code, message))
+
+    private fun ApiError.with(currentVersion: Long? = null, conflicts: List<VersionConflict> = emptyList()) =
+        ApiError(status, body!!.copy(currentVersion = currentVersion, conflicts = conflicts))
+
+    private fun invalid(message: String): Nothing = throw error(422, "invalid", message)
+
+    private fun missing(): Nothing = throw error(404, "not_found", "not found")
+}
