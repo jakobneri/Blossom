@@ -150,6 +150,24 @@ class FakeApi(
         SavedRule(created, moved.size.toLong())
     }
 
+    override suspend fun lock(kind: EntryKind, id: String, version: Long?) = answer { setLocked(kind, id, version, true) }
+
+    override suspend fun unlock(kind: EntryKind, id: String, version: Long?) = answer { setLocked(kind, id, version, false) }
+
+    override suspend fun remove(kind: EntryKind, id: String, version: Long) = answer {
+        val entry = find(kind, id)
+        if (entry.version != version) throw error(409, "conflict", "changed").with(currentVersion = entry.version)
+        entries.remove(id)
+        Unit
+    }
+
+    private fun setLocked(kind: EntryKind, id: String, version: Long?, locked: Boolean) {
+        val entry = find(kind, id)
+        if (version != null && version != entry.version) throw error(409, "conflict", "changed").with(currentVersion = entry.version)
+        // Ein Eintrag im gewünschten Zustand bleibt unverändert.
+        if (entry.locked != locked) entries[id] = entry.copy(locked = locked, version = entry.version + 1)
+    }
+
     // ---------- Einordnen ----------
 
     private fun assignAll(request: AssignRequest): AssignResponse {

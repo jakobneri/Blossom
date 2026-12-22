@@ -40,7 +40,7 @@ class HttpApi(
     )
 
     override suspend fun entry(kind: EntryKind, id: String): EntryDetail =
-        get("/entries/${if (kind == EntryKind.Note) "note" else "knowledge"}/$id")
+        get("/entries/${segment(kind)}/$id")
 
     override suspend fun markRead(items: List<ReadItem>) {
         call(HttpMethod.Post, "/entries/read", BlossomJson.encodeToString(ReadRequest(items)))
@@ -59,6 +59,22 @@ class HttpApi(
         get("/search/fields", "q" to query, "per_field" to perField.toString())
 
     override suspend fun createRule(rule: NewRule): SavedRule = post("/rules", rule)
+
+    override suspend fun lock(kind: EntryKind, id: String, version: Long?) {
+        call(HttpMethod.Post, "/entries/${segment(kind)}/$id/lock", versionBody(version))
+    }
+
+    override suspend fun unlock(kind: EntryKind, id: String, version: Long?) {
+        call(HttpMethod.Post, "/entries/${segment(kind)}/$id/unlock", versionBody(version))
+    }
+
+    override suspend fun remove(kind: EntryKind, id: String, version: Long) {
+        call(HttpMethod.Delete, "/${if (kind == EntryKind.Note) "notes" else "knowledge"}/$id", null, listOf("version" to version.toString()))
+    }
+
+    private fun segment(kind: EntryKind) = if (kind == EntryKind.Note) "note" else "knowledge"
+
+    private fun versionBody(version: Long?) = if (version == null) "{}" else "{\"version\":$version}"
 
     private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, String?>): T =
         read(call(HttpMethod.Get, path, null, query.toList()))

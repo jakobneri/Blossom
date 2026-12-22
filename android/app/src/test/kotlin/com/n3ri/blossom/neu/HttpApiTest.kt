@@ -152,6 +152,20 @@ class HttpApiTest {
     }
 
     @Test
+    fun locksAndDeletesAddressTheEntryByKind() {
+        answer = { 200 to "{}" }
+        val lock = sent { api.lock(EntryKind.Knowledge, "k1", 3) }
+        assertEquals("POST /api/v1/entries/knowledge/k1/lock", lock.line)
+        assertEquals("""{"version":3}""", lock.body)
+        val unlock = sent { api.unlock(EntryKind.Note, "n1") }
+        assertEquals("POST /api/v1/entries/note/n1/unlock", unlock.line)
+        assertEquals("{}", unlock.body)
+        answer = { 204 to "" }
+        assertEquals("DELETE /api/v1/notes/n1?version=4", sent { api.remove(EntryKind.Note, "n1", 4) }.line)
+        assertEquals("DELETE /api/v1/knowledge/k1?version=5", sent { api.remove(EntryKind.Knowledge, "k1", 5) }.line)
+    }
+
+    @Test
     fun errorsKeepTheirDetails() {
         answer = { 409 to example("error-conflicts") }
         val conflict = failure { api.fields() }

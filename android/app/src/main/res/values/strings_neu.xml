@@ -56,4 +56,11 @@
     </plurals>
     <string name="neu_save_ask">Speichern, wohin?</string>
     <string name="neu_save_in">Speichern in %1$s</string>
+    <string name="neu_move">Verschieben</string>
+    <string name="neu_lock">Sperren</string>
+    <string name="neu_unlock">Sperre aufheben</string>
+    <string name="neu_lock_action">Sperren</string>
+    <string name="neu_locked">Gesperrt: Agenten können diesen Eintrag nicht ändern.</string>
+    <string name="neu_delete">Löschen</string>
+    <string name="neu_delete_ask">Der Eintrag liegt danach im Papierkorb und lässt sich wiederherstellen.</string>
 </resources>

@@ -25,6 +25,11 @@ interface NeuApi {
     suspend fun undo(undo: JsonElement): AssignResponse
     suspend fun search(query: String, perField: Int = 5): FieldSearch
     suspend fun createRule(rule: NewRule): SavedRule
+    /** Sperrt oder entsperrt einen Eintrag für Agenten; zählt `version` hoch. Nur der Nutzer darf das. */
+    suspend fun lock(kind: EntryKind, id: String, version: Long? = null)
+    suspend fun unlock(kind: EntryKind, id: String, version: Long? = null)
+    /** In den Papierkorb. 409, wenn der Eintrag inzwischen geändert wurde. */
+    suspend fun remove(kind: EntryKind, id: String, version: Long)
 }
 
 /** Filter für `GET /entries`; [unassigned] gilt nicht zusammen mit [field] oder [topic]. */
