@@ -72,6 +72,12 @@ fn oklab(hex: &str) -> [f64; 3] {
     ]
 }
 
+/// Abstand zweier Farben in OKLab.
+pub fn oklab_distance(a: &str, b: &str) -> f64 {
+    let (x, y) = (oklab(a), oklab(b));
+    ((x[0] - y[0]).powi(2) + (x[1] - y[1]).powi(2) + (x[2] - y[2]).powi(2)).sqrt()
+}
+
 fn hex_to_lch(hex: &str) -> Lch {
     let [l, a, b] = oklab(hex);
     [l, a.hypot(b), b.atan2(a)]

@@ -47,6 +47,90 @@ pub struct Settings {
     pub changed: Vec<String>,
     /// Ignorierte Einträge der gespeicherten Datei (z. B. Schlüssel, die es nicht mehr gibt).
     pub warnings: Vec<String>,
+    /// Gespeichert, aber unschön: zu viele Felder, zu wenig Kontrast (docs/neu/konfiguration.md).
+    pub hints: Vec<Hint>,
+}
+
+/// Ein Hinweis zu einem gespeicherten Wert.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct Hint {
+    /// `many_fields`, `low_contrast`, `similar_colors` oder `new_mark_hidden`.
+    pub code: &'static str,
+    /// Betroffenes Feld, wenn es eines gibt.
+    pub field: Option<String>,
+    pub message: String,
+}
+
+const MAX_RECOMMENDED_FIELDS: usize = 8;
+const MIN_TEXT_CONTRAST: f64 = 4.5;
+const MIN_NEW_MARK_CONTRAST: f64 = 1.3;
+const MIN_COLOR_DISTANCE: f64 = 0.06;
+
+fn hints_for(list: &[FieldConfig], values: &Json) -> Vec<Hint> {
+    let mut out = Vec::new();
+    if list.len() > MAX_RECOMMENDED_FIELDS {
+        out.push(Hint {
+            code: "many_fields",
+            field: None,
+            message: format!(
+                "{} fields: from {} on, names get tight on a phone",
+                list.len(),
+                MAX_RECOMMENDED_FIELDS + 1
+            ),
+        });
+    }
+    let get = |k: &str| {
+        values["ui"]["colors"][k]
+            .as_str()
+            .and_then(tones::parse_color)
+    };
+    let calm = values["ui"]["colors"]["calm"].as_f64().unwrap_or(100.0);
+    let (new_day, new_dark) = (get("new"), get("new_dark"));
+    let mut shown: Vec<(&FieldConfig, tones::FieldTones)> = Vec::new();
+    for f in list {
+        let t = tones::field_tones(
+            &tones::FieldColors {
+                color: &f.color,
+                color_dark: &f.color_dark,
+                text: &f.text,
+                text_dark: &f.text_dark,
+            },
+            calm,
+        );
+        if tones::contrast(&t.text_day, &t.day) < MIN_TEXT_CONTRAST
+            || tones::contrast(&t.text_evening, &t.evening) < MIN_TEXT_CONTRAST
+        {
+            out.push(Hint {
+                code: "low_contrast",
+                field: Some(f.id.clone()),
+                message: format!("text on `{}` is below contrast {MIN_TEXT_CONTRAST}", f.id),
+            });
+        }
+        let hidden = |mark: &Option<String>, surface: &str| {
+            mark.as_deref()
+                .is_some_and(|m| tones::contrast(m, surface) < MIN_NEW_MARK_CONTRAST)
+        };
+        if hidden(&new_day, &t.day) || hidden(&new_dark, &t.evening) {
+            out.push(Hint {
+                code: "new_mark_hidden",
+                field: Some(f.id.clone()),
+                message: format!("the mark for new entries is hardly visible on `{}`", f.id),
+            });
+        }
+        shown.push((f, t));
+    }
+    for (i, (a, ta)) in shown.iter().enumerate() {
+        for (b, tb) in &shown[i + 1..] {
+            if tones::oklab_distance(&ta.day, &tb.day) < MIN_COLOR_DISTANCE {
+                out.push(Hint {
+                    code: "similar_colors",
+                    field: Some(a.id.clone()),
+                    message: format!("`{}` and `{}` look alike", a.id, b.id),
+                });
+            }
+        }
+    }
+    out
 }
 
 /// Änderung: entweder `set`/`reset` (Datei wird gezielt angepasst, Kommentare bleiben)
@@ -255,7 +339,7 @@ fn view(toml: String, version: i64, updated_at: Option<Timestamp>) -> Settings {
     insert_nested(
         &mut values,
         "ui.fields",
-        serde_json::to_value(list).unwrap_or(Json::Null),
+        serde_json::to_value(&list).unwrap_or(Json::Null),
     );
     for f in FIELDS {
         let v = set
@@ -264,13 +348,16 @@ fn view(toml: String, version: i64, updated_at: Option<Timestamp>) -> Settings {
             .map_or_else(|| default_json(&f.kind), |(_, v)| v.clone());
         insert_nested(&mut values, f.key, v);
     }
+    let values = Json::Object(values);
+    let hints = hints_for(&list, &values);
     Settings {
         toml,
         version,
         updated_at,
-        values: Json::Object(values),
+        values,
         changed,
         warnings,
+        hints,
     }
 }
 
@@ -929,5 +1016,46 @@ mod tests {
         let v = view(SETTINGS_HEADER.to_owned(), 0, None);
         assert_eq!(v.values["ui"]["motion"]["open"]["duration_ms"], 640);
         assert_eq!(v.values["ui"]["fonts"]["size"], 18);
+    }
+
+    #[test]
+    fn hints_name_problems_but_do_not_block() {
+        let v = view(SETTINGS_HEADER.to_owned(), 0, None);
+        assert!(v.hints.is_empty(), "{:?}", v.hints);
+        // Zwei fast gleiche Felder und eine Markierung, die auf hellen Flächen verschwindet.
+        let out = apply(
+            SETTINGS_HEADER,
+            &set(&[
+                (
+                    "ui.fields",
+                    serde_json::json!([
+                        {"name": "Eins", "color": "#ff5a36"},
+                        {"name": "Zwei", "color": "#ff5a37"}
+                    ]),
+                ),
+                ("ui.colors.new", Json::from("#ffffff")),
+            ]),
+            &[],
+        )
+        .unwrap();
+        let v = view(out, 1, None);
+        let codes: Vec<_> = v.hints.iter().map(|h| h.code).collect();
+        assert!(codes.contains(&"similar_colors"), "{codes:?}");
+        // Mehr als acht Felder.
+        let many: Vec<Json> = (0..9)
+            .map(|i| serde_json::json!({"name": format!("F{i}"), "color": format!("#{:02x}8040", 40 + i * 20)}))
+            .collect();
+        let out = apply(
+            SETTINGS_HEADER,
+            &set(&[("ui.fields", Json::from(many))]),
+            &[],
+        )
+        .unwrap();
+        assert!(
+            view(out, 1, None)
+                .hints
+                .iter()
+                .any(|h| h.code == "many_fields")
+        );
     }
 }

@@ -89,7 +89,7 @@ pub use server_config::{
 pub use session::{
     GoogleIdentity, NewSession, SESSION_COOKIE, SESSION_TTL_MS, SessionAuth, SessionInfo,
 };
-pub use settings::{SchemaField, SchemaSection, Settings, SettingsPatch, SettingsSchema};
+pub use settings::{Hint, SchemaField, SchemaSection, Settings, SettingsPatch, SettingsSchema};
 pub use setup::{LoginMethod, SetupRequest, SetupStatus};
 pub use snapshot::{SOURCE_BACKUP, open_snapshot};
 pub use stats::{
