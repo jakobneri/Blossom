@@ -26,6 +26,10 @@ const TABLES: &[&str] = &[
     "workspace",
     "membership",
     "identity",
+    "topic_field",
+    "entry_placement",
+    "entry_read",
+    "neu_meta",
 ];
 
 fn temp_db(name: &str) -> std::path::PathBuf {

@@ -16,6 +16,7 @@ mod import;
 mod knowledge;
 mod maintenance;
 pub mod metrics;
+mod neu;
 mod notes;
 pub mod oauth;
 mod recall;
@@ -61,6 +62,9 @@ pub use maintenance::{
     ConflictPair, DuplicatePair, MAINTENANCE_CAP, MaintenanceList, MaintenanceReport,
 };
 pub use metrics::{ActorSlot, MetricRow, MetricsConfig};
+pub use neu::{
+    Counts, EntryKind, FieldView, FieldsView, MAX_READ_ITEMS, ReadItem, ReadRequest, TopicView,
+};
 pub use notes::{NoteQuery, Revision};
 pub use recall::RecallItem;
 pub use server_config::{

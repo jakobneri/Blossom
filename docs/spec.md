@@ -140,6 +140,10 @@ Alle Tabellen tragen `owner_id` (Multi-User-Vorbereitung). IDs sind UUIDv7 (Andr
 | `code_graph` | id, owner_id, name, repo_url, built_at_commit, graphify_version, entity_id, node_count, edge_count, version, created_at, updated_at, deleted_at (ADR 0010) |
 | `code_node` | graph_id, owner_id, key, label, kind, source_file, source_location, community |
 | `user_settings` | owner_id, body (TOML, nur vom Standard abweichende Werte), version, updated_at (ADR 0012) |
+| `topic_field` | topic_id (Entität), owner_id, field_id (ID aus `ui.fields`) (ADR 0026) |
+| `entry_placement` | owner_id, kind (note/knowledge), entry_id, topic_id oder field_id (genau eines), origin (user/agent/rule/suggested/derived), confidence, updated_at; kein Eintrag = nicht zugeordnet |
+| `entry_read` | user_id, kind, entry_id, version (zuletzt gelesen), read_at (Gelesen-Marke je Nutzer, ADR 0026) |
+| `neu_meta` | key, value; `read_baseline`: Was davor zuletzt geändert wurde, gilt als gelesen |
 | `code_edge` | graph_id, owner_id, src_key, dst_key, relation, confidence (`EXTRACTED`/`INFERRED`/`AMBIGUOUS`) |
 
 **Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Ein Wissenseintrag gilt als gültig genau dann, wenn `deleted_at IS NULL AND (valid_from IS NULL OR valid_from <= now) AND (valid_to IS NULL OR valid_to > now)` (ADR 0013). Beide teilen Suche, Entitäten und Kanten. Code-Graphen (`code_graph`, `code_node`, `code_edge`, ADR 0010) bilden einen eigenen Speicher-Namespace hinter genau einer `code`-Node im Hauptgraph; ihre Symbole erscheinen nicht in Suche, `recall` oder Embeddings.
