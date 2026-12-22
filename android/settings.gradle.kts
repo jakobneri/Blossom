@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "blossom-android"
 include(":app")
+include(":messung")
