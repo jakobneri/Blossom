@@ -1,15 +1,17 @@
-.neu-teams-seite { padding: 1.25rem var(--edge); color: var(--ink); background: var(--ground); min-height: 100dvh; box-sizing: border-box; font-family: var(--font-body); }
-.neu-teams-titel { font-family: var(--font-heading); letter-spacing: var(--heading-spacing); font-size: clamp(2rem, 6vw, 4rem); line-height: 1; margin: 0 0 1rem; }
-.neu-teams ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+/* Teams liegen in den Einstellungen und teilen deren Farben. */
+.neu-teams-seite { padding: var(--edge); background: var(--settings); color: var(--settings-ink); min-height: 100%; }
+.neu-teams-titel { font-size: clamp(44px, 8vw, 110px); margin: 0.15em 0 0.3em; }
+.neu-teams { --muted: var(--settings-quiet); max-width: 640px; }
+.neu-teams ul { list-style: none; padding: 0; display: grid; gap: 8px; }
 .neu-teams button {
-  all: unset; box-sizing: border-box; cursor: pointer; width: 100%; min-height: var(--touch);
-  display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 1rem; align-items: baseline;
-  padding: 0.75rem 1rem; border: 2px solid var(--ink); font-family: var(--font-body);
+  width: 100%; min-height: var(--touch);
+  display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; align-items: baseline;
+  padding: 14px 18px; background: var(--settings-track); font-size: 15px;
 }
-.neu-teams button[aria-checked='true'] { background: var(--ink); color: var(--ground); }
-.neu-teams strong { font-family: var(--font-heading); font-size: 1.25rem; }
-.neu-teams span, .neu-teams small, .neu-teams em { grid-column: 1 / -1; font-style: normal; opacity: 0.7; }
+.neu-teams button[aria-checked='true'] { background: var(--settings-ink); color: var(--settings); }
+.neu-teams strong { font-family: var(--font-heading); font-weight: var(--heading-weight); letter-spacing: var(--heading-spacing); font-size: 22px; }
+.neu-teams span, .neu-teams small, .neu-teams em { grid-column: 1 / -1; font-style: normal; color: var(--muted); }
+.neu-teams button[aria-checked='true'] span, .neu-teams button[aria-checked='true'] small, .neu-teams button[aria-checked='true'] em { color: inherit; opacity: 0.7; }
 .neu-teams strong + span { grid-column: 1; }
 .neu-teams em { grid-column: 2; grid-row: 1; justify-self: end; }
 .neu-teams b { grid-column: 2; grid-row: 2; justify-self: end; }
-.neu-teams button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
