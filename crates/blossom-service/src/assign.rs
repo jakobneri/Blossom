@@ -188,6 +188,7 @@ impl Service {
             let mut spots: Vec<(Spot, f64, &'static str)> = Vec::new();
             let mut add = |spot: Spot, c: f64, why: &'static str| {
                 if known.contains(&spot.field)
+                    && crate::visibility::field_visible(actor, known, &spot.field)
                     && !spots.iter().any(|s: &(Spot, f64, &str)| s.0 == spot)
                 {
                     spots.push((spot, c, why));
@@ -281,10 +282,19 @@ impl Service {
         } else {
             "user"
         };
+        let hidden = self.hidden(actor)?;
         let done = self.notify(self.store.write(|repo| {
-            // Erst alles prüfen, dann ändern.
+            // Erst alles prüfen, dann ändern. Unsichtbare Einträge gibt es für Agenten nicht.
             let mut conflicts = Vec::new();
             for item in &req.items {
+                let kind_name = if item.kind == EntryKind::Note {
+                    "note"
+                } else {
+                    "knowledge"
+                };
+                if hidden.as_ref().is_some_and(|h| h.entry(kind_name, item.id)) {
+                    return Err(Error::NotFound);
+                }
                 let scope = match item.kind {
                     EntryKind::Note => Scope::NotesWrite,
                     EntryKind::Knowledge => Scope::KnowledgeWrite,
@@ -613,7 +623,7 @@ impl Service {
                 Ok(())
             }))?;
         }
-        let found = self.summaries_of(actor, &[("note".into(), note.id)], &known, false)?;
+        let found = self.summaries_of_own(actor, &[("note".into(), note.id)], &known)?;
         let entry = found
             .get(&(EntryKind::Note, note.id))
             .cloned()

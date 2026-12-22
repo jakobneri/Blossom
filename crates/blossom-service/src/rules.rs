@@ -194,10 +194,12 @@ impl Service {
     pub fn list_rules(&self, actor: &Actor) -> Result<RuleList> {
         require(actor, Scope::NotesRead)?;
         let ws = actor.workspace_id();
+        let known = self.known_fields(actor)?;
         self.store.read(|repo| {
             let items: Vec<Rule> = repo
                 .list_rules(ws)?
                 .iter()
+                .filter(|r| crate::visibility::field_visible(actor, &known, &r.field_id))
                 .map(|r| view(repo, ws, r))
                 .collect::<Result<_>>()?;
             Ok(RuleList {

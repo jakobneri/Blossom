@@ -222,13 +222,39 @@ impl GraphContext {
         repo: &Repo<'_>,
         actor: &Actor,
         assign: Option<crate::graphview::Assigner<'_>>,
+        hidden: Option<&crate::visibility::Hidden>,
     ) -> Result<Self> {
         let query = GraphQuery {
             layers: Some("notes,knowledge,entities,tags".into()),
             limit: Some(MAX_GRAPH_NODES),
             ..GraphQuery::default()
         };
-        let loaded = load_graph(repo, actor, &query, assign)?;
+        let mut loaded = load_graph(repo, actor, &query, assign)?;
+        if let Some(h) = hidden {
+            // Unsichtbare Knoten und ihre Kanten gibt es für eingeschränkte Agenten nicht.
+            let gone: HashSet<Id> = loaded
+                .graph
+                .nodes
+                .iter()
+                .filter(|n| h.node(n.kind, n.id))
+                .map(|n| n.id)
+                .collect();
+            let mut lost: HashMap<Id, u32> = HashMap::new();
+            loaded.edges.retain(|e| {
+                let drop = gone.contains(&e.src_id) || gone.contains(&e.dst_id);
+                if drop {
+                    *lost.entry(e.src_id).or_default() += 1;
+                    *lost.entry(e.dst_id).or_default() += 1;
+                }
+                !drop
+            });
+            loaded.graph.nodes.retain(|n| !gone.contains(&n.id));
+            for n in &mut loaded.graph.nodes {
+                n.degree = n
+                    .degree
+                    .saturating_sub(lost.get(&n.id).copied().unwrap_or(0));
+            }
+        }
         let index: HashMap<Id, usize> = loaded
             .graph
             .nodes
@@ -760,8 +786,14 @@ impl Service {
         let max_depth = max_depth
             .unwrap_or(DEFAULT_PATH_DEPTH)
             .clamp(1, MAX_PATH_DEPTH);
+        let hidden = self.hidden(actor)?;
         self.store.read(|repo| {
-            let ctx = GraphContext::load(repo, actor, Some(&|l, w| self.assign_groups(l, w)))?;
+            let ctx = GraphContext::load(
+                repo,
+                actor,
+                Some(&|l, w| self.assign_groups(l, w)),
+                hidden.as_ref(),
+            )?;
             let src_idx = ctx.resolve_node(repo, actor, src, "src")?;
             let dst_idx = ctx.resolve_node(repo, actor, dst, "dst")?;
             let src_node = ctx.to_analysis_node(src_idx);
@@ -841,8 +873,14 @@ impl Service {
     /// Erklärt einen Knoten kompakt: Art, Titel, Themen-Cluster, Grad und Kanten
     /// gruppiert nach `relation` und `confidence`.
     pub fn explain_node(&self, actor: &Actor, id_or_name: &str) -> Result<NodeExplanation> {
+        let hidden = self.hidden(actor)?;
         self.store.read(|repo| {
-            let ctx = GraphContext::load(repo, actor, Some(&|l, w| self.assign_groups(l, w)))?;
+            let ctx = GraphContext::load(
+                repo,
+                actor,
+                Some(&|l, w| self.assign_groups(l, w)),
+                hidden.as_ref(),
+            )?;
             let idx = ctx.resolve_node(repo, actor, id_or_name, "id_or_name")?;
             let node = ctx.to_analysis_node(idx);
             let target_id = node.id;
@@ -909,8 +947,14 @@ impl Service {
         let max_depth = max_depth
             .unwrap_or(DEFAULT_AFFECTED_DEPTH)
             .clamp(1, MAX_AFFECTED_DEPTH);
+        let hidden = self.hidden(actor)?;
         self.store.read(|repo| {
-            let ctx = GraphContext::load(repo, actor, Some(&|l, w| self.assign_groups(l, w)))?;
+            let ctx = GraphContext::load(
+                repo,
+                actor,
+                Some(&|l, w| self.assign_groups(l, w)),
+                hidden.as_ref(),
+            )?;
             let seed_idx = ctx.resolve_node(repo, actor, seed, "seed")?;
             let seed_node = ctx.to_analysis_node(seed_idx);
 
@@ -959,8 +1003,14 @@ impl Service {
     /// Zentrale Knoten (ohne Besitzer-Entität und Tags) sowie Cross-Topic-Brücken zwischen
     /// Louvain-Clustern.
     pub fn graph_insights(&self, actor: &Actor) -> Result<GraphInsights> {
+        let hidden = self.hidden(actor)?;
         self.store.read(|repo| {
-            let ctx = GraphContext::load(repo, actor, Some(&|l, w| self.assign_groups(l, w)))?;
+            let ctx = GraphContext::load(
+                repo,
+                actor,
+                Some(&|l, w| self.assign_groups(l, w)),
+                hidden.as_ref(),
+            )?;
             let owner_ids = owner_entity_ids(repo, actor, &ctx)?;
 
             let mut explicit_deg = vec![0u32; ctx.nodes().len()];

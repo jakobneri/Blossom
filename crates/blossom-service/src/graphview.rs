@@ -1287,9 +1287,25 @@ impl Service {
 
     pub fn graph(&self, actor: &Actor, q: &GraphQuery) -> Result<Graph> {
         crate::require_right(actor, blossom_domain::Right::Read)?;
-        self.store
+        let hidden = self.hidden(actor)?;
+        let mut graph = self
+            .store
             .read(|repo| load_graph(repo, actor, q, Some(&|l, w| self.assign_groups(l, w))))
-            .map(|l| l.graph)
+            .map(|l| l.graph)?;
+        if let Some(h) = &hidden {
+            // Unsichtbare Knoten und ihre Kanten gibt es für den Agenten nicht.
+            let gone: std::collections::HashSet<Id> = graph
+                .nodes
+                .iter()
+                .filter(|n| h.node(n.kind, n.id))
+                .map(|n| n.id)
+                .collect();
+            graph.nodes.retain(|n| !gone.contains(&n.id));
+            graph
+                .edges
+                .retain(|e| !gone.contains(&e.src) && !gone.contains(&e.dst));
+        }
+        Ok(graph)
     }
 
     /// Nachbarschaft eines Knotens bis `depth` Schritte (1 bis 3), ohne Tags.
@@ -1299,11 +1315,18 @@ impl Service {
             return Err(ValidationError::new("kind", "tags have no neighbors view").into());
         }
         let depth = depth.clamp(1, 3);
+        let hidden = self.hidden(actor)?;
         self.store.read(|repo| {
             if repo.node_kind_of(actor.owner_id, id)? != Some(kind) {
                 return Err(Error::NotFound);
             }
-            let edges = repo.all_edges(actor.owner_id)?;
+            if hidden.as_ref().is_some_and(|h| h.node(kind, id)) {
+                return Err(Error::NotFound);
+            }
+            let mut edges = repo.all_edges(actor.owner_id)?;
+            if let Some(h) = &hidden {
+                edges.retain(|e| !h.node(e.src_kind, e.src_id) && !h.node(e.dst_kind, e.dst_id));
+            }
             let mut adj: HashMap<Id, Vec<(NodeKind, Id)>> = HashMap::new();
             for e in &edges {
                 adj.entry(e.src_id)
@@ -1355,9 +1378,11 @@ impl Service {
         limit: Option<usize>,
     ) -> Result<Vec<MergeSuggestion>> {
         require(actor, Scope::KnowledgeRead)?;
+        let hidden = self.hidden(actor)?;
         let entities: Vec<Entity> = self.store.read(|repo| {
             repo.graph_entities(actor.owner_id, MAX_SUGGEST_ENTITIES as u32)?
                 .into_iter()
+                .filter(|r| !hidden.as_ref().is_some_and(|h| h.topic(r.id)))
                 .filter_map(|r| repo.get_entity(actor.owner_id, r.id).transpose())
                 .collect::<std::result::Result<Vec<_>, _>>()
         })?;
@@ -1410,12 +1435,16 @@ impl Service {
     pub fn delete_entity(&self, actor: &Actor, name_or_id: &str, force: bool) -> Result<Entity> {
         require(actor, Scope::KnowledgeWrite)?;
         crate::require_right(actor, blossom_domain::Right::Delete)?;
+        let hidden = self.hidden(actor)?;
         self.store.write(|repo| {
             let entity = match name_or_id.trim().parse::<Id>() {
                 Ok(id) => repo.get_entity(actor.owner_id, id)?,
                 Err(_) => crate::graph::entity_by_name(repo, actor, name_or_id)?,
             }
             .ok_or(Error::NotFound)?;
+            if hidden.as_ref().is_some_and(|h| h.topic(entity.id)) {
+                return Err(Error::NotFound);
+            }
             if !force {
                 let linked = repo.edges_of(actor.owner_id, NodeKind::Entity, entity.id, 1)?;
                 if !linked.is_empty() {
@@ -1442,8 +1471,10 @@ impl Service {
     pub fn cleanup_orphan_entities(&self, actor: &Actor, dry_run: bool) -> Result<Vec<Entity>> {
         require(actor, Scope::KnowledgeWrite)?;
         crate::require_right(actor, blossom_domain::Right::Delete)?;
+        let hidden = self.hidden(actor)?;
         self.store.write(|repo| {
-            let (orphans, _) = repo.orphan_entities(actor.owner_id, usize::MAX >> 1)?;
+            let (mut orphans, _) = repo.orphan_entities(actor.owner_id, usize::MAX >> 1)?;
+            orphans.retain(|e| !hidden.as_ref().is_some_and(|h| h.topic(e.id)));
             if !dry_run {
                 let ts = now();
                 for e in &orphans {
@@ -1466,6 +1497,13 @@ impl Service {
         require(actor, Scope::KnowledgeWrite)?;
         if from == into {
             return Err(ValidationError::new("into", "must differ from the merged entity").into());
+        }
+        let hidden = self.hidden(actor)?;
+        if hidden
+            .as_ref()
+            .is_some_and(|h| h.topic(from) || h.topic(into))
+        {
+            return Err(Error::NotFound);
         }
         self.store.write(|repo| {
             let a = repo

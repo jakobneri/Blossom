@@ -281,6 +281,23 @@ impl Service {
         after: Option<(Timestamp, Id)>,
         limit: i64,
     ) -> Result<(Vec<EntryRow>, i64)> {
+        let mut limited;
+        let filter = if filter.visible.is_none() {
+            let known = self.known_fields(actor)?;
+            match crate::visibility::visible_for(actor, &known) {
+                Some(v) => {
+                    limited = filter.clone();
+                    limited.visible = Some(v);
+                    if limited.known_fields.is_empty() {
+                        limited.known_fields = known;
+                    }
+                    &limited
+                }
+                None => filter,
+            }
+        } else {
+            filter
+        };
         self.store.read(|repo| {
             let user = crate::neu::reader(repo, actor)?;
             let baseline = repo.read_baseline()?;
@@ -320,6 +337,7 @@ impl Service {
             notes,
             knowledge,
             only: Vec::new(),
+            visible: None,
         };
         let (mut rows, total) = self.rows(actor, &filter, after, i64::from(limit) + 1)?;
         let more = rows.len() > limit as usize;
@@ -370,6 +388,28 @@ impl Service {
         known: &[String],
         deleted: bool,
     ) -> Result<HashMap<(EntryKind, Id), EntrySummary>> {
+        self.summaries_impl(actor, items, known, deleted, false)
+    }
+
+    /// Wie `summaries_of`, aber ohne Sichtbarkeitsfilter: für einen Eintrag, den der Aufrufer
+    /// gerade selbst angelegt hat.
+    pub(crate) fn summaries_of_own(
+        &self,
+        actor: &Actor,
+        items: &[(String, Id)],
+        known: &[String],
+    ) -> Result<HashMap<(EntryKind, Id), EntrySummary>> {
+        self.summaries_impl(actor, items, known, false, true)
+    }
+
+    fn summaries_impl(
+        &self,
+        actor: &Actor,
+        items: &[(String, Id)],
+        known: &[String],
+        deleted: bool,
+        unrestricted: bool,
+    ) -> Result<HashMap<(EntryKind, Id), EntrySummary>> {
         if items.is_empty() {
             return Ok(HashMap::new());
         }
@@ -380,6 +420,10 @@ impl Service {
             knowledge,
             known_fields: known.to_vec(),
             only: items.to_vec(),
+            visible: unrestricted.then(|| blossom_store::Visible {
+                fields: known.to_vec(),
+                unassigned: true,
+            }),
             ..EntryFilter::default()
         };
         let (rows, _) = self.rows(actor, &filter, None, items.len() as i64)?;
