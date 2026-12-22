@@ -103,4 +103,7 @@
     <string name="neu_set_yes">ja</string>
     <string name="neu_set_no">nein</string>
     <string name="neu_set_size">Textgröße</string>
+    <string name="neu_versions">Frühere Fassungen</string>
+    <string name="neu_versions_none">Keine früheren Fassungen.</string>
+    <string name="neu_version_line">%1$s, Fassung %2$d</string>
 </resources>

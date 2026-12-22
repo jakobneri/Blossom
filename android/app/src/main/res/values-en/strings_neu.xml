@@ -102,4 +102,7 @@
     <string name="neu_set_yes">yes</string>
     <string name="neu_set_no">no</string>
     <string name="neu_set_size">Text size</string>
+    <string name="neu_versions">Earlier versions</string>
+    <string name="neu_versions_none">No earlier versions.</string>
+    <string name="neu_version_line">%1$s, version %2$d</string>
 </resources>
