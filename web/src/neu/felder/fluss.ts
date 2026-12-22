@@ -220,7 +220,8 @@ export function flow(edges: Edge[], o: Pick<FlowOptions, 'measure' | 'obstacles'
         return null
       }
       count++
-      rows.push({ x: indent && count > 1 ? x0 + indent : x0, y, right, words, p, room, cut: false, number: count === 1 ? p.number : undefined })
+      // Rechts steht die Kante fest; nur links rückt eine Folgezeile unter den Text des Schritts.
+      rows.push({ x: indent && count > 1 && !right ? x0 + indent : x0, y, right, words, p, room, cut: false, number: count === 1 ? p.number : undefined })
       y += p.lh
       longest = Math.max(longest, used)
       if (at === p.words.length && used < longest * 0.3) widows++
