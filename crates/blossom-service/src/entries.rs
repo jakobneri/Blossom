@@ -253,6 +253,9 @@ fn summary(row: EntryRow, known: &[String]) -> EntrySummary {
     }
 }
 
+/// So viele Einträge einer Seite bekommen einen Vorschlag; der Rest lädt ihn bei Bedarf nach.
+const SUGGEST_LIMIT: usize = 20;
+
 impl Service {
     fn entry_ctx(&self, actor: &Actor) -> Result<(bool, bool, Vec<String>)> {
         let (notes, knowledge) = (actor.has(Scope::NotesRead), actor.has(Scope::KnowledgeRead));
@@ -330,7 +333,7 @@ impl Service {
             .collect();
         if q.unassigned {
             // Vorschlag je nicht zugeordnetem Eintrag; nur eine Seite, nur wenn es einen gibt.
-            for item in &mut items {
+            for item in items.iter_mut().take(SUGGEST_LIMIT) {
                 let text = format!("{}\n{}", item.title, item.preview);
                 item.suggestion = self
                     .ranked_spots(actor, &item.title, &text, &known)

@@ -93,7 +93,7 @@ pub use settings::{
     HISTORY_MAX_VALUE_BYTES, HISTORY_RETENTION, SettingChange, SettingsAuthor, SettingsChange,
     SettingsHistory,
 };
-pub use settings::{SchemaField, SchemaSection, Settings, SettingsPatch, SettingsSchema};
+pub use settings::{Hint, SchemaField, SchemaSection, Settings, SettingsPatch, SettingsSchema};
 pub use setup::{LoginMethod, SetupRequest, SetupStatus};
 pub use snapshot::{SOURCE_BACKUP, open_snapshot};
 pub use stats::{

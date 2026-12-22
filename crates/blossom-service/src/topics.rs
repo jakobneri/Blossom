@@ -230,6 +230,26 @@ impl Service {
     }
 
     fn topic_view(&self, actor: &Actor, id: Id) -> Result<TopicView> {
+        let ws = actor.workspace_id();
+        if !actor.has(Scope::NotesRead) && !actor.has(Scope::KnowledgeRead) {
+            // Ohne Leserecht nur die Grunddaten; die Änderung ist schon gespeichert.
+            return self.store.read(|repo| {
+                let t = repo
+                    .list_topics(ws)?
+                    .into_iter()
+                    .find(|t| t.id == id)
+                    .ok_or(Error::NotFound)?;
+                Ok(TopicView {
+                    id,
+                    name: t.name,
+                    field: t.field_id,
+                    entries: repo.topic_entry_count(id)?,
+                    new_entries: 0,
+                    updated_at: t.updated_at,
+                    version: t.version,
+                })
+            });
+        }
         self.list_fields(actor)?
             .fields
             .into_iter()
@@ -323,8 +343,8 @@ impl Service {
             let b = repo.get_entity(ws, req.into)?.ok_or(Error::NotFound)?;
             let target_field = repo.topic_field_of(ws, req.into)?.ok_or(Error::NotFound)?;
             repo.topic_field_of(ws, from)?.ok_or(Error::NotFound)?;
-            check_version(req.version, a.version)?;
             ensure_topic_unlocked(repo, actor, from)?;
+            check_version(req.version, a.version)?;
             let ts = now();
             repo.move_topic_entries(from, req.into, ts)?;
             repo.retarget_rules(ws, from, req.into, &target_field, ts)?;

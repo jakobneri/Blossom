@@ -34,6 +34,17 @@ pub enum Kind {
         default: &'static str,
         options: &'static [&'static str],
     },
+    /// Farbe `#rrggbb` oder `oklch(L C H)` (L 0 bis 1 oder in %, C 0 bis 0.4, H 0 bis 360).
+    AnyColor(&'static str),
+    /// Uhrzeit `HH:MM`.
+    Time(&'static str),
+    /// Kurve wie `cubic-bezier`: vier Zahlen, x von 0 bis 1, y von -1 bis 2.
+    Curve([f64; 4]),
+    /// Schrift: einer der Namen oder `upload:<id>`.
+    FontRef {
+        default: &'static str,
+        options: &'static [&'static str],
+    },
     /// Freier Text ohne Steuerzeichen, z. B. CSS-Schriftfamilie.
     Text {
         default: &'static str,
@@ -91,6 +102,12 @@ const fn shape(default: &'static str) -> Kind {
         options: SHAPES,
     }
 }
+
+const fn choice(default: &'static str, options: &'static [&'static str]) -> Kind {
+    Kind::Choice { default, options }
+}
+
+const EASE: [f64; 4] = [0.25, 1.0, 0.5, 1.0];
 
 const fn f(key: &'static str, label: &'static str, help: &'static str, kind: Kind) -> Field {
     Field {
@@ -165,6 +182,66 @@ pub const SECTIONS: &[Section] = &[
         key: "ui",
         label: "Neue Oberfläche",
         help: "Oberfläche mit Feldern unter /neu.",
+    },
+    Section {
+        key: "ui.filing",
+        label: "Einsortieren",
+        help: "Wohin neue Einträge kommen.",
+    },
+    Section {
+        key: "ui.time",
+        label: "Tageszeit",
+        help: "Wann Tag und Abend gelten und wann es dunkel wird.",
+    },
+    Section {
+        key: "ui.fonts",
+        label: "Schriften",
+        help: "Schriften der neuen Oberfläche.",
+    },
+    Section {
+        key: "ui.motion",
+        label: "Bewegung",
+        help: "Tempo und Verringerung der Bewegung.",
+    },
+    Section {
+        key: "ui.motion.open",
+        label: "Bewegung: open",
+        help: "Feld, Leiste oder Einstellungen öffnen.",
+    },
+    Section {
+        key: "ui.motion.close",
+        label: "Bewegung: close",
+        help: "Zurück zum Start.",
+    },
+    Section {
+        key: "ui.motion.search_morph",
+        label: "Bewegung: search_morph",
+        help: "Felder ordnen sich beim Tippen um.",
+    },
+    Section {
+        key: "ui.motion.release",
+        label: "Bewegung: release",
+        help: "Punkt nach dem Ziehen loslassen.",
+    },
+    Section {
+        key: "ui.motion.drag_follow",
+        label: "Bewegung: drag_follow",
+        help: "Namen folgen dem gezogenen Punkt.",
+    },
+    Section {
+        key: "ui.motion.grow",
+        label: "Bewegung: grow",
+        help: "Feld unter der Maus wächst.",
+    },
+    Section {
+        key: "ui.motion.text",
+        label: "Bewegung: text",
+        help: "Text blendet ein.",
+    },
+    Section {
+        key: "ui.motion.dot_pulse",
+        label: "Bewegung: dot_pulse",
+        help: "Strich im Punkt blinkt, 0 = aus.",
     },
     Section {
         key: "ui.colors",
@@ -810,6 +887,227 @@ pub const FIELDS: &[Field] = &[
         "Schaltet die neue Oberfläche unter /neu ein.",
         Kind::Bool(false),
     ),
+    // ---- ui: Einstellungen der neuen Oberfläche (docs/neu/konfiguration.md) ----
+    neu(
+        "ui.side",
+        "Seite des Punkts",
+        "Seite des Punkts am Handy.",
+        choice("right", &["right", "left"]),
+    ),
+    neu(
+        "ui.colors.dot",
+        "Punkt",
+        "Farbe für Punkt, Leiste, Getipptes und Befehle.",
+        Kind::AnyColor("#0a0a0a"),
+    ),
+    neu(
+        "ui.colors.dot_dark",
+        "Punkt (dunkel)",
+        "Wie `dot`, im dunklen Modus.",
+        Kind::AnyColor("#f4f1ea"),
+    ),
+    neu(
+        "ui.colors.new",
+        "Neu",
+        "Farbe der Markierung für Neues.",
+        Kind::AnyColor("#ffffff"),
+    ),
+    neu(
+        "ui.colors.new_dark",
+        "Neu (dunkel)",
+        "Wie `new`, im dunklen Modus.",
+        Kind::AnyColor("#f4f1ea"),
+    ),
+    neu(
+        "ui.colors.settings",
+        "Einstellungen",
+        "Farbe der Einstellungen.",
+        Kind::AnyColor("#0a0a0a"),
+    ),
+    neu(
+        "ui.colors.calm",
+        "Ruhe",
+        "0 bis 100 %: wie viel ruhiger große Flächen werden.",
+        int(100, 0, 100),
+    ),
+    neu(
+        "ui.filing.mode",
+        "Einsortieren",
+        "`auto`: Regel, Thema, Ähnlichkeit. `unsure`: Ähnlichkeit nur ab 0,9. `ask`: nur feste Regeln.",
+        choice("auto", &["auto", "unsure", "ask"]),
+    ),
+    neu(
+        "ui.filing.learn",
+        "Aus Zuordnungen lernen",
+        "Selbst zugeordnete Einträge zählen für Vorschläge als Beispiele.",
+        Kind::Bool(true),
+    ),
+    neu(
+        "ui.time.day_from",
+        "Tag ab",
+        "Beginn des Tags, `HH:MM`, Ortszeit des Geräts.",
+        Kind::Time("07:00"),
+    ),
+    neu(
+        "ui.time.evening_from",
+        "Abend ab",
+        "Beginn des Abends, `HH:MM`, anders als `day_from`.",
+        Kind::Time("20:00"),
+    ),
+    neu(
+        "ui.time.dark",
+        "Dunkel",
+        "Wann die Farben dunkel sind.",
+        choice("evening", &["evening", "system", "always", "never"]),
+    ),
+    neu(
+        "ui.fonts.heading",
+        "Überschriften",
+        "Schrift der Überschriften.",
+        Kind::FontRef {
+            default: "heros",
+            options: &[
+                "heros",
+                "helvetica",
+                "archivo",
+                "anybody",
+                "atkinson",
+                "literata",
+            ],
+        },
+    ),
+    neu(
+        "ui.fonts.body",
+        "Text",
+        "Schrift des Texts.",
+        Kind::FontRef {
+            default: "atkinson",
+            options: &["atkinson", "literata"],
+        },
+    ),
+    neu(
+        "ui.fonts.code",
+        "Code",
+        "Schrift für Code.",
+        Kind::FontRef {
+            default: "atkinson-mono",
+            options: &["atkinson-mono", "jetbrains-mono"],
+        },
+    ),
+    neu(
+        "ui.fonts.size",
+        "Textgröße",
+        "Textgröße in px bzw. sp.",
+        int(18, 14, 26),
+    ),
+    neu(
+        "ui.motion.reduce",
+        "Bewegung verringern",
+        "Folgt dem System oder ist an oder aus.",
+        choice("system", &["system", "on", "off"]),
+    ),
+    neu(
+        "ui.motion.speed",
+        "Tempo",
+        "Tempo für alles in Prozent (200 = halb so lang).",
+        int(100, 25, 400),
+    ),
+    neu(
+        "ui.motion.open.duration_ms",
+        "open: Dauer",
+        "Dauer in ms, geteilt durch `speed`.",
+        int(640, 0, 3000),
+    ),
+    neu(
+        "ui.motion.open.curve",
+        "open: Kurve",
+        "Vier Zahlen wie `cubic-bezier`.",
+        Kind::Curve(EASE),
+    ),
+    neu(
+        "ui.motion.close.duration_ms",
+        "close: Dauer",
+        "Dauer in ms, geteilt durch `speed`.",
+        int(640, 0, 3000),
+    ),
+    neu(
+        "ui.motion.close.curve",
+        "close: Kurve",
+        "Vier Zahlen wie `cubic-bezier`.",
+        Kind::Curve(EASE),
+    ),
+    neu(
+        "ui.motion.search_morph.duration_ms",
+        "search_morph: Dauer",
+        "Dauer in ms, geteilt durch `speed`.",
+        int(380, 0, 3000),
+    ),
+    neu(
+        "ui.motion.search_morph.curve",
+        "search_morph: Kurve",
+        "Vier Zahlen wie `cubic-bezier`.",
+        Kind::Curve(EASE),
+    ),
+    neu(
+        "ui.motion.release.duration_ms",
+        "release: Dauer",
+        "Dauer in ms, geteilt durch `speed`.",
+        int(420, 0, 3000),
+    ),
+    neu(
+        "ui.motion.release.curve",
+        "release: Kurve",
+        "Vier Zahlen wie `cubic-bezier`.",
+        Kind::Curve(EASE),
+    ),
+    neu(
+        "ui.motion.drag_follow.duration_ms",
+        "drag_follow: Dauer",
+        "Dauer in ms, geteilt durch `speed`.",
+        int(120, 0, 3000),
+    ),
+    neu(
+        "ui.motion.drag_follow.curve",
+        "drag_follow: Kurve",
+        "Vier Zahlen wie `cubic-bezier`.",
+        Kind::Curve(EASE),
+    ),
+    neu(
+        "ui.motion.grow.duration_ms",
+        "grow: Dauer",
+        "Dauer in ms, geteilt durch `speed`.",
+        int(260, 0, 3000),
+    ),
+    neu(
+        "ui.motion.grow.curve",
+        "grow: Kurve",
+        "Vier Zahlen wie `cubic-bezier`.",
+        Kind::Curve(EASE),
+    ),
+    neu(
+        "ui.motion.grow.amount",
+        "grow: Stärke",
+        "Wie stark das Feld wächst, 0 bis 60 %.",
+        int(16, 0, 60),
+    ),
+    neu(
+        "ui.motion.text.duration_ms",
+        "text: Dauer",
+        "Dauer in ms, geteilt durch `speed`.",
+        int(160, 0, 3000),
+    ),
+    neu(
+        "ui.motion.text.curve",
+        "text: Kurve",
+        "Vier Zahlen wie `cubic-bezier`.",
+        Kind::Curve([0.25, 0.1, 0.25, 1.0]),
+    ),
+    neu(
+        "ui.motion.dot_pulse.duration_ms",
+        "dot_pulse: Dauer",
+        "Dauer in ms, geteilt durch `speed`.",
+        int(1100, 0, 3000),
+    ),
     // ---- ui.font ------------------------------------------------------------
     f(
         "ui.font.family",
@@ -898,6 +1196,7 @@ mod tests {
                 Kind::Choice { default, options } => assert!(options.contains(&default)),
                 Kind::Text { default, max_len } => assert!(default.len() <= max_len),
                 Kind::Bool(_) => {}
+                Kind::AnyColor(_) | Kind::Time(_) | Kind::Curve(_) | Kind::FontRef { .. } => {}
             }
         }
         for key in [
