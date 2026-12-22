@@ -187,8 +187,40 @@ fn snapshot_is_a_valid_database() {
     let dest = path.with_file_name("snap.db");
     store.snapshot(&dest).unwrap();
     assert!(store.snapshot(&dest).is_err(), "must not overwrite");
+    // Ohne Migration prüfbar, auch mit sqlite-vec-Tabelle (kein sqlite3 auf dem Host nötig).
+    Store::verify_file(&dest).unwrap();
     let copy = Store::open(&dest).unwrap();
     assert_eq!(copy.schema_version().unwrap(), SCHEMA_VERSION);
+}
+
+#[test]
+fn verify_file_rejects_damaged_and_foreign_files() {
+    let path = temp_db("verify-bad");
+    let store = Store::open(&path).unwrap();
+    let dest = path.with_file_name("verify-snap.db");
+    store.snapshot(&dest).unwrap();
+    let mut bytes = std::fs::read(&dest).unwrap();
+    // Zweite Seite zerstören (Seitengröße steht im Kopf).
+    let ps = usize::from(u16::from_be_bytes([bytes[16], bytes[17]]));
+    for b in &mut bytes[ps..2 * ps] {
+        *b = 0xA5;
+    }
+    let bad = path.with_file_name("verify-bad.db");
+    std::fs::write(&bad, bytes).unwrap();
+    assert!(Store::verify_file(&bad).is_err());
+    let junk = path.with_file_name("verify-junk.db");
+    std::fs::write(&junk, b"not a database at all, just some text").unwrap();
+    assert!(Store::verify_file(&junk).is_err());
+    let empty = path.with_file_name("verify-empty.db");
+    drop(
+        Connection::open(&empty)
+            .unwrap()
+            .execute("CREATE TABLE t (x)", []),
+    );
+    assert!(
+        Store::verify_file(&empty).is_err(),
+        "valid but schema-less file must fail"
+    );
 }
 
 #[test]

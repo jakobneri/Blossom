@@ -114,10 +114,18 @@ verify_snapshot() {
 # Prüft die lesbare Kopie. Bevorzugt eine echte SQLite-Integritätsprüfung (sqlite3 oder python3),
 # sonst Dateikopf und Dateigröße (Magic, Seitengröße mal Seitenzahl).
 verify_copy() {
-    local f="$1" size="$2" hdr ps pc
+    local f="$1" size="$2" hdr ps pc out
+    # Bevorzugt das frisch gebaute blossomd: gleiche SQLite wie der Server (STRICT, sqlite-vec),
+    # unabhängig vom sqlite3 auf dem Host. Ein Fehlschlag ist ein echtes Ergebnis, kein Rückfall.
+    if [[ -n "${VERIFY_BIN:-}" && -x "$VERIFY_BIN" ]]; then
+        out="$("$VERIFY_BIN" verify "$f" 2>&1)" \
+            || { echo "blossomd verify failed: $(printf '%s' "$out" | head -c 600 | tr '\n' ' ')"; return 1; }
+        return 0
+    fi
     if command -v sqlite3 >/dev/null; then
-        [[ "$(sqlite3 -readonly "$f" 'PRAGMA integrity_check;' 2>&1)" == ok ]] \
-            || { echo "sqlite3 integrity_check failed"; return 1; }
+        out="$(sqlite3 "$f" 'PRAGMA integrity_check;' 2>&1)"
+        [[ "$out" == ok ]] \
+            || { echo "sqlite3 $(sqlite3 --version | cut -d' ' -f1) integrity_check failed: $(printf '%s' "$out" | head -c 600 | tr '\n' ' ')"; return 1; }
         return 0
     fi
     if command -v python3 >/dev/null; then
@@ -200,6 +208,7 @@ deploy() {
     (cd "$REPO" && cargo build --release --locked -p blossomd)
     new="$REPO/target/release/blossomd"
     "$new" --version
+    VERIFY_BIN="$new"
 
     if [[ -x "$BIN" ]] && cmp -s "$new" "$BIN"; then
         log "Binary unchanged, nothing to deploy"

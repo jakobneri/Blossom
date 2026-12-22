@@ -11,6 +11,7 @@ Usage:
   blossomd [--config <PATH>] token create --name <NAME> [--kind agent|web|android] [--scopes <LIST>]
                                                   Create an API token (printed once)
   blossomd [--config <PATH>] snapshot <FILE>      Write a consistent copy of the database (VACUUM INTO)
+  blossomd verify <FILE>                          Check a database file (integrity_check), no migration
 
 Options:
   -c, --config <PATH>  TOML config file (default: built-in defaults)
@@ -30,6 +31,9 @@ pub enum Command {
     },
     Snapshot {
         dest: PathBuf,
+    },
+    Verify {
+        file: PathBuf,
     },
 }
 
@@ -71,6 +75,9 @@ impl Args {
             }
             Some("snapshot") if rest.len() == 2 => Command::Snapshot {
                 dest: rest[1].clone().into(),
+            },
+            Some("verify") if rest.len() == 2 => Command::Verify {
+                file: rest[1].clone().into(),
             },
             Some(other) => anyhow::bail!("unknown argument: {other}\n\n{USAGE}"),
         };
@@ -165,6 +172,13 @@ mod tests {
         assert!(parse(&["--config"]).is_err());
         assert!(parse(&["token"]).is_err());
         assert!(parse(&["snapshot"]).is_err());
+        assert!(parse(&["verify"]).is_err());
+        assert_eq!(
+            parse(&["verify", "/tmp/s.db"]).unwrap().unwrap().command,
+            Command::Verify {
+                file: "/tmp/s.db".into()
+            }
+        );
         assert_eq!(
             parse(&["snapshot", "/tmp/s.db"]).unwrap().unwrap().command,
             Command::Snapshot {
