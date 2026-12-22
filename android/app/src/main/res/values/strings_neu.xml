@@ -15,6 +15,7 @@
     <string name="neu_new_count">%1$d neu</string>
     <string name="neu_unassigned">%1$d nicht zugeordnet</string>
     <string name="neu_unassigned_title">Nicht zugeordnet</string>
+    <string name="neu_dot_back">Zurück zum Start</string>
     <string name="neu_empty">Hier ist noch nichts.</string>
     <plurals name="neu_entries">
         <item quantity="one">%1$d Eintrag</item>
@@ -22,5 +23,4 @@
     </plurals>
     <string name="neu_debug_open">Neue Oberfläche mit Beispieldaten</string>
     <string name="neu_debug_hint">Nur im Debug-Build. Änderungen gelten bis zum Neustart.</string>
-    <string name="neu_debug_close">Zur alten Oberfläche</string>
 </resources>

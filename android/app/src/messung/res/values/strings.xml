@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Blossom Messung</string>
+    <string name="messung_intro">Halte das Handy ruhig, Energiesparmodus aus. Gemessen werden 5, 8 und 12 Felder, je 8 s beim Öffnen und Schließen und 8 s beim Ziehen des Punkts. Bitte dabei nicht berühren.</string>
+    <string name="messung_start">Messung starten (ca. 55 s)</string>
+    <string name="messung_again">Noch einmal messen</string>
+    <string name="messung_share">Ergebnis teilen</string>
+    <string name="messung_frames">Alle Einzelbilder teilen (CSV)</string>
+    <string name="messung_try">Selbst ausprobieren</string>
+</resources>

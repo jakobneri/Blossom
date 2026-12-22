@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme != "com.n3ri.blossom") return
+        if (uri.scheme != BuildConfig.APPLICATION_ID) return
         setIntent(Intent(intent).setData(null))
         loginBusy.value = true
         lifecycleScope.launch {
