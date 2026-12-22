@@ -12,6 +12,7 @@ use crate::{
     audit::record,
     entries::{EntrySummary, Suggestion, TopicRef},
     neu::{EntryKind, headline},
+    rights::ensure_unlocked,
     rules::{best_rule, parsed, tokens},
     topics::{self, Resolved, Target},
 };
@@ -134,6 +135,7 @@ impl Service {
     /// Ziel für einen Text: feste Regel, genannte Themen, dann Embeddings. Speichert nichts.
     pub fn suggest_target(&self, actor: &Actor, req: &SuggestRequest) -> Result<SuggestResponse> {
         if !actor.has(Scope::NotesRead) && !actor.has(Scope::KnowledgeRead) {
+            crate::require(actor, Scope::NotesRead)?;
             return Err(Error::Forbidden(Scope::NotesRead));
         }
         let known = self.known_fields(actor)?;
@@ -287,9 +289,7 @@ impl Service {
                     EntryKind::Note => Scope::NotesWrite,
                     EntryKind::Knowledge => Scope::KnowledgeWrite,
                 };
-                if !actor.has(scope) {
-                    return Err(Error::Forbidden(scope));
-                }
+                crate::require(actor, scope)?;
                 let kind = if item.kind == EntryKind::Note {
                     "note"
                 } else {
@@ -310,6 +310,9 @@ impl Service {
                     ));
                 }
             }
+            // Gesperrte Einträge: alle oder keiner (423), vor dem Versionsvergleich.
+            let all: Vec<_> = req.items.iter().map(|i| (i.kind, i.id)).collect();
+            ensure_unlocked(repo, actor, &all)?;
             if !conflicts.is_empty() {
                 return Err(Error::Conflicts(conflicts));
             }
@@ -481,9 +484,7 @@ impl Service {
     /// Legt eine Notiz an und ordnet sie ein. Gespeichert wird immer; ohne Hinweis bleibt sie
     /// nicht zugeordnet. Der Ordnerpfad folgt dem Ziel (`<Feld>/<Thema>/<Titel>.md`).
     pub fn save_entry(&self, actor: &Actor, input: NewEntry) -> Result<EntryCreated> {
-        if !actor.has(Scope::NotesWrite) {
-            return Err(Error::Forbidden(Scope::NotesWrite));
-        }
+        crate::require(actor, Scope::NotesWrite)?;
         let ws = actor.workspace_id();
         let fields = self.list_fields(actor)?.fields;
         let known: Vec<String> = fields.iter().map(|f| f.id.clone()).collect();

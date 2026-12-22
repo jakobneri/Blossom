@@ -5,7 +5,10 @@ use blossom_domain::{Actor, Entity, Id, Scope, ValidationError, normalize_entity
 use blossom_store::{EntityKind, Repo};
 use serde::{Deserialize, Serialize};
 
-use crate::{EntityCandidate, Error, Result, Service, TopicView, audit, error::check_version};
+use crate::{
+    EntityCandidate, EntryKind, Error, Result, Service, TopicView, audit, error::check_version,
+    rights::ensure_unlocked,
+};
 
 const MAX_TOPIC_NAME: usize = 60;
 
@@ -165,8 +168,26 @@ fn write_access(actor: &Actor) -> Result<()> {
     if actor.has(Scope::NotesWrite) || actor.has(Scope::KnowledgeWrite) {
         Ok(())
     } else {
+        crate::require(actor, Scope::NotesWrite)?;
         Err(Error::Forbidden(Scope::NotesWrite))
     }
+}
+
+/// Alle Einträge eines Themas müssen frei sein, bevor es bewegt wird (423, alle oder keiner).
+fn ensure_topic_unlocked(repo: &Repo<'_>, actor: &Actor, topic: Id) -> Result<()> {
+    let entries: Vec<_> = repo
+        .topic_entries(topic)?
+        .into_iter()
+        .map(|(k, id)| {
+            let kind = if k == "note" {
+                EntryKind::Note
+            } else {
+                EntryKind::Knowledge
+            };
+            (kind, id)
+        })
+        .collect();
+    ensure_unlocked(repo, actor, &entries)
 }
 
 impl Service {
@@ -266,6 +287,9 @@ impl Service {
             if name == e.name && new_field == field {
                 return Ok(());
             }
+            if new_field != field {
+                ensure_topic_unlocked(repo, actor, id)?;
+            }
             let ts = now();
             let version = repo.rename_entity(ws, id, &name, &norm, ts)?;
             if new_field != field {
@@ -300,6 +324,7 @@ impl Service {
             let target_field = repo.topic_field_of(ws, req.into)?.ok_or(Error::NotFound)?;
             repo.topic_field_of(ws, from)?.ok_or(Error::NotFound)?;
             check_version(req.version, a.version)?;
+            ensure_topic_unlocked(repo, actor, from)?;
             let ts = now();
             repo.move_topic_entries(from, req.into, ts)?;
             repo.retarget_rules(ws, from, req.into, &target_field, ts)?;
@@ -333,6 +358,7 @@ impl Service {
     /// Löscht ein leeres Thema ohne feste Regeln.
     pub fn delete_topic(&self, actor: &Actor, id: Id, version: Option<i64>) -> Result<()> {
         write_access(actor)?;
+        crate::require_right(actor, blossom_domain::Right::Delete)?;
         let ws = actor.workspace_id();
         self.notify(self.store.write(|repo| {
             let e = repo.get_entity(ws, id)?.ok_or(Error::NotFound)?;

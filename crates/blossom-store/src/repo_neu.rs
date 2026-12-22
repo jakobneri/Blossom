@@ -941,3 +941,14 @@ impl Repo<'_> {
         Ok(true)
     }
 }
+
+impl Repo<'_> {
+    /// Alle Einträge in einem Thema als (Art, ID).
+    pub fn topic_entries(&self, topic: Id) -> Result<Vec<(String, Id)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT kind, entry_id FROM entry_placement WHERE topic_id = ?1")?;
+        let rows = stmt.query_map(params![blob(&topic)], |r| Ok((r.get(0)?, id_at(r, 1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
