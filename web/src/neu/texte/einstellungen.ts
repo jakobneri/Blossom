@@ -200,6 +200,16 @@ const de = {
   'einstellungen.agents.default': 'Neue Agenten',
   'einstellungen.agents.default_hint': 'Vorlage für jeden Agenten, der sich neu verbindet. Vorhandene Agenten ändert sie nicht.',
   'einstellungen.agents.teams': 'In Teams sieht ein Agent alle Felder, bis die Felder eines Teams einstellbar sind.',
+  'einstellungen.group.filing': 'Wohin etwas kommt',
+  'einstellungen.group.rules': 'Feste Regeln',
+  'einstellungen.filing.mode': 'Beim Speichern',
+  'einstellungen.filing.mode.hint': 'Gilt für jeden Weg, auf dem Blossom automatisch einsortiert, auch wenn ein Agent speichert. Ein ausdrückliches Ziel gilt immer.',
+  'einstellungen.filing.auto': 'entscheidet Blossom',
+  'einstellungen.filing.unsure': 'fragt nur im Zweifel',
+  'einstellungen.filing.ask': 'fragt jedes Mal',
+  'einstellungen.filing.learn': 'Aus meinen Korrekturen lernen',
+  'einstellungen.filing.learn.hint': 'Verschiebst du einen Eintrag, merkt sich Blossom das für ähnliche Einträge.',
+  'einstellungen.history.truncated': 'zu groß zum Zurücknehmen',
 }
 
 const en: Record<keyof typeof de, string> = {
@@ -403,6 +413,16 @@ const en: Record<keyof typeof de, string> = {
   'einstellungen.agents.default': 'New agents',
   'einstellungen.agents.default_hint': 'Template for every agent that connects from now on. It does not change existing agents.',
   'einstellungen.agents.teams': 'In teams an agent sees all fields until a team\'s fields can be set.',
+  'einstellungen.group.filing': 'Where entries go',
+  'einstellungen.group.rules': 'Fixed rules',
+  'einstellungen.filing.mode': 'When saving',
+  'einstellungen.filing.mode.hint': 'Applies to every way Blossom files automatically, also when an agent saves. An explicit target always applies.',
+  'einstellungen.filing.auto': 'Blossom decides',
+  'einstellungen.filing.unsure': 'asks only when unsure',
+  'einstellungen.filing.ask': 'asks every time',
+  'einstellungen.filing.learn': 'Learn from my corrections',
+  'einstellungen.filing.learn.hint': 'If you move an entry, Blossom remembers it for similar entries.',
+  'einstellungen.history.truncated': 'too large to undo',
 }
 
 export default { de, en }

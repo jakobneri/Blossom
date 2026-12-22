@@ -80,6 +80,28 @@ const LIGHT: [string, TextKey][] = [
 
 export const ITEMS: Item[] = [
   {
+    id: 'ui.filing.mode',
+    area: 'speichern',
+    group: 'einstellungen.group.filing',
+    label: 'einstellungen.filing.mode',
+    words: ['speichern', 'einsortieren', 'ziel', 'fragen', 'automatisch', 'zweifel'],
+    render: (c) => (
+      <Choice key="filing" c={c} id="ui.filing.mode" label="einstellungen.filing.mode" hint="einstellungen.filing.mode.hint"
+        options={[['auto', 'einstellungen.filing.auto'], ['unsure', 'einstellungen.filing.unsure'], ['ask', 'einstellungen.filing.ask']]} />
+    ),
+  },
+  {
+    id: 'ui.filing.learn',
+    area: 'speichern',
+    group: 'einstellungen.group.filing',
+    label: 'einstellungen.filing.learn',
+    words: ['speichern', 'lernen', 'korrektur', 'regel'],
+    render: (c) => (
+      <Choice key="learn" c={c} id="ui.filing.learn" label="einstellungen.filing.learn" hint="einstellungen.filing.learn.hint"
+        options={[[true, 'einstellungen.yes'], [false, 'einstellungen.no']]} />
+    ),
+  },
+  {
     id: 'ui.time.dark',
     area: 'aussehen',
     group: 'einstellungen.group.light',

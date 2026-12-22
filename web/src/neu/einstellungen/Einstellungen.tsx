@@ -159,7 +159,18 @@ function AreaView({ c, area }: { c: SettingsApi; area: Area }) {
     case 'felder':
       return <Felder c={c} />
     case 'speichern':
-      return <Speichern c={c} />
+      return (
+        <>
+          {itemsByGroup('speichern').map(([title, items]) => (
+            <Group key={title} title={title}>
+              {items.map((i) => i.render(c))}
+            </Group>
+          ))}
+          <Group title="einstellungen.group.rules">
+            <Speichern c={c} />
+          </Group>
+        </>
+      )
     case 'server':
       return <Server />
     case 'agenten':

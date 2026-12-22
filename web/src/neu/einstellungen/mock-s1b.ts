@@ -10,8 +10,8 @@ const CLIENTS: Client[] = [
 ]
 const rights = new Map<string, ClientRights>()
 let log: SettingsChange[] = [
-  { version: 5, at: NOW - 3600_000, author: { kind: 'agent', name: 'Assistent A' }, changes: [{ key: 'ui.colors.calm', old: 100, new: 60 }], undo_of: null, undone_by: null },
-  { version: 4, at: NOW - 7200_000, author: { kind: 'user', name: null }, changes: [{ key: 'ui.time.evening_from', old: '20:00', new: '19:30' }], undo_of: null, undone_by: null },
+  { version: 5, at: NOW - 3600_000, author: { kind: 'agent', name: 'Assistent A' }, changes: [{ key: 'ui.colors.calm', old: 100, new: 60 }], undo_of: null, undone_by: null, truncated: false },
+  { version: 4, at: NOW - 7200_000, author: { kind: 'user', name: null }, changes: [{ key: 'ui.time.evening_from', old: '20:00', new: '19:30' }], undo_of: null, undone_by: null, truncated: false },
 ]
 let uploads: Font[] = []
 
@@ -40,7 +40,7 @@ export async function undo(version: number): Promise<void> {
   if (!target || target.undone_by) throw new ApiError(409, { error: 'conflict', message: 'Schon zurückgenommen.' })
   const next = Math.max(...log.map((c) => c.version)) + 1
   log = [
-    { version: next, at: Date.now(), author: { kind: 'user', name: null }, changes: target.changes.map((c) => ({ key: c.key, old: c.new, new: c.old })), undo_of: version, undone_by: null },
+    { version: next, at: Date.now(), author: { kind: 'user', name: null }, changes: target.changes.map((c) => ({ key: c.key, old: c.new, new: c.old })), undo_of: version, undone_by: null, truncated: false },
     ...log.map((c) => (c.version === version ? { ...c, undone_by: next } : c)),
   ]
 }

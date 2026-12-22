@@ -13,6 +13,6 @@ test('last seen reads as a short sentence', () => {
 test('history entries read in words, a missing value is the default', () => {
   assert.equal(formatValue(null), 'Standard')
   assert.equal(formatValue([0.25, 1, 0.5, 1]), '[0.25, 1, 0.5, 1]')
-  const change = { version: 5, at: 0, author: { kind: 'agent' as const, name: 'X' }, undo_of: null, undone_by: null, changes: [{ key: 'ui.colors.calm', old: 100, new: 60 }] }
+  const change = { version: 5, at: 0, author: { kind: 'agent' as const, name: 'X' }, undo_of: null, undone_by: null, truncated: false, changes: [{ key: 'ui.colors.calm', old: 100, new: 60 }] }
   assert.equal(describe(change), 'ui.colors.calm von 100 auf 60')
 })

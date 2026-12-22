@@ -56,6 +56,8 @@ export default function Verlauf({ c, limit }: { c: SettingsApi; limit?: number }
               <span>{x.undo_of ? text('einstellungen.history.undo_of', { version: x.undo_of }) : describe(x)}</span>{' '}
               {x.undone_by ? (
                 <span className="quiet">{text('einstellungen.history.undone')}</span>
+              ) : x.truncated ? (
+                <span className="quiet">{text('einstellungen.history.truncated')}</span>
               ) : !x.undo_of ? (
                 <button type="button" className="link" onClick={() => back(x)}>{text('einstellungen.history.undo')}</button>
               ) : null}
