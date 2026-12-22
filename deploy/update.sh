@@ -4,6 +4,7 @@
 #   deploy/update.sh [REF]        bauen + ausrollen (REF: Branch oder Tag, Default main)
 #   deploy/update.sh --rollback   letztes Binary und letzten Snapshot wiederherstellen
 #   deploy/update.sh --status     Version, Dienststatus, Health
+#   deploy/update.sh --snapshot-only   nur den Snapshot (mit Prüfung) anlegen
 #
 # Annahmen wie in deploy/README.md; abweichende Pfade über Umgebungsvariablen.
 set -Eeuo pipefail
@@ -89,8 +90,74 @@ rollback() {
     status
 }
 
+# Prüft einen Snapshot ohne zusätzliche Werkzeuge vorauszusetzen. Bevorzugt eine echte
+# SQLite-Integritätsprüfung (sqlite3 oder python3, falls vorhanden); sonst Dateikopf und
+# Dateigröße (Magic, Seitengröße mal Seitenzahl). Gibt bei Fehler den Grund aus.
+verify_snapshot() {
+    local snap="$1" size hdr ps pc
+    size="$(sudo stat -c %s "$snap" 2>/dev/null || echo 0)"
+    [[ "$size" -gt 0 ]] || { echo "snapshot is missing or empty"; return 1; }
+    if command -v sqlite3 >/dev/null; then
+        [[ "$(sudo sqlite3 -readonly "$snap" 'PRAGMA integrity_check;' 2>&1)" == ok ]] \
+            || { echo "sqlite3 integrity_check failed"; return 1; }
+        return 0
+    fi
+    if command -v python3 >/dev/null; then
+        [[ "$(sudo python3 -I -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?immutable=1",uri=True).execute("PRAGMA integrity_check").fetchone()[0])' "$snap" 2>&1)" == ok ]] \
+            || { echo "python integrity_check failed"; return 1; }
+        return 0
+    fi
+    # Nur Coreutils: Kopf (100 Byte) lesen.
+    hdr="$(sudo head -c 100 "$snap" | od -An -v -tu1 | tr -s ' \n' ' ')"
+    # Bytes 0-15 = "SQLite format 3\0", 16-17 Seitengröße, 28-31 Seitenzahl (big endian).
+    # shellcheck disable=SC2206
+    local b=($hdr)
+    [[ "${b[*]:0:16}" == "83 81 76 105 116 101 32 102 111 114 109 97 116 32 51 0" ]] \
+        || { echo "snapshot is not a SQLite file"; return 1; }
+    ps=$(( b[16] * 256 + b[17] )); [[ $ps -eq 1 ]] && ps=65536
+    pc=$(( ((b[28] * 256 + b[29]) * 256 + b[30]) * 256 + b[31] ))
+    [[ $pc -gt 0 && $(( ps * pc )) -eq "$size" ]] \
+        || { echo "snapshot size $size does not match header ($ps x $pc)"; return 1; }
+}
+
+# Sichert die Datenbank mit dem ALTEN Binary (Schema bleibt unverändert, Migrationen laufen erst
+# nach dem Tausch) und bricht ab, wenn der Snapshot fehlt, leer oder defekt ist. Nur bei einer
+# Erstinstallation (kein Binary installiert) gibt es nichts zu sichern.
+# Datenverzeichnis gehört blossom (0750): Existenz per sudo prüfen.
+take_snapshot() {
+    local ts snap why ok
+    sudo install -d -o blossom -g blossom -m 0750 "$BACKUPS"
+    if [[ ! -x "$BIN" ]]; then
+        log "No installed binary: first install, no snapshot needed"
+        return 0
+    fi
+    if ! sudo ls "$DB" >/dev/null 2>&1; then
+        if [[ "${BLOSSOM_ALLOW_NO_DB:-}" == 1 ]]; then
+            log "No database at $DB (BLOSSOM_ALLOW_NO_DB=1), skipping snapshot"
+            sudo cp -p "$BIN" "$BIN.prev"
+            return 0
+        fi
+        die "binary is installed but no database found at $DB: refusing to deploy without a snapshot (set BLOSSOM_DB to the real path, or BLOSSOM_ALLOW_NO_DB=1 if the server never ran)"
+    fi
+    ts="$(date +%Y%m%d-%H%M%S)"
+    snap="$BACKUPS/pre-$ts.db"
+    log "Snapshot $snap"
+    if ! sudo -u blossom "$BIN" --config "$CONFIG" snapshot "$snap"; then
+        sudo rm -f "$snap"
+        die "snapshot failed: refusing to deploy"
+    fi
+    why="$(verify_snapshot "$snap")" && ok=1 || ok=0
+    sudo rm -f "$snap-wal" "$snap-shm" # Prüfung kann Nebendateien anlegen
+    if [[ $ok != 1 ]]; then
+        sudo rm -f "$snap"
+        die "snapshot check failed ($why): refusing to deploy"
+    fi
+    log "Snapshot verified"
+    sudo cp -p "$BIN" "$BIN.prev"
+}
+
 deploy() {
-    local ref="$1" new ts snap
+    local ref="$1" new
     lock
     log "Fetching $ref"
     git -C "$REPO" fetch --tags origin
@@ -121,16 +188,7 @@ deploy() {
         return
     fi
 
-    ts="$(date +%Y%m%d-%H%M%S)"
-    snap="$BACKUPS/pre-$ts.db"
-    sudo install -d -o blossom -g blossom -m 0750 "$BACKUPS"
-    # Datenverzeichnis gehört blossom (0750): Existenz per sudo prüfen, sonst fehlt der Snapshot.
-    if [[ -x "$BIN" ]] && sudo ls "$DB" >/dev/null 2>&1; then
-        # Mit dem ALTEN Binary: Schema bleibt unverändert, Migrationen laufen erst nach dem Tausch.
-        log "Snapshot $snap"
-        sudo -u blossom "$BIN" --config "$CONFIG" snapshot "$snap"
-        sudo cp -p "$BIN" "$BIN.prev"
-    fi
+    take_snapshot
 
     # Graphify für den Code-Import (ADR 0019); ein Fehler hier bricht den Deploy nicht ab.
     "$REPO/deploy/code/install-graphify.sh" || log "graphify install skipped (see deploy/README.md, Code-Graphen)"
@@ -159,7 +217,8 @@ deploy() {
 case "${1:-main}" in
     --rollback) rollback ;;
     --status) status ;;
-    -h|--help) sed -n '2,8p' "$BLOSSOM_UPDATE_COPY" ;;
+    --snapshot-only) lock; take_snapshot ;; # Test und manueller Snapshot ohne Deploy
+    -h|--help) sed -n '2,9p' "$BLOSSOM_UPDATE_COPY" ;;
     -*) die "unknown option $1" ;;
     *) deploy "${1:-main}" ;;
 esac
