@@ -54,7 +54,7 @@ export interface EntrySummary extends EntryRef {
   /** Nur bei nicht zugeordneten Einträgen und nur, wenn es einen Vorschlag gibt. */
   suggestion: Suggestion | null
   is_new: boolean
-  /** Vom Nutzer geändert oder angelegt: Agenten bekommen 423 `locked`. Aufheben nur der Nutzer. */
+  /** Vom Nutzer geändert oder selbst einsortiert: Agenten bekommen 423 `locked`. Aufheben nur der Nutzer. */
   locked: boolean
   /** Durch einen neueren Eintrag ersetzt oder abgelaufen. */
   expired: boolean

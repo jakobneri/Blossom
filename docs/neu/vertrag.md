@@ -213,7 +213,7 @@ Jede schreibende Anfrage eines Agenten prüft in dieser Reihenfolge und bricht b
 
 Ein Agent ist ein Client mit Bearer-Token (`GET /clients`). Seine Rechte liegen unter dem Client und schränken die OAuth-Scopes nur ein, erweitern sie nie.
 
-`GET` und `PUT /clients/{id}/rights` ([Beispiel](beispiele/client-rights.json), [Anfrage](beispiele/client-rights-put.json)) sind **nur Nutzer**. Kein Agent darf fremde Rechte lesen oder ändern. `GET /clients/me/rights` liefert jedem Client nur die eigenen Rechte, schreibgeschützt, zur Fehlersuche. `PUT` ersetzt alle Rechte, **fehlende Schlüssel gelten als Standard** (auch wenn ein Client Standardwerte nicht mitsendet), prüft `version` (409) und nimmt keine unbekannten Schlüssel (422). Ein Client ohne gespeicherte Rechte antwortet mit den Standardwerten und `version: 0`.
+`GET` und `PUT /clients/{id}/rights` ([Beispiel](beispiele/client-rights.json), [Anfrage](beispiele/client-rights-put.json)) sind **nur Nutzer**. Kein Agent darf fremde Rechte lesen oder ändern. `GET /clients/me/rights` liefert jedem Client nur die eigenen Rechte, schreibgeschützt, zur Fehlersuche; für Sitzungen von Nutzern sind alle Rechte offen. `PUT` ersetzt alle Rechte, **fehlende Schlüssel gelten als Standard** (auch wenn ein Client Standardwerte nicht mitsendet), prüft `version` (409) und nimmt keine unbekannten Schlüssel (422). Ein Client ohne gespeicherte Rechte antwortet mit den Standardwerten und `version: 0`.
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
@@ -250,7 +250,7 @@ Durchgesetzt wird in der Service-Schicht, also für **alle** Lese- und Schreibwe
 
 **Papierkorb** (`deleted=true`) und Wiederherstellen sind nur Nutzer.
 
-Die Rechte stehen nicht in den Einstellungen. `update_settings` kann sie nicht ändern. `reset: ["*"]`, der Schlüssel `ui` als Ganzes, das Ersetzen der ganzen Datei (`toml`) und jedes Rückgängig sind für Agenten 403, sobald ihre Wirkung `ui.fields` berührt, auch wenn der Schlüssel nicht genannt wird.
+`ui.filing` darf ein Agent mit dem Recht `settings` ändern; die Änderung steht im Verlauf und ist dort rücknehmbar. Die Rechte stehen nicht in den Einstellungen. `update_settings` kann sie nicht ändern. `reset: ["*"]`, der Schlüssel `ui` als Ganzes, das Ersetzen der ganzen Datei (`toml`) und jedes Rückgängig sind für Agenten 403, sobald ihre Wirkung `ui.fields` berührt, auch wenn der Schlüssel nicht genannt wird.
 
 ### Standard für neue Agenten
 
@@ -266,7 +266,7 @@ Jeder neue OAuth-Client wäre sonst wieder offen, auch wenn der Nutzer einen Age
 - Auch **Wiederherstellen einer früheren Fassung und Rückgängig per Revision** zählen als Änderung.
 - **Ersetzen:** Nennt ein Agent ausdrücklich einen gesperrten Eintrag als ersetzt, ist das 423. Automatisches Ablaufen überspringt gesperrte Einträge.
 - Ein Agent, der einen gesperrten Eintrag anfasst, bekommt **423 `locked`**, und nichts ändert sich. `entries` nennt alle gesperrten Einträge der Anfrage; bei `assign` und Sammel-Anfragen gilt: alle oder keiner. `message` lautet „changed by the user, ask before changing“. MCP gibt denselben Text als Toolfehler zurück.
-- Zusammenlegen, Umbenennen und Verschieben von Themen verändert Zuordnungen von Einträgen, ist aber nicht gesperrt (Annahme 2). Jede betroffene Zuordnung bekommt eine Revision mit dem Grund `topic_move` oder `topic_merge`; `version` bleibt gleich. Automatisches Einsortieren fasst gesperrte Einträge nie an.
+- Zusammenlegen, Umbenennen und Verschieben von Themen verändert Zuordnungen von Einträgen, ist aber nicht gesperrt (Annahme 2). Jede betroffene Zuordnung bekommt eine Revision mit dem Grund `topic_move` oder `topic_merge`; `version` bleibt gleich. Ein Agent darf ein `topic_merge` zurücknehmen, auch wenn gesperrte Einträge darin liegen. Automatisches Einsortieren fasst gesperrte Einträge nie an.
 - `POST /entries/{kind}/{id}/unlock` mit `{"version": n}` hebt die Sperre auf, **nur Nutzer**, Antwort `EntrySummary`. Das zählt `version` um eins hoch und lässt Inhalt und `updated_at` unverändert, damit Clients mit Cache den neuen Zustand sehen.
 - `POST /entries/unlock` mit `{"items": [{"kind", "id", "version"?}]}` (höchstens 200, alle oder keiner) hebt mehrere auf, Antwort `{"unlocked": n}`.
 - Jede Änderung durch einen Agenten erzeugt Revision und Audit-Eintrag.

@@ -66,7 +66,7 @@ data class EntrySummary(
     val expired: Boolean,
     val updatedAt: Long,
     val version: Long,
-    /** Vom Nutzer geändert oder angelegt; Agenten bekommen 423 `locked`. */
+    /** Vom Nutzer geändert oder selbst einsortiert; Agenten bekommen 423 `locked`. */
     val locked: Boolean = false,
 )
 
@@ -96,7 +96,7 @@ data class EntryDetail(
     val expired: Boolean,
     val updatedAt: Long,
     val version: Long,
-    /** Vom Nutzer geändert oder angelegt; Agenten bekommen 423 `locked`. */
+    /** Vom Nutzer geändert oder selbst einsortiert; Agenten bekommen 423 `locked`. */
     val locked: Boolean = false,
     val text: String,
     val tags: List<String> = emptyList(),
@@ -256,7 +256,7 @@ data class EntryHit(
     val expired: Boolean,
     val updatedAt: Long,
     val version: Long,
-    /** Vom Nutzer geändert oder angelegt; Agenten bekommen 423 `locked`. */
+    /** Vom Nutzer geändert oder selbst einsortiert; Agenten bekommen 423 `locked`. */
     val locked: Boolean = false,
     val snippet: String,
     val score: Double,
