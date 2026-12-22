@@ -506,25 +506,6 @@ async fn order_is_right_then_lock_and_folder_ops_are_all_or_nothing() {
 }
 
 #[tokio::test]
-async fn field_visibility_is_refused_until_it_is_enforced() {
-    let a = app();
-    for body in [
-        json!({ "fields": { "019b4c00-0000-7000-8000-000000000001": ["x"] } }),
-        json!({ "unassigned": false }),
-    ] {
-        let (st, r) = a
-            .call(
-                Method::PUT,
-                &format!("/clients/{}/rights", a.agent_id),
-                &a.user,
-                Some(body),
-            )
-            .await;
-        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
-    }
-}
-
-#[tokio::test]
 async fn superseding_a_locked_knowledge_entry_is_locked() {
     let a = app();
     let (st, k) = a
@@ -559,4 +540,128 @@ async fn superseding_a_locked_knowledge_entry_is_locked() {
         )
         .await;
     assert_eq!(st, StatusCode::LOCKED, "{body}");
+}
+
+/// Nutzer legt je eine Notiz in zwei Feldern und eine ohne Feld an; der Agent sieht nur `privat`.
+async fn field_setup(a: &App, unassigned: bool) -> (String, String, String) {
+    let mut ids = Vec::new();
+    for (title, path) in [
+        ("Privatnotiz geheim", "Privat/a.md"),
+        ("Gamingnotiz geheim", "Gaming/b.md"),
+        ("Loseblatt geheim", "Inbox/c.md"),
+    ] {
+        let (st, n) = a
+            .call(
+                Method::POST,
+                "/notes",
+                &a.user,
+                Some(json!({ "title": title, "path": path, "body_md": "geheim" })),
+            )
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{n}");
+        ids.push(n["id"].as_str().unwrap().to_owned());
+    }
+    // Erster Aufruf leitet die Zuordnung aus den Ordnern ab.
+    let (st, f) = a.call(Method::GET, "/fields", &a.user, None).await;
+    assert_eq!(st, StatusCode::OK, "{f}");
+    let ws = a.owner.to_string();
+    a.rights(json!({ "fields": { ws: ["privat"] }, "unassigned": unassigned }))
+        .await;
+    (ids[0].clone(), ids[1].clone(), ids[2].clone())
+}
+
+#[tokio::test]
+async fn agents_only_see_their_fields_and_hidden_ones_are_404() {
+    let a = app();
+    let (privat, gaming, inbox) = field_setup(&a, false).await;
+    // GET /fields: nur sichtbare Felder, keine nicht zugeordneten.
+    let (_, f) = a.call(Method::GET, "/fields", &a.agent, None).await;
+    let ids: Vec<&str> = f["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["privat"], "{f}");
+    assert_eq!(f["unassigned"]["entries"], 0);
+    let (_, fu) = a.call(Method::GET, "/fields", &a.user, None).await;
+    assert!(fu["fields"].as_array().unwrap().len() > 1);
+    // Einträge, Notizen, Suche, Ordner.
+    let (_, e) = a.call(Method::GET, "/entries", &a.agent, None).await;
+    assert_eq!(e["total"], 1, "{e}");
+    let (_, l) = a.call(Method::GET, "/notes", &a.agent, None).await;
+    assert_eq!(l.as_array().unwrap().len(), 1, "{l}");
+    let (_, s) = a
+        .call(Method::GET, "/search?q=geheim", &a.agent, None)
+        .await;
+    assert!(
+        s.as_array().unwrap().iter().all(|h| h["id"] == privat),
+        "{s}"
+    );
+    let (_, tree) = a.call(Method::GET, "/folders", &a.agent, None).await;
+    let text = tree.to_string();
+    assert!(
+        text.contains("Privat") && !text.contains("Gaming") && !text.contains("Inbox"),
+        "{text}"
+    );
+    for hidden in [&gaming, &inbox] {
+        let (st, _) = a
+            .call(Method::GET, &format!("/notes/{hidden}"), &a.agent, None)
+            .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (st, _) = a
+            .call(
+                Method::PATCH,
+                &format!("/notes/{hidden}"),
+                &a.agent,
+                Some(json!({ "body_md": "x" })),
+            )
+            .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "404, not 403 or 423");
+        let (st, _) = a
+            .call(Method::DELETE, &format!("/notes/{hidden}"), &a.agent, None)
+            .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+    }
+    let (st, _) = a
+        .call(Method::GET, &format!("/notes/{privat}"), &a.agent, None)
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    // Ziel in unsichtbarem Feld: 404.
+    let (st, body) = a
+        .call(
+            Method::POST,
+            "/entries/assign",
+            &a.agent,
+            Some(json!({ "items": [{ "kind": "note", "id": privat }], "target": { "field": "gaming" } })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "{body}");
+    let (st, _) = a
+        .call(
+            Method::POST,
+            "/topics",
+            &a.agent,
+            Some(json!({ "field": "gaming", "name": "Neu" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    // Einstellungen: nur sichtbare Felder.
+    let (_, set) = a.call(Method::GET, "/settings", &a.agent, None).await;
+    assert!(!set["toml"].to_string().contains("gaming"), "{set}");
+    // Der Nutzer sieht weiter alles.
+    let (_, all) = a.call(Method::GET, "/notes", &a.user, None).await;
+    assert_eq!(all.as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn unassigned_entries_follow_the_unassigned_right() {
+    let a = app();
+    let (_, _, inbox) = field_setup(&a, true).await;
+    let (st, _) = a
+        .call(Method::GET, &format!("/notes/{inbox}"), &a.agent, None)
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, e) = a.call(Method::GET, "/entries", &a.agent, None).await;
+    assert_eq!(e["total"], 2, "{e}");
 }

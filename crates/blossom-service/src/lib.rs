@@ -35,6 +35,7 @@ mod suggestions;
 mod tokens;
 mod topics;
 mod users;
+mod visibility;
 mod workspaces;
 
 pub use assign::{

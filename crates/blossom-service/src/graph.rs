@@ -156,7 +156,13 @@ impl Service {
             .by(Some((actor.owner_id, actor.client_id)));
             self.record_since(row, started);
         }
-        result.map(|(h, _)| h)
+        let hidden = self.hidden(actor)?;
+        result.map(|(mut h, _)| {
+            if let Some(hid) = &hidden {
+                h.retain(|x| !hid.node(x.kind, x.id));
+            }
+            h
+        })
     }
 
     /// Suche plus Anzahl der Treffer, die nur über Vektoren gefunden wurden
@@ -289,11 +295,20 @@ impl Service {
     /// `similar`-Kanten eines Objekts, ähnlichste zuerst.
     pub fn similar_of(&self, actor: &Actor, kind: NodeKind, id: Id) -> Result<Vec<Edge>> {
         require(actor, read_scope(kind))?;
+        let hidden = self.hidden(actor)?;
+        if hidden.as_ref().is_some_and(|h| h.node(kind, id)) {
+            return Err(Error::NotFound);
+        }
         let mut edges: Vec<Edge> = self
             .store
             .read(|repo| repo.edges_of(actor.owner_id, kind, id, MAX_EDGES))?
             .into_iter()
             .filter(|e| e.relation == REL_SIMILAR && e.src_id == id)
+            .filter(|e| {
+                !hidden
+                    .as_ref()
+                    .is_some_and(|h| h.node(e.dst_kind, e.dst_id))
+            })
             .collect();
         edges.sort_by(|a, b| b.weight.total_cmp(&a.weight));
         Ok(edges)
@@ -305,12 +320,16 @@ impl Service {
         if !actor.has(Scope::NotesRead) && !actor.has(Scope::KnowledgeRead) {
             return Err(Error::Forbidden(Scope::KnowledgeRead));
         }
+        let hidden = self.hidden(actor)?;
         self.store.read(|repo| {
             let entity = match name_or_id.trim().parse::<Id>() {
                 Ok(id) => repo.get_entity(actor.owner_id, id)?,
                 Err(_) => entity_by_name(repo, actor, name_or_id)?,
             }
             .ok_or(Error::NotFound)?;
+            if hidden.as_ref().is_some_and(|h| h.topic(entity.id)) {
+                return Err(Error::NotFound);
+            }
             let mut detail = EntityDetail {
                 entity,
                 knowledge: Vec::new(),
@@ -325,6 +344,12 @@ impl Service {
                     } else {
                         (e.src_kind, e.src_id, "in")
                     };
+                if hidden
+                    .as_ref()
+                    .is_some_and(|h| h.node(other_kind, other_id))
+                {
+                    continue;
+                }
                 let Some(node) = node_ref(repo, actor, other_kind, other_id)? else {
                     continue;
                 };
@@ -352,10 +377,17 @@ impl Service {
     /// (unbekannte Entitäten werden angelegt).
     pub fn link(&self, actor: &Actor, src: &str, dst: &str, relation: &str) -> Result<Edge> {
         let relation = validate_relation(relation)?;
+        let hidden = self.hidden(actor)?;
         self.store.write(|repo| {
             let ts = now();
             let (src_kind, src_id) = resolve_node(repo, actor, src, ts)?;
             let (dst_kind, dst_id) = resolve_node(repo, actor, dst, ts)?;
+            if hidden
+                .as_ref()
+                .is_some_and(|h| h.node(src_kind, src_id) || h.node(dst_kind, dst_id))
+            {
+                return Err(Error::NotFound);
+            }
             require(actor, write_scope(src_kind))?;
             require(actor, read_scope(dst_kind))?;
             // Verknüpfungen eines gesperrten Eintrags sind Teil seines Inhalts.

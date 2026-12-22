@@ -91,6 +91,7 @@ impl Service {
         if notes.is_empty() && explicit.is_empty() {
             return Err(Error::NotFound);
         }
+        self.ensure_notes_visible(actor, notes.iter().map(|n| n.id))?;
         self.ensure_notes_unlocked(actor, notes.iter().map(|n| n.id))?;
         let from_prefix = from.prefix();
         for n in &notes {
@@ -135,6 +136,7 @@ impl Service {
         if notes.is_empty() && explicit.is_empty() {
             return Err(Error::NotFound);
         }
+        self.ensure_notes_visible(actor, notes.iter().map(|n| n.id))?;
         self.ensure_notes_unlocked(actor, notes.iter().map(|n| n.id))?;
         for n in &notes {
             self.delete_note(actor, n.id, None)?;
@@ -172,6 +174,7 @@ impl Service {
         for id in ids {
             self.get_note(actor, *id)?;
         }
+        self.ensure_notes_visible(actor, ids.iter().copied())?;
         self.ensure_notes_unlocked(actor, ids.iter().copied())?;
         for id in ids {
             let note = self.get_note(actor, *id)?;
@@ -185,12 +188,33 @@ impl Service {
     /// explizit angelegten (leeren) Ordnern. Die Wurzel ist nicht enthalten.
     pub fn folder_tree(&self, actor: &Actor) -> Result<Vec<FolderEntry>> {
         require(actor, Scope::NotesRead)?;
-        let (note_paths, folder_paths) = self.store.read(|repo| {
+        let hidden = self.hidden(actor)?;
+        let (mut note_paths, mut folder_paths) = self.store.read(|repo| {
             Ok::<_, Error>((
                 repo.live_note_paths(actor.owner_id)?,
                 repo.folder_paths(actor.owner_id)?,
             ))
         })?;
+        if let Some(h) = &hidden {
+            // Ein eingeschränkter Agent sieht nur Ordner, in denen sichtbare Notizen liegen.
+            let hidden_paths: Vec<String> = self.store.read(|repo| {
+                let mut out = Vec::new();
+                for (kind, id) in h.entries() {
+                    if kind == "note"
+                        && let Some(n) = repo.get_note(actor.owner_id, id)?
+                    {
+                        out.push(n.path.to_string());
+                    }
+                }
+                Ok::<_, Error>(out)
+            })?;
+            for p in hidden_paths {
+                if let Some(i) = note_paths.iter().position(|x| *x == p) {
+                    note_paths.swap_remove(i);
+                }
+            }
+            folder_paths.clear();
+        }
 
         let mut tree: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut add_ancestors = |folder: &str, direct: bool| {
@@ -242,9 +266,12 @@ impl Service {
             limit: MAX_LIMIT,
             ..NoteFilter::default()
         };
-        let notes = self
+        let mut notes = self
             .store
             .read(|repo| repo.list_notes(actor.owner_id, &filter))?;
+        if let Some(h) = self.hidden(actor)? {
+            notes.retain(|n| !h.entry("note", n.id));
+        }
         Ok(FolderListing {
             path,
             folders,
@@ -305,6 +332,15 @@ impl Service {
 }
 
 impl Service {
+    /// 404, wenn unter den Notizen eine in einem für den Agenten unsichtbaren Feld liegt.
+    fn ensure_notes_visible(&self, actor: &Actor, ids: impl Iterator<Item = Id>) -> Result<()> {
+        let hidden = self.hidden(actor)?;
+        for id in ids {
+            crate::visibility::ensure_visible(&hidden, "note", id)?;
+        }
+        Ok(())
+    }
+
     /// 423, wenn ein Agent unter den Notizen eine gesperrte anfasst; nennt alle gesperrten.
     fn ensure_notes_unlocked(&self, actor: &Actor, ids: impl Iterator<Item = Id>) -> Result<()> {
         let entries: Vec<(EntryKind, Id)> = ids.map(|id| (EntryKind::Note, id)).collect();

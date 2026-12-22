@@ -114,6 +114,7 @@ pub(crate) fn resolve(
                 .topic_field_of(ws, *topic)?
                 .filter(|f| known.contains(f))
                 .ok_or_else(|| invalid("target", "unknown topic"))?;
+            crate::visibility::ensure_field(actor, known, &field)?;
             Ok(Resolved {
                 field,
                 topic: Some(*topic),
@@ -123,6 +124,7 @@ pub(crate) fn resolve(
             if !known.contains(field) {
                 return Err(invalid("target", format!("unknown field `{field}`")));
             }
+            crate::visibility::ensure_field(actor, known, field)?;
             let topic = match new_topic {
                 Some(name) => Some(ensure_topic(repo, actor, field, name)?.0),
                 None => None,
@@ -195,8 +197,10 @@ impl Service {
     /// sonst 409 `ambiguous` mit allen Treffern und ihren Feldern, nichts wird geraten.
     pub fn resolve_topic(&self, actor: &Actor, topic: &str, in_field: Option<&str>) -> Result<Id> {
         let ws = actor.workspace_id();
+        let known = self.known_fields(actor)?;
         if let Ok(id) = topic.trim().parse::<Id>() {
             return self.store.read(|repo| {
+                crate::visibility::ensure_topic_visible(repo, actor, &known, id)?;
                 repo.topic_field_of(ws, id)?
                     .map(|_| id)
                     .ok_or(Error::NotFound)
@@ -209,6 +213,7 @@ impl Service {
                     .into_iter()
                     .filter(|t| normalize_entity_name(&t.name) == norm)
                     .filter(|t| in_field.is_none_or(|f| t.field_id == f))
+                    .filter(|t| crate::visibility::field_visible(actor, &known, &t.field_id))
                     .collect(),
             )
         })?;
@@ -246,6 +251,7 @@ impl Service {
         if !known.contains(&input.field) {
             return Err(invalid("field", format!("unknown field `{}`", input.field)));
         }
+        crate::visibility::ensure_field(actor, &known, &input.field)?;
         let id = self.notify(self.store.write(|repo| {
             let (id, created) = ensure_topic(repo, actor, &input.field, &input.name)?;
             if created {
@@ -269,6 +275,7 @@ impl Service {
         self.notify(self.store.write(|repo| {
             let e = repo.get_entity(ws, id)?.ok_or(Error::NotFound)?;
             let field = repo.topic_field_of(ws, id)?.ok_or(Error::NotFound)?;
+            crate::visibility::ensure_field(actor, &known, &field)?;
             check_version(patch.version, e.version)?;
             let name = match &patch.name {
                 Some(n) => topic_name(n)?,
@@ -278,6 +285,7 @@ impl Service {
             if !known.contains(&new_field) {
                 return Err(invalid("field", format!("unknown field `{new_field}`")));
             }
+            crate::visibility::ensure_field(actor, &known, &new_field)?;
             let norm = normalize_entity_name(&name);
             if let Some(other) = repo.topic_by_name_in_field(ws, &new_field, &norm)?
                 && other != id
@@ -318,7 +326,10 @@ impl Service {
             return Err(invalid("into", "must differ from the merged topic"));
         }
         let ws = actor.workspace_id();
+        let known = self.known_fields(actor)?;
         self.notify(self.store.write(|repo| {
+            crate::visibility::ensure_topic_visible(repo, actor, &known, from)?;
+            crate::visibility::ensure_topic_visible(repo, actor, &known, req.into)?;
             let a = repo.get_entity(ws, from)?.ok_or(Error::NotFound)?;
             let b = repo.get_entity(ws, req.into)?.ok_or(Error::NotFound)?;
             let target_field = repo.topic_field_of(ws, req.into)?.ok_or(Error::NotFound)?;
@@ -360,7 +371,9 @@ impl Service {
         write_access(actor)?;
         crate::require_right(actor, blossom_domain::Right::Delete)?;
         let ws = actor.workspace_id();
+        let known = self.known_fields(actor)?;
         self.notify(self.store.write(|repo| {
+            crate::visibility::ensure_topic_visible(repo, actor, &known, id)?;
             let e = repo.get_entity(ws, id)?.ok_or(Error::NotFound)?;
             repo.topic_field_of(ws, id)?.ok_or(Error::NotFound)?;
             check_version(version, e.version)?;

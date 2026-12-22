@@ -76,7 +76,7 @@ pub struct FieldView {
     pub topics: Vec<TopicView>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Copy, Default, Serialize, utoipa::ToSchema)]
 pub struct Counts {
     pub entries: i64,
     pub new_entries: i64,
@@ -202,12 +202,22 @@ impl Service {
                 });
             }
         }
+        let mut unassigned = Counts {
+            entries: (total - in_fields).max(0),
+            new_entries: (total_new - new_in_fields).max(0),
+        };
+        // Ein eingeschränkter Agent kennt nur seine Felder und, wenn erlaubt, die nicht
+        // zugeordneten Einträge; Zahlen rechnen nur darüber.
+        let known: Vec<String> = views.iter().map(|f| f.id.clone()).collect();
+        if let Some(v) = crate::visibility::visible_for(actor, &known) {
+            views.retain(|f| v.fields.contains(&f.id));
+            if !v.unassigned {
+                unassigned = Counts::default();
+            }
+        }
         Ok(FieldsView {
             fields: views,
-            unassigned: Counts {
-                entries: (total - in_fields).max(0),
-                new_entries: (total_new - new_in_fields).max(0),
-            },
+            unassigned,
             settings_version,
         })
     }

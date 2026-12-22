@@ -99,6 +99,7 @@ impl Service {
     /// Liefert auch gelöschte Notizen (mit `deleted_at`), damit Undo möglich ist.
     pub fn get_note(&self, actor: &Actor, id: Id) -> Result<Note> {
         require(actor, Scope::NotesRead)?;
+        crate::visibility::ensure_visible(&self.hidden(actor)?, "note", id)?;
         self.store
             .read(|repo| repo.get_note(actor.owner_id, id))?
             .ok_or(Error::NotFound)
@@ -107,9 +108,12 @@ impl Service {
     pub fn get_note_by_path(&self, actor: &Actor, path: &str) -> Result<Note> {
         require(actor, Scope::NotesRead)?;
         let path = NotePath::parse(path)?;
-        self.store
+        let note = self
+            .store
             .read(|repo| repo.note_by_path(actor.owner_id, &path))?
-            .ok_or(Error::NotFound)
+            .ok_or(Error::NotFound)?;
+        crate::visibility::ensure_visible(&self.hidden(actor)?, "note", note.id)?;
+        Ok(note)
     }
 
     pub fn list_notes(&self, actor: &Actor, q: &NoteQuery) -> Result<Vec<NoteSummary>> {
@@ -125,9 +129,13 @@ impl Service {
             limit: clamp_limit(q.limit),
             offset: q.offset.unwrap_or(0),
         };
-        Ok(self
+        let mut notes = self
             .store
-            .read(|repo| repo.list_notes(actor.owner_id, &filter))?)
+            .read(|repo| repo.list_notes(actor.owner_id, &filter))?;
+        if let Some(h) = self.hidden(actor)? {
+            notes.retain(|n| !h.entry("note", n.id));
+        }
+        Ok(notes)
     }
 
     pub fn update_note(&self, actor: &Actor, id: Id, patch: NotePatch) -> Result<Note> {
@@ -244,6 +252,7 @@ impl Service {
 
     pub fn note_revisions(&self, actor: &Actor, id: Id) -> Result<Vec<Revision<Note>>> {
         require(actor, Scope::NotesRead)?;
+        crate::visibility::ensure_visible(&self.hidden(actor)?, "note", id)?;
         self.store.read(|repo| {
             if repo.get_note(actor.owner_id, id)?.is_none() {
                 return Err(Error::NotFound);
@@ -299,7 +308,9 @@ impl Service {
         action: &str,
         change: impl FnOnce(&Repo<'_>, &mut Note) -> Result<()>,
     ) -> Result<Note> {
+        let hidden = self.hidden(actor)?;
         self.notify(self.store.write(|repo| {
+            crate::visibility::ensure_visible(&hidden, "note", id)?;
             let mut note = repo.get_note(actor.owner_id, id)?.ok_or(Error::NotFound)?;
             ensure_unlocked(repo, actor, &[(EntryRef::Note, id)])?;
             check_version(expected, note.version)?;

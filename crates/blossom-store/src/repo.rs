@@ -25,6 +25,7 @@ pub use import::{ImportJobRow, ImportMapRow};
 mod neu;
 pub use neu::{
     EntityBrief, EntryFilter, EntryRow, NewestRow, PlacementCount, RuleRow, TextRow, TopicRow,
+    Visible,
 };
 
 #[path = "repo_workspace.rs"]

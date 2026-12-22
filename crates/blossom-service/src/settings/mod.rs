@@ -124,8 +124,8 @@ impl Service {
         require_settings(actor, Scope::NotesRead)?;
         let row = self.store.read(|repo| repo.get_settings(actor.owner_id))?;
         Ok(match row {
-            Some((toml, version, ts)) => view(toml, version, Some(ts)),
-            None => view(SETTINGS_HEADER.to_owned(), 0, None),
+            Some((toml, version, ts)) => view(visible_toml(actor, toml), version, Some(ts)),
+            None => view(visible_toml(actor, SETTINGS_HEADER.to_owned()), 0, None),
         })
     }
 
@@ -180,7 +180,7 @@ impl Service {
                 "update",
                 ts,
             )?;
-            Ok(view(next, version, Some(ts)))
+            Ok(view(visible_toml(actor, next), version, Some(ts)))
         })
     }
 }
@@ -235,6 +235,29 @@ fn parse(text: &str) -> Result<DocumentMut> {
     }
     text.parse::<DocumentMut>()
         .map_err(|e| invalid(format!("TOML: {}", e.to_string().trim())))
+}
+
+/// Für einen eingeschränkten Agenten bleiben von `ui.fields` nur die sichtbaren Felder.
+fn visible_toml(actor: &Actor, toml: String) -> String {
+    if !crate::visibility::restricted(actor) {
+        return toml;
+    }
+    let Ok(mut doc) = parse(&toml) else {
+        return toml;
+    };
+    let all = fields::effective(&doc).0;
+    let ids: Vec<String> = all.iter().map(|f| f.id.clone()).collect();
+    let Some(v) = crate::visibility::visible_for(actor, &ids) else {
+        return toml;
+    };
+    let shown: Vec<_> = all
+        .into_iter()
+        .filter(|f| v.fields.contains(&f.id))
+        .collect();
+    match fields::write(&mut doc, &shown) {
+        Ok(()) => doc.to_string(),
+        Err(_) => toml,
+    }
 }
 
 fn view(toml: String, version: i64, updated_at: Option<Timestamp>) -> Settings {
