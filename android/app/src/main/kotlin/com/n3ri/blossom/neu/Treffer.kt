@@ -6,7 +6,10 @@ import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 
-class Hit(val title: List<Word>, val text: List<Word>, val steps: List<List<Word>>, val opens: EntryTitle)
+class Hit(val title: List<Word>, val text: List<Word>, val steps: List<List<Word>>, val opens: EntryTitle?, val aim: Aim? = null)
+
+/** Ein Ziel als Zeile in einem Feld: das Thema, in dem gespeichert wird. */
+fun aimHit(aim: Aim) = Hit(listOf(Word(aim.label)), emptyList(), emptyList(), null, aim)
 
 // ---------- Wörter ----------
 
@@ -46,6 +49,10 @@ fun toWords(source: String, found: List<String>): List<Word> {
         }
     }
 }
+
+/** Ziele eines Felds als Zeilen. Ein Feld ohne Themen bietet sich selbst an ([here]). */
+fun aimsOf(field: Field, here: String): List<Aim> =
+    if (field.topics.isEmpty()) listOf(Aim(Target(field = field.id), here)) else field.topics.map { Aim(Target(topic = it.id), it.name) }
 
 /** Treffer eines Felds; der beste Treffer steht, falls er hier liegt, zuerst und mit ganzem Text und Schritten. */
 fun hitsOf(search: FieldSearch, field: String): List<Hit> {
@@ -110,14 +117,14 @@ private fun columns(hits: List<List<Paragraph>>, o: Setting, bar: Rect, width: D
 private class HitVariant(val count: Int, val text: Double, val name: Double, val column: Double, val titles: Boolean, val steps: Boolean, val score: Double)
 
 /** Alle Fassungen, die schönste zuerst: wie viele Treffer, wie groß, mit oder ohne Text und Schritte. */
-private fun variants(hits: List<Hit>, lead: Boolean, o: Setting, nameMax: Double): List<HitVariant> {
+private fun variants(hits: List<Hit>, lead: Boolean, o: Setting, nameMax: Double, all: Boolean): List<HitVariant> {
     val out = mutableListOf<HitVariant>()
-    for (count in min(hits.size, if (lead) 3 else 2) downTo 1)
+    for (count in (if (all) hits.size else min(hits.size, if (lead) 3 else 2)) downTo 1)
         for (text in doubleArrayOf(1.0, 0.9, 0.8, 0.72, 0.64))
             for (name in doubleArrayOf(1.0, 0.8, 0.64, 0.5)) {
                 if (nameMax * name < (if (o.compact) 24 else 40) * o.scale) continue
                 for (column in if (o.compact || count < 2) listOf(0.0) else listOf(0.0, 420 * o.scale, 350 * o.scale))
-                    for (titles in listOf(false, true))
+                    for (titles in if (all) listOf(true) else listOf(false, true))
                         for (steps in if (lead && hits[0].steps.isNotEmpty() && column == 0.0 && !titles) listOf(true, false) else listOf(false)) {
                             val score = count * 0.55 + text * 1.7 + name * 0.7 - (if (titles) 1.6 else 0.0) +
                                 (if (steps) (if (o.compact) 0.5 else 1.0) else 0.0) +
@@ -132,7 +139,7 @@ private fun variants(hits: List<Hit>, lead: Boolean, o: Setting, nameMax: Double
  * Name und Treffer eines Felds. [polygons]: konvexe Ausschnitte. [deep]: die Fläche unter der Leiste, wenn
  * das Feld sie ganz einnimmt. Nach [budgetMs] steht nur noch der Name da, damit das Tippen nicht stockt.
  */
-fun fitHits(polygons: List<Polygon>, deep: Polygon?, name: String, hits: List<Hit>, lead: Boolean, o: Setting, bar: Rect, budgetMs: Long = 140): Block? {
+fun fitHits(polygons: List<Polygon>, deep: Polygon?, name: String, hits: List<Hit>, lead: Boolean, o: Setting, bar: Rect, budgetMs: Long = 140, all: Boolean = false): Block? {
     if (polygons.isEmpty()) return null
     val compact = o.compact
     val t = o.textScale
@@ -143,17 +150,17 @@ fun fitHits(polygons: List<Polygon>, deep: Polygon?, name: String, hits: List<Hi
         val gap = (if (compact) 11 else if (lead) 26 else 20) * o.scale
         val placers = polygons.filter { it.size > 2 }.map { Placer(it, name, o, gap, deep) }
         val until = System.nanoTime() + budgetMs * 1_000_000
-        for (v in variants(hits, lead, o, nameMax)) {
+        for (v in variants(hits, lead, o, nameMax, all)) {
             if (System.nanoTime() > until) break
             val f1 = max((if (compact) 15.5 else 20.0) * t, v.text * titleSize)
             val f2 = max((if (compact) 14.5 else 18.0) * t, v.text * textSize)
             val f3 = max((if (compact) 14.5 else 18.0) * t, f2 * 0.84)
             val blocks = hits.take(v.count).mapIndexed { n, hit ->
                 buildList {
-                    add(Paragraph(hit.title, f1, f1 * 1.16, bold = true, title = true, opens = hit.opens))
-                    if (!v.titles && hit.text.isNotEmpty()) add(Paragraph(hit.text, f2, f2 * 1.4, before = f1 * 0.14, opens = hit.opens))
+                    add(Paragraph(hit.title, f1, f1 * 1.16, bold = true, title = true, opens = hit.opens, aim = hit.aim))
+                    if (!v.titles && hit.text.isNotEmpty()) add(Paragraph(hit.text, f2, f2 * 1.4, before = f1 * 0.14, opens = hit.opens, aim = hit.aim))
                     if (v.steps && n == 0) hit.steps.forEachIndexed { i, words ->
-                        add(Paragraph(words, f3, f3 * 1.42, before = f3 * (if (i > 0) 0.38 else 0.5), opens = hit.opens, indent = f3 * 1.55, number = i + 1))
+                        add(Paragraph(words, f3, f3 * 1.42, before = f3 * (if (i > 0) 0.38 else 0.5), opens = hit.opens, aim = hit.aim, indent = f3 * 1.55, number = i + 1))
                     }
                 }
             }
@@ -193,6 +200,8 @@ fun fitSearchField(
     textScale: Double,
     margins: FlowMargins,
     budgetMs: Long = 140,
+    /** Alle [hits] zeigen, jeder als eine Zeile: die Ziele beim Speichern. */
+    all: Boolean = false,
 ): Block? {
     val frame = layout.frame
     val bar = barRect(layout.bar, size)
@@ -202,5 +211,5 @@ fun fitSearchField(
         Point(0.0, frame.dot.y), Point(size.width, frame.dot.y), Point(size.width, size.height), Point(0.0, size.height),
     )
     val setting = Setting(size, measure, textScale, listOf(bar), margins = margins, floor = layout.floor)
-    return fitHits(cutouts(frame.dot, size, frame.bounds[index], frame.bounds[index + 1]), deep, name, hits, lead, setting, bar, budgetMs)
+    return fitHits(cutouts(frame.dot, size, frame.bounds[index], frame.bounds[index + 1]), deep, name, hits, lead, setting, bar, budgetMs, all)
 }

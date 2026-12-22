@@ -483,6 +483,13 @@ private class Finder(query: MutableState<String>) {
             ),
             drafting = drafting,
             suggest = suggest,
+            aims = if (drafting) {
+                val here = resources.getString(R.string.neu_here)
+                val first = suggest?.suggestion?.topic?.id
+                // Das vorgeschlagene Thema steht zuerst.
+                all.fields.map { f -> aimsOf(f, here).sortedBy { it.target.topic != first } }
+            } else null,
+            onAim = { aim -> saved(query, aim.target) },
             focus = focus,
             onFocused = { focus = false },
             onChange = { query = it; pendingId = null; this.notice = null },

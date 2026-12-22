@@ -38,6 +38,9 @@ data class Part(val text: String, val hit: Boolean)
 /** [after]: Satzzeichen dahinter. [parts]: [text] mit Fundstellen. [code]: Befehl, ein Tipp kopiert ihn. */
 data class Word(val text: String, val after: String = "", val parts: List<Part>? = null, val code: Boolean = false)
 
+/** Ziel, das ein Tipp auf einen Absatz wählt, etwa ein Thema beim Speichern. */
+data class Aim(val target: Target, val label: String)
+
 class Paragraph(
     val words: List<Word>,
     val size: Double,
@@ -47,6 +50,8 @@ class Paragraph(
     val before: Double = 0.0,
     /** Eintrag, den ein Tipp öffnet. */
     val opens: EntryTitle? = null,
+    /** Ziel, das ein Tipp wählt, statt einen Eintrag zu öffnen. */
+    val aim: Aim? = null,
     /** Höchstens so viele Zeilen, der Rest fällt weg. */
     val cut: Int? = null,
     /** Mehr Zeilen dürfen es nicht werden, sonst passt der Absatz nicht. */

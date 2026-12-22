@@ -108,4 +108,25 @@ class SzeneTest {
         val loose = FieldSearch("plane", listOf(FieldHits(null, 0.0, 1, false, answer.groups[0].hits)))
         assertEquals(areaShares(searching(null).frame, size), areaShares(searching(loose).frame, size))
     }
+
+    @Test
+    fun savingOffersEveryTopicAsATargetAboveTheBar() {
+        val given = input(3).copy(ids = listOf("reisen", "garten", "server"))
+        val aims = listOf(
+            listOf(Aim(Target(topic = "t1"), "Zelt"), Aim(Target(topic = "t2"), "Flug")),
+            listOf(Aim(Target(topic = "t3"), "Kompost")),
+            listOf(Aim(Target(field = "server"), "hierher")),
+        )
+        val suggest = SuggestResponse(Suggestion("garten", null, 0.9, "embedding"))
+        val typing = Typing(barSize("Kompost: im Herbst", false, 0, size, ruler), null, 802.0, drafting = true, suggest = suggest, aims = aims)
+        val scene = searchScene(given, typing)
+        val top = scene.box.y - scene.box.height / 2
+        val found = scene.lines.flatten().mapNotNull { it.p.aim }.toSet()
+        assertTrue("the suggested field shows its target", Aim(Target(topic = "t3"), "Kompost") in found)
+        assertTrue("targets are tappable", found.isNotEmpty())
+        for (line in scene.lines.flatten()) assertTrue(line.top + line.p.lineHeight <= top)
+        val areas = areaShares(scene.frame, size)
+        assertEquals("the suggested field is largest", 1, areas.indexOf(areas.max()))
+        assertEquals("Kompost", aimBoxes(scene.lines[1]).single().first.label)
+    }
 }
