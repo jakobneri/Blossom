@@ -247,6 +247,7 @@ async fn run(
         .clone()
         .or_else(|| config.auth.allowed_google_accounts.first().cloned());
     app = app.merge(legal::router(contact));
+    app = app.merge(web::neu_router(Arc::clone(&service)));
     app = app.fallback(axum::routing::get(web::serve));
 
     // Außen um alle Router, damit MatchedPath und Status feststehen.

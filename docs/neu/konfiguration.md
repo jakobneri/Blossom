@@ -155,6 +155,17 @@ Beim Lesen ist der Server nachsichtig (ADR 0012): Ein ungültiger Wert wird zum 
 - `reset` nimmt auch `ui.fields.<id>.<name>`. Startfelder werden beim ersten Ändern vollständig in die Datei geschrieben.
 - `GET /settings/schema` zeigt die Schlüssel der neuen Oberfläche nur mit `?include=neu`. Die alte Einstellungsseite baut sich aus dem Schema und bliebe sonst nicht unverändert. Neue Arten: `any_color`, `time`, `curve`, `fields`.
 
+## Einschalten
+
+`/neu` antwortet mit 404, solange `ui.neu_enabled` aus ist oder niemand angemeldet ist. Einen Link dorthin gibt es bis zum Umstieg nicht. Eingeschaltet wird je Nutzer: in den Einstellungen unter „blossom.toml“ oder mit `PATCH /settings`.
+
+```toml
+[ui]
+neu_enabled = true
+```
+
+Zum Entwickeln ohne Server: `cd web && npm run dev`, dann `/neu?mock=1&felder=8` öffnen (1 bis 12 Felder, erfundene Daten). Den Mock-Schalter gibt es nur im Dev-Server.
+
 ## Je Gerät
 
 `ui.side` und `ui.fonts.*` darf ein Gerät für sich überschreiben. Der Wert liegt nur auf dem Gerät und geht vor. Alles andere gilt überall.
