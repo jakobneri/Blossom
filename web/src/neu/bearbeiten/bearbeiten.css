@@ -148,3 +148,94 @@
     display: none;
   }
 }
+
+/* Themenpflege */
+.themenpflege {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: calc(18 * var(--u, 1px));
+}
+
+.themenpflege .knoepfe,
+.themenpflege .ziele,
+.themenform {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+}
+
+.themenpflege button,
+.auswahl button {
+  min-height: var(--touch, 44px);
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.themenpflege button:disabled,
+.auswahl button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.themenpflege button:focus-visible,
+.auswahl button:focus-visible,
+.themenform input:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.themenform input {
+  font: inherit;
+  color: inherit;
+  background: color-mix(in oklab, white 70%, transparent);
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-height: var(--touch, 44px);
+  box-sizing: border-box;
+}
+
+.themenform button[type='submit'] {
+  padding: 0 20px;
+  border-radius: 999px;
+  background: var(--dot);
+  color: var(--dot-ink);
+  text-decoration: none;
+}
+
+.themenpflege .leise {
+  opacity: 0.72;
+}
+
+/* Auswahl mehrerer Einträge */
+.auswahl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  margin-bottom: 12px;
+  font-size: calc(18 * var(--u, 1px));
+}
+
+.auswahl .zahl {
+  font-weight: 700;
+}
+
+.karte[aria-pressed='true'] {
+  outline: 4px solid currentColor;
+  outline-offset: 3px;
+}
+
+.karte[aria-pressed='false'] {
+  opacity: 0.8;
+}
