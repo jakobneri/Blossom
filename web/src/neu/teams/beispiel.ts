@@ -4,7 +4,7 @@ import type { TeamQuelle, Workspace } from './typen.ts'
 
 const tones = { day: '#62b4ff', day_large: '#a1cffb', evening: '#055893', evening_large: '#092d4b', text_day: '#000000', text_evening: '#ffffff' }
 const feld = (id: string, name: string, entries: number, neu: number): Field => ({
-  id, name, weight_day: 1, weight_evening: 1, usage: 1, entries, new_entries: neu, tones, topics: [],
+  id, name, weight_day: 1, weight_evening: 1, usage: 1, entries, new_entries: neu, newest: [], tones, topics: [],
 })
 
 export const beispielWorkspaces: Workspace[] = [

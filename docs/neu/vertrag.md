@@ -85,6 +85,7 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 `GET /fields` liefert die Felder in der Reihenfolge um den Punkt.
 
 - `tones` sind fertig gerechnete Farben für Tag und Abend, jeweils normal und für große Flächen, dazu die Textfarben. Clients rechnen sie nicht selbst nach; nur die Vorschau in den Einstellungen darf das.
+- `newest` nennt die Titel der neuesten Einträge mit `is_new`, neuester zuerst, höchstens zwei, `[]` wenn nichts neu ist. Die Startseite zeigt sie als weiße Zeile unter dem Namen (Rechner bis zu zwei, Handy einen); bei mehr steht „N neu“. `kind` und `id` öffnen den Eintrag.
 - `usage` liegt zwischen 0,5 und 1,5: `0,5 + min(1, Anteil × Anzahl der Felder / 2)`. Der Anteil zählt je Feld die in den letzten 30 Tagen geöffneten Einträge plus die neuen. Ohne Daten ist er 1.
 - Das wirksame Gewicht ist `weight_day` oder `weight_evening` mal `usage`. Mindestgrößen und Form rechnet die Engine im Client.
 - `unassigned` nennt die nicht zugeordneten Einträge. Bei `entries: 0` zeigt die Oberfläche keinen Hinweis am Punkt.
