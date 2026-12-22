@@ -3,6 +3,7 @@ import type { Id, Ts } from '../api-typen.ts'
 
 export interface BackupStatus {
   restic: boolean
+  rclone: boolean
   drive_available: boolean
   drive_connected: boolean
   drive_account?: string | null

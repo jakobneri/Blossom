@@ -84,6 +84,8 @@ export default function Sichern({ c }: { c: SettingsApi }) {
     }
   }
 
+  const missing = status ? [!status.restic && 'restic', !status.rclone && 'rclone'].filter((x): x is string => !!x) : []
+  const ready = !!status && status.drive_connected && status.password_set && missing.length === 0
   if (error && !status) return <p className="hint warn" role="alert">{errorText(text('kern.load'), error)}</p>
   if (!status) return <p className="hint">{text('kern.loading')}</p>
   return (
@@ -96,9 +98,11 @@ export default function Sichern({ c }: { c: SettingsApi }) {
             : text('einstellungen.backup.local')}
         </li>
         {!status.password_set && <li className="warn">{text('einstellungen.backup.no_password')}</li>}
+        {missing.length > 0 && <li className="warn">{text('einstellungen.backup.tools', { tools: missing.join(', ') })}</li>}
+        {missing.length === 0 && !ready && <li className="warn">{text('einstellungen.backup.not_ready')}</li>}
       </ul>
       <div className="actions">
-        <button type="button" className="link strong" disabled={status.running} onClick={run}>{text('einstellungen.backup.now')}</button>
+        <button type="button" className="link strong" disabled={status.running || !ready} onClick={run}>{text('einstellungen.backup.now')}</button>
       </div>
       {error !== null && <p className="hint warn" role="alert">{errorText(text('einstellungen.backup.saving'), error)}</p>}
       <section className="group">

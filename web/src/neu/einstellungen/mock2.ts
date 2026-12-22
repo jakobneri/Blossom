@@ -10,6 +10,7 @@ let schedules: Schedules = {
 let last = { at: NOW - 6 * 3600_000, ok: true, message: 'ok' }
 export const backup = async (): Promise<BackupStatus> => ({
   restic: true,
+  rclone: true,
   drive_available: true,
   drive_connected: true,
   drive_account: 'konto@example.org',
