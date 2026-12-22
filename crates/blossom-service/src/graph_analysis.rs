@@ -303,7 +303,7 @@ impl GraphContext {
         }
 
         // 1. Entität über normalisierten Namen oder Alias (wie get_entity).
-        if let Some(e) = repo.find_entity(actor.owner_id, &normalize_entity_name(s))?
+        if let Some(e) = crate::graph::entity_by_name(repo, actor, s)?
             && let Some(&idx) = self.index.get(&e.id)
         {
             return Ok(idx);
@@ -734,7 +734,8 @@ fn owner_entity_ids(repo: &Repo<'_>, actor: &Actor, ctx: &GraphContext) -> Resul
         }
     }
     for cand in &candidates {
-        if let Some(entity) = repo.find_entity(actor.owner_id, cand)? {
+        // Nur eindeutige Namen; gleichnamige Entitäten findet die Schleife darunter.
+        if let [entity] = repo.find_entities(actor.owner_id, cand)?.as_slice() {
             ids.insert(entity.id);
         }
     }
