@@ -20,7 +20,7 @@ Name und E-Mail aus dem Sign-off sind öffentlich. Ein GitHub-Name und die Norep
 - Die betroffenen Checks laufen vor dem PR lokal, das Ergebnis steht im PR.
 - PRs zur neuen Oberfläche mergt nur der Projektinhaber.
 
-Ein Merge auf `main` kann sofort live gehen. Unfertiges ist deshalb abgeschaltet, und Schemaänderungen folgen [ADR 0026](docs/adr/0026-felder-und-themen.md).
+Ein Merge auf `main` kann sofort live gehen. Unfertiges ist deshalb abgeschaltet, und Schemaänderungen sind nur hinzufügend, siehe [ADR 0026](docs/adr/0026-felder-und-themen.md).
 
 ## Das Repo ist öffentlich
 

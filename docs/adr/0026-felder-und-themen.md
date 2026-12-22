@@ -9,7 +9,7 @@ Ersetzt Teile von [ADR 0007 (Android-App)](0007-android-app.md), [ADR 0007 (Grap
 
 Die Oberfläche ist ein Editor mit Ordnerbaum und 3D-Graph. Die meisten Einträge schreiben aber Agenten; der Nutzer schlägt vor allem nach und korrigiert, oft am Handy. Dafür entsteht eine neue Oberfläche: große Farbflächen (**Felder**), die sich in einem **Punkt** treffen, darunter **Themen**.
 
-Jeder Merge auf `main` geht live. Der Umbau muss deshalb neben der alten Oberfläche laufen, und die vorherige Serverversion muss auf derselben Datenbank weiterarbeiten können. Heute verweigert der Server aber den Start, sobald `PRAGMA user_version` höher ist, als er kennt (`StoreError::SchemaTooNew`). Jede normale Migration, auch eine rein hinzufügende, verhindert damit einen Rollback ohne Snapshot.
+Jeder Merge auf `main` geht live. Der Umbau muss deshalb neben der alten Oberfläche laufen, und nach einem Deploy muss ein Weg zurück bleiben.
 
 ## Entscheidung
 
@@ -38,13 +38,14 @@ Jeder Merge auf `main` geht live. Der Umbau muss deshalb neben der alten Oberfl�
 Eine eigene Tabelle hält je Eintrag entweder ein Thema oder direkt ein Feld, nie beides, und die Herkunft der Zuordnung: `user`, `agent`, `rule`, `suggested` oder `derived`.
 
 - Automatik ändert nie eine Zuordnung mit Herkunft `user` oder `agent`.
-- Beim Speichern gilt die Reihenfolge: ausdrückliches Ziel, feste Regel, Vorschlag aus Embeddings (nur über der Schwelle), sonst **nicht zugeordnet**.
-- Nicht zugeordnete Einträge bleiben auffindbar. Die API nennt ihre Zahl, die Oberfläche bietet das Einsortieren an.
+- **Neue Einträge** werden immer automatisch einsortiert. Es gilt die Reihenfolge: ausdrückliches Ziel, feste Regel, Ableitung aus Pfad oder Entitäten (Punkt 5), bester Vorschlag aus Embeddings, sonst das erste Feld.
+- Das Ziel ist sichtbar und lässt sich ändern: in der neuen Oberfläche schon vor dem Speichern und danach, bei Einträgen von Agenten danach. Die API liefert dazu einen Sicherheitswert.
+- **Bestehende Einträge** ohne eindeutiges Ziel bleiben **nicht zugeordnet**, sie werden nicht geraten. Sie bleiben auffindbar, die API nennt ihre Zahl, und die Oberfläche bietet das Einsortieren an.
 - Feste Regeln („alles mit ‚Zelt‘ in dieses Thema“) legt nur der Nutzer an.
 
 ### 5. Ableitung aus dem Bestand
 
-Für jeden Eintrag ohne Zuordnung, mit Herkunft `derived`:
+Einmalig für alle bestehenden Einträge, mit Herkunft `derived`:
 
 **Notizen**, aus den Ordnern des Pfads ohne den Dateinamen. Verglichen wird ohne Groß-/Kleinschreibung und ohne vorangestellte Nummern (`01-`, `2_`).
 
@@ -63,17 +64,15 @@ Für jeden Eintrag ohne Zuordnung, mit Herkunft `derived`:
 
 **Agent-Wissen** hat keinen Pfad. Hier zählen die erwähnten Entitäten, die über `part_of` zu einem Feld führen. Ist das Ergebnis eindeutig, gilt es, sonst bleibt der Eintrag nicht zugeordnet.
 
-Die Ableitung ist wiederholbar. Sie läuft beim Start für Einträge ohne Zuordnung und nach einer Änderung der Felder erneut für `derived` und nicht zugeordnete. So werden auch Einträge erfasst, die eine ältere Serverversion nach einem Rollback geschrieben hat.
+Die Ableitung ist wiederholbar. Nach einer Änderung der Felder läuft sie erneut für Einträge mit Herkunft `derived` und für nicht zugeordnete. Findet sie kein eindeutiges Ziel, bleibt eine vorhandene Zuordnung stehen.
 
-### 6. Hinzufügende Schemaänderungen ohne neue Schema-Version
+### 6. Schemaänderungen und Rollback
 
-- Schemaänderungen für die neue Oberfläche legen **nur neue Tabellen und Indizes** an und verändern keine bestehende Tabelle.
-- Sie stehen in einer eigenen Liste und werden in einer Tabelle `schema_addition` (Name, Zeitpunkt) vermerkt. `user_version` bleibt unverändert, die vorherige Version startet also weiter.
-- Sie laufen nach den normalen Migrationen, je in einer Transaktion, und werden nie geändert, nur angehängt.
-- Neue Tabellen haben keine Fremdschlüssel und Trigger, an denen Schreibzugriffe einer älteren Version scheitern könnten. Verweise, die eine ältere Version ungültig gemacht hat (z. B. durch das Zusammenführen von Entitäten), repariert der Server beim nächsten Start.
-- Änderungen, die eine ältere Version nicht verträgt, bleiben normale Migrationen mit neuer `user_version`.
+- Schemaänderungen sind normale Migrationen und erhöhen `user_version`. Eine ältere Serverversion startet danach nicht mehr auf dieser Datenbank.
+- Sie sind **nur hinzufügend**: neue Tabellen, Indizes oder Spalten mit Standardwert. Nichts wird umbenannt oder gelöscht.
+- Zurück geht es mit dem Snapshot von vor dem Deploy (`update.sh --rollback`). Änderungen seit dem Deploy gehen dabei verloren.
 
-Verworfen: neue Spalten in `note` und `knowledge` über normale Migrationen (Rollback nur mit Snapshot und Datenverlust) und ein Aufweichen der Prüfung `SchemaTooNew` (wirkt erst für Versionen, die es schon enthalten).
+Verworfen: hinzufügende Änderungen getrennt vermerken und `user_version` stehen lassen. Damit liefe die ältere Version weiter, es bräuchte aber einen zweiten Migrationsweg und Reparaturen nach einem Rollback.
 
 ### 7. Einträge von Agenten gelten sofort
 
@@ -102,9 +101,9 @@ Die neue Oberfläche liegt unter `/neu` hinter der Einstellung `ui.neu_enabled` 
 
 ## Konsequenzen
 
-- Ein Rollback auf die vorherige Version geht ohne Snapshot. Das prüft `deploy/ops/rollback-probe.sh` bei jedem Server-PR mit Schemaänderung.
+- Vor jedem Deploy mit Schemaänderung muss ein Snapshot vorliegen. `deploy/ops/rollback-probe.sh` meldet bei solchen Änderungen den verweigerten Start als gescheitert; maßgeblich ist dann ihre zusätzliche Prüfung mit dem Snapshot.
 - Zuordnungen brauchen einen Join statt einer Spalte. Bei der erwarteten Datenmenge ist das unkritisch; das Effizienz-Budget (Spec §6) gilt weiter.
 - Verschieben in der neuen Oberfläche ändert den Pfad nicht. Alte und neue Oberfläche können denselben Eintrag deshalb bis zum Umstieg an verschiedenen Orten zeigen.
-- Eine ältere Version kennt `[[ui.fields]]` nicht. Sie liest die Datei weiter und meldet den Block als Warnung.
-- Bestandseinträge ohne passenden Ordner müssen einmal einsortiert werden.
+- Bestandseinträge ohne eindeutiges Ziel muss der Nutzer einmal einsortieren.
+- Neue Einträge können im falschen Feld landen, wenn kein Vorschlag gut passt. Deshalb ist das Ziel immer sichtbar und änderbar.
 - Spec: §2 (D8, D9), §7, §14, §14a (neu), §15 und §17.

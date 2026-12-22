@@ -146,9 +146,9 @@ Alle Tabellen tragen `owner_id` (Multi-User-Vorbereitung). IDs sind UUIDv7 (Andr
 
 **Ordner** sind virtuell über `path`.
 
-**Feld und Thema (ADR 0026):** Jeder Eintrag (`note` oder `knowledge`) liegt in einem Thema, direkt in einem Feld oder ist nicht zugeordnet. Felder stehen in den Einstellungen (`ui.fields`, 1 bis 12), Themen sind Entitäten mit einer Zuordnung zu einem Feld. Zuordnungen und die Gelesen-Marke je Nutzer liegen in eigenen Tabellen, `path` bleibt unberührt.
+**Feld und Thema (ADR 0026):** Jeder Eintrag (`note` oder `knowledge`) liegt in einem Thema, direkt in einem Feld oder ist nicht zugeordnet. Neue Einträge sortiert der Server immer ein, das Ziel ist sichtbar und änderbar; nicht zugeordnet bleiben nur bestehende Einträge ohne eindeutiges Ziel. Felder stehen in den Einstellungen (`ui.fields`, 1 bis 12), Themen sind Entitäten mit einer Zuordnung zu einem Feld. Zuordnungen und die Gelesen-Marke je Nutzer liegen in eigenen Tabellen, `path` bleibt unberührt.
 
-**Schemaänderungen:** Normale Migrationen erhöhen `user_version`; eine ältere Serverversion startet danach nicht mehr. Rein hinzufügende Änderungen (nur neue Tabellen und Indizes) werden in `schema_addition` vermerkt und lassen `user_version` stehen, damit ein Rollback ohne Snapshot geht (ADR 0026).
+**Schemaänderungen** für die neue Oberfläche sind normale, rein hinzufügende Migrationen und erhöhen `user_version`. Eine ältere Serverversion startet danach nicht mehr; zurück geht es mit dem Snapshot von vor dem Deploy (ADR 0026).
 
 ## 8. Graph
 

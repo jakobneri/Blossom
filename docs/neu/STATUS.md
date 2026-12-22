@@ -20,5 +20,5 @@ Werte: offen, startklar, in Review, fertig.
 | A1 | Android-Kern | A0, S1a | offen |
 | A2 | Android: Einstellungen, Bearbeiten, Code, Teams | A1, S1b | offen |
 | T | Texte gegen das Glossar prüfen | W3b, W4, A2 | offen |
-| R | Rollback-Probe auf einer Kopie | T | offen |
+| R | Rollback-Probe mit Snapshot auf einer Kopie | T | offen |
 | Umstieg | `/neu` wird `/`, alte Oberfläche und Graph entfallen | R | offen |
