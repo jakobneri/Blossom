@@ -13,6 +13,11 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
 import java.io.IOException
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonElement
@@ -37,6 +42,7 @@ class HttpApi(
         "topic" to query.topic,
         "unassigned" to "true".takeIf { query.unassigned },
         "new" to "true".takeIf { query.new },
+        "deleted" to "true".takeIf { query.deleted },
         "limit" to query.limit.toString(),
         "cursor" to query.cursor,
     )
@@ -75,8 +81,23 @@ class HttpApi(
         call(HttpMethod.Patch, path, body)
     }
 
+    override suspend fun versions(kind: EntryKind, id: String): List<Fassung> {
+        val list = readList(call(HttpMethod.Get, "/${kindPath(kind)}/$id/revisions", null))
+        return list.map { Fassung(it.version, it.ts, it.title, it.text, it.deleted) }
+    }
+
+    override suspend fun restoreVersion(kind: EntryKind, id: String, fassung: Long, version: Long) {
+        call(HttpMethod.Post, "/${kindPath(kind)}/$id/revisions/$fassung/restore", null, listOf("version" to version.toString()))
+    }
+
+    override suspend fun purge(kind: EntryKind, id: String, version: Long) {
+        call(HttpMethod.Delete, "/entries/${segment(kind)}/$id", null, listOf("permanent" to "true", "version" to version.toString()))
+    }
+
+    private fun kindPath(kind: EntryKind) = if (kind == EntryKind.Note) "notes" else "knowledge"
+
     override suspend fun remove(kind: EntryKind, id: String, version: Long) {
-        call(HttpMethod.Delete, "/${if (kind == EntryKind.Note) "notes" else "knowledge"}/$id", null, listOf("version" to version.toString()))
+        call(HttpMethod.Delete, "/${kindPath(kind)}/$id", null, listOf("version" to version.toString()))
     }
 
     private fun segment(kind: EntryKind) = if (kind == EntryKind.Note) "note" else "knowledge"
@@ -144,4 +165,26 @@ internal fun updateRequest(kind: EntryKind, id: String, version: Long, title: St
         } else put("content", text)
     }
     return "/${if (kind == EntryKind.Note) "notes" else "knowledge"}/$id" to body.toString()
+}
+
+/** Eine Fassung, wie `GET /{notes,knowledge}/{id}/revisions` sie liefert: der Inhalt steht in `snapshot`. */
+internal fun readList(text: String): List<Fassung> = try {
+    BlossomJson.parseToJsonElement(text).jsonArray.map { item ->
+        val row = item.jsonObject
+        val snapshot = row.getValue("snapshot").jsonObject
+        fun field(name: String) = snapshot[name]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+        val body = field("body_md") ?: field("content") ?: ""
+        Fassung(
+            version = row.getValue("version").jsonPrimitive.long,
+            ts = row.getValue("ts").jsonPrimitive.long,
+            title = field("title") ?: body.lineSequence().first(),
+            text = body,
+            deleted = snapshot["deleted_at"]?.takeIf { it !is JsonNull } != null,
+        )
+    }
+} catch (e: Exception) {
+    when (e) {
+        is SerializationException, is NoSuchElementException, is IllegalArgumentException, is IllegalStateException -> throw ApiError(ApiError.UNREADABLE, cause = e)
+        else -> throw e
+    }
 }

@@ -181,4 +181,27 @@ class FakeApiTest {
         assertEquals(409, failure { api.update(first.kind, first.id, first.version, null, "Alt") }.status)
         assertEquals(422, failure { api.update(first.kind, first.id, changed.version, null, " ") }.status)
     }
+
+    @Test
+    fun deletedEntriesLiveInTheTrashUntilRestoredOrPurged() = runBlocking {
+        val items = loose()
+        val (a, b) = items[0] to items[1]
+        api.remove(a.kind, a.id, a.version)
+        api.remove(b.kind, b.id, b.version)
+        val trash = api.entries(EntryQuery(deleted = true))
+        assertEquals(2L, trash.total)
+        assertTrue(loose().none { it.id == a.id || it.id == b.id })
+
+        val gone = trash.items.first { it.id == a.id }
+        val newest = api.versions(a.kind, a.id).first { !it.deleted }
+        assertEquals(409, failure { api.restoreVersion(a.kind, a.id, newest.version, gone.version + 5) }.status)
+        api.restoreVersion(a.kind, a.id, newest.version, gone.version)
+        assertTrue(loose().any { it.id == a.id })
+
+        val other = api.entries(EntryQuery(deleted = true)).items.single()
+        assertEquals(409, failure { api.purge(b.kind, b.id, other.version + 1) }.status)
+        api.purge(b.kind, b.id, other.version)
+        assertEquals(0L, api.entries(EntryQuery(deleted = true)).total)
+        assertEquals(404, failure { api.entry(b.kind, b.id) }.status)
+    }
 }

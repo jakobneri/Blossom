@@ -36,6 +36,7 @@ class FakeApi(
     private val topics = base.fields.flatMap { it.topics }.toMutableList()
     private val rules = mutableListOf(load<SavedRule>("rule-saved").rule)
     private val entries = LinkedHashMap<String, EntryDetail>()
+    private val trash = LinkedHashMap<String, EntryDetail>()
 
     init {
         val search: FieldSearch = load("search")
@@ -68,7 +69,7 @@ class FakeApi(
         if (query.unassigned && (query.field != null || query.topic != null)) invalid("unassigned excludes field and topic")
         if (query.limit !in 1..200) invalid("limit must be 1 to 200")
         val start = if (query.cursor == null) 0 else query.cursor.toIntOrNull() ?: invalid("unknown cursor")
-        val found = entries.values.filter {
+        val found = (if (query.deleted) trash else entries).values.filter {
             (query.field == null || it.placement?.field == query.field) &&
                 (query.topic == null || it.placement?.topic?.id == query.topic) &&
                 (!query.unassigned || it.placement == null) &&
@@ -166,10 +167,32 @@ class FakeApi(
         Unit
     }
 
+    override suspend fun versions(kind: EntryKind, id: String) = answer {
+        val entry = trash[id]?.takeIf { it.kind == kind } ?: find(kind, id)
+        val live = Fassung(entry.version, entry.updatedAt, entry.title, entry.text)
+        if (entry.deletedAt != null) listOf(live.copy(version = entry.version, deleted = true), live.copy(version = entry.version - 1)) else listOf(live)
+    }
+
+    override suspend fun restoreVersion(kind: EntryKind, id: String, fassung: Long, version: Long) = answer {
+        val entry = trash[id]?.takeIf { it.kind == kind } ?: find(kind, id)
+        if (entry.version != version) throw error(409, "conflict", "changed").with(currentVersion = entry.version)
+        trash.remove(id)
+        entries[id] = entry.copy(deletedAt = null, version = entry.version + 1, updatedAt = now())
+        Unit
+    }
+
+    override suspend fun purge(kind: EntryKind, id: String, version: Long) = answer {
+        val entry = trash[id]?.takeIf { it.kind == kind } ?: missing()
+        if (entry.version != version) throw error(409, "conflict", "changed").with(currentVersion = entry.version)
+        trash.remove(id)
+        Unit
+    }
+
     override suspend fun remove(kind: EntryKind, id: String, version: Long) = answer {
         val entry = find(kind, id)
         if (entry.version != version) throw error(409, "conflict", "changed").with(currentVersion = entry.version)
         entries.remove(id)
+        trash[id] = entry.copy(deletedAt = now(), version = entry.version + 1, updatedAt = now())
         Unit
     }
 

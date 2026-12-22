@@ -166,6 +166,22 @@ class HttpApiTest {
     }
 
     @Test
+    fun trashRequestsAndRevisionsMatchTheServer() {
+        answer = { 200 to "{\"items\":[],\"total\":0}" }
+        assertEquals("GET /api/v1/entries?deleted=true&limit=100", sent { api.entries(EntryQuery(deleted = true, limit = 100)) }.line)
+        answer = { 200 to """[{"version":4,"ts":9,"snapshot":{"title":"T","body_md":"A\nB","deleted_at":5}},{"version":3,"ts":7,"snapshot":{"content":"Wissen","deleted_at":null}}]""" }
+        val list = runBlocking { api.versions(EntryKind.Note, "n1") }
+        assertEquals(
+            listOf(Fassung(4, 9, "T", "A\nB", true), Fassung(3, 7, "Wissen", "Wissen", false)),
+            list,
+        )
+        answer = { 200 to "{}" }
+        assertEquals("POST /api/v1/notes/n1/revisions/3/restore?version=4", sent { api.restoreVersion(EntryKind.Note, "n1", 3, 4) }.line)
+        answer = { 204 to "" }
+        assertEquals("DELETE /api/v1/entries/knowledge/k1?permanent=true&version=6", sent { api.purge(EntryKind.Knowledge, "k1", 6) }.line)
+    }
+
+    @Test
     fun editsTouchOnlyTheFieldsOfTheirKind() {
         // Die Java-Laufzeit der Tests kennt PATCH nicht, Android schon: hier wird nur die Anfrage geprüft.
         assertEquals(

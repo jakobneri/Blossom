@@ -277,6 +277,9 @@ data class FieldHits(
 @Serializable
 data class FieldSearch(val query: String, val groups: List<FieldHits>, val best: EntryDetail? = null)
 
+/** Eine frühere Fassung. [deleted]: Schon gelöscht, als diese Fassung entstand. */
+data class Fassung(val version: Long, val ts: Long, val title: String, val text: String, val deleted: Boolean = false)
+
 // ---------- Fehler ----------
 
 @Serializable

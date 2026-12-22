@@ -10,6 +10,7 @@ sealed interface Ziel {
     data object Leiste : Ziel { override val key = "leiste" }
     data object NichtZugeordnet : Ziel { override val key = "nicht-zugeordnet" }
     data object Einstellungen : Ziel { override val key = "einstellungen" }
+    data object Papierkorb : Ziel { override val key = "papierkorb" }
     /** „Wohin mit …?“ für einen Text oder Einträge; der Zustand liegt in der Oberfläche und übersteht keinen Neustart. */
     data object Wohin : Ziel { override val key = "wohin" }
 
@@ -23,6 +24,7 @@ sealed interface Ziel {
                 "leiste" -> Leiste
                 "nicht-zugeordnet" -> NichtZugeordnet
                 "einstellungen" -> Einstellungen
+                "papierkorb" -> Papierkorb
                 "wohin" -> Wohin
                 else -> null
             }
