@@ -31,6 +31,11 @@ interface NeuApi {
     suspend fun setMember(workspace: String, email: String, role: String)
     /** 409, wenn es der letzte Inhaber ist. */
     suspend fun removeMember(workspace: String, userId: String)
+    suspend fun clients(): List<Client>
+    /** Rechte eines Agenten; [client] `null` ist die Vorlage für neue Agenten. */
+    suspend fun rights(client: String?): ClientRights
+    /** Ersetzt alle Rechte; 409, wenn [ClientRights.version] nicht mehr stimmt. */
+    suspend fun putRights(client: String?, rights: ClientRights): ClientRights
     /** Symbole und Dateien aus den Code-Graphen; ohne Graph oder Recht eine leere Liste. */
     suspend fun symbols(query: String, limit: Int = 20): List<CodeHit>
     suspend fun createRule(rule: NewRule): SavedRule

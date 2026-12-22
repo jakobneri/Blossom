@@ -137,4 +137,23 @@
     <string name="neu_set_color_invalid">Das ist keine Farbe wie #0a0a0a.</string>
     <string name="neu_set_apply">Übernehmen</string>
     <string name="neu_set_reset">Auf Standard zurücksetzen</string>
+    <string name="neu_agents_title">Agenten</string>
+    <string name="neu_agents_only_you">Nur du änderst Rechte. Ein Agent kann sie weder lesen noch ändern.</string>
+    <string name="neu_agents_open">Agenten dürfen Einträge ändern und Themen anlegen, umbenennen, verschieben und zusammenführen, auch in andere Felder. Felder, feste Regeln und Rechte änderst nur du. Gesperrt ist nur, was du am Eintrag selbst sperrst.</string>
+    <string name="neu_agents_none">Es ist noch kein Agent verbunden.</string>
+    <string name="neu_agents_default">Neue Agenten</string>
+    <string name="neu_agents_default_hint">Vorlage für jeden Agenten, der sich neu verbindet. Vorhandene Agenten ändert sie nicht.</string>
+    <string name="neu_agents_last_seen">Zuletzt gesehen: %1$s</string>
+    <string name="neu_ago_minutes">vor %1$d Min.</string>
+    <string name="neu_ago_hours">vor %1$d Std.</string>
+    <string name="neu_ago_days">vor %1$d Tagen</string>
+    <string name="neu_agents_may">darf</string>
+    <string name="neu_agents_read">lesen</string>
+    <string name="neu_agents_save">speichern und ändern</string>
+    <string name="neu_agents_delete">löschen</string>
+    <string name="neu_agents_settings">einstellen</string>
+    <string name="neu_agents_sees">sieht</string>
+    <string name="neu_agents_unassigned">nicht zugeordnet</string>
+    <string name="neu_agents_hint_fields">Was außerhalb dieser Felder liegt, gibt es für den Agenten nicht.</string>
+    <string name="neu_agents_saving">Speichern der Rechte</string>
 </resources>

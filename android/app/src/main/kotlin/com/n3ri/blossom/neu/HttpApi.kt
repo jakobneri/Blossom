@@ -78,6 +78,13 @@ class HttpApi(
         call(HttpMethod.Delete, "/workspaces/$workspace/members/$userId", null)
     }
 
+    override suspend fun clients(): List<Client> = get("/clients")
+
+    override suspend fun rights(client: String?): ClientRights = get("/clients/${client ?: "default"}/rights")
+
+    override suspend fun putRights(client: String?, rights: ClientRights): ClientRights =
+        read(call(HttpMethod.Put, "/clients/${client ?: "default"}/rights", rightsBody(rights)))
+
     override suspend fun symbols(query: String, limit: Int): List<CodeHit> =
         get("/code-graphs/symbols", "q" to query, "limit" to limit.toString())
 
@@ -217,4 +224,17 @@ internal fun settingRequest(key: String, value: JsonElement?): String = buildJso
 internal fun memberBody(email: String, role: String): String = buildJsonObject {
     put("email", email)
     put("role", role)
+}.toString()
+
+/** Der Rumpf des PUT: nur Version und Rechte, unbekannte Schlüssel lehnt der Server ab. */
+internal fun rightsBody(r: ClientRights): String = buildJsonObject {
+    put("version", r.version)
+    put("read", r.read)
+    put("save", r.save)
+    put("delete", r.delete)
+    put("settings", r.settings)
+    put("fields", buildJsonObject {
+        for ((workspace, ids) in r.fields) put(workspace, kotlinx.serialization.json.JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+    })
+    put("unassigned", r.unassigned)
 }.toString()

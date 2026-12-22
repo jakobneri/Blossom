@@ -236,4 +236,16 @@ class FakeApiTest {
         api.removeMember("t1", added.userId)
         assertEquals(3, api.members("t1").size)
     }
+
+    @Test
+    fun rightsAreVersionedAndTheTemplateIsSeparate() = runBlocking {
+        assertEquals(listOf("Claude"), api.clients().filter { it.kind == "agent" }.map { it.name })
+        val start = api.rights("c1")
+        assertEquals(0, start.version)
+        val saved = api.putRights("c1", start.copy(delete = false))
+        assertEquals(1, saved.version)
+        assertEquals(409, failure { api.putRights("c1", start) }.status)
+        assertEquals(true, api.rights(null).delete)
+        assertEquals(404, failure { api.rights("nope") }.status)
+    }
 }
