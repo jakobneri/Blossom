@@ -1,0 +1,173 @@
+/* Bühne der Felder: Flächen als SVG, Namen und Text darüber. Maße: docs/neu/design.md. */
+.buehne {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.buehne svg {
+  position: absolute;
+  inset: 0;
+}
+
+.feld {
+  display: contents;
+}
+
+.name {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.name button {
+  display: block;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1;
+  white-space: nowrap;
+  min-height: 0;
+}
+
+.fluss {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.fluss.da {
+  opacity: 1;
+  transition: opacity var(--motion-text);
+}
+
+.fluss p {
+  position: absolute;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.fluss .neu {
+  font-weight: 700;
+}
+
+.fluss .neu::before {
+  content: '';
+  display: inline-block;
+  width: 0.62em;
+  height: 0.62em;
+  margin-right: 0.4em;
+  background: var(--new);
+  border: 1px solid currentColor;
+}
+
+.punkt {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  background: var(--dot);
+  color: var(--dot-ink);
+  cursor: grab;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+
+.zieht .punkt {
+  cursor: grabbing;
+}
+
+.punkt .strich {
+  width: 2px;
+  height: 34%;
+  background: currentColor;
+  animation: puls var(--dot-pulse) steps(1, end) infinite;
+}
+
+@keyframes puls {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .punkt .strich {
+    animation: none;
+  }
+}
+
+:root[data-still] .punkt .strich,
+.buehne[data-still] .punkt .strich {
+  animation: none;
+}
+
+.hinweis {
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-height: var(--touch);
+  padding: 0 18px;
+  border-radius: 22px;
+  background: var(--dot);
+  color: var(--dot-ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hinweis[hidden] {
+  display: none;
+}
+
+.offen .hinweis {
+  display: none;
+}
+
+.seite {
+  position: absolute;
+  inset: 0;
+  padding: var(--edge);
+  overflow: auto;
+  touch-action: pan-y;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.seite h1 {
+  font-size: clamp(34px, 7vw, 88px);
+  margin-bottom: 0.35em;
+}
+
+.seite ul {
+  list-style: none;
+  padding: 0;
+  font: 700 clamp(20px, 2.4vw, 29px) / 1.25 var(--font-heading);
+  letter-spacing: var(--heading-spacing);
+}
+
+.seite li {
+  padding: 0.12em 0;
+}
+
+.seite mark {
+  margin-left: 0.6em;
+  background: var(--new);
+  color: var(--new-ink);
+  font: 700 14px / 1 var(--font-body);
+  letter-spacing: 0;
+  padding: 0.2em 0.45em;
+}
+
+.seite .zurueck {
+  margin-top: 1.4em;
+  min-height: var(--touch);
+  text-decoration: underline;
+  font-weight: 700;
+}
