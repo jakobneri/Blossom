@@ -15,7 +15,10 @@
     <string name="neu_new_count">%1$d neu</string>
     <string name="neu_unassigned">%1$d nicht zugeordnet</string>
     <string name="neu_unassigned_title">Nicht zugeordnet</string>
-    <string name="neu_dot_back">Zurück zum Start</string>
+    <string name="neu_search">Suchen</string>
+    <string name="neu_nothing_found">Nichts gefunden</string>
+    <string name="neu_more">und %1$d mehr</string>
+    <string name="neu_copied">kopiert</string>
     <string name="neu_empty">Hier ist noch nichts.</string>
     <plurals name="neu_entries">
         <item quantity="one">%1$d Eintrag</item>
