@@ -126,6 +126,18 @@ fn readable(actor: &Actor) -> Result<(bool, bool)> {
 }
 
 impl Service {
+    /// IDs der Felder aus den Einstellungen des Aufrufers.
+    pub(crate) fn known_fields(&self, actor: &Actor) -> Result<Vec<String>> {
+        let toml = self
+            .store
+            .read(|r| r.get_settings(actor.owner_id))?
+            .map(|s| s.0);
+        Ok(settings::fields_in(toml.as_deref())
+            .into_iter()
+            .map(|f| f.id)
+            .collect())
+    }
+
     /// Felder aus den Einstellungen mit Themen, Zahlen, Gewicht und Farbtönen.
     pub fn list_fields(&self, actor: &Actor) -> Result<FieldsView> {
         let (notes, knowledge) = readable(actor)?;

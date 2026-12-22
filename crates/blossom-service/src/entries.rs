@@ -327,7 +327,7 @@ impl Service {
         })
     }
 
-    fn summaries_of(
+    pub(crate) fn summaries_of(
         &self,
         actor: &Actor,
         items: &[(String, Id)],
