@@ -306,7 +306,7 @@ impl Service {
         self.store.read(|repo| {
             let entity = match name_or_id.trim().parse::<Id>() {
                 Ok(id) => repo.get_entity(actor.owner_id, id)?,
-                Err(_) => repo.find_entity(actor.owner_id, &normalize_entity_name(name_or_id))?,
+                Err(_) => entity_by_name(repo, actor, name_or_id)?,
             }
             .ok_or(Error::NotFound)?;
             let mut detail = EntityDetail {
@@ -1216,6 +1216,17 @@ pub(crate) fn audit_edge(repo: &Repo<'_>, actor: &Actor, e: &Edge, ts: Timestamp
     Ok(())
 }
 
+/// Entität über Name oder Alias. Passt der Name auf mehrere, wird nicht geraten.
+pub(crate) fn entity_by_name(repo: &Repo<'_>, actor: &Actor, name: &str) -> Result<Option<Entity>> {
+    let mut found = repo.find_entities(actor.owner_id, &normalize_entity_name(name))?;
+    if found.len() > 1 {
+        return Err(Error::Ambiguous {
+            candidates: found.into_iter().map(Into::into).collect(),
+        });
+    }
+    Ok(found.pop())
+}
+
 /// Findet eine Entität über Name/Alias oder legt sie an.
 pub(crate) fn resolve_entity(
     repo: &Repo<'_>,
@@ -1225,7 +1236,7 @@ pub(crate) fn resolve_entity(
 ) -> Result<Entity> {
     let name = validate_entity_name(&r.name)?;
     let norm = normalize_entity_name(&name);
-    if let Some(e) = repo.find_entity(actor.owner_id, &norm)? {
+    if let Some(e) = entity_by_name(repo, actor, &name)? {
         return Ok(e);
     }
     require(actor, Scope::KnowledgeWrite).or_else(|_| require(actor, Scope::NotesWrite))?;
@@ -1265,7 +1276,11 @@ pub(crate) fn set_mentions(
     repo.delete_edges_from(actor.owner_id, kind, id, REL_MENTIONS)?;
     let mut out = Vec::with_capacity(refs.len());
     for r in refs {
-        let e = resolve_entity(repo, actor, r, ts)?;
+        let e = match resolve_entity(repo, actor, r, ts) {
+            // Beim Import kann niemand nachfragen: der Name bleibt unverknüpft.
+            Err(Error::Ambiguous { .. }) if actor.source == Source::Import => continue,
+            e => e?,
+        };
         if !out.iter().any(|(eid, _)| *eid == e.id) {
             out.push((e.id, e.name));
         }
@@ -1391,6 +1406,148 @@ mod tests {
         assert_eq!(all, r#""pi" "OR" "NEAR" "x"*"#);
         assert_eq!(any.unwrap(), r#""pi" OR "OR" OR "NEAR" OR "x"*"#);
         assert!(fts_queries("  ** ").is_err());
+    }
+
+    /// Dienst mit zwei Entitäten „Sicherung“ und einer, die nur als Alias so heißt.
+    fn with_same_names() -> (crate::Service, Actor, Vec<Id>) {
+        let svc = crate::Service::new(crate::Store::open_in_memory().unwrap());
+        let actor = Actor {
+            owner_id: svc.ensure_owner("test@example.com").unwrap(),
+            client_id: None,
+            source: Source::Agent,
+            scopes: vec![
+                Scope::NotesRead,
+                Scope::NotesWrite,
+                Scope::KnowledgeRead,
+                Scope::KnowledgeWrite,
+            ],
+        };
+        let entity = |name: &str, alias: &str, ts| Entity {
+            id: Id::new(),
+            name: name.into(),
+            entity_type: "topic".into(),
+            aliases: vec![alias.into()],
+            summary: None,
+            created_at: ts,
+            updated_at: ts,
+            version: 1,
+        };
+        let all = [
+            entity("Sicherung", "Backup", 1),
+            entity("Sicherung", "Backup", 2),
+            entity("Archiv", "Sicherung", 0),
+            entity("Garten", "Archiv", 0),
+        ];
+        svc.store
+            .write(|repo| {
+                all.iter().try_for_each(|e| {
+                    repo.insert_entity(actor.owner_id, e, &normalize_entity_name(&e.name))
+                })
+            })
+            .unwrap();
+        (svc, actor, all.map(|e| e.id).to_vec())
+    }
+
+    fn candidates<T: std::fmt::Debug>(r: Result<T>) -> Vec<Id> {
+        match r {
+            Err(Error::Ambiguous { candidates }) => candidates.iter().map(|c| c.id).collect(),
+            other => panic!("expected ambiguous, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ambiguous_names_are_never_guessed() {
+        let (svc, a, ids) = with_same_names();
+        let same = &ids[..2];
+        assert_eq!(candidates(svc.get_entity(&a, " sicherung ")), same);
+        assert_eq!(candidates(svc.get_entity(&a, "backup")), same);
+        assert_eq!(candidates(svc.delete_entity(&a, "Sicherung", true)), same);
+        assert_eq!(
+            candidates(svc.shortest_path(&a, "Sicherung", "Garten", None)),
+            same
+        );
+        // Eine ID gilt immer, ein echter Name geht vor Alias.
+        assert_eq!(
+            svc.get_entity(&a, &ids[1].to_string()).unwrap().entity.id,
+            ids[1]
+        );
+        assert_eq!(svc.get_entity(&a, "Archiv").unwrap().entity.id, ids[2]);
+    }
+
+    #[test]
+    fn ambiguous_name_changes_nothing() {
+        let (svc, a, ids) = with_same_names();
+        // `Neu` würde angelegt, bevor das Ziel scheitert.
+        assert_eq!(
+            candidates(svc.link(&a, "Neu", "Sicherung", REL_PART_OF)),
+            &ids[..2]
+        );
+        assert!(matches!(svc.get_entity(&a, "Neu"), Err(Error::NotFound)));
+        let note = |title: &str| blossom_domain::NewNote {
+            title: title.into(),
+            entities: vec![EntityRef {
+                name: "Sicherung".into(),
+                entity_type: None,
+            }],
+            ..Default::default()
+        };
+        assert_eq!(candidates(svc.create_note(&a, note("Eins"))), &ids[..2]);
+        assert!(
+            svc.list_notes(&a, &Default::default()).unwrap().is_empty(),
+            "note must be rolled back"
+        );
+        svc.link(&a, "Neu", &ids[0].to_string(), REL_PART_OF)
+            .unwrap();
+    }
+
+    #[test]
+    fn import_leaves_ambiguous_names_unlinked() {
+        let (svc, mut a, ids) = with_same_names();
+        a.source = Source::Import;
+        let ent = |name: &str| EntityRef {
+            name: name.into(),
+            entity_type: None,
+        };
+        let note = svc
+            .create_note(
+                &a,
+                blossom_domain::NewNote {
+                    title: "Import".into(),
+                    entities: vec![ent("Sicherung"), ent("Garten")],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let linked = svc
+            .store
+            .read(|repo| repo.edges_of(a.owner_id, NodeKind::Note, note.id, 10))
+            .unwrap();
+        assert_eq!(
+            linked.iter().map(|e| e.dst_id).collect::<Vec<_>>(),
+            [ids[3]]
+        );
+    }
+
+    #[test]
+    fn code_import_keeps_its_project_when_the_name_gets_ambiguous() {
+        let (svc, a, ids) = with_same_names();
+        let import = |name: &str, project: &str| {
+            svc.import_code_graph(
+                &a,
+                crate::ImportCodeGraph {
+                    name,
+                    repo_url: None,
+                    project: Some(project),
+                    built_at_commit: None,
+                    json: br#"{"schema_version": 1, "nodes": [], "links": []}"#,
+                },
+            )
+            .unwrap()
+            .entity_id
+        };
+        assert_eq!(import("app", "Garten"), Some(ids[3]));
+        assert_eq!(import("app", "Sicherung"), Some(ids[3]));
+        assert_eq!(import("other", "Sicherung"), None);
     }
 
     #[test]

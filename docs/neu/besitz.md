@@ -4,7 +4,7 @@ Gilt für den Bau der neuen Oberfläche ([ADR 0026](../adr/0026-felder-und-theme
 
 | Rolle | Verzeichnisse | Pakete |
 |---|---|---|
-| **Kern** | `crates/**`, `docs/**`, `web/src/neu/{felder,punkt,suche,eintrag,bearbeiten,kern}/**`, `web/src/neu/texte/kern.ts`, gemeinsame Web-Dateien (`App.tsx`, `router.ts`, `api.ts`, `index.css`, `i18n.tsx`, `package.json`) | Phase 0, S1a, S1b, W1, W2, T, R, Umstieg |
+| **Kern** | `crates/**`, `docs/**`, `web/src/neu/{felder,punkt,suche,eintrag,bearbeiten,kern,stil,schriften}/**`, `web/src/neu/texte/kern.ts`, gemeinsame Web-Dateien (`App.tsx`, `router.ts`, `api.ts`, `index.css`, `i18n.tsx`, `package.json`) | Phase 0, S1a, S1b, W1, W2, T, R, Umstieg |
 | **Einstellungen, Code, Teams** | `web/src/neu/{einstellungen,code,teams}/**`, `web/src/neu/texte/{einstellungen,code,teams}.ts` | W3a, W3b, W4 |
 | **Android** | `android/**` | A0, A1, A2 |
 

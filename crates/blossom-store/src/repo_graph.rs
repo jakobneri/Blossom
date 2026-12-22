@@ -527,19 +527,27 @@ impl Repo<'_> {
 
     // ---- entities -----------------------------------------------------------
 
-    /// Exakter Treffer auf normalisierten Namen oder einen Alias (klein geschrieben).
-    pub fn find_entity(&self, owner: Id, norm_name: &str) -> Result<Option<Entity>> {
-        let sql = format!(
-            "SELECT {ENTITY_COLS} FROM entity
-             WHERE owner_id = ?1 AND deleted_at IS NULL
-               AND (norm_name = ?2 OR EXISTS (
-                    SELECT 1 FROM json_each(entity.aliases) WHERE lower(value) = ?2))
-             ORDER BY norm_name = ?2 DESC, created_at LIMIT 1"
-        );
-        Ok(self
-            .conn
-            .query_row(&sql, params![blob(&owner), norm_name], entity_from_row)
-            .optional()?)
+    /// Alle Entitäten mit diesem normalisierten Namen, älteste zuerst. Aliasnamen (klein
+    /// geschrieben) zählen nur, wenn keine Entität wirklich so heißt.
+    pub fn find_entities(&self, owner: Id, norm_name: &str) -> Result<Vec<Entity>> {
+        for matches in [
+            "norm_name = ?2",
+            "EXISTS (SELECT 1 FROM json_each(entity.aliases) WHERE lower(value) = ?2)",
+        ] {
+            let found = self
+                .conn
+                .prepare(&format!(
+                    "SELECT {ENTITY_COLS} FROM entity
+                     WHERE owner_id = ?1 AND deleted_at IS NULL AND {matches}
+                     ORDER BY created_at, id"
+                ))?
+                .query_map(params![blob(&owner), norm_name], entity_from_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            if !found.is_empty() {
+                return Ok(found);
+            }
+        }
+        Ok(Vec::new())
     }
 
     pub fn get_entity(&self, owner: Id, id: Id) -> Result<Option<Entity>> {

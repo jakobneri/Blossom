@@ -1410,10 +1410,7 @@ impl Service {
         self.store.write(|repo| {
             let entity = match name_or_id.trim().parse::<Id>() {
                 Ok(id) => repo.get_entity(actor.owner_id, id)?,
-                Err(_) => repo.find_entity(
-                    actor.owner_id,
-                    &blossom_domain::normalize_entity_name(name_or_id),
-                )?,
+                Err(_) => crate::graph::entity_by_name(repo, actor, name_or_id)?,
             }
             .ok_or(Error::NotFound)?;
             if !force {

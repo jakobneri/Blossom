@@ -184,6 +184,7 @@ fn too_many(wait: Duration) -> Response {
             error: "rate_limited",
             message: format!("too many requests, retry in {secs} s"),
             current_version: None,
+            candidates: None,
         }),
     )
         .into_response();
