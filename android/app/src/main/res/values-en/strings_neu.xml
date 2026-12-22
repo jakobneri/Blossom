@@ -155,4 +155,22 @@
     <string name="neu_agents_unassigned">not assigned</string>
     <string name="neu_agents_hint_fields">What lies outside these fields does not exist for the agent.</string>
     <string name="neu_agents_saving">Saving the rights</string>
+    <string name="neu_backup_title">Backup</string>
+    <string name="neu_backup_never">No backup has been made yet.</string>
+    <string name="neu_backup_ok">Last backed up on %1$s.</string>
+    <string name="neu_backup_failed">The last backup on %1$s failed: %2$s</string>
+    <string name="neu_backup_failed_access">The last backup on %1$s failed: access to Google Drive has expired or was revoked.</string>
+    <string name="neu_backup_last_ok">Last successful backup on %1$s.</string>
+    <string name="neu_backup_running">A backup is running.</string>
+    <string name="neu_backup_tools">The server lacks: %1$s. Without it nothing can be backed up.</string>
+    <string name="neu_backup_not_ready">Backups start once Google Drive is connected and a password is set.</string>
+    <string name="neu_backup_now">Back up now</string>
+    <string name="neu_backup_saving">Backing up</string>
+    <string name="neu_backup_schedule">Backup schedule</string>
+    <string name="neu_backup_schedule_hint">The local time of this device applies. With daylight saving the run shifts by an hour until you save the schedule again.</string>
+    <string name="neu_backup_daily">daily</string>
+    <string name="neu_backup_weekly">weekly</string>
+    <string name="neu_backup_time">Time (HH:MM)</string>
+    <string name="neu_backup_time_invalid">This is not a time like 04:00.</string>
+    <string name="neu_backup_web">Set up Google Drive, the password and restoring in the web app. Only an administrator of this server manages the backup.</string>
 </resources>

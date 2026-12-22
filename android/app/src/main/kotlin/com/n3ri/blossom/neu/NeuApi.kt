@@ -31,6 +31,11 @@ interface NeuApi {
     suspend fun setMember(workspace: String, email: String, role: String)
     /** 409, wenn es der letzte Inhaber ist. */
     suspend fun removeMember(workspace: String, userId: String)
+    suspend fun backup(): BackupStatus
+    suspend fun runBackup()
+    /** Zeitpläne für Sicherung und Update; unbekannte Teile bleiben beim Zurückschreiben erhalten. */
+    suspend fun schedule(): kotlinx.serialization.json.JsonObject
+    suspend fun putSchedule(schedule: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject
     suspend fun clients(): List<Client>
     /** Rechte eines Agenten; [client] `null` ist die Vorlage für neue Agenten. */
     suspend fun rights(client: String?): ClientRights

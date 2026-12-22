@@ -529,3 +529,17 @@ fun canManage(role: String) = role == "admin" || role == "owner"
 /** Antwort von `GET /clients`: [kind] ist `web`, `android` oder `agent`; [lastSeen] Millisekunden oder Text, `null` = nie. */
 @Serializable
 data class Client(val id: String, val name: String, val kind: String, val lastSeen: JsonElement? = null)
+
+@Serializable
+data class BackupLast(val at: Long, val ok: Boolean, val message: String = "", val lastOkAt: Long? = null, val reconnect: Boolean = false)
+
+/** `GET /backup`: nur Administratoren dieses Servers. */
+@Serializable
+data class BackupStatus(
+    val restic: Boolean = false,
+    val rclone: Boolean = false,
+    val driveConnected: Boolean = false,
+    val passwordSet: Boolean = false,
+    val running: Boolean = false,
+    val last: BackupLast? = null,
+)

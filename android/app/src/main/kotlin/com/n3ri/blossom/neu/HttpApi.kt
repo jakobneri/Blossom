@@ -78,6 +78,17 @@ class HttpApi(
         call(HttpMethod.Delete, "/workspaces/$workspace/members/$userId", null)
     }
 
+    override suspend fun backup(): BackupStatus = get("/backup")
+
+    override suspend fun runBackup() {
+        call(HttpMethod.Post, "/backup/run", "{}")
+    }
+
+    override suspend fun schedule(): kotlinx.serialization.json.JsonObject = get("/schedule")
+
+    override suspend fun putSchedule(schedule: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject =
+        read(call(HttpMethod.Put, "/schedule", schedule.toString()))
+
     override suspend fun clients(): List<Client> = get("/clients")
 
     override suspend fun rights(client: String?): ClientRights = get("/clients/${client ?: "default"}/rights")
@@ -238,3 +249,35 @@ internal fun rightsBody(r: ClientRights): String = buildJsonObject {
     })
     put("unassigned", r.unassigned)
 }.toString()
+
+/** `HH:MM` als Minuten seit Mitternacht, sonst `null`. */
+fun parseClock(text: String): Int? {
+    val m = Regex("([01]?\\d|2[0-3]):([0-5]\\d)").matchEntire(text.trim()) ?: return null
+    return m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()
+}
+
+fun clockOf(minute: Int): String = "%02d:%02d".format(minute / 60, minute % 60)
+
+/** Der Zeitplan mit geänderter Sicherung und der Ortszeit dieses Geräts ([offsetMin] gegenüber UTC); der Rest bleibt. */
+fun scheduleWith(
+    schedule: kotlinx.serialization.json.JsonObject,
+    offsetMin: Int,
+    enabled: Boolean? = null,
+    every: String? = null,
+    weekday: Int? = null,
+    minute: Int? = null,
+): kotlinx.serialization.json.JsonObject {
+    val slot = schedule["backup"] as? kotlinx.serialization.json.JsonObject ?: kotlinx.serialization.json.JsonObject(emptyMap())
+    val next = buildJsonObject {
+        for ((k, v) in slot) put(k, v)
+        if (enabled != null) put("enabled", enabled)
+        if (every != null) put("every", every)
+        if (weekday != null) put("weekday", weekday)
+        if (minute != null) put("minute", minute)
+    }
+    return buildJsonObject {
+        for ((k, v) in schedule) if (k != "backup" && k != "utc_offset_min") put(k, v)
+        put("backup", next)
+        put("utc_offset_min", offsetMin)
+    }
+}
