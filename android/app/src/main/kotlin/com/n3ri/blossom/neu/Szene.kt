@@ -31,6 +31,8 @@ data class Typing(
     /** Das Getippte wird ein Eintrag: Die Felder richten sich nach dem Vorschlag, nicht nach Treffern. */
     val drafting: Boolean = false,
     val suggest: SuggestResponse? = null,
+    /** Ziele je Feld, wenn das Getippte gespeichert wird; ein Tipp darauf speichert dort. */
+    val aims: List<List<Aim>>? = null,
 )
 
 data class SceneInput(
@@ -138,8 +140,11 @@ fun searchScene(input: SceneInput, typing: Typing): Scene {
     val textScale = scale * input.textSize
     // Die Leiste hält schon Abstand zum unteren Rand.
     val margins = input.margins.copy(bottom = flowMargins(isCompact(size), scale).bottom)
+    val aims = typing.aims?.takeIf { typing.drafting && it.size == input.fields.size }
     val blocks = if (results != null) input.fields.mapIndexed { i, field ->
         fitSearchField(layout, i, field.name, hitsOf(results, input.ids[i]), i == lead, size, input.measure, textScale, margins)
+    } else if (aims != null) input.fields.mapIndexed { i, field ->
+        fitSearchField(layout, i, field.name, aims[i].map(::aimHit), i == lead, size, input.measure, textScale, margins, all = true)
     } else {
         val o = Setting(size, input.measure, textScale, listOf(barRect(layout.bar, size)), margins = margins, floor = layout.floor)
         wedges(layout.frame, size).mapIndexed { i, parts ->
@@ -211,4 +216,12 @@ fun entryBoxes(lines: List<Line>): List<Pair<EntryTitle, Rect>> =
         val left = own.minOf { it.x }
         val top = own.minOf { it.top }
         entry to Rect(left, top, own.maxOf { it.x + it.width } - left, own.maxOf { it.top + it.p.lineHeight } - top)
+    }
+
+/** Wie [entryBoxes] für die Ziele beim Speichern. */
+fun aimBoxes(lines: List<Line>): List<Pair<Aim, Rect>> =
+    lines.filter { it.p.aim != null }.groupBy { it.p.aim!! }.map { (aim, own) ->
+        val left = own.minOf { it.x }
+        val top = own.minOf { it.top }
+        aim to Rect(left, top, own.maxOf { it.x + it.width } - left, own.maxOf { it.top + it.p.lineHeight } - top)
     }

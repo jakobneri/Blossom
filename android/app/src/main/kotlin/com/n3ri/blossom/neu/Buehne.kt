@@ -357,7 +357,7 @@ fun FieldStage(
         val groups = it.groups.size
         val message = it.message.isNotEmpty()
         val bar = remember(it.value, message, groups, size, type, barText) { barSize(it.value, message, groups, size, type, barText) }
-        Typing(bar, it.results, visible, it.drafting, it.suggest)
+        Typing(bar, it.results, visible, it.drafting, it.suggest, it.aims)
     }
     // Den Satz der Startseite rechnet ein anderer Thread; bei vielen Feldern dauert er länger als ein Bild.
     val home by produceState<Pair<SceneInput, Scene>?>(null, input) { value = input to withContext(Dispatchers.Default) { startScene(input) } }
@@ -400,6 +400,7 @@ fun FieldStage(
     val openNow by rememberUpdatedState(open)
     val openField by rememberUpdatedState(onOpen)
     val openEntry by rememberUpdatedState(onEntry)
+    val pickAim by rememberUpdatedState(search?.onAim)
     val inputNow by rememberUpdatedState(input)
     val searchingNow by rememberUpdatedState(searching)
     fun point(at: Offset) = Point(at.x / px, at.y / px)
@@ -415,8 +416,10 @@ fun FieldStage(
 
     fun tapped(at: Point) {
         val hit = state.lines.flatten().find { line ->
-            line.p.opens != null && at.x in line.x - 8..line.x + line.width + 8 && at.y in line.top - 6..line.top + line.p.lineHeight + 6
+            (line.p.opens != null || line.p.aim != null) && at.x in line.x - 8..line.x + line.width + 8 && at.y in line.top - 6..line.top + line.p.lineHeight + 6
         }
+        val aim = hit?.p?.aim
+        if (aim != null && openNow < 0 && state.linesAlpha > 0.5f) return pickAim?.invoke(aim) ?: Unit
         val entry = hit?.p?.opens
         if (entry != null && openNow < 0 && state.linesAlpha > 0.5f) {
             val command = hit.pieces.find { it.look == Look.CODE && at.x - hit.x in it.x..it.x + it.width }
@@ -532,6 +535,18 @@ fun FieldStage(
 
         // Zeilen, die einen Eintrag öffnen, sind gezeichnet und brauchen für TalkBack eigene Knöpfe.
         if (open < 0 && resting != null && state.resting === resting) {
+            for ((aim, box) in resting.lines.flatMap(::aimBoxes)) {
+                Box(
+                    Modifier
+                        .offset { IntOffset((box.x * px).roundToInt(), (box.y * px).roundToInt()) }
+                        .size(max(TOUCH, box.width).dp, box.height.dp)
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = aim.label
+                            onClick { pickAim?.invoke(aim); true }
+                        },
+                )
+            }
             for ((entry, box) in resting.lines.flatMap(::entryBoxes)) {
                 Box(
                     Modifier

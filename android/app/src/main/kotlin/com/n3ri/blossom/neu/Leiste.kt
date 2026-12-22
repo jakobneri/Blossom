@@ -66,6 +66,10 @@ class Search(
     /** Das Getippte wird ein Eintrag; [suggest] ist der Vorschlag dazu, solange er noch aussteht `null`. */
     val drafting: Boolean = false,
     val suggest: SuggestResponse? = null,
+    /** Ziele je Feld, solange [drafting] gilt. */
+    val aims: List<List<Aim>>? = null,
+    /** Ein Ziel in einem Feld wurde angetippt. */
+    val onAim: (Aim) -> Unit = {},
     val groups: List<BarGroup>,
     /** Gerade geöffnet: Tastatur zeigen, früher Getipptes ist markiert. */
     val focus: Boolean,
