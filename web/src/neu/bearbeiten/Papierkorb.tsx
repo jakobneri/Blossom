@@ -20,8 +20,8 @@ export default function Papierkorb() {
     setBusy(id)
     setError(null)
     try {
-      // Die neueste Fassung ist die zuletzt gespeicherte vor dem Löschen.
-      const [newest] = await api.versions(kind, id)
+      // Zurück auf die letzte Fassung vor dem Löschen: die neueste, in der der Eintrag noch nicht gelöscht war.
+      const newest = (await api.versions(kind, id)).find((f) => !f.deleted)
       if (newest) await api.restoreVersion(kind, id, newest.version, version)
       setAgain(again + 1)
     } catch (e) {
