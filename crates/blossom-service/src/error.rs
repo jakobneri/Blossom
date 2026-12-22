@@ -1,5 +1,26 @@
-use blossom_domain::{Scope, ValidationError};
+use blossom_domain::{Entity, Id, Scope, ValidationError};
 use blossom_store::StoreError;
+use serde::Serialize;
+use utoipa::ToSchema;
+
+/// Eine von mehreren Entitäten, die auf denselben Namen passen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct EntityCandidate {
+    pub id: Id,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub entity_type: String,
+}
+
+impl From<Entity> for EntityCandidate {
+    fn from(e: Entity) -> Self {
+        Self {
+            id: e.id,
+            name: e.name,
+            entity_type: e.entity_type,
+        }
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -15,6 +36,9 @@ pub enum Error {
         message: String,
         current_version: Option<i64>,
     },
+    /// Ein Name passt auf mehrere Entitäten. Der Server rät nicht, der Aufrufer nennt eine ID.
+    #[error("name matches {} entities, use an id", .candidates.len())]
+    Ambiguous { candidates: Vec<EntityCandidate> },
     #[error("invalid input: {0}")]
     Validation(#[from] ValidationError),
     #[error("missing scope {}", .0.as_str())]
