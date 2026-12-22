@@ -222,7 +222,7 @@ const summary = (e: EntryDetail, store: Store): EntrySummary => {
 
 export function mockFields(ui: UiConfig, store: Store): Field[] {
   return ui.fields.map((config) => {
-    const inField = store.entries.filter((e) => e.placement?.field === config.id)
+    const inField = store.entries.filter((e) => !e.deleted_at && e.placement?.field === config.id)
     return {
       id: config.id,
       name: config.name,
@@ -260,7 +260,7 @@ const mark = (text: string, ws: string[]) =>
 function search(store: Store, ui: UiConfig, q: string): FieldSearch {
   const ws = words(q)
   if (!ws.length) return { query: q, groups: [], best: null }
-  const scored = store.entries
+  const scored = store.entries.filter((e) => !e.deleted_at)
     .map((e) => {
       const hay = `${e.title} ${e.text}`.toLowerCase()
       const hits = ws.filter((w) => hay.includes(w))
@@ -328,13 +328,13 @@ export function mockApi(): NeuApi {
     fields: async () => ({
       fields: mockFields(ui, store),
       unassigned: {
-        entries: store.entries.filter((e) => !e.placement).length,
-        new_entries: store.entries.filter((e) => !e.placement && e.is_new && !store.read.has(e.id)).length,
+        entries: store.entries.filter((e) => !e.deleted_at && !e.placement).length,
+        new_entries: store.entries.filter((e) => !e.deleted_at && !e.placement && e.is_new && !store.read.has(e.id)).length,
       },
       settings_version: 1,
     }),
     entries: async (q: EntryQuery) => {
-      let list = store.entries.filter((e) => !e.deleted_at)
+      let list = store.entries.filter((e) => !!e.deleted_at === !!q.deleted)
       if (q.unassigned) list = list.filter((e) => !e.placement)
       if (q.field) list = list.filter((e) => e.placement?.field === q.field)
       if (q.topic) list = list.filter((e) => e.placement?.topic?.id === q.topic)
@@ -380,8 +380,19 @@ export function mockApi(): NeuApi {
       store.history.get(e.id)!.unshift({ version: e.version, ts: e.updated_at, title: e.title, text: e.text })
       e.title = old.title
       e.text = old.text
+      e.deleted_at = null
       e.version += 1
       e.updated_at = NOW + ++store.tick * 1000
+      await wait(null)
+    },
+    remove: async (kind, id, version) => {
+      const e = find(store, kind, id)
+      if (version !== e.version) throw new ApiError(409, { error: 'conflict' })
+      const list = store.history.get(e.id) ?? []
+      list.unshift({ version: e.version, ts: e.updated_at, title: e.title, text: e.text })
+      store.history.set(e.id, list)
+      e.deleted_at = NOW + ++store.tick * 1000
+      e.version += 1
       await wait(null)
     },
     createTopic: async (body) => {

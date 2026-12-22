@@ -50,6 +50,8 @@ export interface NeuApi {
   versions(kind: EntryKind, id: Id): Promise<Fassung[]>
   /** Holt eine frühere Fassung zurück; das ist selbst eine neue Fassung. */
   restoreVersion(kind: EntryKind, id: Id, fassung: number, version: number): Promise<void>
+  /** Löschen: Der Eintrag liegt danach im Papierkorb und lässt sich zurückholen. */
+  remove(kind: EntryKind, id: Id, version: number): Promise<void>
   /** Thema anlegen (im gewählten Feld); gibt es den Namen dort schon, 409 `topic_exists`. */
   createTopic(body: NewTopic): Promise<Topic>
   /** Umbenennen oder in ein anderes Feld verschieben; alle Einträge ziehen mit. */
@@ -90,6 +92,8 @@ export interface EntryQuery {
   topic?: Id
   unassigned?: boolean
   new?: boolean
+  /** Papierkorb (nur Nutzer). */
+  deleted?: boolean
   limit?: number
   cursor?: string
 }
@@ -167,6 +171,9 @@ const httpApi: NeuApi = {
   },
   async restoreVersion(kind, id, fassung, version) {
     await request('POST', `/${path(kind)}/${id}/revisions/${fassung}/restore?version=${version}`)
+  },
+  async remove(kind, id, version) {
+    await request('DELETE', `/${path(kind)}/${id}?version=${version}`)
   },
   createTopic: (body) => request('POST', '/topics', body),
   updateTopic: (id, patch) => request('PATCH', `/topics/${id}`, patch),
