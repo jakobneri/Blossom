@@ -16,12 +16,22 @@ use tower::ServiceExt;
 
 struct Fake {
     values: Mutex<BTreeMap<&'static str, f64>>,
+    over: Mutex<std::collections::BTreeSet<&'static str>>,
     read_only: bool,
 }
 
 impl ServerConfigBackend for Fake {
     fn current(&self) -> BTreeMap<&'static str, f64> {
         self.values.lock().unwrap().clone()
+    }
+    fn base(&self) -> BTreeMap<&'static str, f64> {
+        SERVER_CONFIG_SPECS
+            .iter()
+            .map(|s| (s.key, s.default))
+            .collect()
+    }
+    fn overridden(&self) -> std::collections::BTreeSet<&'static str> {
+        self.over.lock().unwrap().clone()
     }
     fn apply(&self, changes: &BTreeMap<&'static str, Option<f64>>) -> blossom_service::Result<()> {
         if self.read_only {
@@ -31,6 +41,11 @@ impl ServerConfigBackend for Fake {
         for (k, c) in changes {
             let spec = SERVER_CONFIG_SPECS.iter().find(|s| s.key == *k).unwrap();
             v.insert(k, c.unwrap_or(spec.default));
+            if c.is_some() {
+                self.over.lock().unwrap().insert(k);
+            } else {
+                self.over.lock().unwrap().remove(k);
+            }
         }
         Ok(())
     }
@@ -52,6 +67,7 @@ fn app(read_only: bool, with_backend: bool) -> App {
             .collect();
         svc = svc.with_server_config(Arc::new(Fake {
             values: Mutex::new(values),
+            over: Mutex::default(),
             read_only,
         }));
     }
@@ -156,6 +172,18 @@ async fn patch_sets_resets_and_audits() {
     assert_eq!(st, StatusCode::OK, "{body}");
     assert_eq!(value_of(&body, "limits.requests_per_minute"), 900.0);
     assert_eq!(value_of(&body, "embed.similar_threshold"), 0.6);
+    let flag = |b: &Value, key: &str| {
+        b["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["key"] == key)
+            .unwrap()["overridden"]
+            .as_bool()
+            .unwrap()
+    };
+    assert!(flag(&body, "limits.requests_per_minute"));
+    assert!(!flag(&body, "limits.auth_requests_per_minute"));
     let (st, body) = a
         .call(
             Method::PATCH,

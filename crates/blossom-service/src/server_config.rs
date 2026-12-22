@@ -89,6 +89,8 @@ fn spec(key: &str) -> Option<&'static Spec> {
 pub struct ServerConfigItem {
     pub key: &'static str,
     pub value: f64,
+    /// `true`, wenn der Wert aus der Datei der Oberfläche kommt und die `config.toml` überstimmt.
+    pub overridden: bool,
     pub default: f64,
     pub min: f64,
     pub max: f64,
@@ -110,7 +112,12 @@ pub struct ServerConfigPatch {
 pub trait ServerConfigBackend: Send + Sync {
     /// Wirksame Werte aller Schlüssel aus [`SPECS`].
     fn current(&self) -> BTreeMap<&'static str, f64>;
-    /// `Some(wert)` setzt, `None` entfernt den Schlüssel aus der Datei (= Standard).
+    /// Werte ohne die Überstimmung aus der Oberfläche: `config.toml`, sonst Standard.
+    /// Dahin geht ein Schlüssel bei `reset` zurück.
+    fn base(&self) -> BTreeMap<&'static str, f64>;
+    /// Schlüssel, deren Wert aus der Datei der Oberfläche kommt.
+    fn overridden(&self) -> BTreeSet<&'static str>;
+    /// `Some(wert)` setzt, `None` entfernt die Überstimmung (es gilt wieder der Basiswert).
     /// Ist die Datei nicht beschreibbar, kommt [`Error::ReadOnly`] und nichts ändert sich.
     fn apply(&self, changes: &BTreeMap<&'static str, Option<f64>>) -> Result<()>;
 }
@@ -128,12 +135,16 @@ fn require_instance_admin(actor: &Actor) -> Result<()> {
     }
 }
 
-fn items(values: &BTreeMap<&'static str, f64>) -> Vec<ServerConfigItem> {
+fn items(
+    values: &BTreeMap<&'static str, f64>,
+    overridden: &BTreeSet<&'static str>,
+) -> Vec<ServerConfigItem> {
     SPECS
         .iter()
         .map(|s| ServerConfigItem {
             key: s.key,
             value: values.get(s.key).copied().unwrap_or(s.default),
+            overridden: overridden.contains(s.key),
             default: s.default,
             min: s.min,
             max: s.max,
@@ -147,6 +158,7 @@ fn items(values: &BTreeMap<&'static str, f64>) -> Vec<ServerConfigItem> {
 fn plan(
     patch: &ServerConfigPatch,
     current: &BTreeMap<&'static str, f64>,
+    base: &BTreeMap<&'static str, f64>,
 ) -> std::result::Result<BTreeMap<&'static str, Option<f64>>, String> {
     let mut problems = Vec::new();
     let mut changes: BTreeMap<&'static str, Option<f64>> = BTreeMap::new();
@@ -179,7 +191,10 @@ fn plan(
     let result = |key: &'static str| -> f64 {
         match changes.get(key) {
             Some(Some(v)) => *v,
-            Some(None) => spec(key).map_or(0.0, |s| s.default),
+            Some(None) => base
+                .get(key)
+                .copied()
+                .unwrap_or_else(|| spec(key).map_or(0.0, |s| s.default)),
             None => current
                 .get(key)
                 .copied()
@@ -220,7 +235,7 @@ impl Service {
     pub fn server_config(&self, actor: &Actor) -> Result<Vec<ServerConfigItem>> {
         require_instance_admin(actor)?;
         let backend = self.server_config.as_ref().ok_or(Error::NotFound)?;
-        Ok(items(&backend.current()))
+        Ok(items(&backend.current(), &backend.overridden()))
     }
 
     /// `PATCH /server-config`: prüft, schreibt, übernimmt sofort und schreibt einen Audit-Eintrag.
@@ -231,7 +246,7 @@ impl Service {
     ) -> Result<Vec<ServerConfigItem>> {
         require_instance_admin(actor)?;
         let backend = self.server_config.as_ref().ok_or(Error::NotFound)?;
-        let changes = plan(&patch, &backend.current())
+        let changes = plan(&patch, &backend.current(), &backend.base())
             .map_err(|m| Error::Validation(ValidationError::new("server_config", m)))?;
         if !changes.is_empty() {
             backend.apply(&changes)?;
@@ -248,7 +263,7 @@ impl Service {
                 Ok::<_, Error>(())
             })?;
         }
-        Ok(items(&backend.current()))
+        Ok(items(&backend.current(), &backend.overridden()))
     }
 }
 
@@ -258,6 +273,13 @@ mod tests {
 
     fn cur() -> BTreeMap<&'static str, f64> {
         SPECS.iter().map(|s| (s.key, s.default)).collect()
+    }
+
+    fn plan2(
+        p: &ServerConfigPatch,
+        c: &BTreeMap<&'static str, f64>,
+    ) -> std::result::Result<BTreeMap<&'static str, Option<f64>>, String> {
+        plan(p, c, &cur())
     }
 
     fn patch(set: &[(&str, f64)], reset: &[&str]) -> ServerConfigPatch {
@@ -277,16 +299,16 @@ mod tests {
             "limits",
             "",
         ] {
-            let e = plan(&patch(&[(key, 1.0)], &[]), &cur()).unwrap_err();
+            let e = plan2(&patch(&[(key, 1.0)], &[]), &cur()).unwrap_err();
             assert!(e.contains("unknown key"), "{key}: {e}");
-            let e = plan(&patch(&[], &[key]), &cur()).unwrap_err();
+            let e = plan2(&patch(&[], &[key]), &cur()).unwrap_err();
             assert!(e.contains("unknown key"), "{key}: {e}");
         }
     }
 
     #[test]
     fn ranges_and_integers() {
-        let e = plan(
+        let e = plan2(
             &patch(
                 &[
                     ("limits.auth_requests_per_minute", 0.0),
@@ -300,14 +322,14 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.matches(';').count(), 3, "all problems at once: {e}");
-        let ok = plan(
+        let ok = plan2(
             &patch(&[("limits.requests_per_minute", 900.0)], &[]),
             &cur(),
         )
         .unwrap();
         assert_eq!(ok["limits.requests_per_minute"], Some(900.0));
         assert!(
-            plan(
+            plan2(
                 &patch(&[("embed.unload_after_idle_secs", f64::NAN)], &[]),
                 &cur()
             )
@@ -317,10 +339,10 @@ mod tests {
 
     #[test]
     fn thresholds_keep_their_order() {
-        assert!(plan(&patch(&[("embed.similar_threshold", 0.9)], &[]), &cur()).is_err());
-        assert!(plan(&patch(&[("embed.duplicate_threshold", 0.7)], &[]), &cur()).is_err());
+        assert!(plan2(&patch(&[("embed.similar_threshold", 0.9)], &[]), &cur()).is_err());
+        assert!(plan2(&patch(&[("embed.duplicate_threshold", 0.7)], &[]), &cur()).is_err());
         assert!(
-            plan(
+            plan2(
                 &patch(
                     &[
                         ("embed.similar_threshold", 0.6),
@@ -335,13 +357,13 @@ mod tests {
         // Zurücksetzen zählt mit dem Standard.
         let mut c = cur();
         c.insert("embed.similar_threshold", 0.5);
-        assert!(plan(&patch(&[], &["embed.similar_threshold"]), &c).is_ok());
+        assert!(plan2(&patch(&[], &["embed.similar_threshold"]), &c).is_ok());
     }
 
     #[test]
     fn set_and_reset_of_one_key_conflict() {
         assert!(
-            plan(
+            plan2(
                 &patch(
                     &[("limits.requests_per_minute", 700.0)],
                     &["limits.requests_per_minute"]
