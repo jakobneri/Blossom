@@ -278,7 +278,7 @@ const short = (value: string, limit: number) => (value.length > limit ? `${value
 function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, notice, actions, loose, busy }: Props) {
   const { api, dark } = useNeu()
   const ref = route.entry!
-  // `again` zählt, wenn der Eintrag sich geändert hat (gespeichert, gesperrt, Fassung zurückgeholt).
+  // `again` zählt, wenn der Eintrag sich geändert hat (gespeichert, gesperrt, Fassung wiederhergestellt).
   const [again, setAgain] = useState(0)
   const [editing, setEditing] = useState(false)
   const { data, error } = useLoad<EntryDetail>(() => api.entry(ref.kind, ref.id), `${ref.kind}/${ref.id}`, `${notice?.kind ?? ''}/${again}`)

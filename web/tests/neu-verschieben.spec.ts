@@ -45,12 +45,12 @@ test('create, rename and merge topics', async ({ page }) => {
   await page.getByRole('button', { name: 'Speichern', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Kälte' })).toBeVisible()
 
-  // Ein Name, den es schon gibt, bietet das Zusammenlegen an.
+  // Ein Name, den es schon gibt, bietet das Zusammenführen an.
   await page.getByRole('button', { name: 'Umbenennen' }).click()
   await page.getByPlaceholder('Name des Themas').fill('Auto')
   await page.getByRole('button', { name: 'Speichern', exact: true }).click()
   await expect(page.getByText('Das Thema gibt es dort schon.')).toBeVisible()
-  await page.getByRole('button', { name: /Zusammenlegen mit „Auto“/ }).click()
+  await page.getByRole('button', { name: /Zusammenführen mit „Auto“/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Auto' })).toBeVisible()
   await expect(page.locator('.themen').getByRole('button', { name: /Kälte/ })).toHaveCount(0)
 })
