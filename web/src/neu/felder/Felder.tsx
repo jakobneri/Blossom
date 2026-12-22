@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Field, FieldSearch, FieldsResponse } from '../api-typen.ts'
 import { useNeu } from '../kern/kontext.ts'
-import { BODY_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
+import { BODY_FONTS, CODE_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
 import { reducesMotion } from '../kern/tokens.ts'
 import { text } from '../texte/index.ts'
 import {
   OPEN_SHARE,
+  area,
   areaShares,
   dragFrame,
   ease,
@@ -14,7 +15,6 @@ import {
   interpolate,
   isCompact,
   nearest,
-  openFrame,
   scaleOf,
   settledAt,
   shares,
@@ -22,45 +22,23 @@ import {
   wedges,
   type Frame,
   type Point,
-  type Polygon,
   type Size,
 } from './engine.ts'
 import OffeneSeite from '../eintrag/OffeneSeite.tsx'
-import { START, type Route } from '../eintrag/route.ts'
+import { START, type Notice, type Route } from '../eintrag/route.ts'
+import type { Act } from './fluss.ts'
+import Leiste, { type Pill } from './Leiste.tsx'
 import { useMeasure } from './messen.ts'
-import { fitField, fitHits, fitName, type Line, type Placed } from './satz.ts'
-import { hitBlocks, searchLayout, type Bar } from './suche.ts'
+import { useSaving } from './speichern.ts'
+import { barSize, type Bar } from './suche.ts'
+import { biggest, buildScene, circle, type Box, type Mode, type Scene, type Typing } from './szene.ts'
+import { lineNode, rowNode } from './zeichnen.ts'
+import { draftTargets, isNote, mustAsk, pickTargets, splitNote } from './ziele.ts'
 import { navigate as goTo } from '../kern/router.ts'
-import { useDebounced } from './zeit.ts'
+import { useDebounced, useSuggest } from './zeit.ts'
 import './felder.css'
 
-interface Box {
-  x: number
-  y: number
-  fs: number
-  o: number
-}
-
-type Mode = { kind: 'start' } | { kind: 'open'; index: number } | { kind: 'search' }
-
-interface Extra {
-  box: Bar
-  /** Höhe der Fläche, auf der die Felder liegen; am Handy in der Suche kleiner als das Fenster. */
-  areaH: number
-}
-
-interface Scene {
-  frame: Frame
-  extra: Extra
-  names: Box[]
-  lines: Line[][]
-}
-
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
-const biggest = (parts: Polygon[]): Polygon | null =>
-  parts.reduce<Polygon | null>((a, b) => (!a || area(b) > area(a) ? b : a), null)
-const area = (p: Polygon) =>
-  Math.abs(p.reduce((sum, a, i) => sum + a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1], 0)) / 2
 
 function useSize(ref: React.RefObject<HTMLElement | null>): Size {
   const [size, setSize] = useState<Size>({ width: window.innerWidth, height: window.innerHeight })
@@ -98,12 +76,6 @@ function useFontsReady(families: string[]): boolean {
 }
 
 const tone = (f: Field, dark: boolean) => (dark ? f.tones.evening : f.tones.day)
-/** Der Punkt als Kasten: ein Kreis um die Mitte, Fläche ist das ganze Fenster. */
-const circle = (frame: Frame, size: Size): Extra => ({
-  box: { x: frame.dot[0], y: frame.dot[1], w: frame.radius * 2, h: frame.radius * 2 },
-  areaH: size.height,
-})
-
 const toneLarge = (f: Field, dark: boolean) => (dark ? f.tones.evening_large : f.tones.day_large)
 const ink = (f: Field, dark: boolean) => (dark ? f.tones.text_evening : f.tones.text_day)
 
@@ -120,25 +92,42 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const size = useSize(stage)
   const heading = HEADING_FONTS[ui.fonts.heading] ?? HEADING_FONTS.heros
   const bodyFamily = (BODY_FONTS[ui.fonts.body] ?? BODY_FONTS.atkinson).family
+  const codeFamily = (CODE_FONTS[ui.fonts.code] ?? CODE_FONTS['atkinson-mono']).family
   const fontsReady = useFontsReady([heading.family, bodyFamily])
-  const measure = useMeasure(heading.family, bodyFamily)
+  const measure = useMeasure(heading.family, bodyFamily, codeFamily)
   const [route, setRoute] = useState<Route>(() => (history.state as { neu?: Route } | null)?.neu ?? START)
   const fieldIndex = route.field === null ? -1 : fields.findIndex((f) => f.id === route.field)
-  const searching = fieldIndex < 0 && !!route.search
+  const pick = fieldIndex < 0 ? (route.pick ?? null) : null
+  const searching = fieldIndex < 0 && !pick && !!route.search
+  const typing = searching || !!pick
   const mode = useMemo<Mode>(
-    () => (fieldIndex >= 0 ? { kind: 'open', index: fieldIndex } : searching ? { kind: 'search' } : { kind: 'start' }),
-    [fieldIndex, searching],
+    () => (fieldIndex >= 0 ? { kind: 'open', index: fieldIndex } : pick ? { kind: 'pick' } : searching ? { kind: 'search' } : { kind: 'start' }),
+    [fieldIndex, searching, pick],
   )
+  const [notice, setNotice] = useState<Notice | null>(null)
   /** Neue Ansicht; „Zurück“ im Browser und Escape gehen einen Schritt zurück. */
   const navigate = useCallback((next: Route) => {
     history.pushState({ neu: next }, '', location.href)
+    setNotice(null)
+    setRoute(next)
+  }, [])
+  const landing = useRef<Route | null>(null)
+  /** Ziel nach Speichern und Zuordnen: „Zurück“ soll nicht wieder in die Zielwahl führen. */
+  const finish = useCallback((next: Route) => {
+    const now = (history.state as { neu?: Route } | null)?.neu
+    if (now?.pick) {
+      landing.current = next
+      history.back()
+      return
+    }
+    history.replaceState({ neu: next }, '', location.href)
     setRoute(next)
   }, [])
   const [hover, setHover] = useState(-1)
   const [dragging, setDragging] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<FieldSearch | null>(null)
-  const inputEl = useRef<HTMLInputElement>(null)
+  const inputEl = useRef<HTMLTextAreaElement>(null)
   const barEl = useRef<HTMLFormElement>(null)
 
   const compact = isCompact(size)
@@ -148,13 +137,15 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     [fields, evening, compact],
   )
 
+  // ---------- Leiste: suchen, speichern, Ziel wählen ----------
+
+  const [filter, setFilter] = useState('')
+  /** Feld, das bei der Zielwahl groß liegt; `null` = noch nichts angetippt. */
+  const [chosen, setChosen] = useState<number | null>(null)
   const wanted = useDebounced(query.trim(), 200)
+  const note = isNote(query)
   useEffect(() => {
-    if (!searching) {
-      setResults(null)
-      return
-    }
-    if (!wanted) {
+    if (!searching || !wanted || isNote(wanted)) {
       setResults(null)
       return
     }
@@ -164,102 +155,148 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       live = false
     }
   }, [api, searching, wanted])
+  const { suggest, pending } = useSuggest(api, pick ? (pick.draft ?? pick.title) : searching ? query : '')
   useEffect(() => {
-    if (searching) inputEl.current?.focus()
+    if (typing) inputEl.current?.focus()
     else setQuery('')
-  }, [searching])
+    setFilter('')
+    setChosen(null)
+  }, [typing, pick])
 
-  const searchParts = useMemo(() => {
-    if (!results?.groups.length) return parts
-    const weight = (f: Field) => results.groups.find((g) => g.field === f.id)?.share ?? 0
-    return shares(fields.map((f) => ({ weight_day: weight(f), weight_evening: weight(f), usage: 1 })), false, compact)
-  }, [results, fields, compact, parts])
+  const saving = useSaving({ api, route, notice, setNotice, open: navigate, finish, onChanged: () => onChanged?.() })
+  /** Das Getippte wird ein Eintrag: ein Satz, oder ein Wort ohne Treffer. */
+  const drafting = searching && !!query.trim() && (note || (!!results && !results.groups.length))
+  const targetTexts = useMemo(() => ({ here: text('ziel.here'), fresh: (topic: string) => text('ziel.fresh', { topic }) }), [])
+  const suggestedField = fields.findIndex((f) => f.id === suggest?.suggestion?.field)
+  const targets = useMemo(() => {
+    if (pick) {
+      const own = fields.findIndex((f) => f.id === pick.field)
+      return pickTargets(fields, pick, filter, chosen ?? (own >= 0 ? own : suggestedField), suggest, compact, targetTexts)
+    }
+    return drafting ? draftTargets(fields, suggest, parts, targetTexts) : null
+  }, [pick, fields, filter, chosen, suggestedField, suggest, compact, drafting, parts, targetTexts])
 
-  const frameFor = useCallback(
-    (m: Mode, hovered: number): Frame => {
-      if (m.kind === 'open') return openFrame(m.index, fields.length, size)
-      if (m.kind === 'search') return searchLayout(searchParts, size, compact, scale).frame
-      const list = hovered >= 0 ? grown(parts, hovered, ui.motion.grow.amount) : parts
-      return startFrame(list, size, ui.side)
-    },
-    [fields.length, size, parts, ui.side, ui.motion.grow.amount, searchParts, compact, scale],
+  // Schneller als der Vorschlag: Dann entscheidet der Server beim Speichern.
+  const asks = !(pending && !suggest && ui.filing.mode === 'auto') && mustAsk(ui.filing.mode, suggest?.suggestion ?? null)
+  const aimed = searching ? (suggest?.suggestion ?? null) : null
+  const toPick = (field: string | null) =>
+    navigate({ ...START, pick: { title: splitNote(query).title ?? query.trim().split('\n')[0], draft: query, items: [], here: [], field } })
+  const submit = () => {
+    if (pick) {
+      if (targets?.aim) void saving.choose(pick, targets.aim.target)
+      return
+    }
+    if (!query.trim()) return
+    if (asks) toPick(null)
+    else void saving.save(query)
+  }
+  const onEnter = (force: boolean) => {
+    const best = results?.best
+    if (searching && !drafting && !force && best?.placement) {
+      navigate({ field: best.placement.field, topic: null, entry: { kind: best.kind, id: best.id } })
+    } else submit()
+  }
+
+  const wordy = drafting || compact
+  const main: Pill | null = pick
+    ? targets?.aim
+      ? {
+          label: targets.aim.fresh ? text(compact ? 'ziel.new_in_phone' : 'ziel.new_in', { field: targets.aim.label }) : targets.aim.label,
+          color: tone(fields[targets.aim.field], dark),
+          ink: ink(fields[targets.aim.field], dark),
+          onTap: submit,
+        }
+      : pick.draft !== null && !filter.trim() && asks
+        ? { label: text('ziel.later'), onTap: () => void saving.save(pick.draft!) }
+        : null
+    : !query.trim()
+      ? { label: text('suche.settings'), quiet: true, onTap: () => goTo('einstellungen') }
+      : {
+          label: saving.busy
+            ? text('suche.saving')
+            : wordy && asks
+              ? text('suche.save_ask')
+              : wordy && aimed
+                ? text('suche.save_in', { topic: aimed.topic?.name ?? fields[suggestedField]?.name ?? '' })
+                : text('suche.save'),
+          color: suggestedField >= 0 ? tone(fields[suggestedField], dark) : undefined,
+          ink: suggestedField >= 0 ? ink(fields[suggestedField], dark) : undefined,
+          onTap: submit,
+        }
+  const side: Pill | null = pick
+    ? { label: text('ziel.cancel'), onTap: () => history.back() }
+    : query.trim() && !asks && wordy
+      ? { label: text('suche.elsewhere'), onTap: () => toPick(aimed?.field ?? null) }
+      : null
+  const question = pick && (pick.items.length > 1 ? text('ziel.ask_many', { count: pick.items.length }) : text('ziel.ask', { title: '\u0000' }).split('\u0000'))
+  const line =
+    saving.error ??
+    (Array.isArray(question) ? (
+      <>
+        {question[0]}
+        <b>{pick!.title}</b>
+        {question[1]}
+      </>
+    ) : (
+      question
+    ))
+  const value = pick ? filter : query
+  const bar = barSize(
+    { value, buttons: [side?.label, main?.label].filter((l) => l !== undefined), line: !!line, picking: !!pick },
+    size,
+    compact,
+    scale,
+    measure,
   )
+
+  const typed = useMemo<Typing>(() => {
+    const share = (f: Field) => results?.groups.find((g) => g.field === f.id)?.share ?? 0
+    const found = !!results?.groups.some((g) => g.field)
+    const weights = targets?.weights ?? (found ? fields.map((f) => (share(f) ? 0.14 + 0.72 * share(f) : 0.045)) : parts)
+    const lead = targets?.lead ?? (found ? weights.indexOf(Math.max(...weights)) : -1)
+    return {
+      bar: { w: bar.w, h: bar.h, lines: bar.lines },
+      weights,
+      lead,
+      results: found ? results : null,
+      targets,
+      fan: compact && lead >= 0 && !!targets && (!pick || !filter.trim() || !!targets.aim?.fresh),
+    }
+  }, [bar.w, bar.h, bar.lines, results, targets, fields, parts, compact, pick, filter])
 
   /** Namen und Text für einen Zustand. Die Lage hängt nicht vom Zeiger ab, darum wächst nur die Fläche. */
   const sceneFor = useCallback(
-    (m: Mode): Scene => {
-      const layout = m.kind === 'search' ? searchLayout(searchParts, size, compact, scale) : null
-      const frame = layout?.frame ?? frameFor(m, -1)
-      const area = layout?.area ?? size
-      const extra: Extra = {
-        box: layout?.bar ?? { x: frame.dot[0], y: frame.dot[1], w: frame.radius * 2, h: frame.radius * 2 },
-        areaH: area.height,
-      }
-      const keepRadius = frame.radius + (compact ? 8 : 18) * scale
-      const common = {
+    (m: Mode): Scene =>
+      buildScene(m, {
+        fields,
         size,
         measure,
         compact,
         scale,
-        keepout: {
-          center: frame.dot,
-          radius: m.kind === 'open' || layout ? 0 : keepRadius,
-          rect: layout ? {
-            x: layout.bar.x - layout.bar.w / 2 - 10 * scale,
-            y: layout.bar.y - layout.bar.h / 2 - 10 * scale,
-            w: layout.bar.w + 20 * scale,
-            h: layout.bar.h + 20 * scale,
-          } : undefined,
-        },
-        margins: m.kind === 'open' ? { edge: 8 * scale, neighbour: 8 * scale } : { edge: compact ? 18 : 40, neighbour: compact ? 15 : 30 },
-      }
-      const polygons = wedges(frame, area).map(biggest)
-      const names: Box[] = []
-      const lines: Line[][] = []
-      fields.forEach((f, i) => {
-        const polygon = polygons[i]
-        let placed: Placed | null = null
-        if (polygon) {
-          const blocks = m.kind === 'search' && results ? hitBlocks(results, f.id) : []
-          placed =
-            m.kind === 'search' && results && !blocks.length
-              ? fitName(polygon, f.name, { ...common, fsMax: (compact ? 26 : 40) * scale })
-              : blocks.length
-                ? fitHits(polygon, { name: f.name, hits: blocks }, common)
-                : m.kind === 'open'
-              ? i === m.index
-                ? null
-                : fitName(polygon, f.name, { ...common, align: polygon.reduce((s, p) => s + p[0], 0) / polygon.length > size.width / 2 ? 'right' : 'left' })
-              : fitField(
-                  polygon,
-                  {
-                    name: f.name,
-                    fresh: f.new_entries,
-                    freshText: (count) => text('kern.new_count', { count }),
-                    newest: f.newest.map((n) => ({ title: n.title, ref: { kind: n.kind, id: n.id } })),
-                    topics: f.topics.map((t) => t.name),
-                  },
-                  common,
-                )
-        }
-        names.push(placed ? { ...placed.name, o: 1 } : { x: 0, y: 0, fs: 10, o: 0 })
-        lines.push(placed?.lines ?? [])
-      })
-      return { frame, names, lines, extra }
-    },
-    [fields, frameFor, size, measure, compact, scale, results, searchParts],
+        textScale: (scale * ui.fonts.size) / 18,
+        parts,
+        side: ui.side,
+        typing: typed,
+        freshText: (count) => text('kern.new_count', { count }),
+      }),
+    [fields, size, measure, compact, scale, ui.fonts.size, parts, ui.side, typed],
+  )
+  /** Startseite mit gewachsenem Feld unter dem Zeiger. */
+  const startWith = useCallback(
+    (hovered: number) => startFrame(hovered >= 0 ? grown(parts, hovered, ui.motion.grow.amount) : parts, size, ui.side),
+    [parts, size, ui.side, ui.motion.grow.amount],
   )
 
   // ---------- Zeichnen ----------
 
-  const current = useRef<{ frame: Frame; names: Box[]; extra: Extra } | null>(null)
+  const current = useRef<{ frame: Frame; names: Box[]; box: Bar } | null>(null)
   const raf = useRef(0)
   const animating = useRef(false)
 
   const paint = useCallback(
-    (frame: Frame, names: Box[], m: Mode, extra: Extra = circle(frame, size)) => {
+    (frame: Frame, names: Box[], m: Mode, b: Bar = circle(frame)) => {
       const paths = svg.current?.querySelectorAll('path')
-      wedges(frame, { width: size.width, height: extra.areaH }).forEach((poly, i) => {
+      wedges(frame, size).forEach((poly, i) => {
         const path = paths?.[i]
         if (!path) return
         path.setAttribute('d', poly.map((p) => `M${p.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L')}Z`).join(''))
@@ -293,13 +330,13 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       })
       const dot = dotEl.current
       if (dot) {
-        const b = extra.box
         dot.style.width = `${b.w.toFixed(1)}px`
         dot.style.height = `${b.h.toFixed(1)}px`
-        dot.style.borderRadius = `${(Math.min(b.w, b.h) / 2).toFixed(1)}px`
+        dot.style.borderRadius = `${b.r.toFixed(1)}px`
         dot.style.transform = `translate(${(b.x - b.w / 2).toFixed(1)}px,${(b.y - b.h / 2).toFixed(1)}px)`
         const bar = barEl.current
         if (bar) {
+          bar.style.borderRadius = dot.style.borderRadius
           bar.style.width = dot.style.width
           bar.style.height = dot.style.height
           bar.style.transform = dot.style.transform
@@ -315,38 +352,16 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         const x = Math.min(Math.max(8, frame.dot[0] - wide / 2), size.width - wide - 8)
         hint.style.transform = `translate(${x.toFixed(1)}px,${Math.max(8, y).toFixed(1)}px)`
       }
-      current.current = { frame, names, extra }
+      current.current = { frame, names, box: b }
     },
     [size, fields, dark],
   )
 
-  const showLines = useCallback((lines: Line[][], visible: boolean) => {
-    lines.forEach((list, i) => {
-      const el = lineEls.current[i]
+  const showLines = useCallback(({ lines, rows }: Scene, visible: boolean) => {
+    lineEls.current.forEach((el, i) => {
       if (!el) return
-      el.replaceChildren(
-        ...list.map((l) => {
-          const p = document.createElement(l.ref ? 'button' : 'p')
-          if (l.ref) {
-            p.setAttribute('data-ref', `${l.ref.kind}:${l.ref.id}`)
-            p.setAttribute('data-field', String(i))
-            p.setAttribute('type', 'button')
-          }
-          if (l.parts) {
-            for (const part of l.parts) {
-              if (part.hit) {
-                const mark = document.createElement('mark')
-                if (part.t.startsWith(' ')) p.append(' ')
-                mark.textContent = part.t.trimStart()
-                p.append(mark)
-              } else p.append(part.t)
-            }
-          } else p.textContent = l.text
-          p.className = l.kind === 'new' ? 'neu' : l.kind === 'topics' ? 'themen' : l.kind
-          p.style.cssText = `${l.right ? `right:${(el.clientWidth - l.x).toFixed(1)}px` : `left:${l.x.toFixed(1)}px`};top:${l.y.toFixed(1)}px;font-size:${l.fs.toFixed(1)}px;line-height:${l.lh}px;height:${l.lh}px`
-          return p
-        }),
-      )
+      const width = el.clientWidth
+      el.replaceChildren(...(lines[i] ?? []).map((l) => lineNode(l, width)), ...(rows[i] ?? []).map((r) => rowNode(r, width)))
       el.classList.toggle('da', visible)
     })
   }, [])
@@ -367,15 +382,15 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const go = useCallback(
     (scene: Scene, m: Mode, kind: 'open' | 'close' | 'release' | 'grow' | 'morph', lines: boolean) => {
       cancelAnimationFrame(raf.current)
-      const from = current.current ?? { frame: scene.frame, names: scene.names, extra: scene.extra }
+      const from = current.current ?? { frame: scene.frame, names: scene.names, box: scene.box }
       const motion = motionFor(kind)
       const to = nearest(from.frame, scene.frame)
-      const toExtra = m.kind === 'search' ? scene.extra : circle(to, size)
+      const toBox = m.kind === 'search' || m.kind === 'pick' ? scene.box : circle(to)
       const wait = settledAt(motion.curve)
       sceneRef.current = scene
       animating.current = motion.duration > 0
-      if (lines) showLines(scene.lines, false)
-      if (kind === 'grow') showLines(scene.lines, true)
+      if (lines) showLines(scene, false)
+      if (kind === 'grow') showLines(scene, true)
       const begin = performance.now()
       let shown = kind === 'grow'
       const step = (now: number) => {
@@ -386,19 +401,17 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
           const a = from.names[i] ?? b
           return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), fs: Math.max(1, lerp(a.fs, b.fs, t)), o: lerp(a.o, b.o, Math.min(1, Math.max(0, t))) }
         })
-        const extra: Extra = {
-          box: { x: lerp(from.extra.box.x, toExtra.box.x, t), y: lerp(from.extra.box.y, toExtra.box.y, t), w: lerp(from.extra.box.w, toExtra.box.w, t), h: lerp(from.extra.box.h, toExtra.box.h, t) },
-          areaH: lerp(from.extra.areaH, toExtra.areaH, t),
-        }
-        paint(progress === 1 ? to : frame, progress === 1 ? scene.names : names, m, progress === 1 ? toExtra : extra)
+        const mix = (k: keyof Bar) => lerp(from.box[k], toBox[k], t)
+        const box: Bar = { x: mix('x'), y: mix('y'), w: mix('w'), h: mix('h'), r: mix('r') }
+        paint(progress === 1 ? to : frame, progress === 1 ? scene.names : names, m, progress === 1 ? toBox : box)
         if (!shown && lines && progress >= wait) {
           shown = true
-          showLines(scene.lines, true)
+          showLines(scene, true)
         }
         if (progress < 1) raf.current = requestAnimationFrame(step)
         else {
           animating.current = false
-          if (lines) showLines(scene.lines, true)
+          if (lines) showLines(scene, true)
         }
       }
       step(begin)
@@ -415,25 +428,29 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     const before = modeRef.current.kind
     modeRef.current = mode
     const scene = sceneFor(mode)
-    if (modeChanged && current.current) go(scene, mode, mode.kind === 'open' ? 'open' : mode.kind === 'search' || before === 'search' ? 'morph' : 'close', true)
+    if (modeChanged && current.current) go(scene, mode, mode.kind === 'open' ? 'open' : mode.kind !== 'start' || before !== 'open' ? 'morph' : 'close', true)
     else if (key !== lastKey.current || !current.current) {
       go(scene, mode, 'release', false)
-      showLines(scene.lines, true)
+      showLines(scene, true)
     }
     lastKey.current = key
     // Ohne Hover und Ziehen: die gehören nicht zum Zustand.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, fontsReady, size, dark, evening, fields, ui.side, heading.family])
 
-  // Neue Treffer: Felder wachsen oder schrumpfen nach ihrem Anteil.
-  const shownResults = useRef<FieldSearch | null>(null)
+  // Neue Treffer oder Ziele: Felder wachsen oder schrumpfen. Wächst nur die Leiste, bleibt der Text stehen.
+  const shown = useRef<Typing | null>(null)
   useLayoutEffect(() => {
-    if (shownResults.current === results) return
-    shownResults.current = results
-    if (mode.kind !== 'search' || !current.current || !fontsReady) return
-    go(sceneFor(mode), mode, 'morph', true)
+    const before = shown.current
+    if (before === typed) return
+    shown.current = typed
+    if ((mode.kind !== 'search' && mode.kind !== 'pick') || !current.current || !fontsReady) return
+    const same = before && before.targets === typed.targets && before.results === typed.results && before.fan === typed.fan
+    const scene = sceneFor(mode)
+    go(scene, mode, 'morph', !same)
+    if (same) showLines(scene, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [results])
+  }, [typed])
 
   useEffect(() => () => cancelAnimationFrame(raf.current), [])
 
@@ -443,10 +460,10 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     (index: number) => {
       if (mode.kind !== 'start' || !sceneRef.current) return
       const base = sceneRef.current
-      const frame = frameFor(mode, index)
+      const frame = startWith(index)
       go({ ...base, frame }, mode, 'grow', false)
     },
-    [mode, frameFor, go],
+    [mode, startWith, go],
   )
 
   const drag = useRef<{ id: number; from: Point; moved: boolean; offset: Point } | null>(null)
@@ -473,14 +490,14 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     if (!d.moved) {
       d.moved = true
       setDragging(true)
-      showLines(sceneRef.current.lines, false)
+      showLines(sceneRef.current, false)
     }
-    const base = frameFor(mode, -1)
+    const base = startWith(-1)
     const frame = dragFrame(base, [p[0] + d.offset[0], p[1] + d.offset[1]], size)
     // Die Namen ziehen mit, damit sie in ihrem Feld bleiben.
     const dx = frame.dot[0] - base.dot[0]
     const dy = frame.dot[1] - base.dot[1]
-    paint(frame, sceneRef.current.names.map((b) => ({ ...b, x: b.x + dx, y: b.y + dy })), mode, circle(frame, size))
+    paint(frame, sceneRef.current.names.map((b) => ({ ...b, x: b.x + dx, y: b.y + dy })), mode)
   }
 
   const onDotUp = (e: React.PointerEvent) => {
@@ -510,7 +527,17 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const openField = (index: number) => navigate({ field: fields[index].id, topic: null, entry: null })
 
   useEffect(() => {
-    const back = () => setRoute((history.state as { neu?: Route } | null)?.neu ?? START)
+    const back = () => {
+      if (landing.current) {
+        const next = landing.current
+        landing.current = null
+        history.replaceState({ neu: next }, '', location.href)
+        setRoute(next)
+        return
+      }
+      setNotice(null)
+      setRoute((history.state as { neu?: Route } | null)?.neu ?? START)
+    }
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && (history.state as { neu?: Route } | null)?.neu) history.back()
       if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target as HTMLElement).closest('input, textarea, [contenteditable]') && !(history.state as { neu?: Route } | null)?.neu && modeRef.current.kind === 'start') {
@@ -528,17 +555,30 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     }
   }, [])
 
+  /** Antippen eines Felds: öffnet es, bei der Zielwahl klappt es seine Themen auf. */
+  const tapField = (index: number) => {
+    if (mode.kind === 'pick') {
+      if (index === typed.lead) return
+      setChosen(index)
+      if (!targets?.aim?.fresh) setFilter('')
+      inputEl.current?.focus()
+    } else if (mode.kind === 'search' && drafting) {
+      if (index !== typed.lead) toPick(fields[index].id)
+    } else if (mode.kind !== 'open' || index !== mode.index) openField(index)
+  }
+
+  const run = (act: Act, index: number) => {
+    if ('open' in act) navigate({ field: fields[index].id, topic: null, entry: act.open })
+    else if ('target' in act && !saving.busy) void (pick ? saving.choose(pick, act.target) : saving.save(query, act.target))
+  }
+
   const onStageClick = (e: React.MouseEvent) => {
     if (suppressClick.current || !current.current) return
-    const ref = (e.target as HTMLElement).closest<HTMLElement>('[data-ref]')
-    if (ref) {
-      const [kind, id] = ref.dataset.ref!.split(':')
-      navigate({ field: fields[Number(ref.dataset.field)].id, topic: null, entry: { kind: kind as 'note' | 'knowledge', id } })
-      return
-    }
-    if ((e.target as HTMLElement).closest('button, a, .seite, form')) return
-    const at = fieldAt(current.current.frame, pointOf(e))
-    if (mode.kind !== 'open' || at !== mode.index) openField(at)
+    const hit = e.target as HTMLElement
+    const act = hit.closest<HTMLElement>('[data-act]')
+    if (act) return run(JSON.parse(act.dataset.act!) as Act, Number(act.closest<HTMLElement>('.fluss')!.dataset.field))
+    if (hit.closest('button, a, .seite, form')) return
+    tapField(fieldAt(current.current.frame, pointOf(e)))
   }
 
   const onStageMove = (e: React.PointerEvent) => {
@@ -563,7 +603,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   return (
     <main
       ref={stage}
-      className={`buehne${dragging ? ' zieht' : ''}${open ? ' offen' : ''}${searching ? ' suchen' : ''}`}
+      className={`buehne${dragging ? ' zieht' : ''}${open ? ' offen' : ''}${typing ? ' suchen' : ''}`}
       aria-label={text('kern.fields')}
       onClick={onStageClick}
       onPointerMove={onStageMove}
@@ -577,11 +617,11 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       {fields.map((f, i) => (
         <div key={f.id} className="feld" style={{ color: ink(f, dark) } as CSSProperties}>
           <h2 ref={(el) => void (nameEls.current[i] = el)} className="name">
-            <button type="button" onClick={() => openField(i)}>
+            <button type="button" onClick={() => tapField(i)}>
               {f.name}
             </button>
           </h2>
-          <div ref={(el) => void (lineEls.current[i] = el)} className="fluss" />
+          <div ref={(el) => void (lineEls.current[i] = el)} className="fluss" data-field={i} />
         </div>
       ))}
       {open && (
@@ -595,6 +635,8 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
             compact={compact}
             scale={scale}
             onRead={() => onChanged?.()}
+            notice={notice}
+            actions={saving.actions}
           />
         </section>
       )}
@@ -610,31 +652,33 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         onClick={(e) => {
           if (e.detail === 0 && mode.kind === 'start') navigate({ field: null, topic: null, entry: null, search: true })
         }}
-        tabIndex={mode.kind === 'search' ? -1 : 0}
-        hidden={false}
+        tabIndex={typing ? -1 : 0}
       >
         <span className="strich" aria-hidden="true" />
       </button>
-      {searching && (
-        <form ref={barEl} className="leiste" role="search" onSubmit={(e) => e.preventDefault()}>
-          <input
-            ref={inputEl}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={text('suche.placeholder')}
-            aria-label={text('suche.label')}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {!query && (
-            <button type="button" className="einst" onClick={() => goTo('einstellungen')}>
-              {text('suche.settings')}
-            </button>
-          )}
-          {query && wanted === query.trim() && results && !results.groups.length && <span className="leer">{text('suche.none')}</span>}
-        </form>
+      {typing && (
+        <Leiste
+          form={barEl}
+          input={inputEl}
+          value={value}
+          lines={bar.lines}
+          scale={scale}
+          placeholder={text(pick ? (compact ? 'ziel.placeholder_phone' : 'ziel.placeholder') : compact ? 'suche.placeholder_phone' : 'suche.placeholder')}
+          label={text(pick ? 'ziel.label' : 'suche.label')}
+          line={line}
+          stacked={compact && !!value && !pick}
+          side={side}
+          main={main}
+          busy={saving.busy}
+          onChange={(next) => {
+            saving.clearError()
+            if (pick) setFilter(next)
+            else setQuery(next)
+          }}
+          onEnter={onEnter}
+        />
       )}
-      {unassigned > 0 && !open && !searching && (
+      {unassigned > 0 && !open && !typing && (
         <button ref={hintEl} type="button" className="hinweis" hidden={dragging}>
           {text('kern.unassigned', { count: unassigned })}
         </button>

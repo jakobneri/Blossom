@@ -1,14 +1,22 @@
 // REST-Client der neuen Oberfläche. Endpunkte und Typen: docs/neu/vertrag.md.
 import type {
   ApiErrorBody,
+  AssignRequest,
+  AssignResponse,
   EntryDetail,
   EntryKind,
   EntrySummary,
   FieldSearch,
   FieldsResponse,
   Id,
+  NewEntry,
+  NewRule,
   Page,
   ReadRequest,
+  SavedEntry,
+  SavedRule,
+  SuggestRequest,
+  SuggestResponse,
   UiConfig,
 } from '../api-typen.ts'
 import { text, type TextKey } from '../texte/index.ts'
@@ -24,6 +32,12 @@ export interface NeuApi {
   /** Markiert als gelesen, sobald der Text zu sehen ist (`POST /entries/read`). */
   markRead(items: ReadRequest['items']): Promise<void>
   search(query: string): Promise<FieldSearch>
+  /** Ziel für einen Text, ohne etwas zu speichern. */
+  suggest(body: SuggestRequest): Promise<SuggestResponse>
+  /** Neuer Eintrag; ohne `target` sortiert der Server ein. */
+  save(body: NewEntry): Promise<SavedEntry>
+  assign(body: AssignRequest): Promise<AssignResponse>
+  addRule(rule: NewRule): Promise<SavedRule>
 }
 
 /** Filter für `GET /entries`; `unassigned` gilt nicht zusammen mit `field` oder `topic`. */
@@ -89,6 +103,10 @@ const httpApi: NeuApi = {
     await request('POST', '/entries/read', { items })
   },
   search: (query) => request('GET', `/search/fields?q=${encodeURIComponent(query)}&per_field=3`),
+  suggest: (body) => request('POST', '/entries/suggest', body),
+  save: (body) => request('POST', '/entries', body),
+  assign: (body) => request('POST', '/entries/assign', body),
+  addRule: (rule) => request('POST', '/rules', rule),
 }
 
 /**
@@ -111,6 +129,7 @@ const REASONS: Record<number, TextKey> = {
   401: 'kern.reason.unauthorized',
   403: 'kern.reason.forbidden',
   404: 'kern.reason.not_found',
+  409: 'kern.reason.conflict',
 }
 
 /** „{Aktion} fehlgeschlagen: {Grund}“ nach dem Glossar. */

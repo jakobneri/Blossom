@@ -2,8 +2,8 @@
 import { useMemo } from 'react'
 import type { Measure } from './satz.ts'
 
-/** Heading und Body sind `font-family`-Werte, z. B. aus `HEADING_FONTS` und `BODY_FONTS`. Ergebnis ist je Schriftpaar zwischengespeichert. */
-export function useMeasure(heading: string, body: string): Measure {
+/** Heading, Body und Code sind `font-family`-Werte, z. B. aus `HEADING_FONTS`, `BODY_FONTS` und `CODE_FONTS`. Ergebnis ist je Schriftwahl zwischengespeichert. */
+export function useMeasure(heading: string, body: string, code = 'monospace'): Measure {
   return useMemo(() => {
     const probe = document.createElement('span')
     probe.setAttribute('aria-hidden', 'true')
@@ -27,8 +27,9 @@ export function useMeasure(heading: string, body: string): Measure {
     return {
       name: (value) => measure('h', headingCss, value),
       body: (value, bold) => measure(bold ? 'b' : 'r', `${bodyCss};font-weight:${bold ? 700 : 500}`, value),
+      code: (value) => measure('c', `font-family:${code};font-weight:500;letter-spacing:-0.03em;font-stretch:100%`, value),
     }
-    // Der Cache gilt je Schriftpaar; neue Schrift = neues Messgerät.
-  }, [heading, body])
+    // Der Cache gilt je Schriftwahl; neue Schrift = neues Messgerät.
+  }, [heading, body, code])
 }
 

@@ -171,3 +171,10 @@ export function sampleFields(count: number): SampleField[] {
   const extra = EXTRA.slice(0, n - 5)
   return [...CORE.slice(0, 3), ...extra, ...CORE.slice(3)]
 }
+
+/** Einträge ohne Feld; der erste hat einen klaren Vorschlag, der letzte keinen. */
+export const UNASSIGNED: SampleEntry[] = [
+  e('Ersatzkanal für das Funknetz', 'Ist Kanal 6 überfüllt, auf Kanal 11 wechseln und die Kanalwahl nach einer Woche noch einmal prüfen.', { author: 'agent', fresh: true, days: 1 }),
+  e('Bremsbeläge bestellen', 'Vor der nächsten Inspektion neue Bremsbeläge für das Fahrrad bestellen, die alten halten noch zwei Monate.', { days: 3 }),
+  e('Idee vom Dienstag', 'Kurz aufgeschrieben, noch ohne Zusammenhang.', { days: 6 }),
+]

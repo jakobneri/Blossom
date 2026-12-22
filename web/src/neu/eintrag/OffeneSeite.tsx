@@ -7,7 +7,8 @@ import { BODY_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
 import { useMeasure } from '../felder/messen.ts'
 import { currentLocale, text } from '../texte/index.ts'
 import { Body, Inline, plain, type TextContext } from './text.tsx'
-import type { Route } from './route.ts'
+import Meldung, { type NoticeActions } from './Meldung.tsx'
+import type { Notice, Route } from './route.ts'
 import './seiten.css'
 
 interface Props {
@@ -19,24 +20,25 @@ interface Props {
   compact: boolean
   scale: number
   onRead: () => void
+  notice: Notice | null
+  actions: NoticeActions
 }
 
-function useLoad<T>(load: (() => Promise<T>) | null, deps: unknown[]): { data: T | null; error: unknown } {
-  const [state, setState] = useState<{ key: unknown[]; data: T | null; error: unknown }>({ key: [], data: null, error: null })
+/** Lädt, wenn sich `key` ändert; ändert sich nur `stamp`, bleibt der alte Stand bis zur Antwort stehen. */
+function useLoad<T>(load: () => Promise<T>, key: string, stamp: string | number = 0): { data: T | null; error: unknown } {
+  const [state, setState] = useState<{ key: string; data: T | null; error: unknown }>({ key: '', data: null, error: null })
   useEffect(() => {
-    if (!load) return
     let active = true
     load().then(
-      (data) => active && setState({ key: deps, data, error: null }),
-      (error: unknown) => active && setState({ key: deps, data: null, error }),
+      (data) => active && setState({ key, data, error: null }),
+      (error: unknown) => active && setState({ key, data: null, error }),
     )
     return () => {
       active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
-  const fresh = state.key.length === deps.length && state.key.every((v, i) => v === deps[i])
-  return fresh ? state : { data: null, error: null }
+  }, [key, stamp])
+  return state.key === key ? state : { data: null, error: null }
 }
 
 const date = (ts: number) => new Date(ts).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long' })
@@ -57,24 +59,27 @@ function useHeadingFit(value: string, max: number, cap: number, wrap = false) {
 
 // ---------- Feld ----------
 
-function FeldSeite({ field, route, go, size, compact, scale, onRead }: Props) {
-  const { api } = useNeu()
+function FeldSeite({ field, fields, route, go, size, compact, scale, notice, actions }: Props) {
+  const { api, dark } = useNeu()
   const topic = field.topics.find((t) => t.id === route.topic) ?? null
   const { data, error } = useLoad<Page<EntrySummary>>(
     () => api.entries({ field: field.id, topic: topic?.id, limit: 100 }),
-    [api, field.id, topic?.id, field.entries],
+    `${field.id}/${topic?.id ?? ''}`,
+    // Neue Zahlen heißt: Es kam etwas dazu, ging weg oder wurde gelesen.
+    field.entries * 1000 + field.new_entries,
   )
   const title = topic?.name ?? field.name
   const fs = useHeadingFit(title, compact ? size.width - 36 : Math.min(size.width * 0.59, 940 * scale), compact ? 120 * scale : 250 * scale)
   const count = topic ? topic.entries : field.entries
   const fresh = topic ? topic.new_entries : field.new_entries
   const open = (e: EntrySummary) => go({ ...route, entry: { kind: e.kind, id: e.id } })
-  const items = data?.items ?? []
+  // Was gerade gespeichert wurde, steht oben und weiß, bis man weitergeht.
+  const saved = notice?.kind === 'saved' ? notice.entry.id : null
+  const items = (data?.items ?? []).map((e) => (e.id === saved ? { ...e, is_new: true } : e)).sort((a, b) => Number(b.id === saved) - Number(a.id === saved))
   const fresher = items.filter((e) => e.is_new)
   const rest = items.filter((e) => !e.is_new)
   const lead = fresher.length ? fresher : rest.slice(0, 1)
   const others = fresher.length ? rest : rest.slice(1)
-  void onRead
 
   return (
     <div className="seitenkopf">
@@ -87,8 +92,8 @@ function FeldSeite({ field, route, go, size, compact, scale, onRead }: Props) {
       )}
       <div className="kopf">
         <h1 style={{ fontSize: fs }}>{title}</h1>
-        <p className="stat">
-          {text('eintrag.stat', {
+        <p className={`stat${notice ? ' da' : ''}`}>
+          {notice ? <Meldung notice={notice} fields={fields} field={field.id} dark={dark} actions={actions} /> : text('eintrag.stat', {
             entries: text(count === 1 ? 'eintrag.count_one' : 'eintrag.count_other', { count }),
             fresh: fresh ? text('eintrag.fresh', { count: fresh }) : text('eintrag.all_read'),
           })}
@@ -134,7 +139,7 @@ function Karte({ e, kind, onOpen }: { e: EntrySummary; kind: 'gross' | 'mittel' 
   return (
     <button type="button" className={`karte ${kind}${e.is_new ? ' neu' : ''}${e.expired ? ' alt' : ''}`} onClick={() => onOpen(e)}>
       <span>
-        <b>{e.title}{body && !/[.!?]$/.test(e.title) ? '.' : ''}</b>
+        <b>{e.title}{body && !/[.!?]$/.test(e.title) ? (/^\p{Ll}/u.test(body) ? ':' : '.') : ''}</b>
         {e.is_new && <span className="nur-lesen"> ({text('eintrag.new')})</span>}
         {body ? ` ${body.length > limit ? `${body.slice(0, limit).replace(/\s+\S*$/, '')} …` : body}` : ''}
       </span>
@@ -144,10 +149,10 @@ function Karte({ e, kind, onOpen }: { e: EntrySummary; kind: 'gross' | 'mittel' 
 
 // ---------- Eintrag ----------
 
-function EintragSeite({ field, fields, route, go, size, compact, scale, onRead }: Props) {
-  const { api } = useNeu()
+function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, notice, actions }: Props) {
+  const { api, dark } = useNeu()
   const ref = route.entry!
-  const { data, error } = useLoad<EntryDetail>(() => api.entry(ref.kind, ref.id), [api, ref.kind, ref.id])
+  const { data, error } = useLoad<EntryDetail>(() => api.entry(ref.kind, ref.id), `${ref.kind}/${ref.id}`, notice?.kind)
   const topic = data?.placement?.topic ?? null
   const long = (data?.title.length ?? 0) > 34
   const fs = useHeadingFit(data?.title ?? '', compact ? size.width - 38 * scale : size.width * 0.6, (compact ? (long ? 34 : 45) : long ? 67 : 94) * scale, true)
@@ -188,6 +193,7 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead }
             {topic.name}
           </button>
         )}
+        {notice && <Meldung notice={notice} fields={fields} field={field.id} dark={dark} actions={actions} />}
       </div>
       <h1 className="titel" style={{ fontSize: fs }}>
         {data.title}

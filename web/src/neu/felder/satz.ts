@@ -15,6 +15,7 @@ export interface Rect {
 export interface Measure {
   name(text: string): number
   body(text: string, bold: boolean): number
+  code?(text: string): number
 }
 
 export interface Margins {

@@ -10,7 +10,9 @@
 
 .weg {
   display: flex;
-  gap: 18px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 18px;
   margin-bottom: 14px;
   font-weight: 700;
 }
@@ -46,6 +48,32 @@
 .stat {
   padding-bottom: 0.5em;
   font-size: calc(var(--text-size) * 22 / 18);
+}
+
+.meldung {
+  font-weight: 500;
+}
+
+.meldung button {
+  font-weight: 600;
+  /* Größere Fläche zum Antippen, ohne die Zeile zu dehnen. */
+  padding-block: 0.5em;
+  margin-block: -0.5em;
+}
+
+.meldung .verweis:not(.hier) {
+  padding-block: 0.05em;
+  margin-block: 0;
+}
+
+.meldung .auch {
+  margin-left: 1.1em;
+}
+
+.mehr {
+  text-decoration: underline;
+  text-decoration-thickness: 0.07em;
+  text-underline-offset: 0.18em;
 }
 
 .spalten {

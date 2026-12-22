@@ -57,7 +57,7 @@ test('search: dot becomes a bar, hits show per field, Escape leaves', async ({ p
   await page.clock.setFixedTime(new Date(2026, 0, 5, 12))
   await page.goto('/neu?mock=1&felder=5')
   await page.locator('.punkt').click()
-  const input = page.getByRole('searchbox', { name: 'Suchen' }).or(page.locator('.leiste input'))
+  const input = page.getByRole('textbox', { name: 'Suchen' })
   await expect(input).toBeFocused()
   await page.keyboard.type('server')
   await expect(page.locator('.fluss mark').first()).toBeVisible()

@@ -156,6 +156,15 @@ export function wedge(dot: Point, size: Size, from: number, to: number): Polygon
   return parts.filter((p) => p.length > 2)
 }
 
+/** Alle brauchbaren konvexen Ausschnitte eines Keils: Über 180° passt Text je nach Richtung in mehrere. */
+export function cutouts(dot: Point, size: Size, from: number, to: number): Polygon[] {
+  if (to - from <= Math.PI) return wedge(dot, size, from, to)
+  const quarter = Math.PI / 2
+  const starts = [from, to - Math.PI]
+  for (let q = Math.ceil(from / quarter); q * quarter <= to - Math.PI + 1e-6; q++) starts.push(q * quarter)
+  return starts.flatMap((a) => wedge(dot, size, a, a + Math.PI))
+}
+
 /** Vielecke je Feld. */
 export function wedges(frame: Frame, size: Size): Polygon[][] {
   return frame.bounds.slice(0, -1).map((from, i) => wedge(frame.dot, size, from, frame.bounds[i + 1]))
@@ -186,7 +195,7 @@ export function fieldAt(frame: Frame, [x, y]: Point): number {
 // ---------- Anordnungen ----------
 
 /** Dreht Grenzen, die mit Feld `first` beginnen, zurück auf die Reihenfolge der Felder. */
-function rotate(bounds: number[], first: number): number[] {
+export function rotate(bounds: number[], first: number): number[] {
   const n = bounds.length - 1
   const out: number[] = []
   for (let j = 0; j < n; j++) {
@@ -219,25 +228,35 @@ export function startFrame(parts: number[], size: Size, side: UiConfig['side']):
 
 const FAN = { wide: [0, 96, 132, 168, 200, 228, 250], compact: [0, 90, 126, 156, 184, 212, 230] }
 
-/** Ein Feld offen, die anderen als Fächer am unteren Rand, gleichmäßig nach rechts und links verteilt. */
+/** Höhe des Fächers über dem unteren Rand, wenn `count - 1` Felder darin liegen. */
+export function fanHeight(count: number, compact: boolean, scale: number): number {
+  return (compact ? FAN.compact : FAN.wide)[Math.ceil((count - 1) / 2)] * scale
+}
+
+/** Grenzen für ein großes Feld `open` und die anderen als Fächer darunter, gleichmäßig nach rechts und links verteilt. */
+export function fanBounds(dot: Point, open: number, count: number, width: number, floor: number, fan: number): number[] {
+  const right = Math.ceil((count - 1) / 2)
+  const left = count - 1 - right
+  const angle = (x: number, y: number) => Math.atan2(y - dot[1], x - dot[0])
+  const positive = (a: number) => (a < 0 ? a + TAU : a)
+  const bounds = [count > 1 ? positive(angle(0, floor - fan)) : Math.PI]
+  for (let j = 1; j < count; j++) {
+    if (j <= right) bounds.push(angle(width, floor - (fan * (right - j + 1)) / right) + TAU)
+    else if (j === right + 1) bounds.push(TAU * 1.25)
+    else bounds.push(positive(angle(0, floor - (fan * (j - right - 1)) / left)) + TAU)
+  }
+  bounds.push(bounds[0] + TAU)
+  return rotate(bounds, open)
+}
+
+/** Ein Feld offen, die anderen als Fächer am unteren Rand. */
 export function openFrame(open: number, count: number, size: Size): Frame {
   const { width, height } = size
   const compact = isCompact(size)
   const scale = scaleOf(size)
-  const right = Math.ceil((count - 1) / 2)
-  const left = count - 1 - right
-  const fan = Math.min((compact ? FAN.compact : FAN.wide)[right] * scale, height * 0.45)
+  const fan = Math.min(fanHeight(count, compact, scale), height * 0.45)
   const dot: Point = [width / 2, height - (compact ? 58 : 54) * scale]
-  const angle = (x: number, y: number) => Math.atan2(y - dot[1], x - dot[0])
-  const positive = (a: number) => (a < 0 ? a + TAU : a)
-  const bounds = [count > 1 ? positive(angle(0, height - fan)) : Math.PI]
-  for (let j = 1; j < count; j++) {
-    if (j <= right) bounds.push(angle(width, height - (fan * (right - j + 1)) / right) + TAU)
-    else if (j === right + 1) bounds.push(TAU * 1.25)
-    else bounds.push(positive(angle(0, height - (fan * (j - right - 1)) / left)) + TAU)
-  }
-  bounds.push(bounds[0] + TAU)
-  return { dot, radius: (compact ? 31 : 34) * scale, bounds: rotate(bounds, open) }
+  return { dot, radius: (compact ? 31 : 34) * scale, bounds: fanBounds(dot, open, count, width, height, fan) }
 }
 
 // ---------- Bewegung ----------
