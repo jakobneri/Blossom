@@ -437,6 +437,8 @@ data class SettingsHistoryPage(val items: List<SettingsChange>, val total: Long,
 data class ServerConfigItem(
     val key: String,
     val value: Double,
+    /** Wert kommt aus `live-config.toml` und überstimmt die `config.toml`. */
+    val overridden: Boolean = false,
     val default: Double,
     val min: Double,
     val max: Double,
