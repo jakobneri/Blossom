@@ -1,0 +1,69 @@
+// Schreibt die Vorlage für SatzTest.kt: denselben Satz, den das Web für die Startseite und den Fächer
+// berechnet. Nach Änderungen an fluss.ts, anfang.ts oder faecher.ts neu erzeugen:
+//   node android/tools/satz-vorlage.ts > android/app/src/test/resources/satz.json
+import { fitStart } from '../../web/src/neu/felder/anfang.ts'
+import * as e from '../../web/src/neu/felder/engine.ts'
+import { fitFanName, pageHeading } from '../../web/src/neu/felder/faecher.ts'
+import type { Block } from '../../web/src/neu/felder/fluss.ts'
+import type { Measure } from '../../web/src/neu/felder/satz.ts'
+
+/** Feste Breiten statt Schriften, in SatzTest.kt genauso. */
+const measure: Measure = {
+  name: (t) => t.length * 52,
+  body: (t, bold) => t.length * (bold ? 55 : 50),
+  bearings: () => ({ left: 8, right: 2 }),
+}
+const NAMES = ['Reisen', 'Garten', 'Server', 'Küche', 'Musik', 'Lesen', 'Sport', 'Fotos', 'Werkstatt', 'Familie', 'Sprachen', 'Finanzen']
+const SIZES = [
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+  { width: 844, height: 390 },
+  { width: 1280, height: 800 },
+]
+
+const round = (v: number) => Math.round(v * 1000) / 1000
+const name = (n: { x: number; y: number; fs: number } | null | undefined) => (n ? [n.x, n.y, n.fs].map(round) : null)
+const rows = (b: Block | null) =>
+  (b?.rows ?? []).map((r) => ({ x: round(r.x), y: round(r.y), right: r.right, cut: r.cut, fs: round(r.p.fs), text: r.words.map((w) => w.t + (w.after ?? '')).join(' ') }))
+
+const cases = SIZES.flatMap((size) =>
+  [1, 5, 8, 12].map((count) => {
+    const compact = e.isCompact(size)
+    const scale = e.scaleOf(size)
+    const weights = Array.from({ length: count }, (_, i) => ({ weight_day: 1 + (i % 3) * 0.4, weight_evening: 1, usage: 1 }))
+    const start = e.startFrame(e.shares(weights, false, compact), size, 'right')
+    const obstacles = [{ x: start.dot[0], y: start.dot[1], r: start.radius + (compact ? 8 : 18) * scale }]
+    const biggest = (parts: e.Polygon[]) => parts.reduce((a, b) => (e.area(b) > e.area(a) ? b : a))
+    const field = (i: number) => ({
+      name: NAMES[i],
+      fresh: i % 3,
+      freshText: (n: number) => `${n} neu`,
+      newest: [
+        { title: 'Packliste für das Zelt', ref: { kind: 'note' as const, id: 'a' } },
+        { title: 'Neue Fahrpläne ab Mai', ref: { kind: 'note' as const, id: 'b' } },
+      ].slice(0, i % 3),
+      topics: Array.from({ length: (i * 5) % 7 }, (_, k) => ({ id: `t${k}`, name: ['Italien', 'Bahnfahren', 'Alte Karten', 'Zelt', 'Fähren', 'Kosten'][k] })),
+    })
+    const place = (rough: boolean) =>
+      e.wedges(start, size).map((parts, i) => {
+        const block = fitStart(biggest(parts), field(i), { size, measure, compact, scale, textScale: scale, obstacles, rough })
+        return { name: name(block?.name), rows: rows(block) }
+      })
+    const open = e.openFrame(0, count, size)
+    return {
+      width: size.width,
+      height: size.height,
+      count,
+      start: place(false),
+      rough: place(true),
+      fan: e.wedges(open, size).map((parts, i) =>
+        name(
+          i === 0
+            ? pageHeading(NAMES[0], false, size.width, { compact, scale, textScale: scale, measure }).name
+            : fitFanName(biggest(parts), NAMES[i], { width: size.width, floor: size.height, measure, compact, scale, textScale: scale })?.name,
+        ),
+      ),
+    }
+  }),
+)
+console.log(JSON.stringify(cases))

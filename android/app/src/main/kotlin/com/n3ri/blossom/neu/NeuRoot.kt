@@ -11,15 +11,22 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +46,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -58,16 +66,20 @@ private fun colorOf(hex: String, fallback: Color) =
 private class Vorrat { val values = mutableStateMapOf<String, Any>() }
 
 /**
- * Neue Oberfläche. Die Bildschirme sind vorläufig: schlichte Listen, damit Wege, Laden und Fehler
- * stehen. Die Felder um den Punkt kommen nach der Messung auf einem Gerät.
+ * Neue Oberfläche. Start und offenes Feld liegen auf einer gemeinsamen Bühne, damit sich die Felder
+ * dazwischen bewegen. Die übrigen Bildschirme sind noch schlichte Listen.
  */
 @Composable
-fun NeuRoot(api: NeuApi, onClose: () -> Unit) {
+fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
+    LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = BodyFamily, fontWeight = FontWeight.Medium),
+) {
     var stack by rememberSaveable(
         stateSaver = listSaver<List<Ziel>, String>(save = { list -> list.map { it.key } }, restore = { Ziel.restore(it) }),
     ) { mutableStateOf(listOf<Ziel>(Ziel.Start)) }
     val store = remember(api) { Vorrat() }
-    BackHandler(stack.size > 1) { stack = back(stack) ?: stack }
+    val stage = remember { StageState() }
+    // Solange die neue Oberfläche nur aus der alten heraus zu öffnen ist, führt „Zurück“ vom Start dorthin.
+    BackHandler { back(stack)?.let { stack = it } ?: onClose() }
     val activity = LocalActivity.current as? ComponentActivity
     // Die alte Oberfläche ist immer dunkel.
     DisposableEffect(activity) { onDispose { activity?.barsFor(lightInk = true) } }
@@ -82,8 +94,8 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) {
         val dot = colorOf(if (dark) ui.colors.dotDark else ui.colors.dot, Color.Black)
         val ground = Paint(dot, if (dark) Color.Black else Color.White)
         val target = stack.last()
-        // Eigener Zustand je Ziel, sonst behielte ein Eintrag die Stelle des vorigen.
-        key(target.key) {
+        // Eigener Zustand je Ziel, sonst behielte ein Eintrag die Stelle des vorigen. Start und Feld teilen die Bühne.
+        key(if (target is Ziel.Feld) Ziel.Start.key else target.key) {
             Load(store, "fields", ground, { api.fields() }) { all ->
                 fun paint(field: String?): Paint {
                     val tones = all.fields.find { it.id == field }?.tones ?: return ground
@@ -91,15 +103,17 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) {
                     else Paint(colorOf(tones.dayLarge, ground.ground), colorOf(tones.textDay, ground.ink))
                 }
                 when (target) {
-                    is Ziel.Feld -> {
-                        val name = all.fields.find { it.id == target.id }?.name.orEmpty()
-                        Entries(api, store, name, EntryQuery(field = target.id), paint(target.id), go)
-                    }
                     Ziel.NichtZugeordnet ->
-                        Entries(api, store, stringResource(R.string.neu_unassigned_title), EntryQuery(unassigned = true), ground, go)
+                        Load(store, "entries:unassigned", ground, { api.entries(EntryQuery(unassigned = true)) }) { page ->
+                            Page(ground) {
+                                Title(stringResource(R.string.neu_unassigned_title), ground)
+                                Entries(page, ground, go)
+                            }
+                        }
                     is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint)
                     // Leiste und Einstellungen bekommen eigene Bildschirme, bis dahin führt nichts dorthin.
-                    Ziel.Start, Ziel.Leiste, Ziel.Einstellungen -> Start(all, dark, ground, go, onClose)
+                    is Ziel.Feld, Ziel.Start, Ziel.Leiste, Ziel.Einstellungen ->
+                        Stage(api, store, all, ui, isEvening(ui.time, now), dark, target, stage, ::paint, go)
                 }
             }
         }
@@ -119,7 +133,14 @@ private fun minuteOfDay() = remember { mutableIntStateOf(LocalTime.now().run { h
 
 /** Zeigt Bekanntes sofort und lädt im Hintergrund nach. Ein Fehler zählt nur, solange es nichts zu zeigen gibt. */
 @Composable
-private fun <T : Any> Load(store: Vorrat, name: String, paint: Paint, load: suspend () -> T, content: @Composable (T) -> Unit) {
+private fun <T : Any> Load(
+    store: Vorrat,
+    name: String,
+    paint: Paint,
+    load: suspend () -> T,
+    page: @Composable (@Composable () -> Unit) -> Unit = { Page(paint, content = it) },
+    content: @Composable (T) -> Unit,
+) {
     var attempt by remember(name) { mutableIntStateOf(0) }
     var error by remember(name) { mutableStateOf<ApiError?>(null) }
     LaunchedEffect(store, name, attempt) {
@@ -135,46 +156,95 @@ private fun <T : Any> Load(store: Vorrat, name: String, paint: Paint, load: susp
     val failed = error
     when {
         value != null -> content(value)
-        failed != null -> Page(paint) {
+        failed != null -> page {
             Text(LocalResources.current.failure(R.string.neu_load, failed), color = paint.ink, fontSize = 17.sp)
             Line(stringResource(R.string.neu_retry), paint) { attempt++ }
         }
-        else -> Page(paint) { Text(stringResource(R.string.neu_loading), color = paint.ink, fontSize = 17.sp) }
+        else -> page { Text(stringResource(R.string.neu_loading), color = paint.ink, fontSize = 17.sp) }
     }
 }
 
 @Composable
-private fun Start(all: FieldsResponse, dark: Boolean, ground: Paint, go: (Ziel) -> Unit, onClose: () -> Unit) = Page(ground, edge = 0) {
-    for (field in all.fields) {
-        val tones = field.tones
-        val paint = if (dark) Paint(colorOf(tones.evening, ground.ground), colorOf(tones.textEvening, ground.ink))
-        else Paint(colorOf(tones.day, ground.ground), colorOf(tones.textDay, ground.ink))
-        val fresh = if (field.newEntries > 0) stringResource(R.string.neu_new_count, field.newEntries) else null
-        Line(field.name, paint, fresh, size = 32, edge = 18) { go(Ziel.Feld(field.id)) }
-    }
-    if (all.unassigned.entries > 0) {
-        Line(stringResource(R.string.neu_unassigned, all.unassigned.entries), ground, edge = 18) { go(Ziel.NichtZugeordnet) }
-    }
-    Line(stringResource(R.string.neu_debug_close), ground, edge = 18, onClick = onClose)
-}
-
-@Composable
-private fun Entries(api: NeuApi, store: Vorrat, title: String, query: EntryQuery, paint: Paint, go: (Ziel) -> Unit) =
-    Load(store, "entries:$query", paint, { api.entries(query) }) { page ->
-        Page(paint) {
-            Title(title, paint)
-            val count = page.total.toInt()
-            Text(
-                if (count == 0) stringResource(R.string.neu_empty) else pluralStringResource(R.plurals.neu_entries, count, count),
-                color = paint.ink,
-                fontSize = 17.sp,
+private fun Stage(
+    api: NeuApi,
+    store: Vorrat,
+    all: FieldsResponse,
+    ui: UiConfig,
+    evening: Boolean,
+    dark: Boolean,
+    target: Ziel,
+    state: StageState,
+    paint: (String?) -> Paint,
+    go: (Ziel) -> Unit,
+) {
+    val resources = LocalResources.current
+    val fields = remember(all, dark, resources) {
+        all.fields.map { field ->
+            val tones = field.tones
+            val text = FieldText(
+                name = field.name,
+                freshText = if (field.newEntries > 0) resources.getString(R.string.neu_new_count, field.newEntries) else "",
+                newest = field.newest,
+                topics = field.topics.map { it.name },
             )
-            for (entry in page.items) {
-                val fresh = if (entry.isNew) stringResource(R.string.neu_new) else null
-                Line(entry.title, paint, fresh) { go(Ziel.Eintrag(entry.kind, entry.id)) }
-            }
+            val ink = colorOf(if (dark) tones.textEvening else tones.textDay, if (dark) Color.White else Color.Black)
+            val color = colorOf(if (dark) tones.evening else tones.day, Color.Gray)
+            StageField(text, Weighted(field.weightDay, field.weightEvening, field.usage), color, colorOf(if (dark) tones.eveningLarge else tones.dayLarge, color), ink)
         }
     }
+    val colors = remember(ui.colors, dark) {
+        StageColors(
+            dot = colorOf(if (dark) ui.colors.dotDark else ui.colors.dot, if (dark) Color.White else Color.Black),
+            dotInk = if (dark) Color.Black else Color.White,
+            fresh = colorOf(if (dark) ui.colors.newDark else ui.colors.new, Color.White),
+            freshInk = Color(0xFF0A0A0A),
+        )
+    }
+    val open = (target as? Ziel.Feld)?.let { wanted -> all.fields.indexOfFirst { it.id == wanted.id } } ?: -1
+    Bars(paint(all.fields.getOrNull(open)?.id ?: all.fields.firstOrNull()?.id).ink)
+    FieldStage(
+        fields = fields,
+        ui = ui,
+        evening = evening,
+        colors = colors,
+        open = open,
+        onOpen = { go(if (it < 0) Ziel.Start else Ziel.Feld(all.fields[it].id)) },
+        onEntry = { go(Ziel.Eintrag(it.kind, it.id)) },
+        onHint = { go(Ziel.NichtZugeordnet) },
+        labels = StageLabels(
+            field = { field -> listOf(field.text.name, field.text.freshText).filter { it.isNotEmpty() }.joinToString(", ") },
+            back = stringResource(R.string.neu_dot_back),
+            hint = if (all.unassigned.entries > 0) stringResource(R.string.neu_unassigned, all.unassigned.entries) else "",
+        ),
+        state = state,
+    ) { index, heading, below ->
+        val field = all.fields[index]
+        val own = paint(field.id)
+        val scroll = rememberScrollState()
+        val sheet: @Composable (@Composable () -> Unit) -> Unit = { content ->
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = below.dp)) {
+                PageHeading(field.name, heading, own.ink, ui.fonts.heading, Modifier.semantics { heading(); contentDescription = field.name })
+                Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = 18.dp)) { content() }
+            }
+        }
+        Load(store, "entries:${field.id}", own, { api.entries(EntryQuery(field = field.id)) }, sheet) { page -> sheet { Entries(page, own, go) } }
+    }
+}
+
+/** Zahl und Zeilen einer Liste von Einträgen. */
+@Composable
+private fun Entries(page: EntryPage, paint: Paint, go: (Ziel) -> Unit) {
+    val count = page.total.toInt()
+    Text(
+        if (count == 0) stringResource(R.string.neu_empty) else pluralStringResource(R.plurals.neu_entries, count, count),
+        color = paint.ink,
+        fontSize = 17.sp,
+    )
+    for (entry in page.items) {
+        val fresh = if (entry.isNew) stringResource(R.string.neu_new) else null
+        Line(entry.title, paint, fresh) { go(Ziel.Eintrag(entry.kind, entry.id)) }
+    }
+}
 
 @Composable
 private fun Entry(api: NeuApi, store: Vorrat, target: Ziel.Eintrag, ground: Paint, paint: (String?) -> Paint) =
@@ -205,12 +275,17 @@ private fun ComponentActivity.barsFor(lightInk: Boolean) {
 }
 
 @Composable
-private fun Page(paint: Paint, edge: Int = 18, content: @Composable () -> Unit) {
+private fun Bars(ink: Color) {
     val activity = LocalActivity.current as? ComponentActivity
-    val lightInk = paint.ink == Color.White
+    val lightInk = ink == Color.White
     LaunchedEffect(activity, lightInk) { activity?.barsFor(lightInk) }
+}
+
+@Composable
+private fun Page(paint: Paint, content: @Composable () -> Unit) {
+    Bars(paint.ink)
     Box(Modifier.fillMaxSize().background(paint.ground)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(horizontal = edge.dp, vertical = edge.dp)) { content() }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(18.dp)) { content() }
     }
 }
 
@@ -219,6 +294,7 @@ private fun Title(text: String, paint: Paint) = Text(
     text,
     Modifier.padding(bottom = 16.dp).semantics { heading() },
     color = paint.ink,
+    fontFamily = HeadingFamily,
     fontSize = 32.sp,
     lineHeight = 34.sp,
     fontWeight = FontWeight.Bold,
@@ -226,12 +302,12 @@ private fun Title(text: String, paint: Paint) = Text(
 
 /** Antippbare Zeile, mindestens 48 dp hoch. [mark] steht weiß dahinter. */
 @Composable
-private fun Line(text: String, paint: Paint, mark: String? = null, size: Int = 20, edge: Int = 0, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().background(paint.ground).clickable(role = Role.Button, onClick = onClick)
-        .heightIn(min = 48.dp).padding(horizontal = edge.dp, vertical = 10.dp),
+private fun Line(text: String, paint: Paint, mark: String? = null, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+        .heightIn(min = 48.dp).padding(vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Text(text, Modifier.weight(1f, fill = false), color = paint.ink, fontSize = size.sp, lineHeight = (size * 1.15).sp, fontWeight = FontWeight.Bold)
+    Text(text, Modifier.weight(1f, fill = false), color = paint.ink, fontSize = 20.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold)
     if (mark != null) {
         Text(mark, Modifier.padding(start = 12.dp).background(Color.White).padding(horizontal = 6.dp), color = Color.Black, fontSize = 15.sp)
     }
