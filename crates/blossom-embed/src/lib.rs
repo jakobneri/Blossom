@@ -121,6 +121,15 @@ mod tests {
 /// Gibt freigegebenen Heap-Speicher ans System zurück (glibc). Nach dem Entladen des
 /// Modells bleiben sonst Hunderte MB in den malloc-Arenen der Worker-Threads liegen.
 pub fn release_memory() {
+    // In Tests trimmen andere Tests (Modell-Entladen) sonst mitten in einer Messung.
+    #[cfg(test)]
+    let _guard = memory_tests::TRIM_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    trim_heap();
+}
+
+fn trim_heap() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: malloc_trim (glibc) hat keine Vorbedingungen; es gibt nur freie Seiten zurück.
     #[allow(unsafe_code)]
@@ -185,6 +194,10 @@ fn parse_vm_rss(status: &str) -> Option<u64> {
 mod memory_tests {
     use super::*;
 
+    /// Serialisiert `release_memory` mit dem RSS-Test; Tests laufen parallel im selben
+    /// Prozess, und ein fremdes Trimmen verfälscht dessen Vorher-Wert.
+    pub(super) static TRIM_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn parses_vm_rss() {
         let status = "Name:\tblossomd\nVmPeak:\t  20000 kB\nVmRSS:\t    8120 kB\nThreads:\t3\n";
@@ -201,6 +214,7 @@ mod memory_tests {
     #[test]
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     fn release_memory_returns_heap() {
+        let _guard = TRIM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // Viele kleine Blöcke (< mmap-Schwelle), damit sie im Heap landen; dazwischen
         // kleine Blöcke, die bleiben und jede Heap-Region festhalten.
         let mut pins = Vec::new();
@@ -213,7 +227,7 @@ mod memory_tests {
         }
         drop(std::hint::black_box(blocks));
         let held = rss_bytes().unwrap();
-        release_memory();
+        trim_heap();
         let after = rss_bytes().unwrap();
         eprintln!("rss held {held} after {after}");
         assert!(
