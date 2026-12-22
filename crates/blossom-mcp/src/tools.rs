@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use axum::http::request::Parts;
 use blossom_service::{
-    Error, SearchQuery, SearchScope, Service,
+    AssignItem, AssignRequest, EntryKind, Error, MergeRequest, SearchQuery, SearchScope, Service,
+    SuggestRequest, Target, TopicPatch,
     domain::{Actor, Id, KnowledgePatch, NewKnowledge, NewNote, NotePatch},
 };
 use rmcp::{
@@ -628,6 +629,129 @@ Einstellungen und werden nur vom Nutzer geändert; Themen darunter dürfen Agent
                 }
             }
             Ok(v)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Schlägt vor, in welches Feld und Thema ein Text gehört (feste Regel, \
+genanntes Thema, ähnliche Einträge). Speichert nichts. Vor dem Anlegen eines Eintrags nutzen.",
+        annotations(read_only_hint = true)
+    )]
+    async fn suggest_target(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::SuggestTarget>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            svc.suggest_target(
+                a,
+                &SuggestRequest {
+                    text: p.text,
+                    title: p.title,
+                },
+            )
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Ordnet Einträge einem Thema oder Feld zu (alle oder keiner, bis 200). \
+Ohne target werden sie gelöst. Antwort enthält `undo`. Der Ordnerpfad bleibt."
+    )]
+    async fn assign_entries(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::AssignEntries>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            let items = p
+                .items
+                .into_iter()
+                .map(|i| {
+                    let kind = match i.kind.as_str() {
+                        "note" => EntryKind::Note,
+                        "knowledge" => EntryKind::Knowledge,
+                        other => {
+                            return Err(Error::Validation(
+                                blossom_service::domain::ValidationError::new(
+                                    "kind",
+                                    format!("`note` or `knowledge`, not {other:?}"),
+                                ),
+                            ));
+                        }
+                    };
+                    Ok(AssignItem {
+                        kind,
+                        id: parse_id(&i.id)?,
+                        version: i.version,
+                        target: None,
+                    })
+                })
+                .collect::<blossom_service::Result<Vec<_>>>()?;
+            let target = match p.target {
+                None => None,
+                Some(t) => Some(Target {
+                    topic: t.topic.as_deref().map(parse_id).transpose()?,
+                    field: t.field,
+                    new_topic: t.new_topic,
+                }),
+            };
+            svc.assign_entries(
+                a,
+                AssignRequest {
+                    items,
+                    target: Some(target),
+                },
+            )
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Benennt ein Thema um oder verschiebt es in ein anderes Feld (alle Einträge \
+ziehen mit). Kommt der Name in mehreren Feldern vor, `in_field` angeben oder die ID nehmen."
+    )]
+    async fn update_topic(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::UpdateTopic>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            let id = svc.resolve_topic(a, &p.topic, p.in_field.as_deref())?;
+            svc.update_topic(
+                a,
+                id,
+                TopicPatch {
+                    name: p.name,
+                    field: p.field,
+                    version: p.version,
+                },
+            )
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Legt ein Thema in ein anderes zusammen: Einträge und Regeln wandern, der \
+Name wird Alias. Namen, die in mehreren Feldern vorkommen, mit from_field/into_field oder ID."
+    )]
+    async fn merge_topics(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::MergeTopics>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            let from = svc.resolve_topic(a, &p.from, p.from_field.as_deref())?;
+            let into = svc.resolve_topic(a, &p.into, p.into_field.as_deref())?;
+            svc.merge_topic(
+                a,
+                from,
+                MergeRequest {
+                    into,
+                    version: p.version,
+                },
+            )
         })
         .await
     }

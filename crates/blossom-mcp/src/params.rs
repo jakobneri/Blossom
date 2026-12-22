@@ -321,3 +321,61 @@ pub struct MoveFolder {
     /// bestehenden Ziel zusammengeführt
     pub to: String,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SuggestTarget {
+    /// Text des geplanten Eintrags.
+    pub text: String,
+    pub title: Option<String>,
+}
+
+/// Ziel eines Eintrags: genau eine Form.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct TargetParam {
+    /// ID eines vorhandenen Themas.
+    pub topic: Option<String>,
+    /// ID des Felds (ein Wort wie "arbeit"); allein heißt: direkt ins Feld.
+    pub field: Option<String>,
+    /// Mit `field`: Name eines Themas, das benutzt oder angelegt wird.
+    pub new_topic: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AssignItemParam {
+    /// "note" oder "knowledge"
+    pub kind: String,
+    pub id: String,
+    /// Erwartete Version aus dem Lesen; bei Abweichung Konflikt, nichts wird geändert.
+    pub version: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AssignEntries {
+    /// Bis zu 200 Einträge.
+    pub items: Vec<AssignItemParam>,
+    /// Ziel für alle; ohne Angabe werden die Einträge gelöst (nicht zugeordnet).
+    pub target: Option<TargetParam>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpdateTopic {
+    /// ID oder Name des Themas.
+    pub topic: String,
+    /// Feld, in dem das Thema heute liegt; nötig, wenn der Name in mehreren Feldern vorkommt.
+    pub in_field: Option<String>,
+    pub name: Option<String>,
+    /// Neues Feld; alle Einträge ziehen mit.
+    pub field: Option<String>,
+    pub version: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct MergeTopics {
+    /// Thema, das verschwindet (ID oder Name).
+    pub from: String,
+    /// Thema, das alles übernimmt (ID oder Name).
+    pub into: String,
+    pub from_field: Option<String>,
+    pub into_field: Option<String>,
+    pub version: Option<i64>,
+}

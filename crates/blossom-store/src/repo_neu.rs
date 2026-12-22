@@ -788,3 +788,92 @@ impl Repo<'_> {
         )?))
     }
 }
+
+impl Repo<'_> {
+    /// Benennt eine Entität um (Name und normalisierter Name) und erhöht ihre Version.
+    pub fn rename_entity(
+        &self,
+        ws: Id,
+        id: Id,
+        name: &str,
+        norm: &str,
+        ts: Timestamp,
+    ) -> Result<i64> {
+        self.conn.execute(
+            "UPDATE entity SET name = ?3, norm_name = ?4, updated_at = ?5, version = version + 1
+              WHERE owner_id = ?1 AND id = ?2 AND deleted_at IS NULL",
+            params![blob(&ws), blob(&id), name, norm, ts],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT version FROM entity WHERE id = ?1",
+            params![blob(&id)],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Erhöht die Version einer Entität (Verschieben in ein anderes Feld).
+    pub fn touch_entity(&self, ws: Id, id: Id, ts: Timestamp) -> Result<i64> {
+        self.conn.execute(
+            "UPDATE entity SET updated_at = ?3, version = version + 1
+              WHERE owner_id = ?1 AND id = ?2 AND deleted_at IS NULL",
+            params![blob(&ws), blob(&id), ts],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT version FROM entity WHERE id = ?1",
+            params![blob(&id)],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Wie viele Einträge liegen in diesem Thema?
+    pub fn topic_entry_count(&self, topic: Id) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM entry_placement WHERE topic_id = ?1",
+            params![blob(&topic)],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Feste Regeln, die auf dieses Thema zeigen, ziehen mit (neues Thema und dessen Feld).
+    pub fn retarget_rules(
+        &self,
+        ws: Id,
+        from: Id,
+        into: Id,
+        field: &str,
+        ts: Timestamp,
+    ) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE placement_rule SET topic_id = ?3, field_id = ?4, updated_at = ?5,
+                    version = version + 1
+              WHERE owner_id = ?1 AND topic_id = ?2 AND deleted_at IS NULL",
+            params![blob(&ws), blob(&from), blob(&into), field, ts],
+        )?)
+    }
+
+    /// Setzt das Feld der Regeln eines Themas nach (Thema wurde verschoben).
+    pub fn refield_rules(&self, ws: Id, topic: Id, field: &str, ts: Timestamp) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE placement_rule SET field_id = ?3, updated_at = ?4, version = version + 1
+              WHERE owner_id = ?1 AND topic_id = ?2 AND deleted_at IS NULL",
+            params![blob(&ws), blob(&topic), field, ts],
+        )?)
+    }
+
+    /// Alle Einträge von `from` wandern in `into`; ihre `version` bleibt. Anzahl.
+    pub fn move_topic_entries(&self, from: Id, into: Id, ts: Timestamp) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE entry_placement SET topic_id = ?2, updated_at = ?3 WHERE topic_id = ?1",
+            params![blob(&from), blob(&into), ts],
+        )?)
+    }
+
+    /// Entfernt die Themen-Zuordnung zum Feld (Thema wird gelöscht oder zusammengelegt).
+    pub fn drop_topic_field(&self, topic: Id) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM topic_field WHERE topic_id = ?1",
+            params![blob(&topic)],
+        )?;
+        Ok(())
+    }
+}

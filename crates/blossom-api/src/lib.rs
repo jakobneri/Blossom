@@ -72,6 +72,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         server_config::get, server_config::update,
         neu::fields, neu::mark_read, neu::entries, neu::entry, neu::search_fields,
         neu::suggest, neu::assign, neu::rules, neu::create_rule, neu::update_rule, neu::delete_rule,
+        neu::save_entry, neu::create_topic, neu::update_topic, neu::merge_topic, neu::delete_topic,
         workspaces::list, workspaces::create, workspaces::members, workspaces::set_member,
         workspaces::remove_member,
     ),
@@ -184,10 +185,16 @@ pub fn router(service: AppState) -> Router {
         .route("/import", get(import::list))
         .route("/import/{id}", get(import::get))
         .route("/fields", get(neu::fields))
-        .route("/entries", get(neu::entries))
+        .route("/entries", get(neu::entries).post(neu::save_entry))
         .route("/entries/read", post(neu::mark_read))
         .route("/entries/suggest", post(neu::suggest))
         .route("/entries/assign", post(neu::assign))
+        .route("/topics", post(neu::create_topic))
+        .route(
+            "/topics/{id}",
+            axum::routing::patch(neu::update_topic).delete(neu::delete_topic),
+        )
+        .route("/topics/{id}/merge", post(neu::merge_topic))
         .route("/rules", get(neu::rules).post(neu::create_rule))
         .route(
             "/rules/{id}",
