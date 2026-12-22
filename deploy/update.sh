@@ -92,7 +92,7 @@ rollback() {
 }
 
 # Prüft einen Snapshot ohne zusätzliche Werkzeuge vorauszusetzen. Bevorzugt eine echte
-# SQLite-Integritätsprüfung (sqlite3 oder python3, falls vorhanden); sonst Dateikopf und
+# SQLite-Integritätsprüfung (`blossomd verify`); sonst Dateikopf und
 # Dateigröße (Magic, Seitengröße mal Seitenzahl). Gibt bei Fehler den Grund aus.
 verify_snapshot() {
     local snap="$1" size copy
@@ -111,7 +111,7 @@ verify_snapshot() {
     rm -f "$copy" "$copy-wal" "$copy-shm"
 }
 
-# Prüft die lesbare Kopie. Bevorzugt eine echte SQLite-Integritätsprüfung (sqlite3 oder python3),
+# Prüft die lesbare Kopie. Bevorzugt `blossomd verify` (echte SQLite-Integritätsprüfung),
 # sonst Dateikopf und Dateigröße (Magic, Seitengröße mal Seitenzahl).
 verify_copy() {
     local f="$1" size="$2" hdr ps pc out
@@ -122,15 +122,12 @@ verify_copy() {
             || { echo "blossomd verify failed: $(printf '%s' "$out" | head -c 600 | tr '\n' ' ')"; return 1; }
         return 0
     fi
-    if command -v sqlite3 >/dev/null; then
-        out="$(sqlite3 "$f" 'PRAGMA integrity_check;' 2>&1)"
-        [[ "$out" == ok ]] \
-            || { echo "sqlite3 $(sqlite3 --version | cut -d' ' -f1) integrity_check failed: $(printf '%s' "$out" | head -c 600 | tr '\n' ' ')"; return 1; }
-        return 0
-    fi
-    if command -v python3 >/dev/null; then
-        [[ "$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?immutable=1",uri=True).execute("PRAGMA integrity_check").fetchone()[0])' "$f" 2>&1)" == ok ]] \
-            || { echo "python integrity_check failed"; return 1; }
+    # Kein neues Binary (z. B. `--snapshot-only`): das installierte, wenn es `verify` kennt.
+    # Das sqlite3/python3 des Hosts wird bewusst nicht benutzt: ältere Versionen (3.40) melden
+    # bei WITHOUT-ROWID-Tabellen fälschlich NULL-Werte und blockierten damit jeden Deploy.
+    if [[ -x "$BIN" ]] && "$BIN" --help 2>&1 | grep -q 'blossomd verify'; then
+        out="$("$BIN" verify "$f" 2>&1)" \
+            || { echo "blossomd verify failed: $(printf '%s' "$out" | head -c 600 | tr '\n' ' ')"; return 1; }
         return 0
     fi
     # Nur Coreutils: Kopf (100 Byte) lesen.
