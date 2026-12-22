@@ -13,17 +13,20 @@ interface Props {
   onEdit: () => void
   /** Zeigt die Zielwahl für diesen Eintrag. */
   onMove: () => void
+  /** Der Eintrag ist gelöscht; die Seite geht zurück. */
+  onDeleted: () => void
   /** Der Eintrag hat sich geändert (gesperrt, Fassung zurückgeholt); die Seite lädt neu. */
   onChanged: () => void
 }
 
 const when = (ts: number) => new Date(ts).toLocaleString(currentLocale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 
-export default function Werkzeug({ entry, editing, onEdit, onMove, onChanged }: Props) {
+export default function Werkzeug({ entry, editing, onEdit, onMove, onDeleted, onChanged }: Props) {
   const { api } = useNeu()
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState(false)
 
   const run = async (job: () => Promise<void>, failed: string) => {
     setBusy(true)
@@ -62,7 +65,40 @@ export default function Werkzeug({ entry, editing, onEdit, onMove, onChanged }: 
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
           {text('bearbeiten.versions')}
         </button>
+        {!asking && (
+          <button type="button" onClick={() => setAsking(true)}>
+            {text('loeschen.button')}
+          </button>
+        )}
       </div>
+      {asking && (
+        <div className="loeschen" role="alertdialog" aria-label={text('loeschen.button')} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setAsking(false))}>
+          <p>{text('loeschen.ask')}</p>
+          <div className="knoepfe">
+            <button
+              type="button"
+              autoFocus
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                setError(null)
+                try {
+                  await api.remove(entry.kind, entry.id, entry.version)
+                  onDeleted()
+                } catch (e) {
+                  setError(errorText(text('loeschen.failed'), e))
+                  setBusy(false)
+                }
+              }}
+            >
+              {text('loeschen.confirm')}
+            </button>
+            <button type="button" onClick={() => setAsking(false)}>
+              {text('loeschen.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       {open && <Fassungen entry={entry} busy={busy} onRestore={(f) => run(() => api.restoreVersion(entry.kind, entry.id, f.version, entry.version), text('bearbeiten.restore_failed'))} />}
     </div>

@@ -13,6 +13,7 @@ import { Body, plain, type TextContext } from './text.tsx'
 import { useLoad } from './laden.ts'
 import { Vorschlag, type LooseActions } from './Lose.tsx'
 import Meldung, { type NoticeActions } from './Meldung.tsx'
+import { BASE, navigate } from '../kern/router.ts'
 import { START, type Notice, type Route } from './route.ts'
 import './seiten.css'
 
@@ -110,6 +111,7 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
         </p>
       </div>
       <Themen field={field} fields={fields} topic={topic} go={go} onChanged={onRead} />
+      <a className="papierkorb-link" href={`${BASE}/papierkorb`} onClick={(e) => { e.preventDefault(); navigate('papierkorb') }}>{text('papierkorb.link')}</a>
       <div className="spalten">
         <nav className="themen" aria-label={text('eintrag.topics')}>
           {field.topics.map((t) => (
@@ -310,7 +312,7 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
         </div>
         <aside className="rand">
           <p>{who}</p>
-          <Werkzeug entry={data} editing={editing} onEdit={() => setEditing(true)} onMove={() => loose.move([data], field?.id ?? null)} onChanged={() => setAgain(again + 1)} />
+          <Werkzeug entry={data} editing={editing} onEdit={() => setEditing(true)} onMove={() => loose.move([data], field?.id ?? null)} onDeleted={() => { onRead(); go(field ? { field: field.id, topic: null, entry: null } : { ...START, loose: true }) }} onChanged={() => setAgain(again + 1)} />
           {data.replaces && (
             <p>
               <Titled source="eintrag.replaces" entry={data.replaces} onOpen={openTitle} />
