@@ -44,6 +44,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -666,6 +667,8 @@ private fun Entry(
         }
     }
 
+    var showVersions by rememberSaveable(entry.id) { mutableStateOf(false) }
+    var openVersion by rememberSaveable(entry.id) { mutableStateOf<Long?>(null) }
     var editing by rememberSaveable(entry.id) { mutableStateOf(false) }
     var draftTitle by rememberSaveable(entry.id) { mutableStateOf(entry.title) }
     var draftText by rememberSaveable(entry.id) { mutableStateOf(entry.text) }
@@ -734,6 +737,33 @@ private fun Entry(
                 Line(stringResource(R.string.neu_edit), own) {
                     draftTitle = entry.title; draftText = entry.text; base = entry.version; conflict = null; error = null
                     editing = true
+                }
+                Line(stringResource(R.string.neu_versions), own) { showVersions = !showVersions }
+                if (showVersions) {
+                    val list by produceState<List<Fassung>?>(null, entry.id, entry.version) {
+                        value = try { api.versions(entry.kind, entry.id) } catch (e: ApiError) { error = resources.failure(R.string.neu_versions, e); emptyList() }
+                    }
+                    val stamp = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT) }
+                    val shown = list
+                    when {
+                        shown == null -> Text(stringResource(R.string.neu_loading), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
+                        shown.isEmpty() -> Text(stringResource(R.string.neu_versions_none), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
+                        else -> for (f in shown) {
+                            Line(stringResource(R.string.neu_version_line, stamp.format(java.util.Date(f.ts)), f.version), own) {
+                                openVersion = if (openVersion == f.version) null else f.version
+                            }
+                            if (openVersion == f.version) {
+                                Text(f.title, Modifier.padding(bottom = 4.dp), color = own.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                Text(f.text, Modifier.padding(bottom = 8.dp), color = own.ink, fontSize = 17.sp, lineHeight = 25.sp)
+                                Line(stringResource(R.string.neu_trash_restore), own) {
+                                    act(R.string.neu_trash_restore) {
+                                        api.restoreVersion(entry.kind, entry.id, f.version, entry.version)
+                                        store.stamp++
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 Line(stringResource(R.string.neu_move), own) {
                     finder.choose(Choice(entry.title, null, listOf(AssignItem(entry.kind, entry.id, entry.version)), null))
