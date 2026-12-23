@@ -44,8 +44,7 @@
 }
 
 .aendern .reiter button[aria-selected='true'] {
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+  background: color-mix(in oklab, currentColor 22%, transparent);
 }
 
 .aendern .vorschau {
@@ -65,22 +64,27 @@
 }
 
 .aendern button,
-.werkzeug button {
+.werkzeug button,
+.papierkorb button {
   min-height: var(--touch, 44px);
-  padding: 0;
-  background: none;
-  border: 0;
+  padding: 0 18px;
+  background: color-mix(in oklab, currentColor 8%, transparent);
+  border: 2px solid currentColor;
+  border-radius: 999px;
   color: inherit;
   font: inherit;
   font-weight: 700;
   cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+  text-decoration: none;
+}
+
+.aendern .reiter button {
+  padding: 0 14px;
 }
 
 .aendern button[type='submit'] {
   padding: 0 20px;
-  border-radius: 999px;
+  border-color: var(--dot);
   background: var(--dot);
   color: var(--dot-ink);
   text-decoration: none;
@@ -299,19 +303,6 @@
 .papierkorb small,
 .papierkorb .leise {
   color: var(--settings-quiet);
-}
-
-.papierkorb button {
-  min-height: var(--touch, 44px);
-  padding: 0;
-  background: none;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-  cursor: pointer;
 }
 
 .papierkorb button:focus-visible {
