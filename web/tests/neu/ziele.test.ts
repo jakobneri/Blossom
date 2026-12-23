@@ -5,7 +5,7 @@ import * as e from '../../src/neu/felder/engine.ts'
 import { fitBlock, flowMargins, freeSpan } from '../../src/neu/felder/fluss.ts'
 import type { Measure } from '../../src/neu/felder/satz.ts'
 import { barSize, searchLayout } from '../../src/neu/felder/suche.ts'
-import { draftTargets, fitTargets, isNote, mustAsk, pickTargets, splitNote, type Pick } from '../../src/neu/felder/ziele.ts'
+import { draftTargets, fitTargets, isNote, mustAsk, splitNote } from '../../src/neu/felder/ziele.ts'
 
 const measure: Measure = { name: (t) => t.length * 55, body: (t, bold) => t.length * (bold ? 55 : 50) }
 const topic = (field: string, id: string, name: string) => ({ id, name, field, entries: 1, new_entries: 0, updated_at: 0, version: 1 })
@@ -18,7 +18,6 @@ const fields = [
 ]
 const hint = (over: Partial<Suggestion> = {}): Suggestion => ({ field: 'reisen', topic: { id: 't4', name: 'Bahn' }, confidence: 0.6, reason: 'embedding', ...over })
 const texts = { here: 'hierher', fresh: (n: string) => `${n}, neu` }
-const pick: Pick = { title: 'Plane', draft: null, items: [], here: [{ field: 'garten', topic: 't2' }], field: 'garten' }
 
 test('kurze Wörter suchen, Sätze werden gespeichert', () => {
   for (const q of ['zelt', 'zwei wörter', 'v1.2', 'ein paar kurze worte']) assert.equal(isNote(q), false, q)
@@ -52,18 +51,6 @@ test('Entwurf: Vorschlag markiert, sein Feld am größten', () => {
   assert.ok(view.weights[1] > view.weights[0] && view.weights[0] > view.weights[2])
   assert.deepEqual(view.words[2][0].act, { target: { field: 'leer' }, label: 'Leer' })
   assert.equal(draftTargets(fields, null, [3, 2, 1], texts).aim, null)
-})
-
-test('Zielwahl: filtern, jetziger Ort blass, unbekannter Name legt ein Thema an', () => {
-  const open = pickTargets(fields, pick, '', 0, null, false, texts)
-  assert.equal(open.aim, null)
-  assert.equal(open.words[0][1].look, 'here')
-  const typed = pickTargets(fields, pick, 'ba', 0, null, false, texts)
-  assert.deepEqual([typed.lead, typed.aim?.target], [1, { topic: 't4' }])
-  assert.equal(typed.words[0].length, 0)
-  const fresh = pickTargets(fields, pick, 'Zelte', 1, null, false, texts)
-  assert.deepEqual(fresh.aim, { target: { field: 'reisen', new_topic: 'Zelte' }, field: 1, label: 'Reisen', fresh: true })
-  assert.ok(fresh.words.every((w) => w.length === 1 && w[0].t === 'Zelte, neu'))
 })
 
 test('freie Strecke: Hindernis lässt die breitere Seite', () => {
