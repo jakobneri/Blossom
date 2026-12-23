@@ -180,8 +180,22 @@ async fn full_agent_flow() {
     assert!(
         html.contains("Claude Code")
             && html.contains("localhost")
-            && html.contains("Notizen lesen")
+            && html.contains("Deine Einträge lesen")
     );
+    // Neues Design: Name, Weiterleitung, Art der Registrierung, Rechte samt Namen und beide Knöpfe bleiben sichtbar.
+    for needle in [
+        "Weiterleitung an",
+        "selbst registriert",
+        "notes:read",
+        "name=\"csrf\"",
+        "name=\"decision\" value=\"deny\"",
+        "name=\"decision\" value=\"allow\"",
+        "#f6f3ee",
+        "<svg class=\"marke\"",
+    ] {
+        assert!(html.contains(needle), "fehlt: {needle}");
+    }
+    assert!(!html.contains("Notizen") && !html.contains("#f28db2"));
     assert!(
         h[header::CONTENT_SECURITY_POLICY]
             .to_str()
