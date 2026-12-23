@@ -903,7 +903,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
           value={value}
           lines={bar.lines}
           scale={scale}
-          placeholder={text(pick ? (compact ? 'ziel.placeholder_phone' : 'ziel.placeholder') : compact ? 'suche.placeholder_phone' : 'suche.placeholder')}
+          placeholder={text(pick ? (compact ? 'ziel.placeholder_phone' : 'ziel.placeholder') : compact ? (query.trim() ? 'suche.placeholder_phone' : 'suche.placeholder_tools') : 'suche.placeholder')}
           label={text(pick ? 'ziel.label' : 'suche.label')}
           line={line}
           stacked={compact && !!value && !pick}
