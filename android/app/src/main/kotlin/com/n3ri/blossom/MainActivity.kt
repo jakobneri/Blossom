@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
         if (container.auth.tokens.value != null) lifecycleScope.launch { container.userSettings.refresh() }
         // Was ohne Netz oder vor einer Abmeldung liegen blieb, geht beim Start und nach der Anmeldung hinaus.
         if (container.auth.tokens.value != null && Warteschlange.of(this).size() > 0) Warteschlange.schedule(this)
+        // Notizen der alten App, die vor dem Update noch warteten (Datenbank bleibt beim Update erhalten).
+        if (container.auth.tokens.value != null) lifecycleScope.launch { if (container.outbox.dao.all().isNotEmpty()) container.outbox.schedule() }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -140,14 +140,12 @@ fun SettingsScreen(nav: Nav) {
             },
             colors = colors,
         )
-        if (BuildConfig.DEBUG) {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.neu_debug_open)) },
-                supportingContent = { Text(stringResource(R.string.neu_debug_hint), color = Muted) },
-                colors = colors,
-                modifier = Modifier.clickableRow { c.openNeu(true) },
-            )
-        }
+        ListItem(
+            headlineContent = { Text(stringResource(if (BuildConfig.DEBUG) R.string.neu_debug_open else R.string.neu_new_open)) },
+            supportingContent = { Text(stringResource(if (BuildConfig.DEBUG) R.string.neu_debug_hint else R.string.neu_new_hint), color = Muted) },
+            colors = colors,
+            modifier = Modifier.clickableRow { c.openNeu(true) },
+        )
         OutlinedButton(
             onClick = { scope.launch { c.auth.logout() } },
             modifier = Modifier.padding(16.dp),

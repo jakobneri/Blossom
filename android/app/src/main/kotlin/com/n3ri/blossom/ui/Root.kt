@@ -2,6 +2,7 @@ package com.n3ri.blossom.ui
 
 import java.net.URLEncoder
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -108,14 +109,19 @@ class Nav(val stack: MutableList<Screen>) {
 @Composable
 fun BlossomRoot(loginError: MutableState<String?>, loginBusy: MutableState<Boolean>) {
     val c = LocalContext.current.container
-    if (BuildConfig.DEBUG) {
-        val neu by c.neuOpen.collectAsState()
-        if (neu) {
-            NeuRoot(c.neuApi, onClose = { c.openNeu(false) })
-            return
-        }
-    }
+    val neu by c.neuOpen.collectAsState()
     val tokens by c.auth.tokens.collectAsState()
+    // Der Debug-Build hat Beispieldaten und braucht keine Anmeldung; im Release kommt zuerst die Anmeldung.
+    if (neu && (BuildConfig.DEBUG || tokens != null)) {
+        val activity = LocalActivity.current
+        NeuRoot(
+            c.neuApi,
+            // Im Release liegt die neue Oberfläche am Start; „Zurück“ verlässt dort die App.
+            onClose = { if (BuildConfig.DEBUG) c.openNeu(false) else activity?.finish() },
+            onOld = { c.openNeu(false) },
+        )
+        return
+    }
     Box(Modifier.fillMaxSize().background(BackgroundBrush)) {
         if (tokens == null) LoginScreen(loginError, loginBusy) else MainScreen()
     }

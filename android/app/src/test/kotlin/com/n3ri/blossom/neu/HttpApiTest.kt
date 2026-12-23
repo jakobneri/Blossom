@@ -223,6 +223,16 @@ class HttpApiTest {
     }
 
     @Test
+    fun offlineSaveAndMoveReportOfflineSoNothingIsLost() {
+        server.close()
+        loop.join()
+        val save = failure { api.save(NewEntry(id = "0197a000-0000-7000-8000-000000000001", text = "Text", title = "Titel")) }
+        assertEquals(ApiError.OFFLINE, save.status)
+        val move = failure { api.assign(AssignRequest(listOf(AssignItem(EntryKind.Note, "0197a000-0000-7000-8000-000000000002", 3)))) }
+        assertEquals(ApiError.OFFLINE, move.status)
+    }
+
+    @Test
     fun memberBodyNamesEmailAndRole() {
         assertEquals("{\"email\":\"a@example.org\",\"role\":\"admin\"}", memberBody("a@example.org", "admin"))
         assertEquals(listOf("guest", "member", "admin"), grantable("admin"))

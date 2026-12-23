@@ -56,6 +56,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -107,13 +108,17 @@ internal class Vorrat {
     var stamp by mutableIntStateOf(0)
 }
 
+/** Wechsel zurück zur alten Oberfläche; `null`, wo es keinen gibt. */
+internal val LocalOldInterface = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 /**
  * Neue Oberfläche. Start und offenes Feld liegen auf einer gemeinsamen Bühne, damit sich die Felder
  * dazwischen bewegen. Die übrigen Bildschirme sind noch schlichte Listen.
  */
 @Composable
-fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
+fun NeuRoot(api: NeuApi, onClose: () -> Unit, onOld: (() -> Unit)? = null) = CompositionLocalProvider(
     LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = BodyFamily, fontWeight = FontWeight.Medium),
+    LocalOldInterface provides onOld,
 ) {
     var stack by rememberSaveable(
         stateSaver = listSaver<List<Ziel>, String>(save = { list -> list.map { it.key } }, restore = { Ziel.restore(it) }),
@@ -122,7 +127,7 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
     val stage = remember { StageState() }
     val query = rememberSaveable { mutableStateOf("") }
     val finder = remember(api) { Finder(query) }
-    // Solange die neue Oberfläche nur aus der alten heraus zu öffnen ist, führt „Zurück“ vom Start dorthin.
+    // „Zurück“ vom Start ruft [onClose] auf.
     BackHandler { back(stack)?.let { stack = it } ?: onClose() }
     val activity = LocalActivity.current as? ComponentActivity
     // Die alte Oberfläche ist immer dunkel.
