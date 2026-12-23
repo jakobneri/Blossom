@@ -65,7 +65,6 @@ internal fun Sichern(api: NeuApi, store: Vorrat, ground: Paint) =
         val ready = status.driveConnected && status.passwordSet && missing.isEmpty()
         val day = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT) }
         fun at(ms: Long) = day.format(Date(ms))
-        fun mark(on: Boolean, name: String) = if (on) resources.getString(R.string.neu_set_chosen, name) else name
 
         Page(ground) {
             Title(stringResource(R.string.neu_backup_title), ground)
@@ -87,11 +86,11 @@ internal fun Sichern(api: NeuApi, store: Vorrat, ground: Paint) =
             error?.let { Text(it, Modifier.padding(top = 6.dp), color = ground.ink, fontSize = 17.sp) }
             if (!status.running && ready) Line(stringResource(R.string.neu_backup_now), ground) { act { api.runBackup() } }
 
-            Text(stringResource(R.string.neu_backup_schedule), Modifier.padding(top = 18.dp), color = ground.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            SettingName(stringResource(R.string.neu_backup_schedule), ground)
             Text(stringResource(R.string.neu_backup_schedule_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
-            Line(mark(!enabled, stringResource(R.string.neu_set_off)), ground) { change(enabled = false) }
-            Line(mark(enabled && every == "daily", stringResource(R.string.neu_backup_daily)), ground) { change(enabled = true, every = "daily") }
-            Line(mark(enabled && every == "weekly", stringResource(R.string.neu_backup_weekly)), ground) { change(enabled = true, every = "weekly") }
+            Option(stringResource(R.string.neu_set_off), !enabled, ground) { change(enabled = false) }
+            Option(stringResource(R.string.neu_backup_daily), enabled && every == "daily", ground) { change(enabled = true, every = "daily") }
+            Option(stringResource(R.string.neu_backup_weekly), enabled && every == "weekly", ground) { change(enabled = true, every = "weekly") }
             if (enabled) {
                 TextInput(typed, { typed = it }, stringResource(R.string.neu_backup_time), ground, bold = false, singleLine = true)
                 val minute = parseClock(typed)
@@ -99,7 +98,7 @@ internal fun Sichern(api: NeuApi, store: Vorrat, ground: Paint) =
                 else if (minute != slot?.get("minute")?.jsonPrimitive?.int) Line(stringResource(R.string.neu_set_apply), ground) { change(minute = minute) }
                 if (every == "weekly") {
                     val names = remember { (0..6).map { d -> Calendar.getInstance().apply { set(2026, Calendar.JANUARY, 5 + d) }.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.LONG, java.util.Locale.getDefault()) ?: "" } }
-                    names.forEachIndexed { d, name -> Line(mark(d == weekday, name), ground) { change(weekday = d) } }
+                    names.forEachIndexed { d, name -> Option(name, d == weekday, ground) { change(weekday = d) } }
                 }
             }
             Text(stringResource(R.string.neu_backup_web), Modifier.padding(top = 18.dp), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)

@@ -60,6 +60,11 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -937,7 +942,7 @@ private fun Bars(ink: Color) {
 internal fun Page(paint: Paint, content: @Composable () -> Unit) {
     Bars(paint.ink)
     Box(Modifier.fillMaxSize().background(paint.ground)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(18.dp)) { content() }
+        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(18.dp)) { content() }
     }
 }
 
@@ -951,6 +956,29 @@ internal fun Title(text: String, paint: Paint) = Text(
     lineHeight = 34.sp,
     fontWeight = FontWeight.Bold,
 )
+
+/**
+ * Ein Wert unter dem Namen einer Einstellung: eingerückt, normal stark, mit einem Punkt davor. Der gewählte ist
+ * fett und der Punkt gefüllt. Der Name der Einstellung ist größer und fett, so bleibt beides auseinander.
+ */
+@Composable
+internal fun Option(text: String, chosen: Boolean, paint: Paint, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+        .semantics { selected = chosen }
+        .heightIn(min = 48.dp).padding(start = 14.dp, top = 6.dp, bottom = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Box(
+        Modifier.size(14.dp).clip(CircleShape).background(if (chosen) paint.ink else Color.Transparent)
+            .border(2.dp, paint.ink, CircleShape),
+    )
+    Text(text, Modifier.padding(start = 14.dp), color = paint.ink, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal)
+}
+
+/** Name einer Einstellung über ihren Werten. */
+@Composable
+internal fun SettingName(text: String, paint: Paint) =
+    Text(text, Modifier.padding(top = 4.dp), color = paint.ink, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
 
 /** Antippbare Zeile, mindestens 48 dp hoch. [mark] steht weiß dahinter. */
 @Composable

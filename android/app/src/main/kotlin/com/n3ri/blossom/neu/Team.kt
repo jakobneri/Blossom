@@ -91,7 +91,7 @@ private fun TeamBlock(api: NeuApi, team: WorkspaceInfo, ground: Paint) {
                 val label = stringResource(R.string.neu_team_member, name, stringResource(roleLabel(m.role)))
                 if (editable) Line(label, ground) { open = if (open == m.userId) null else m.userId } else Text(label, Modifier.padding(vertical = 10.dp), color = ground.ink, fontSize = 17.sp)
                 if (open == m.userId) {
-                    for (r in grantable(team.role)) Line(if (r == m.role) stringResource(R.string.neu_set_chosen, stringResource(roleLabel(r))) else stringResource(roleLabel(r)), ground) {
+                    for (r in grantable(team.role)) Option(stringResource(roleLabel(r)), r == m.role, ground) {
                         if (r != m.role) act { api.setMember(team.id, m.email, r) }
                     }
                     Line(stringResource(R.string.neu_team_remove), ground) { act { api.removeMember(team.id, m.userId) } }
