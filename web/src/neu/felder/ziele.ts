@@ -42,7 +42,7 @@ export function mustAsk(mode: UiConfig['filing']['mode'], suggestion: Suggestion
 }
 
 /** Thema beginnt mit dem Getippten; passt keines so, genügt es, wenn das Getippte darin vorkommt. */
-function topicFilter(fields: Field[], filter: string): (name: string) => boolean {
+export function topicFilter(fields: Field[], filter: string): (name: string) => boolean {
   const q = filter.trim().toLowerCase()
   if (!q) return () => true
   const starts = (name: string) => name.toLowerCase().startsWith(q) || name.toLowerCase().split(/[\s-]+/).some((w) => w.startsWith(q))
@@ -102,38 +102,6 @@ export function draftTargets(fields: Field[], suggest: SuggestResponse | null, b
       label: topic?.name ?? fields[lead].name,
       fresh: false,
     },
-  }
-}
-
-/** „Wohin mit …?“: Themen antippen oder über den Namen finden; ein unbekannter Name legt ein Thema an. */
-export function pickTargets(fields: Field[], pick: Pick, filter: string, chosen: number, suggest: SuggestResponse | null, compact: boolean, texts: TargetTexts): TargetView {
-  const typed = filter.trim()
-  const fits = topicFilter(fields, filter)
-  const topics = fields.map((f) => f.topics.filter((t) => fits(t.name)))
-  const found = topics.findIndex((l) => l.length > 0)
-  const unknown = !!typed && found < 0
-  const all = suggest ? [...(suggest.suggestion ? [suggest.suggestion] : []), ...suggest.alternatives] : []
-  const lead = typed && !unknown ? found : Math.max(0, chosen)
-  const weights = fields.map((f, i) => {
-    if (unknown) return i === lead ? 1.5 : 1
-    if (typed) return i === lead ? 1.9 : topics[i].length ? 1 : 0.16
-    return (i === lead ? (compact ? 3.4 : 2) : 1) + Math.min(0.5, strongest(all, f.id) * 0.5)
-  })
-  const isHere = (field: Field, id: Id | null) => pick.here.some((h) => h.field === field.id && h.topic === id)
-  const first = typed && !unknown ? topics[lead][0] : null
-  return {
-    weights,
-    lead,
-    words: fields.map((f, i) => {
-      if (unknown) return wordsFor(f, [{ id: null, name: typed }], () => (i === lead ? 'aim' : undefined), texts.here, texts.fresh)
-      if (typed && !topics[i].length) return []
-      return wordsFor(f, topics[i], (id) => (first && id === first.id && i === lead ? 'aim' : isHere(f, id) ? 'here' : undefined), texts.here, texts.fresh)
-    }),
-    aim: unknown
-      ? { target: { field: fields[lead].id, new_topic: typed }, field: lead, label: fields[lead].name, fresh: true }
-      : first
-        ? { target: { topic: first.id }, field: lead, label: first.name, fresh: false }
-        : null,
   }
 }
 
