@@ -1,0 +1,157 @@
+/* Anmeldung, Einrichtung und Ladebild im neuen Design: Creme und Schwarz, Heros Bold, Atkinson, Pillenknöpfe.
+   Gleiche Farben und Schriften wie die neue Oberfläche (src/neu/stil/tokens.css), eigene Datei, weil diese
+   Seiten zur alten Oberfläche gehören und vor der Anmeldung laden. */
+@font-face {
+  font-family: 'Blossom Heros';
+  src: url('./neu/schriften/blossom-heros-bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Blossom Atkinson';
+  src: url('./neu/schriften/atkinson-latin.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Blossom Atkinson';
+  src: url('./neu/schriften/atkinson-latin-ext.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+.splash {
+  --s-ground: #f6f3ee;
+  --s-ink: #0a0a0a;
+  --s-quiet: color-mix(in oklab, var(--s-ink) 62%, var(--s-ground));
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px 20px;
+  background: var(--s-ground);
+  background-image: none;
+  color: var(--s-ink);
+  font-family: 'Blossom Atkinson', system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+@media (prefers-color-scheme: dark) {
+  .splash {
+    --s-ground: #141413;
+    --s-ink: #f1eef0;
+  }
+}
+
+.splash,
+.splash * {
+  text-transform: none;
+}
+
+.splash input[type='checkbox'],
+.splash input[type='radio'] {
+  accent-color: var(--s-ink);
+}
+
+.splash .splash-box {
+  width: min(100%, 380px);
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  align-items: stretch;
+  gap: 14px;
+  text-align: left;
+}
+
+.splash .splash-box > img,
+.splash .splash-box > picture img {
+  align-self: flex-start;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 6px;
+}
+
+.splash h1 {
+  margin: 0;
+  color: var(--s-ink);
+  font-family: 'Blossom Heros', 'Helvetica Neue', Arial, sans-serif;
+  font-weight: 700;
+  font-size: clamp(48px, 16vw, 72px);
+  letter-spacing: -0.036em;
+  line-height: 1;
+  text-transform: none;
+}
+
+.splash p,
+.splash .muted,
+.splash legend,
+.splash label {
+  color: var(--s-quiet);
+  font-size: 16px;
+}
+
+.splash .error {
+  color: var(--s-ink);
+  font-weight: 700;
+}
+
+.splash a {
+  color: var(--s-ink);
+}
+
+.splash input:not([type='checkbox']):not([type='radio']) {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  background: color-mix(in oklab, var(--s-ink) 6%, var(--s-ground));
+  border: 2px solid var(--s-ink);
+  border-radius: 12px !important;
+  color: var(--s-ink);
+  font: inherit;
+}
+
+.splash input::placeholder {
+  color: var(--s-quiet);
+}
+
+.splash input:focus-visible,
+.splash .button:focus-visible {
+  outline: 3px solid var(--s-ink);
+  outline-offset: 3px;
+}
+
+.splash .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 22px;
+  background: color-mix(in oklab, var(--s-ink) 8%, transparent);
+  border: 2px solid var(--s-ink);
+  border-radius: 999px !important;
+  color: var(--s-ink);
+  font: inherit;
+  font-weight: 700;
+  letter-spacing: normal;
+  text-transform: none;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.splash .button.primary {
+  background: var(--s-ink);
+  color: var(--s-ground);
+}
+
+.splash .button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.splash fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
