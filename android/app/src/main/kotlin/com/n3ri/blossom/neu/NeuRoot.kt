@@ -728,7 +728,7 @@ private fun Entry(
             if (entry.kind == EntryKind.Note) {
                 TextInput(draftTitle, { draftTitle = it }, stringResource(R.string.neu_edit_title), own, bold = true, singleLine = true)
             }
-            TextInput(draftText, { draftText = it }, stringResource(R.string.neu_edit_text), own, bold = false, singleLine = false)
+            FormatInput(draftText, { draftText = it }, stringResource(R.string.neu_edit_text), own)
             error?.let { Text(it, Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp) }
             val other = conflict
             if (other != null) {
@@ -748,7 +748,7 @@ private fun Entry(
 
     Page(own) {
         Title(entry.title, own)
-        Text(entry.text, color = own.ink, fontSize = 17.sp, lineHeight = 25.sp)
+        Marked(entry.text, own)
         Column(Modifier.padding(top = 24.dp)) {
             val notice = finder.entryNotice(resources, go)
             if (notice != null) {
