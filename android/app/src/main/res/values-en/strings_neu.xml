@@ -23,6 +23,25 @@
         <item quantity="one">%1$d entry</item>
         <item quantity="other">%1$d entries</item>
     </plurals>
+    <string name="neu_update_name">App update</string>
+    <string name="neu_update_version">Version %s</string>
+    <string name="neu_update_idle">Checks for new versions when asked (GitHub releases).</string>
+    <string name="neu_update_checking">Checking …</string>
+    <string name="neu_update_current">The app is up to date.</string>
+    <string name="neu_update_available">Version %s is available. Android asks once more before installing.</string>
+    <string name="neu_update_downloading">Downloading version %1$s … %2$d %%</string>
+    <string name="neu_update_permission">Android needs a one-time permission "Install from this source" for Blossom. Then tap Install here again.</string>
+    <string name="neu_update_installing">Installing version %s …</string>
+    <string name="neu_update_title">New app version</string>
+    <string name="neu_update_hint">Blossom %1$s is available (installed: %2$s).</string>
+    <string name="neu_update_install">Install</string>
+    <string name="neu_update_allow">Allow</string>
+    <string name="neu_update_later">Later</string>
+    <string name="neu_update_again">Try again</string>
+    <string name="neu_update_check">Check</string>
+    <string name="neu_update_every">Check for updates</string>
+    <string name="neu_update_auto">Install updates by itself</string>
+    <string name="neu_update_auto_hint">Downloads new versions by itself and starts the install. Android still asks once more.</string>
     <string name="neu_logout">Sign out</string>
     <string name="neu_logout_ask">%d entries are still waiting to upload. They stay on this device and are sent after the next sign-in. Sign out anyway?</string>
     <string name="neu_server_old">Your server is version %1$s, the app needs at least %2$s. Please update the server, or features will be missing.</string>

@@ -138,7 +138,10 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
             }
         }
         for (row in colorsOf(ui)) ColorSetting(row, ground, busy, ::store)
-        if (!BuildConfig.DEBUG) Abmelden(ground)
+        if (!BuildConfig.DEBUG) {
+            AppUpdate(ground)
+            Abmelden(ground)
+        }
         LocalOldInterface.current?.let { old ->
             Column(Modifier.padding(bottom = 18.dp)) {
                 SettingName(stringResource(R.string.neu_old_title), ground)
