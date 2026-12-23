@@ -84,7 +84,7 @@ internal fun Sichern(api: NeuApi, store: Vorrat, ground: Paint) =
             if (missing.isNotEmpty()) Text(stringResource(R.string.neu_backup_tools, missing.joinToString(", ")), color = ground.ink, fontSize = 17.sp)
             else if (!ready) Text(stringResource(R.string.neu_backup_not_ready), color = ground.ink, fontSize = 17.sp)
             error?.let { Text(it, Modifier.padding(top = 6.dp), color = ground.ink, fontSize = 17.sp) }
-            if (!status.running && ready) Line(stringResource(R.string.neu_backup_now), ground) { act { api.runBackup() } }
+            if (!status.running && ready) Knopf(stringResource(R.string.neu_backup_now), ground, primary = true) { act { api.runBackup() } }
 
             SettingName(stringResource(R.string.neu_backup_schedule), ground)
             Text(stringResource(R.string.neu_backup_schedule_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
@@ -95,7 +95,7 @@ internal fun Sichern(api: NeuApi, store: Vorrat, ground: Paint) =
                 TextInput(typed, { typed = it }, stringResource(R.string.neu_backup_time), ground, bold = false, singleLine = true)
                 val minute = parseClock(typed)
                 if (minute == null) Text(stringResource(R.string.neu_backup_time_invalid), color = ground.ink, fontSize = 15.sp)
-                else if (minute != slot?.get("minute")?.jsonPrimitive?.int) Line(stringResource(R.string.neu_set_apply), ground) { change(minute = minute) }
+                else if (minute != slot?.get("minute")?.jsonPrimitive?.int) Knopf(stringResource(R.string.neu_set_apply), ground, primary = true) { change(minute = minute) }
                 if (every == "weekly") {
                     val names = remember { (0..6).map { d -> Calendar.getInstance().apply { set(2026, Calendar.JANUARY, 5 + d) }.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.LONG, java.util.Locale.getDefault()) ?: "" } }
                     names.forEachIndexed { d, name -> Option(name, d == weekday, ground) { change(weekday = d) } }
