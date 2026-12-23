@@ -744,7 +744,7 @@ private fun Entry(
         Page(own, top = {
             Knoepfe(cols = 2) {
                 if (other == null) {
-                    Rund(Icons.Filled.Close, stringResource(R.string.neu_cancel), own) { editing = false; conflict = null }
+                    Rund(Icons.Filled.Close, stringResource(R.string.neu_cancel_button), own) { editing = false; conflict = null }
                     if (!empty) Rund(Icons.Filled.Check, stringResource(if (busy) R.string.neu_saving else R.string.neu_save), own, primary = true) { saveEdit() }
                     else Box()
                 } else {
@@ -797,7 +797,7 @@ private fun Entry(
         Knoepfe(cols = 3) {
             if (asking) {
                 Box()
-                Knopf(stringResource(R.string.neu_cancel), own) { asking = false }
+                Knopf(stringResource(R.string.neu_cancel_button), own) { asking = false }
                 Knopf(stringResource(R.string.neu_delete), own, primary = true) {
                     asking = false
                     act(R.string.neu_delete) {
@@ -924,7 +924,7 @@ private fun Papierkorb(api: NeuApi, store: Vorrat, ground: Paint, paint: (String
                             asking = null
                             act(R.string.neu_trash_purge) { api.purge(entry.kind, entry.id, entry.version) }
                         }
-                        Knopf(stringResource(R.string.neu_cancel), own) { asking = null }
+                        Knopf(stringResource(R.string.neu_cancel_button), own) { asking = null }
                     } else {
                         Knopf(stringResource(R.string.neu_trash_restore), own, primary = true) {
                             act(R.string.neu_trash_restore) {
@@ -978,7 +978,7 @@ private fun ComponentActivity.barsFor(lightInk: Boolean) {
 }
 
 @Composable
-private fun Bars(ink: Color) {
+internal fun Bars(ink: Color) {
     val activity = LocalActivity.current as? ComponentActivity
     val lightInk = ink == Color.White
     LaunchedEffect(activity, lightInk) { activity?.barsFor(lightInk) }
@@ -1012,11 +1012,11 @@ private val InBar = compositionLocalOf { false }
 
 /** Ein Knopf mit eigener Fläche: der wichtigste gefüllt, die übrigen mit Rand. So lesen sie sich nie als Text. */
 @Composable
-internal fun Knopf(text: String, paint: Paint, primary: Boolean = false, description: String? = null, onClick: () -> Unit) {
+internal fun Knopf(text: String, paint: Paint, primary: Boolean = false, description: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
     val inBar = InBar.current
     Box(
-        Modifier.heightIn(min = 48.dp)
+        modifier.heightIn(min = 48.dp)
             .clip(shape)
             .background(if (primary) paint.ink else paint.ink.copy(alpha = 0.08f), shape)
             .border(2.dp, paint.ink, shape)

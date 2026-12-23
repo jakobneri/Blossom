@@ -1,6 +1,13 @@
 package com.n3ri.blossom.neu
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.produceState
+import com.n3ri.blossom.data.ServerVersion
+import com.n3ri.blossom.container
+import com.n3ri.blossom.BuildConfig
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -111,6 +118,13 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
         }
     }) {
         Title(stringResource(R.string.neu_settings_title), ground)
+        if (!BuildConfig.DEBUG) {
+            val appContext = LocalContext.current
+            val oldServer by produceState<String?>(null) {
+                value = appContext.container.api.serverVersion()?.takeIf { ServerVersion.isTooOld(it) }
+            }
+            oldServer?.let { Text(stringResource(R.string.neu_server_old, it, ServerVersion.MIN), Modifier.padding(bottom = 12.dp), color = ground.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+        }
         error?.let { Text(it, Modifier.padding(bottom = 8.dp), color = ground.ink, fontSize = 17.sp) }
         for (setting in settingsOf(ui)) {
             Column(Modifier.padding(bottom = 18.dp)) {
@@ -124,11 +138,38 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
             }
         }
         for (row in colorsOf(ui)) ColorSetting(row, ground, busy, ::store)
+        if (!BuildConfig.DEBUG) Abmelden(ground)
         LocalOldInterface.current?.let { old ->
             Column(Modifier.padding(bottom = 18.dp)) {
                 SettingName(stringResource(R.string.neu_old_title), ground)
                 Text(stringResource(R.string.neu_old_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
                 Box(Modifier.padding(top = 8.dp)) { Knopf(stringResource(R.string.neu_old_open), ground, onClick = old) }
+            }
+        }
+    }
+}
+
+/** Abmelden; wartet noch etwas auf das Hochladen, fragt es vorher nach. */
+@Composable
+private fun Abmelden(ground: Paint) {
+    val context = LocalContext.current
+    val container = context.container
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf<Int?>(null) }
+    Column(Modifier.padding(bottom = 18.dp)) {
+        SettingName(stringResource(R.string.neu_logout), ground)
+        asking?.let { waiting ->
+            Text(stringResource(R.string.neu_logout_ask, waiting), color = ground.ink, fontSize = 17.sp, modifier = Modifier.padding(bottom = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Knopf(stringResource(R.string.neu_logout), ground, primary = true) { scope.launch { container.auth.logout() } }
+                Knopf(stringResource(R.string.neu_cancel_button), ground) { asking = null }
+            }
+        } ?: Box(Modifier.padding(top = 8.dp)) {
+            Knopf(stringResource(R.string.neu_logout), ground) {
+                scope.launch {
+                    val waiting = Warteschlange.of(context).size() + container.outbox.dao.all().size
+                    if (waiting > 0) asking = waiting else container.auth.logout()
+                }
             }
         }
     }

@@ -5,7 +5,7 @@ package com.n3ri.blossom.data
  * [MIN] hebt man an, sobald die App eine API braucht, die ältere Server nicht haben.
  */
 object ServerVersion {
-    const val MIN = "0.1.0"
+    const val MIN = "0.6.0"
 
     /** `1.2.3` oder `1.2.3-rc1` → [1, 2, 3]; sonst null. */
     fun parse(v: String): List<Int>? {

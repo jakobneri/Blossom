@@ -39,7 +39,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.n3ri.blossom.ui.parseTags
-import com.n3ri.blossom.ui.theme.BlossomTheme
+import com.n3ri.blossom.neu.Eingabe
+import com.n3ri.blossom.neu.HeadingFamily
+import com.n3ri.blossom.neu.Knopf
+import com.n3ri.blossom.neu.WithNeuText
+import com.n3ri.blossom.neu.basePaint
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.n3ri.blossom.ui.theme.Muted
 import com.n3ri.blossom.ui.theme.Slate
 import kotlinx.coroutines.launch
@@ -53,7 +59,7 @@ class CaptureActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val shared = sharedContent(intent)
-        setContent { BlossomTheme { CaptureSheet(shared.first, shared.second) } }
+        setContent { WithNeuText { CaptureSheet(shared.first, shared.second) } }
     }
 
     @androidx.compose.runtime.Composable
@@ -66,6 +72,7 @@ class CaptureActivity : ComponentActivity() {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
 
+        val paint = basePaint()
         Box(
             Modifier.fillMaxSize().background(Color(0x99000000))
                 .clickable(remember { MutableInteractionSource() }, null) { finish() },
@@ -73,37 +80,30 @@ class CaptureActivity : ComponentActivity() {
         ) {
             Column(
                 Modifier.fillMaxWidth()
-                    .background(Slate, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(paint.ground, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .clickable(remember { MutableInteractionSource() }, null) {}
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text("Schnellnotiz", style = MaterialTheme.typography.titleLarge)
-                Text("Landet in Inbox/ und wird gesendet, sobald Netz da ist.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(title, { title = it }, label = { Text("Titel (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
-                    body,
-                    { body = it },
-                    label = { Text("Notiz") },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp).focusRequester(focus),
-                )
-                OutlinedTextField(tags, { tags = it }, label = { Text("Tags") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { finish() }) { Text("Abbrechen") }
-                    Button(
-                        enabled = !saving && (title.isNotBlank() || body.isNotBlank()),
-                        onClick = {
-                            saving = true
-                            scope.launch {
-                                val t = title.trim().ifEmpty { titleFrom(body) }
-                                container.outbox.add(t, body, null, parseTags(tags))
-                                Toast.makeText(this@CaptureActivity, "Gespeichert", Toast.LENGTH_SHORT).show()
-                                finish()
-                            }
-                        },
-                    ) { Text("Speichern") }
+                Text("Schnellnotiz", color = paint.ink, fontFamily = HeadingFamily, fontWeight = FontWeight.Bold, fontSize = 28.sp, letterSpacing = (-0.9).sp)
+                Text("Landet in Inbox/ und wird gesendet, sobald Netz da ist.", color = paint.ink.copy(alpha = 0.75f), fontSize = 15.sp, modifier = Modifier.padding(bottom = 12.dp))
+                Eingabe(title, { title = it }, "Titel (optional)", paint)
+                Eingabe(body, { body = it }, "Notiz", paint, singleLine = false, minHeight = 140.dp, modifier = Modifier.focusRequester(focus))
+                Eingabe(tags, { tags = it }, "Tags", paint)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+                    Knopf("Abbrechen", paint) { finish() }
+                    Knopf("Speichern", paint, primary = true) {
+                        if (saving || (title.isBlank() && body.isBlank())) return@Knopf
+                        saving = true
+                        scope.launch {
+                            val t = title.trim().ifEmpty { titleFrom(body) }
+                            container.outbox.add(t, body, null, parseTags(tags))
+                            Toast.makeText(this@CaptureActivity, "Gespeichert", Toast.LENGTH_SHORT).show()
+                            finish()
+                        }
+                    }
                 }
             }
         }
