@@ -23,6 +23,9 @@
         <item quantity="one">%1$d entry</item>
         <item quantity="other">%1$d entries</item>
     </plurals>
+    <string name="neu_logout">Sign out</string>
+    <string name="neu_logout_ask">%d entries are still waiting to upload. They stay on this device and are sent after the next sign-in. Sign out anyway?</string>
+    <string name="neu_server_old">Your server is version %1$s, the app needs at least %2$s. Please update the server, or features will be missing.</string>
     <string name="neu_old_title">Old interface</string>
     <string name="neu_old_hint">Switch to the old interface. Its settings switch back.</string>
     <string name="neu_old_open">Open old interface</string>
@@ -49,6 +52,7 @@
     <string name="neu_queued">No connection. The entry is sent as soon as the network is back.</string>
     <string name="neu_where">Where to put %1$s?</string>
     <string name="neu_later">assign later</string>
+    <string name="neu_cancel_button">Cancel</string>
     <string name="neu_cancel">cancel</string>
     <string name="neu_topic_filter">Find a topic or create one</string>
     <string name="neu_topic_new">%1$s, new topic in %2$s</string>
