@@ -11,6 +11,7 @@ mod path;
 mod rights;
 mod serde_util;
 mod time;
+mod weg;
 mod workspace;
 
 pub use actor::{Actor, Scope};
@@ -36,4 +37,8 @@ pub use note::{
 pub use path::{FolderPath, INBOX, NotePath, slugify};
 pub use rights::{Right, Rights};
 pub use time::{Timestamp, now};
+pub use weg::{
+    MAX_WEG_STEPS, WEG_COLORS, Weg, WegBranch, WegBranchDef, WegDef, WegStep, WegStepDef,
+    WegSummary,
+};
 pub use workspace::{WorkspaceCtx, WorkspaceRole};

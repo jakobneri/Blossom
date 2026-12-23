@@ -37,6 +37,7 @@ mod tokens;
 mod topics;
 mod users;
 mod visibility;
+mod wege;
 mod workspaces;
 
 pub use assign::{
@@ -107,6 +108,7 @@ pub use suggestions::{FolderSuggestion, LinkSuggestion, NoteSuggestions, TagSugg
 pub use tokens::{Client, ClientKind};
 pub use topics::Target;
 pub use topics::{MergeRequest, NewTopic, TopicPatch};
+pub use wege::definitions as wege_definitions;
 pub use workspaces::{Member, WorkspaceInfo};
 
 use std::{

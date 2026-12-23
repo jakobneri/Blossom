@@ -21,6 +21,7 @@ mod rights;
 mod server_config;
 mod session;
 mod settings;
+mod wege;
 mod workspaces;
 
 use std::sync::Arc;
@@ -68,6 +69,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         graph::graph, graph::neighbors, graph::suggestions, graph::merge,
         code_graphs::import, code_graphs::import_repo, code_graphs::list, code_graphs::symbols, code_graphs::get,
         code_graphs::delete, code_graphs::graph,
+        wege::list, wege::get,
         import::vault, import::backup, import::blossom, import::list, import::get,
         metrics::stats, admin::audit, admin::clients, admin::revoke_client,
         rights::get, rights::put, rights::me, rights::default_get, rights::default_put,
@@ -181,6 +183,8 @@ pub fn router(service: AppState) -> Router {
             get(code_graphs::get).delete(code_graphs::delete),
         )
         .route("/code-graphs/{id}/graph", get(code_graphs::graph))
+        .route("/wege", get(wege::list))
+        .route("/wege/{id}", get(wege::get))
         .route(
             "/import/vault",
             post(import::vault.layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT))),

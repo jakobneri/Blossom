@@ -913,3 +913,45 @@ fn symbols_carry_signature_and_first_doc_line() {
     let v = serde_json::to_value(by("c")).unwrap();
     assert!(v["signature"].is_null() && v["doc"].is_null(), "{v}");
 }
+
+#[test]
+fn weg_resolves_lines_from_code_graph() {
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let a = actor(
+        &svc,
+        "weg@example.com",
+        vec![Scope::NotesRead, Scope::NotesWrite],
+    );
+
+    let w = svc.get_weg(&a, "speichern").unwrap();
+    assert!(!w.graph_found);
+    assert!(w.steps.iter().all(|s| s.line.is_none()));
+
+    let graph = br#"{"schema_version":1,"built_at_commit":"abc1234","nodes":[
+        {"id":"x","label":".save_entry()","file_type":"code",
+         "source_file":"crates/blossom-api/src/neu.rs","source_location":"L241"}],"links":[]}"#;
+    svc.import_code_graph(
+        &a,
+        ImportCodeGraph {
+            name: "Blossom",
+            repo_url: None,
+            project: None,
+            built_at_commit: None,
+            json: graph,
+        },
+    )
+    .unwrap();
+    let w = svc.get_weg(&a, "speichern").unwrap();
+    assert!(w.graph_found);
+    assert_eq!(w.built_at_commit.as_deref(), Some("abc1234"));
+    let step = w
+        .steps
+        .iter()
+        .find(|s| s.file.as_deref() == Some("crates/blossom-api/src/neu.rs"))
+        .unwrap();
+    assert_eq!(step.line, Some(241));
+    assert!(step.gap.is_none());
+    assert!(w.steps.iter().any(|s| s.gap.is_some()));
+    assert!(matches!(svc.get_weg(&a, "nope"), Err(Error::NotFound)));
+    assert_eq!(svc.list_wege(&a).unwrap().len(), 3);
+}
