@@ -99,7 +99,7 @@ internal fun Felder(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Paint) {
     fun patch(id: String, key: String, value: JsonElement) = act { api.setSetting("ui.fields.$id.$key", value) }
 
     Page(ground, bar = if (fields.size < MAX_FIELDS) ({
-        Knoepfe {
+        Knoepfe(cols = 1) {
             Knopf(stringResource(R.string.neu_fields_add), ground, primary = true) {
                 val created = newField(fields, resources.getString(R.string.neu_fields_new_name, fields.size + 1))
                 replace(fields + created)

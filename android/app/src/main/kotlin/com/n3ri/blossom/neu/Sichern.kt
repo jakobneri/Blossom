@@ -66,7 +66,11 @@ internal fun Sichern(api: NeuApi, store: Vorrat, ground: Paint) =
         val day = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT) }
         fun at(ms: Long) = day.format(Date(ms))
 
-        Page(ground) {
+        Page(ground, bar = if (ready) ({
+            Knoepfe(cols = 1) {
+                if (!status.running) Knopf(stringResource(R.string.neu_backup_now), ground, primary = true) { act { api.runBackup() } }
+            }
+        }) else null) {
             Title(stringResource(R.string.neu_backup_title), ground)
             Text(
                 when {
@@ -84,7 +88,6 @@ internal fun Sichern(api: NeuApi, store: Vorrat, ground: Paint) =
             if (missing.isNotEmpty()) Text(stringResource(R.string.neu_backup_tools, missing.joinToString(", ")), color = ground.ink, fontSize = 17.sp)
             else if (!ready) Text(stringResource(R.string.neu_backup_not_ready), color = ground.ink, fontSize = 17.sp)
             error?.let { Text(it, Modifier.padding(top = 6.dp), color = ground.ink, fontSize = 17.sp) }
-            if (!status.running && ready) Knopf(stringResource(R.string.neu_backup_now), ground, primary = true) { act { api.runBackup() } }
 
             SettingName(stringResource(R.string.neu_backup_schedule), ground)
             Text(stringResource(R.string.neu_backup_schedule_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)

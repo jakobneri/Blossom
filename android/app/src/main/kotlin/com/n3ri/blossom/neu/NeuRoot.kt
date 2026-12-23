@@ -17,6 +17,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.RowScope
@@ -724,7 +729,7 @@ private fun Entry(
         val empty = draftText.isBlank() || (entry.kind == EntryKind.Note && draftTitle.isBlank())
         Page(own, bar = {
             if (other == null) FormatBar(format, own)
-            Knoepfe {
+            Knoepfe(cols = 2) {
                 if (other != null) {
                     Knopf(stringResource(R.string.neu_edit_reload), own, primary = true) {
                         draftTitle = other.title; draftText = other.text; base = other.version; conflict = null
@@ -745,7 +750,7 @@ private fun Entry(
     }
 
     Page(own, bar = {
-        Knoepfe {
+        Knoepfe(cols = 3, rows = 2) {
             if (asking) {
                 Knopf(stringResource(R.string.neu_delete), own, primary = true) {
                     asking = false
@@ -765,6 +770,7 @@ private fun Entry(
                     finder.choose(Choice(entry.title, null, listOf(AssignItem(entry.kind, entry.id, entry.version)), null))
                     go(Ziel.Wohin)
                 }
+                Knopf(stringResource(R.string.neu_delete), own) { asking = true }
                 Knopf(stringResource(R.string.neu_versions), own) { showVersions = !showVersions }
                 Knopf(stringResource(if (entry.locked) R.string.neu_unlock else R.string.neu_lock), own) {
                     act(R.string.neu_lock_action) {
@@ -772,7 +778,6 @@ private fun Entry(
                         store.stamp++
                     }
                 }
-                Knopf(stringResource(R.string.neu_delete), own) { asking = true }
             }
         }
     }) {
@@ -951,37 +956,65 @@ internal fun Page(paint: Paint, bar: (@Composable () -> Unit)? = null, content: 
     Box(Modifier.fillMaxSize().background(paint.ground)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp)) { content() }
-            if (bar != null) Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp)) { bar() }
+            if (bar != null) Column(Modifier.fillMaxWidth().background(paint.ground)) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(paint.ink.copy(alpha = 0.25f)))
+                Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { bar() }
+            }
         }
     }
 }
 
+/** Innerhalb der Leiste unten sind die Knöpfe gleich breit und etwas kompakter. */
+private val InBar = compositionLocalOf { false }
+
 /** Ein Knopf mit eigener Fläche: der wichtigste gefüllt, die übrigen mit Rand. So lesen sie sich nie als Text. */
 @Composable
-internal fun Knopf(text: String, paint: Paint, primary: Boolean = false, onClick: () -> Unit) {
+internal fun Knopf(text: String, paint: Paint, primary: Boolean = false, description: String? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
+    val inBar = InBar.current
     Box(
         Modifier.heightIn(min = 48.dp)
             .clip(shape)
             .background(if (primary) paint.ink else paint.ink.copy(alpha = 0.08f), shape)
             .border(2.dp, paint.ink, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .semantics { if (description != null) contentDescription = description }
+            .padding(horizontal = if (inBar) 4.dp else 20.dp, vertical = if (inBar) 6.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (primary) paint.ground else paint.ink, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(
+            text,
+            color = if (primary) paint.ground else paint.ink,
+            fontSize = if (inBar) 15.sp else 17.sp,
+            lineHeight = if (inBar) 18.sp else 22.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = if (inBar) 2 else 1,
+        )
     }
 }
 
-/** Eine Reihe Knöpfe am unteren Rand, waagerecht zu wischen. */
+/**
+ * Knöpfe in festem Raster: [cols] gleich breite Spalten, mindestens [rows] Zeilen. Jeder Knopf hat seinen Platz,
+ * die Leiste ist immer gleich hoch und wischt nicht zur Seite.
+ */
 @Composable
-internal fun Knoepfe(content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+internal fun Knoepfe(cols: Int = 3, rows: Int = 1, content: @Composable () -> Unit) {
+    val gap = 8.dp
+    val cell = 56.dp
+    CompositionLocalProvider(InBar provides true) {
+        Layout(content, Modifier.fillMaxWidth().padding(horizontal = if (cols > 4) 12.dp else 18.dp)) { items, constraints ->
+            val g = gap.roundToPx()
+            val width = (constraints.maxWidth - g * (cols - 1)) / cols
+            val height = cell.roundToPx()
+            val placed = items.map { it.measure(Constraints(minWidth = width, maxWidth = width, minHeight = height)) }
+            val lines = maxOf(rows, (placed.size + cols - 1) / cols)
+            val lineHeight = maxOf(height, placed.maxOfOrNull { it.height } ?: 0)
+            layout(constraints.maxWidth, lines * lineHeight + (lines - 1) * g) {
+                placed.forEachIndexed { i, p -> p.placeRelative((i % cols) * (width + g), (i / cols) * (lineHeight + g)) }
+            }
+        }
+    }
 }
 
 @Composable
