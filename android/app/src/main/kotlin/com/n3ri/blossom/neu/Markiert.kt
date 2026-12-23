@@ -115,13 +115,12 @@ internal fun FormatBar(state: FormatState, paint: Paint) {
         Triple("•", R.string.neu_fmt_list) { v, s, e -> prefixLines(v, s, e, "- ") },
         Triple("1.", R.string.neu_fmt_numbers) { v, s, e -> prefixLines(v, s, e, "1. ") },
     )
-    Knoepfe {
+    Knoepfe(cols = tools.size) {
         for ((mark, name, change) in tools) {
             val description = stringResource(name)
-            Box(Modifier.semantics { contentDescription = description }) { Knopf(mark, paint) { state.apply(change) } }
+            Knopf(mark, paint, description = description) { state.apply(change) }
         }
     }
-    Box(Modifier.padding(top = 8.dp))
 }
 
 /** Das Textfeld zum Ändern. */
