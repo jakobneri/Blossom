@@ -130,11 +130,18 @@ fn to_json<T: Serialize>(v: T) -> Result<String, ErrorData> {
     serde_json::to_string(&value).map_err(|e| ErrorData::internal_error(e.to_string(), None))
 }
 
-/// Ergänzt an jedem Objekt mit `"source": "import"` einen Hinweis.
+/// Ergänzt an jedem Objekt mit `"source": "import"` oder `author.kind = "import"` einen Hinweis.
 fn mark_imports(v: &mut Value) {
     match v {
         Value::Object(map) => {
-            if map.get("source").and_then(Value::as_str) == Some("import") {
+            let imported = map.get("source").and_then(Value::as_str) == Some("import")
+                // Einträge der Oberfläche tragen die Herkunft unter `author.kind`.
+                || map
+                    .get("author")
+                    .and_then(|a| a.get("kind"))
+                    .and_then(Value::as_str)
+                    == Some("import");
+            if imported {
                 map.insert("notice".into(), IMPORT_NOTICE.into());
             }
             map.values_mut().for_each(mark_imports);
@@ -911,5 +918,25 @@ impl ServerHandler for Blossom {
             Ok(None) | Err(Error::NotFound) => Err(not_found()),
             Err(e) => Err(ErrorData::invalid_request(tool_error(&e), None)),
         }
+    }
+}
+
+#[cfg(test)]
+mod import_marking_tests {
+    use super::*;
+
+    #[test]
+    fn marks_source_import_and_author_import() {
+        let mut v = serde_json::json!({
+            "items": [
+                {"title": "a", "author": {"kind": "import"}},
+                {"title": "b", "author": {"kind": "user"}},
+                {"title": "c", "source": "import"}
+            ]
+        });
+        mark_imports(&mut v);
+        assert!(v["items"][0].get("notice").is_some());
+        assert!(v["items"][1].get("notice").is_none());
+        assert!(v["items"][2].get("notice").is_some());
     }
 }
