@@ -365,8 +365,14 @@ fun FieldStage(
     val found by produceState<Pair<Scene, Typing>?>(null, input, typing) {
         value = typing?.let { withContext(Dispatchers.Default) { searchScene(input, it) } to it }
     }
-    val scene = if (searching) found?.first else remember(input, open, home) {
-        if (open in fields.indices) openScene(open, input) else home?.takeIf { it.first === input }?.second
+    // Auch den Satz eines geöffneten Felds rechnet ein anderer Thread: Auf dem Hauptthread dauerte er je Öffnen 75 bis 90 ms,
+    // das war ein Aussetzer am Anfang der Bewegung. Bis er fertig ist, bleibt das vorige Bild stehen.
+    val opened by produceState<Triple<SceneInput, Int, Scene>?>(null, input, open) {
+        value = if (open in fields.indices) Triple(input, open, withContext(Dispatchers.Default) { openScene(open, input) }) else null
+    }
+    val scene = if (searching) found?.first else remember(input, open, home, opened) {
+        if (open in fields.indices) opened?.takeIf { it.first === input && it.second == open }?.third
+        else home?.takeIf { it.first === input }?.second
     }
 
     val still = reducesMotion(ui.motion)
