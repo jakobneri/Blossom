@@ -68,8 +68,8 @@ private fun ColorSetting(row: ColorRow, ground: Paint, busy: Boolean, set: (Stri
         SettingName(stringResource(row.label), ground)
         TextInput(typed, { typed = it }, stringResource(row.label), ground, bold = false, singleLine = true)
         if (typed.isNotBlank() && valid == null) Text(stringResource(R.string.neu_set_color_invalid), color = ground.ink, fontSize = 15.sp)
-        if (valid != null && valid != row.current.lowercase()) Line(stringResource(R.string.neu_set_apply), ground) { if (!busy) set(row.key, JsonPrimitive(valid)) }
-        Line(stringResource(R.string.neu_set_reset), ground) { if (!busy) set(row.key, null) }
+        if (valid != null && valid != row.current.lowercase()) Knopf(stringResource(R.string.neu_set_apply), ground, primary = true) { if (!busy) set(row.key, JsonPrimitive(valid)) }
+        Knopf(stringResource(R.string.neu_set_reset), ground) { if (!busy) set(row.key, null) }
     }
 }
 
@@ -101,7 +101,14 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
         if (value != setting.current) store(setting.key, value)
     }
 
-    Page(ground) {
+    Page(ground, bar = {
+        Knoepfe {
+            Knopf(stringResource(R.string.neu_fields_title), ground) { go(Ziel.Felder) }
+            Knopf(stringResource(R.string.neu_agents_title), ground) { go(Ziel.Agenten) }
+            Knopf(stringResource(R.string.neu_backup_title), ground) { go(Ziel.Sichern) }
+            Knopf(stringResource(R.string.neu_team_title), ground) { go(Ziel.Team) }
+        }
+    }) {
         Title(stringResource(R.string.neu_settings_title), ground)
         error?.let { Text(it, Modifier.padding(bottom = 8.dp), color = ground.ink, fontSize = 17.sp) }
         for (setting in settingsOf(ui)) {
@@ -116,9 +123,5 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
             }
         }
         for (row in colorsOf(ui)) ColorSetting(row, ground, busy, ::store)
-        Line(stringResource(R.string.neu_fields_title), ground) { go(Ziel.Felder) }
-        Line(stringResource(R.string.neu_agents_title), ground) { go(Ziel.Agenten) }
-        Line(stringResource(R.string.neu_backup_title), ground) { go(Ziel.Sichern) }
-        Line(stringResource(R.string.neu_team_title), ground) { go(Ziel.Team) }
     }
 }

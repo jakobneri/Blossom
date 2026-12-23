@@ -17,6 +17,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -194,7 +198,7 @@ internal fun <T : Any> Load(
         value != null -> content(value)
         failed != null -> page {
             Text(LocalResources.current.failure(R.string.neu_load, failed), color = paint.ink, fontSize = 17.sp)
-            Line(stringResource(R.string.neu_retry), paint) { attempt++ }
+            Knopf(stringResource(R.string.neu_retry), paint, primary = true) { attempt++ }
         }
         else -> page { Text(stringResource(R.string.neu_loading), color = paint.ink, fontSize = 17.sp) }
     }
@@ -715,42 +719,35 @@ private fun Entry(
     }
 
     if (editing) {
-        Page(own) {
+        val format = rememberFormat(draftText) { draftText = it }
+        val other = conflict
+        val empty = draftText.isBlank() || (entry.kind == EntryKind.Note && draftTitle.isBlank())
+        Page(own, bar = {
+            if (other == null) FormatBar(format, own)
+            Knoepfe {
+                if (other != null) {
+                    Knopf(stringResource(R.string.neu_edit_reload), own, primary = true) {
+                        draftTitle = other.title; draftText = other.text; base = other.version; conflict = null
+                    }
+                    Knopf(stringResource(R.string.neu_edit_keep), own) { base = other.version; conflict = null; saveEdit() }
+                } else if (!empty) Knopf(stringResource(if (busy) R.string.neu_saving else R.string.neu_save), own, primary = true) { saveEdit() }
+                Knopf(stringResource(R.string.neu_cancel), own) { editing = false; conflict = null }
+            }
+        }) {
             if (entry.kind == EntryKind.Note) {
                 TextInput(draftTitle, { draftTitle = it }, stringResource(R.string.neu_edit_title), own, bold = true, singleLine = true)
             }
-            FormatInput(draftText, { draftText = it }, stringResource(R.string.neu_edit_text), own)
+            FormatInput(format, stringResource(R.string.neu_edit_text), own)
             error?.let { Text(it, Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp) }
-            val other = conflict
-            if (other != null) {
-                Text(stringResource(R.string.neu_edit_conflict), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
-                Line(stringResource(R.string.neu_edit_reload), own) {
-                    draftTitle = other.title; draftText = other.text; base = other.version; conflict = null
-                }
-                Line(stringResource(R.string.neu_edit_keep), own) { base = other.version; conflict = null; saveEdit() }
-            } else {
-                val empty = draftText.isBlank() || (entry.kind == EntryKind.Note && draftTitle.isBlank())
-                if (!empty) Line(stringResource(if (busy) R.string.neu_saving else R.string.neu_save), own) { saveEdit() }
-            }
-            Line(stringResource(R.string.neu_cancel), own) { editing = false; conflict = null }
+            if (other != null) Text(stringResource(R.string.neu_edit_conflict), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
         }
         return@Load
     }
 
-    Page(own) {
-        Title(entry.title, own)
-        Marked(entry.text, own)
-        Column(Modifier.padding(top = 24.dp)) {
-            val notice = finder.entryNotice(resources, go)
-            if (notice != null) {
-                Text(notice.first, Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
-                for (link in notice.second) Line(link.label, own, onClick = link.onTap)
-            }
-            error?.let { Text(it, Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp) }
-            if (entry.locked) Text(stringResource(R.string.neu_locked), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 15.sp)
+    Page(own, bar = {
+        Knoepfe {
             if (asking) {
-                Text(stringResource(R.string.neu_delete_ask), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
-                Line(stringResource(R.string.neu_delete), own) {
+                Knopf(stringResource(R.string.neu_delete), own, primary = true) {
                     asking = false
                     act(R.string.neu_delete) {
                         api.remove(entry.kind, entry.id, entry.version)
@@ -758,30 +755,56 @@ private fun Entry(
                         pop()
                     }
                 }
-                Line(stringResource(R.string.neu_cancel), own) { asking = false }
+                Knopf(stringResource(R.string.neu_cancel), own) { asking = false }
             } else {
-                Line(stringResource(R.string.neu_edit), own) {
+                Knopf(stringResource(R.string.neu_edit), own, primary = true) {
                     draftTitle = entry.title; draftText = entry.text; base = entry.version; conflict = null; error = null
                     editing = true
                 }
-                Line(stringResource(R.string.neu_versions), own) { showVersions = !showVersions }
-                if (showVersions) {
-                    val list by produceState<List<Fassung>?>(null, entry.id, entry.version) {
-                        value = try { api.versions(entry.kind, entry.id) } catch (e: ApiError) { error = resources.failure(R.string.neu_versions, e); emptyList() }
+                Knopf(stringResource(R.string.neu_move), own) {
+                    finder.choose(Choice(entry.title, null, listOf(AssignItem(entry.kind, entry.id, entry.version)), null))
+                    go(Ziel.Wohin)
+                }
+                Knopf(stringResource(R.string.neu_versions), own) { showVersions = !showVersions }
+                Knopf(stringResource(if (entry.locked) R.string.neu_unlock else R.string.neu_lock), own) {
+                    act(R.string.neu_lock_action) {
+                        if (entry.locked) api.unlock(entry.kind, entry.id, entry.version) else api.lock(entry.kind, entry.id, entry.version)
+                        store.stamp++
                     }
-                    val stamp = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT) }
-                    val shown = list
-                    when {
-                        shown == null -> Text(stringResource(R.string.neu_loading), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
-                        shown.isEmpty() -> Text(stringResource(R.string.neu_versions_none), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
-                        else -> for (f in shown) {
-                            Line(stringResource(R.string.neu_version_line, stamp.format(java.util.Date(f.ts)), f.version), own) {
-                                openVersion = if (openVersion == f.version) null else f.version
-                            }
-                            if (openVersion == f.version) {
-                                Text(f.title, Modifier.padding(bottom = 4.dp), color = own.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                Text(f.text, Modifier.padding(bottom = 8.dp), color = own.ink, fontSize = 17.sp, lineHeight = 25.sp)
-                                Line(stringResource(R.string.neu_trash_restore), own) {
+                }
+                Knopf(stringResource(R.string.neu_delete), own) { asking = true }
+            }
+        }
+    }) {
+        Title(entry.title, own)
+        Marked(entry.text, own)
+        Column(Modifier.padding(top = 24.dp)) {
+            val notice = finder.entryNotice(resources, go)
+            if (notice != null) {
+                Text(notice.first, Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
+                for (link in notice.second) Box(Modifier.padding(vertical = 4.dp)) { Knopf(link.label, own, onClick = link.onTap) }
+            }
+            error?.let { Text(it, Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp) }
+            if (entry.locked) Text(stringResource(R.string.neu_locked), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 15.sp)
+            if (asking) Text(stringResource(R.string.neu_delete_ask), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
+            if (showVersions) {
+                val list by produceState<List<Fassung>?>(null, entry.id, entry.version) {
+                    value = try { api.versions(entry.kind, entry.id) } catch (e: ApiError) { error = resources.failure(R.string.neu_versions, e); emptyList() }
+                }
+                val stamp = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT) }
+                val shown = list
+                when {
+                    shown == null -> Text(stringResource(R.string.neu_loading), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
+                    shown.isEmpty() -> Text(stringResource(R.string.neu_versions_none), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
+                    else -> for (f in shown) {
+                        Line(stringResource(R.string.neu_version_line, stamp.format(java.util.Date(f.ts)), f.version), own) {
+                            openVersion = if (openVersion == f.version) null else f.version
+                        }
+                        if (openVersion == f.version) {
+                            Text(f.title, Modifier.padding(bottom = 4.dp), color = own.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text(f.text, Modifier.padding(bottom = 8.dp), color = own.ink, fontSize = 17.sp, lineHeight = 25.sp)
+                            Box(Modifier.padding(bottom = 8.dp)) {
+                                Knopf(stringResource(R.string.neu_trash_restore), own) {
                                     act(R.string.neu_trash_restore) {
                                         api.restoreVersion(entry.kind, entry.id, f.version, entry.version)
                                         store.stamp++
@@ -791,17 +814,6 @@ private fun Entry(
                         }
                     }
                 }
-                Line(stringResource(R.string.neu_move), own) {
-                    finder.choose(Choice(entry.title, null, listOf(AssignItem(entry.kind, entry.id, entry.version)), null))
-                    go(Ziel.Wohin)
-                }
-                Line(stringResource(if (entry.locked) R.string.neu_unlock else R.string.neu_lock), own) {
-                    act(R.string.neu_lock_action) {
-                        if (entry.locked) api.unlock(entry.kind, entry.id, entry.version) else api.lock(entry.kind, entry.id, entry.version)
-                        store.stamp++
-                    }
-                }
-                Line(stringResource(R.string.neu_delete), own) { asking = true }
             }
         }
     }
@@ -865,20 +877,20 @@ private fun Papierkorb(api: NeuApi, store: Vorrat, ground: Paint, paint: (String
                     Text(stringResource(R.string.neu_trash_deleted, day.format(java.util.Date(entry.updatedAt))), color = own.ink.copy(alpha = 0.75f), fontSize = 15.sp)
                     if (asking?.id == entry.id) {
                         Text(stringResource(R.string.neu_trash_purge_ask, entry.title), Modifier.padding(top = 6.dp), color = own.ink, fontSize = 17.sp)
-                        Line(stringResource(R.string.neu_trash_purge), own) {
+                        Knopf(stringResource(R.string.neu_trash_purge), own, primary = true) {
                             asking = null
                             act(R.string.neu_trash_purge) { api.purge(entry.kind, entry.id, entry.version) }
                         }
-                        Line(stringResource(R.string.neu_cancel), own) { asking = null }
+                        Knopf(stringResource(R.string.neu_cancel), own) { asking = null }
                     } else {
-                        Line(stringResource(R.string.neu_trash_restore), own) {
+                        Knopf(stringResource(R.string.neu_trash_restore), own, primary = true) {
                             act(R.string.neu_trash_restore) {
                                 // Zurück auf die letzte Fassung vor dem Löschen.
                                 val newest = api.versions(entry.kind, entry.id).firstOrNull { !it.deleted }
                                 if (newest != null) api.restoreVersion(entry.kind, entry.id, newest.version, entry.version)
                             }
                         }
-                        Line(stringResource(R.string.neu_trash_purge), own) { asking = entry }
+                        Knopf(stringResource(R.string.neu_trash_purge), own, primary = true) { asking = entry }
                     }
                 }
             }
@@ -929,12 +941,47 @@ private fun Bars(ink: Color) {
     LaunchedEffect(activity, lightInk) { activity?.barsFor(lightInk) }
 }
 
+/**
+ * Eine Seite. [bar] steht fest am unteren Rand, über Systemleiste und Tastatur, und enthält die Knöpfe der Seite
+ * (siehe [Knoepfe]); der Inhalt scrollt darüber und reicht nie darunter.
+ */
 @Composable
-internal fun Page(paint: Paint, content: @Composable () -> Unit) {
+internal fun Page(paint: Paint, bar: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     Bars(paint.ink)
     Box(Modifier.fillMaxSize().background(paint.ground)) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(18.dp)) { content() }
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp)) { content() }
+            if (bar != null) Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp)) { bar() }
+        }
     }
+}
+
+/** Ein Knopf mit eigener Fläche: der wichtigste gefüllt, die übrigen mit Rand. So lesen sie sich nie als Text. */
+@Composable
+internal fun Knopf(text: String, paint: Paint, primary: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier.heightIn(min = 48.dp)
+            .clip(shape)
+            .background(if (primary) paint.ink else paint.ink.copy(alpha = 0.08f), shape)
+            .border(2.dp, paint.ink, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = if (primary) paint.ground else paint.ink, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/** Eine Reihe Knöpfe am unteren Rand, waagerecht zu wischen. */
+@Composable
+internal fun Knoepfe(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }
 
 @Composable

@@ -98,7 +98,15 @@ internal fun Felder(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Paint) {
     fun replace(list: List<FieldConfig>) = act { api.setSetting("ui.fields", fieldsJson(list)) }
     fun patch(id: String, key: String, value: JsonElement) = act { api.setSetting("ui.fields.$id.$key", value) }
 
-    Page(ground) {
+    Page(ground, bar = if (fields.size < MAX_FIELDS) ({
+        Knoepfe {
+            Knopf(stringResource(R.string.neu_fields_add), ground, primary = true) {
+                val created = newField(fields, resources.getString(R.string.neu_fields_new_name, fields.size + 1))
+                replace(fields + created)
+                open = created.id
+            }
+        }
+    }) else null) {
         Title(stringResource(R.string.neu_fields_title), ground)
         Text(stringResource(R.string.neu_fields_count, fields.size, MAX_FIELDS), color = ground.ink, fontSize = 17.sp)
         if (fields.size > RECOMMENDED_FIELDS) Text(stringResource(R.string.neu_fields_many, RECOMMENDED_FIELDS), color = ground.ink, fontSize = 15.sp)
@@ -109,11 +117,6 @@ internal fun Felder(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Paint) {
                 Line(f.name, own) { open = if (open == f.id) null else f.id }
                 if (open == f.id) FieldEditor(f, i, fields.size, ground, ::patch, { replace(moved(fields, i, it)) }, { replace(fields.filter { x -> x.id != f.id }) })
             }
-        }
-        if (fields.size < MAX_FIELDS) Line(stringResource(R.string.neu_fields_add), ground) {
-            val created = newField(fields, resources.getString(R.string.neu_fields_new_name, fields.size + 1))
-            replace(fields + created)
-            open = created.id
         }
         Text(stringResource(R.string.neu_fields_agents), Modifier.padding(top = 12.dp), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
     }
@@ -135,14 +138,14 @@ private fun FieldEditor(
     val clean = name.trim()
     Column(Modifier.padding(start = 8.dp, bottom = 8.dp)) {
         TextInput(name, { name = it.take(14) }, stringResource(R.string.neu_fields_name), ground, bold = false, singleLine = true)
-        if (clean.isNotEmpty() && clean != f.name) Line(stringResource(R.string.neu_set_apply), ground) { patch(f.id, "name", JsonPrimitive(clean)) }
+        if (clean.isNotEmpty() && clean != f.name) Knopf(stringResource(R.string.neu_set_apply), ground, primary = true) { patch(f.id, "name", JsonPrimitive(clean)) }
         SettingName(stringResource(R.string.neu_fields_color), ground)
         TextInput(color, { color = it }, stringResource(R.string.neu_fields_color), ground, bold = false, singleLine = true)
-        validColor(color)?.takeIf { it != f.color.lowercase() }?.let { v -> Line(stringResource(R.string.neu_set_apply), ground) { patch(f.id, "color", JsonPrimitive(v)) } }
+        validColor(color)?.takeIf { it != f.color.lowercase() }?.let { v -> Knopf(stringResource(R.string.neu_set_apply), ground, primary = true) { patch(f.id, "color", JsonPrimitive(v)) } }
         SettingName(stringResource(R.string.neu_fields_color_dark), ground)
         TextInput(dark, { dark = it }, stringResource(R.string.neu_fields_color_dark), ground, bold = false, singleLine = true)
         val darkValue = if (dark.trim().equals("auto", true)) "auto" else validColor(dark)
-        if (darkValue != null && darkValue != f.colorDark.lowercase()) Line(stringResource(R.string.neu_set_apply), ground) { patch(f.id, "color_dark", JsonPrimitive(darkValue)) }
+        if (darkValue != null && darkValue != f.colorDark.lowercase()) Knopf(stringResource(R.string.neu_set_apply), ground, primary = true) { patch(f.id, "color_dark", JsonPrimitive(darkValue)) }
         for ((key, label, current) in listOf(
             Triple("weight_day", R.string.neu_fields_weight_day, f.weightDay),
             Triple("weight_evening", R.string.neu_fields_weight_evening, f.weightEvening),
@@ -151,8 +154,8 @@ private fun FieldEditor(
             for (w in WEIGHTS) Option(w.toString(), w == current, ground) { if (w != current) patch(f.id, key, JsonPrimitive(w)) }
         }
         Text(stringResource(R.string.neu_fields_weight_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
-        if (index > 0) Line(stringResource(R.string.neu_fields_up), ground) { shift(-1) }
-        if (index < count - 1) Line(stringResource(R.string.neu_fields_down), ground) { shift(1) }
-        if (count > 1) Line(stringResource(R.string.neu_fields_remove), ground, onClick = remove)
+        if (index > 0) Knopf(stringResource(R.string.neu_fields_up), ground) { shift(-1) }
+        if (index < count - 1) Knopf(stringResource(R.string.neu_fields_down), ground) { shift(1) }
+        if (count > 1) Knopf(stringResource(R.string.neu_fields_remove), ground, onClick = remove)
     }
 }

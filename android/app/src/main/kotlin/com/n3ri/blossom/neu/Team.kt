@@ -94,15 +94,15 @@ private fun TeamBlock(api: NeuApi, team: WorkspaceInfo, ground: Paint) {
                     for (r in grantable(team.role)) Option(stringResource(roleLabel(r)), r == m.role, ground) {
                         if (r != m.role) act { api.setMember(team.id, m.email, r) }
                     }
-                    Line(stringResource(R.string.neu_team_remove), ground) { act { api.removeMember(team.id, m.userId) } }
+                    Knopf(stringResource(R.string.neu_team_remove), ground) { act { api.removeMember(team.id, m.userId) } }
                 }
             }
         }
         if (manage) {
             TextInput(email, { email = it }, stringResource(R.string.neu_team_email), ground, bold = false, singleLine = true)
             val roles = grantable(team.role).filter { it != "owner" }
-            Line(stringResource(R.string.neu_team_invite_role, stringResource(roleLabel(role))), ground) { role = roles[(roles.indexOf(role) + 1) % roles.size] }
-            Line(stringResource(R.string.neu_team_invite), ground) {
+            Knopf(stringResource(R.string.neu_team_invite_role, stringResource(roleLabel(role))), ground) { role = roles[(roles.indexOf(role) + 1) % roles.size] }
+            Knopf(stringResource(R.string.neu_team_invite), ground, primary = true) {
                 val address = email.trim()
                 if (address.isNotEmpty()) act { api.setMember(team.id, address, role); email = "" }
             }

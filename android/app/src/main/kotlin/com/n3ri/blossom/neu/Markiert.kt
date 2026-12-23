@@ -1,6 +1,7 @@
 package com.n3ri.blossom.neu
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -81,18 +82,30 @@ internal fun Marked(source: String, paint: Paint) {
     }
 }
 
-/** Das Textfeld zum Ändern mit einer Leiste für Auszeichnung: wirkt auf die Auswahl oder die Zeilen des Cursors. */
-@Composable
-internal fun FormatInput(value: String, onChange: (String) -> Unit, label: String, paint: Paint) {
-    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    // Ein Text von außen (etwa nach einem Konflikt) ersetzt den Inhalt.
-    LaunchedEffect(value) { if (value != field.text) field = TextFieldValue(value, TextRange(value.length)) }
+/** Text und Auswahl des Editors; die Knöpfe der Formatleiste wirken auf die Auswahl oder die Zeilen des Cursors. */
+internal class FormatState(value: String, var onChange: (String) -> Unit) {
+    var field by mutableStateOf(TextFieldValue(value, TextRange(value.length)))
+
     fun apply(change: (String, Int, Int) -> Edit) {
         val sel = field.selection
         val edit = change(field.text, minOf(sel.start, sel.end), maxOf(sel.start, sel.end))
         field = TextFieldValue(edit.value, TextRange(edit.start, edit.end))
         onChange(edit.value)
     }
+}
+
+@Composable
+internal fun rememberFormat(value: String, onChange: (String) -> Unit): FormatState {
+    val state = remember { FormatState(value, onChange) }
+    state.onChange = onChange
+    // Ein Text von außen (etwa nach einem Konflikt) ersetzt den Inhalt.
+    LaunchedEffect(value) { if (value != state.field.text) state.field = TextFieldValue(value, TextRange(value.length)) }
+    return state
+}
+
+/** Formatleiste als Knöpfe, waagerecht zu wischen. */
+@Composable
+internal fun FormatBar(state: FormatState, paint: Paint) {
     val tools = listOf<Triple<String, Int, (String, Int, Int) -> Edit>>(
         Triple("F", R.string.neu_fmt_bold) { v, s, e -> wrapSelection(v, s, e, "**") },
         Triple("K", R.string.neu_fmt_italic) { v, s, e -> wrapSelection(v, s, e, "*") },
@@ -102,22 +115,25 @@ internal fun FormatInput(value: String, onChange: (String) -> Unit, label: Strin
         Triple("•", R.string.neu_fmt_list) { v, s, e -> prefixLines(v, s, e, "- ") },
         Triple("1.", R.string.neu_fmt_numbers) { v, s, e -> prefixLines(v, s, e, "1. ") },
     )
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 4.dp)) {
+    Knoepfe {
         for ((mark, name, change) in tools) {
             val description = stringResource(name)
-            Text(
-                mark,
-                Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-                    .clickable(role = Role.Button) { apply(change) }
-                    .semantics { contentDescription = description }
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                color = paint.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-            )
+            Box(Modifier.semantics { contentDescription = description }) { Knopf(mark, paint) { state.apply(change) } }
         }
     }
+    Box(Modifier.padding(top = 8.dp))
+}
+
+/** Das Textfeld zum Ändern. */
+@Composable
+internal fun FormatInput(state: FormatState, label: String, paint: Paint) {
     BasicTextField(
-        value = field,
-        onValueChange = { field = it; if (it.text != value) onChange(it.text) },
+        value = state.field,
+        onValueChange = { new ->
+            val changed = new.text != state.field.text
+            state.field = new
+            if (changed) state.onChange(new.text)
+        },
         modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).padding(bottom = 12.dp).semantics { contentDescription = label },
         textStyle = LocalTextStyle.current.copy(color = paint.ink, fontSize = 17.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium),
         cursorBrush = SolidColor(paint.ink),
