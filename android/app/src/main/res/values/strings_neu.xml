@@ -70,6 +70,16 @@
     <string name="neu_rule_done">Alles mit „%1$s“ kommt ab jetzt hierher.</string>
     <string name="neu_rule_done_place">Alles mit „%1$s“ kommt ab jetzt in %2$s.</string>
     <string name="neu_queued">Keine Verbindung. Der Eintrag wird gesendet, sobald das Netz wieder da ist.</string>
+    <string name="neu_topic_search">Thema suchen oder neu anlegen</string>
+    <string name="neu_suggestion">Vorschlag</string>
+    <string name="neu_now_in">Liegt jetzt in %1$s</string>
+    <string name="neu_topic_none">Ohne Thema</string>
+    <string name="neu_topic_create">Neu: „%1$s“ in %2$s</string>
+    <string name="neu_later_button">Später zuordnen</string>
+    <plurals name="neu_where_many">
+        <item quantity="one">Wohin mit einem Eintrag?</item>
+        <item quantity="other">Wohin mit %d Einträgen?</item>
+    </plurals>
     <string name="neu_where">Wohin mit %1$s?</string>
     <string name="neu_later">später zuordnen</string>
     <string name="neu_cancel_button">Abbrechen</string>

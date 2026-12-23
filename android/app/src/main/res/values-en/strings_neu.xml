@@ -69,6 +69,16 @@
     <string name="neu_rule_done">Everything with “%1$s” goes here from now on.</string>
     <string name="neu_rule_done_place">Everything with “%1$s” goes to %2$s from now on.</string>
     <string name="neu_queued">No connection. The entry is sent as soon as the network is back.</string>
+    <string name="neu_topic_search">Search a topic or create one</string>
+    <string name="neu_suggestion">Suggestion</string>
+    <string name="neu_now_in">Now in %1$s</string>
+    <string name="neu_topic_none">No topic</string>
+    <string name="neu_topic_create">New: “%1$s” in %2$s</string>
+    <string name="neu_later_button">Assign later</string>
+    <plurals name="neu_where_many">
+        <item quantity="one">Where to put one entry?</item>
+        <item quantity="other">Where to put %d entries?</item>
+    </plurals>
     <string name="neu_where">Where to put %1$s?</string>
     <string name="neu_later">assign later</string>
     <string name="neu_cancel_button">Cancel</string>

@@ -84,4 +84,39 @@ class DraftSharesTest {
         val found = FieldSearch("x", listOf(FieldHits("f", 1.0, 1, false, emptyList())))
         assertTrue(showsCode("xyz", listOf(hit), found))
     }
+
+    private fun sample() = com.n3ri.blossom.data.BlossomJson.decodeFromString<FieldsResponse>(java.io.File("../../docs/neu/beispiele/fields.json").readText())
+
+    @Test
+    fun everyFieldOffersItsTopicsSoAnEntryCanLeaveItsField() {
+        val all = sample().fields
+        val aims = pickAims(all, "", null, { "ohne $it" }, { q, f -> "$q in $f" })
+        assertEquals(all.size, aims.size)
+        for ((i, field) in all.withIndex()) {
+            // Jedes Thema und „ohne Thema“ sind wählbar, auch in Feldern, in denen der Eintrag nicht liegt.
+            assertEquals(field.topics.map { it.id }.toSet(), aims[i].mapNotNull { it.target.topic }.toSet())
+            assertTrue(aims[i].any { it.target.field == field.id && it.target.topic == null })
+        }
+    }
+
+    @Test
+    fun theCurrentPlaceIsRecognisedAndOnlyThatOne() {
+        val topicPlace = Placement(field = "a", topic = TopicRef("t1", "Thema"), origin = Origin.User)
+        assertTrue(isCurrent(Target(topic = "t1"), topicPlace))
+        assertFalse(isCurrent(Target(topic = "t2"), topicPlace))
+        assertFalse(isCurrent(Target(field = "a"), topicPlace))
+        val bare = Placement(field = "a", origin = Origin.User)
+        assertTrue(isCurrent(Target(field = "a"), bare))
+        assertFalse(isCurrent(Target(field = "b"), bare))
+        assertFalse(isCurrent(Target(field = "a", newTopic = "Neu"), bare))
+        assertFalse(isCurrent(Target(field = "a"), null))
+    }
+
+    @Test
+    fun tappingAFieldOnlyOpensItAndKeepsTheOthers() {
+        val open = toggled(emptySet(), "a")
+        assertEquals(setOf("a"), open)
+        assertEquals(setOf("a", "b"), toggled(open, "b"))
+        assertEquals(setOf("b"), toggled(setOf("a", "b"), "a"))
+    }
 }

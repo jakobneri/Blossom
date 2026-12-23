@@ -90,3 +90,13 @@ fun pickAims(
         }
     }
 }
+
+/** Das Ziel, in dem der Eintrag schon liegt: Thema gleich, oder nur das Feld, wenn er dort ohne Thema liegt. */
+fun isCurrent(target: Target, placement: Placement?): Boolean = placement != null && when {
+    target.topic != null -> target.topic == placement.topic?.id
+    target.newTopic != null -> false
+    else -> target.field == placement.field && placement.topic == null
+}
+
+/** Ein Tipp auf den Kopf eines Felds klappt es auf oder zu; die Auswahl bleibt davon unberührt. */
+fun toggled(open: Set<String>, field: String): Set<String> = if (field in open) open - field else open + field
