@@ -17,6 +17,7 @@ import { Vorschlag, type LooseActions } from './Lose.tsx'
 import Meldung, { type NoticeActions } from './Meldung.tsx'
 import { BASE, navigate } from '../kern/router.ts'
 import { START, type Notice, type Route } from './route.ts'
+import WegeKnopf from '../code/WegeKnopf.tsx'
 import './seiten.css'
 
 interface Props {
@@ -182,6 +183,7 @@ function FeldSeite({ field, fields, route, go, size, compact, scale, notice, act
       )}
       {dragError && <p role="alert">{dragError}</p>}
       {drag.ghost}
+      {topic && <WegeKnopf name={topic.name} />}
       <a className="papierkorb-link" href={`${BASE}/papierkorb`} onClick={(e) => { e.preventDefault(); navigate('papierkorb') }}>{text('papierkorb.link')}</a>
       <div className="spalten">
         <nav className="themen" aria-label={text('eintrag.topics')}>
