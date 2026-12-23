@@ -67,3 +67,26 @@ fun codeQuery(query: String): String? = query.trim().replace(Regex("\\(\\)?$"), 
 fun showsCode(query: String, hits: List<CodeHit>, results: FieldSearch?): Boolean =
     hits.isNotEmpty() && (looksLikeCode(query) || results == null || results.groups.none { it.hits.isNotEmpty() } ||
         hits[0].label.equals(query, ignoreCase = true))
+
+/**
+ * Ziele je Feld in „Wohin mit …?“ auf der Bühne. Ohne [filter]: alle Themen und „nur in {Feld}“. Mit Filter: die
+ * passenden Themen; passt nichts, bietet jedes Feld ein neues Thema mit dem Namen an. Das Thema [first] steht oben.
+ */
+fun pickAims(
+    fields: List<Field>,
+    filter: String,
+    first: String?,
+    only: (String) -> String,
+    created: (String, String) -> String,
+): List<List<Aim>> {
+    val q = filter.trim()
+    val found = matchingTopics(fields, q)
+    val unknown = q.isNotEmpty() && found.all { it.isEmpty() }
+    return fields.mapIndexed { i, f ->
+        when {
+            unknown -> listOf(Aim(Target(field = f.id, newTopic = q), created(q, f.name)))
+            q.isEmpty() -> found[i].map { Aim(Target(topic = it.id), it.name) }.sortedBy { it.target.topic != first } + Aim(Target(field = f.id), only(f.name))
+            else -> found[i].map { Aim(Target(topic = it.id), it.name) }.sortedBy { it.target.topic != first }
+        }
+    }
+}

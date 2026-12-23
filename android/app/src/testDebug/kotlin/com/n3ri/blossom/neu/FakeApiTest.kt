@@ -268,4 +268,20 @@ class FakeApiTest {
         api.setSetting("ui.fields", fieldsJson(after.reversed()))
         assertEquals(after.reversed().map { it.id }, api.ui().fields.map { it.id })
     }
+
+    @Test
+    fun pickAimsListTopicsFilterThemAndOfferNewOnes() = runBlocking {
+        val fields = api.fields().fields
+        val only = { name: String -> "nur $name" }
+        val created = { name: String, field: String -> "$name in $field" }
+        val all = pickAims(fields, "", null, only, created)
+        assertEquals(fields.size, all.size)
+        for ((i, f) in fields.withIndex()) assertEquals(Target(field = f.id), all[i].last().target)
+        val topic = fields.flatMap { it.topics }.first()
+        val some = pickAims(fields, topic.name.take(3), topic.id, only, created)
+        assertEquals(topic.id, some.flatten().first().target.topic)
+        assertEquals(true, some.flatten().none { it.target.newTopic != null })
+        val none = pickAims(fields, "  zzzqq ", null, only, created)
+        assertEquals(fields.map { Target(field = it.id, newTopic = "zzzqq") }, none.map { it.single().target })
+    }
 }
