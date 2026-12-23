@@ -190,4 +190,11 @@
     <string name="neu_fields_add">Neues Feld</string>
     <string name="neu_fields_agents">Neue Felder legst nur du an. Agenten legen Themen darunter an.</string>
     <string name="neu_fields_not_empty">Feld entfernen fehlgeschlagen: Es enthält noch Themen (%1$d) und Einträge (%2$d). Erst verschieben.</string>
+    <string name="neu_fmt_bold">Fett</string>
+    <string name="neu_fmt_italic">Kursiv</string>
+    <string name="neu_fmt_underline">Unterstrichen</string>
+    <string name="neu_fmt_heading">Überschrift</string>
+    <string name="neu_fmt_subheading">Unterüberschrift</string>
+    <string name="neu_fmt_list">Liste</string>
+    <string name="neu_fmt_numbers">Nummerierte Schritte</string>
 </resources>

@@ -189,4 +189,11 @@
     <string name="neu_fields_add">New field</string>
     <string name="neu_fields_agents">Only you add new fields. Agents add topics below them.</string>
     <string name="neu_fields_not_empty">Removing the field failed: it still holds topics (%1$d) and entries (%2$d). Move them first.</string>
+    <string name="neu_fmt_bold">Bold</string>
+    <string name="neu_fmt_italic">Italic</string>
+    <string name="neu_fmt_underline">Underline</string>
+    <string name="neu_fmt_heading">Heading</string>
+    <string name="neu_fmt_subheading">Subheading</string>
+    <string name="neu_fmt_list">List</string>
+    <string name="neu_fmt_numbers">Numbered steps</string>
 </resources>
