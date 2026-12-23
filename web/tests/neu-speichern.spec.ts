@@ -21,9 +21,9 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await expect(page.locator('.karte').first()).toContainText('Kanal wechseln')
 
     await page.getByRole('status').getByRole('button', { name: 'woanders' }).click()
-    await expect(page.locator('.frage')).toHaveText('Wohin mit Kanal wechseln?')
-    await page.keyboard.type('sich')
-    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('Wohin mit Kanal wechseln?')
+    await page.getByLabel('Thema suchen oder neu anlegen').fill('sich')
+    await page.getByLabel('Thema suchen oder neu anlegen').press('Enter')
     await expect(page.getByRole('heading', { level: 1, name: 'Kanal wechseln' })).toBeVisible()
     await expect(page.locator('.weg')).toContainText('Sicherung')
     await expect(page.getByRole('status')).toContainText('Liegt jetzt hier.')
@@ -36,9 +36,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
 test('elsewhere before saving: another field, a new topic', async ({ page }) => {
   await start(page, NOTE)
   await page.getByRole('button', { name: 'woanders' }).click()
-  await page.getByRole('button', { name: 'Arbeit', exact: true }).click()
-  await page.keyboard.type('Büro')
-  await page.getByRole('button', { name: 'neues Thema in Arbeit' }).click()
+  await page.getByLabel('Thema suchen oder neu anlegen').fill('Büro')
+  await page.getByRole('button', { name: 'Neu: „Büro“ in Arbeit' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Arbeit' })).toBeVisible()
   await expect(page.getByRole('status')).toContainText('Gespeichert in Büro.')
   // Zurück führt nicht wieder in die Zielwahl.
@@ -49,7 +48,7 @@ test('elsewhere before saving: another field, a new topic', async ({ page }) => 
 test('cancel returns to the text, a tap on a topic saves there', async ({ page }) => {
   await start(page, NOTE)
   await page.getByRole('button', { name: 'woanders' }).click()
-  await page.getByRole('button', { name: 'abbrechen' }).click()
+  await page.getByRole('button', { name: 'Abbrechen' }).click()
   await expect(page.locator('.leiste textarea')).toHaveValue(NOTE)
   await page.locator('.zeile').getByRole('button', { name: 'Tunnel' }).click()
   await expect(page.getByRole('status')).toContainText('Gespeichert in Tunnel.')

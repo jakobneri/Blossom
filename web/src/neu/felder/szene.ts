@@ -10,7 +10,7 @@ import { fitHits, hitsOf } from './treffer.ts'
 import type { Route } from '../eintrag/route.ts'
 import { fitTargets, type TargetView } from './ziele.ts'
 
-export type Mode = { kind: 'start' } | { kind: 'open'; index: number } | { kind: 'search' } | { kind: 'pick' } | { kind: 'page' }
+export type Mode = { kind: 'start' } | { kind: 'open'; index: number } | { kind: 'search' } | { kind: 'page' }
 
 export interface Box {
   x: number
@@ -123,7 +123,7 @@ export function dragScene(frame: Frame, input: SceneInput, rough: boolean): Scen
 export function buildScene(mode: Mode, input: SceneInput): Scene {
   const { fields, size, measure, compact, scale, typing } = input
   const layout =
-    mode.kind === 'search' || mode.kind === 'pick'
+    mode.kind === 'search'
       ? searchLayout(typing.weights, typing.lead, typing.fan, typing.bar, { width: size.width, height: input.visible }, compact, scale)
       : null
   const frame = layout?.frame ?? (mode.kind === 'open' ? openFrame(mode.index, fields.length, size) : mode.kind === 'page' ? pageFrame(fields.length, size) : startFrame(input.parts, size, input.side))

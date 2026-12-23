@@ -11,9 +11,10 @@ test('move one entry from its page', async ({ page }) => {
   await start(page)
   await page.getByRole('button', { name: /Fahrzeugschein/ }).first().click()
   await page.getByRole('button', { name: 'Verschieben' }).click()
-  await expect(page.locator('.frage')).toContainText('Fahrzeugschein und Versicherung')
-  await page.keyboard.type('Reisen')
-  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog').getByRole('heading')).toContainText('Fahrzeugschein und Versicherung')
+  await expect(page.getByRole('dialog')).toContainText('Liegt jetzt in Auto')
+  await page.getByLabel('Thema suchen oder neu anlegen').fill('Reisen')
+  await page.getByLabel('Thema suchen oder neu anlegen').press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: 'Fahrzeugschein und Versicherung' })).toBeVisible()
   await expect(page.locator('.weg')).toContainText('Reisen')
   await expect(page.getByRole('status')).toContainText('Liegt jetzt hier.')
@@ -94,7 +95,8 @@ test('drag an entry onto another field in the fan opens the target choice there'
   const drop = await drag(page, card, fan)
   await expect(page.locator('.ghost')).toContainText('nach Netzwerk')
   await drop()
-  await expect(page.locator('.frage')).toBeVisible()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Netzwerk/, expanded: true })).toBeVisible()
 })
 
 test('drag a topic onto another topic asks before merging', async ({ page }) => {
@@ -133,3 +135,21 @@ test('touch: a long press starts the drag, a quick move scrolls instead', async 
   await fire('pointerup', target.x + target.width / 2, target.y + target.height / 2)
   await expect(page.getByRole('status')).toContainText('Liegt jetzt in Reisen.')
 })
+
+for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
+  test(`${name}: an entry moves from its field into another field by tapping a topic, then undo`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await start(page)
+    await page.getByRole('button', { name: /Fahrzeugschein/ }).first().click()
+    await page.getByRole('button', { name: 'Verschieben' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: /^Netzwerk/ }).click()
+    await dialog.getByRole('button', { name: 'Tunnel' }).click()
+    await expect(page.locator('.weg')).toContainText('Netzwerk')
+    await expect(page.locator('.weg')).toContainText('Tunnel')
+    await expect(page.getByRole('status')).toContainText('Liegt jetzt hier.')
+    await page.getByRole('button', { name: 'Rückgängig' }).click()
+    await expect(page.locator('.weg')).toContainText('Privat')
+  })
+}

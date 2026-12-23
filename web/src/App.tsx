@@ -581,14 +581,14 @@ function Shell({ session }: { session: Session }) {
         />
       )}
       <Sidebar
-        key={wsKey}
+        key={`sidebar-${wsKey}`}
         route={route}
         version={treeVersion}
         maintenanceBadge={maintenanceBadge}
         fsUi={fsUi}
       />
 
-      <main className={`content${ws.readOnly ? ' ws-readonly' : ''}`} key={wsKey}>
+      <main className={`content${ws.readOnly ? ' ws-readonly' : ''}`} key={`content-${wsKey}`}>
         {ws.readOnly && <p className="banner ws-guest-banner">{t('ws.guestBanner')}</p>}
         <Page
           route={route}

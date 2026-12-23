@@ -304,6 +304,7 @@ function createSettingsMock() {
             json: { status: 'ok', version: '0.1.0', uptime_secs: 120, embed_model: 'disabled', database: { ok: true } },
           })
         }
+        if (path === '/api/v1/workspaces') return route.fulfill({ json: [] })
         if (path === '/api/v1/clients') return route.fulfill({ json: [] })
         if (path === '/api/v1/entities/suggestions') return route.fulfill({ json: [] })
         if (path === '/api/v1/maintenance') {
