@@ -235,4 +235,11 @@
     <string name="neu_fmt_subheading">Unterüberschrift</string>
     <string name="neu_fmt_list">Liste</string>
     <string name="neu_fmt_numbers">Nummerierte Schritte</string>
+    <string name="neu_flows_title">Abläufe</string>
+    <string name="neu_flows_count">%1$d Schritte · %2$d Lücken</string>
+    <string name="neu_flows_gap">Lücke</string>
+    <string name="neu_flows_nodoc">Kein Kommentar im Code.</string>
+    <string name="neu_flows_nograph">Der Code-Graph „%1$s“ ist auf dem Server nicht eingelesen. Zeilen fehlen, alle Schritte gelten als Lücke.</string>
+    <string name="neu_flows_as_of">Eingelesen vom Stand %1$s.</string>
+    <string name="neu_flows_none">Noch keine Abläufe.</string>
 </resources>

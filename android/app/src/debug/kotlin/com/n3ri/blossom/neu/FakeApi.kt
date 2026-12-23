@@ -231,6 +231,21 @@ class FakeApi(
         next
     }
 
+    override suspend fun wege() = answer {
+        listOf(WegSummary("speichern", "Eintrag speichern", "Vom Tippen bis in die Datenbank", "arbeit", "blossom", 2, 1))
+    }
+
+    override suspend fun weg(id: String) = answer {
+        if (id != "speichern") throw error(404, "not_found", "no such weg")
+        Weg(
+            "speichern", "Eintrag speichern", "Vom Tippen bis in die Datenbank", "arbeit", "blossom", "abc1234", true,
+            listOf(
+                WegStep("Du tippst und bestätigst", "saved", "android/NeuRoot.kt", 364, "private fun saved()"),
+                WegStep("Im Browser anmelden", gap = "Außerhalb des Codes."),
+            ),
+        )
+    }
+
     override suspend fun symbols(query: String, limit: Int) = answer {
         if (query.length !in 2..100) invalid("q must be 2 to 100 characters")
         code.filter { query.lowercase() in it.label.lowercase() || query.lowercase() in (it.sourceFile ?: "").lowercase() }.take(limit)

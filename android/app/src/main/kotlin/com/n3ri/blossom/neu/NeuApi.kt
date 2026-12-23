@@ -43,6 +43,10 @@ interface NeuApi {
     suspend fun putRights(client: String?, rights: ClientRights): ClientRights
     /** Symbole und Dateien aus den Code-Graphen; ohne Graph oder Recht eine leere Liste. */
     suspend fun symbols(query: String, limit: Int = 20): List<CodeHit>
+    /** Die Abläufe im Code („Wege“). */
+    suspend fun wege(): List<WegSummary>
+    /** Ein Ablauf mit Zeile, Signatur und Doku je Schritt. */
+    suspend fun weg(id: String): Weg
     suspend fun createRule(rule: NewRule): SavedRule
     /** Sperrt oder entsperrt einen Eintrag für Agenten; zählt `version` hoch. Nur der Nutzer darf das. */
     suspend fun lock(kind: EntryKind, id: String, version: Long? = null)
