@@ -69,4 +69,13 @@ class ZielTest {
     fun fieldsIsARoute() {
         assertEquals(listOf(Ziel.Start, Ziel.Felder), Ziel.restore(listOf("felder")))
     }
+
+    @Test
+    fun aFlowLeadsBackToTheList() {
+        val list = Ziel.Wege()
+        val one = Ziel.Wege("speichern")
+        assertEquals(listOf(Ziel.Start, list), back(walk(list, one)))
+        assertEquals(listOf(Ziel.Start), back(walk(list)))
+        assertEquals(listOf(Ziel.Start, list, one), Ziel.restore(listOf(list.key, one.key)))
+    }
 }

@@ -234,4 +234,11 @@
     <string name="neu_fmt_subheading">Subheading</string>
     <string name="neu_fmt_list">List</string>
     <string name="neu_fmt_numbers">Numbered steps</string>
+    <string name="neu_flows_title">Flows</string>
+    <string name="neu_flows_count">%1$d steps · %2$d gaps</string>
+    <string name="neu_flows_gap">Gap</string>
+    <string name="neu_flows_nodoc">No comment in the code.</string>
+    <string name="neu_flows_nograph">The code graph “%1$s” is not imported on the server. Lines are missing and every step counts as a gap.</string>
+    <string name="neu_flows_as_of">Read at commit %1$s.</string>
+    <string name="neu_flows_none">No flows yet.</string>
 </resources>

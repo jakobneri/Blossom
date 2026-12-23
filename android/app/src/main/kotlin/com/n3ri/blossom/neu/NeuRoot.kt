@@ -172,6 +172,7 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit, onOld: (() -> Unit)? = null) = Com
                     Ziel.Agenten -> Agenten(api, store, ui, ground)
                     Ziel.Papierkorb -> Papierkorb(api, store, ground, ::paint)
                     is Ziel.Code -> Code(api, store, target.query, ground)
+                    is Ziel.Wege -> Wege(api, store, target.id, ground, go)
                     is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint, finder, go, pop)
                     Ziel.Wohin -> {
                         val choice = finder.choice
@@ -526,8 +527,9 @@ private class Finder(query: MutableState<String>) {
                 if (wanted.isEmpty() && notice == null) BarGroup(
                     "",
                     listOf(
-                        BarLink(resources.getString(R.string.neu_settings_title)) { go(Ziel.Einstellungen) },
-                        BarLink(resources.getString(R.string.neu_trash_title)) { go(Ziel.Papierkorb) },
+                        BarLink(resources.getString(R.string.neu_code_title), CodeSymbol) { go(Ziel.Wege()) },
+                        BarLink(resources.getString(R.string.neu_trash_title), TrashSymbol) { go(Ziel.Papierkorb) },
+                        BarLink(resources.getString(R.string.neu_settings_title), SettingsSymbol) { go(Ziel.Einstellungen) },
                     ),
                     null,
                 ) else null,

@@ -96,6 +96,10 @@ class HttpApi(
     override suspend fun putRights(client: String?, rights: ClientRights): ClientRights =
         read(call(HttpMethod.Put, "/clients/${client ?: "default"}/rights", rightsBody(rights)))
 
+    override suspend fun wege(): List<WegSummary> = get("/wege")
+
+    override suspend fun weg(id: String): Weg = get("/wege/$id")
+
     override suspend fun symbols(query: String, limit: Int): List<CodeHit> =
         get("/code-graphs/symbols", "q" to query, "limit" to limit.toString())
 

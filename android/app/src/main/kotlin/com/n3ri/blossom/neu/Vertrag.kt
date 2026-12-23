@@ -543,3 +543,45 @@ data class BackupStatus(
     val running: Boolean = false,
     val last: BackupLast? = null,
 )
+
+// ---------- Wege: Abläufe im Code (ADR 0027) ----------
+
+@Serializable
+data class WegSummary(
+    val id: String,
+    val title: String,
+    val summary: String,
+    val color: String,
+    val graph: String,
+    val steps: Int,
+    val gaps: Int,
+)
+
+/** [gap] gesetzt heißt: Der Code belegt diesen Schritt nicht lückenlos. */
+@Serializable
+data class WegStep(
+    val title: String,
+    val symbol: String? = null,
+    val file: String? = null,
+    val line: Int? = null,
+    val signature: String? = null,
+    val doc: String? = null,
+    val note: String? = null,
+    val gap: String? = null,
+    val branches: List<WegBranch> = emptyList(),
+)
+
+@Serializable
+data class WegBranch(val label: String, val steps: List<WegStep>)
+
+@Serializable
+data class Weg(
+    val id: String,
+    val title: String,
+    val summary: String,
+    val color: String,
+    val graph: String,
+    val builtAtCommit: String? = null,
+    val graphFound: Boolean = false,
+    val steps: List<WegStep>,
+)

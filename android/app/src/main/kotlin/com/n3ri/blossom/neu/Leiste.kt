@@ -1,5 +1,13 @@
 package com.n3ri.blossom.neu
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** Antippbarer Text in der Leiste. */
-class BarLink(val label: String, val onTap: () -> Unit)
+class BarLink(val label: String, val icon: ImageVector? = null, val onTap: () -> Unit)
 
 /** Eine Zeile unter dem Getippten: Treffer, die in keinem Feld liegen. */
 class BarGroup(val label: String, val items: List<BarLink>, val more: BarLink?)
@@ -149,7 +157,10 @@ internal fun Leiste(search: Search, box: BarSize, compact: Boolean, s: Double, i
             for (group in search.groups) {
                 Row(Modifier.fillMaxWidth().height((GROUP_ROW * s).dp), Arrangement.spacedBy(((if (compact) 12 else 22) * s).dp), Alignment.CenterVertically) {
                     Text(group.label, Modifier.alpha(0.7f), style = small, maxLines = 1)
-                    for (item in group.items) Link(item, small.copy(fontWeight = FontWeight.Bold), Modifier.weight(1f, fill = false))
+                    for (item in group.items) {
+                        if (item.icon != null) IconLink(item, ink)
+                        else Link(item, small.copy(fontWeight = FontWeight.Bold), Modifier.weight(1f, fill = false))
+                    }
                     group.more?.let { Link(it, small.copy(textDecoration = TextDecoration.Underline), Modifier.padding(end = (12 * s).dp)) }
                 }
             }
@@ -163,3 +174,26 @@ private fun Link(link: BarLink, style: TextStyle, modifier: Modifier) = Text(
     modifier.fillMaxHeight().clickable(role = Role.Button, onClick = link.onTap).wrapContentHeight(),
     style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
 )
+
+/**
+ * Nur das Symbol, ohne Kreis und Rand. Die Tippfläche ist 48 dp groß, beim Drücken zeigt sie eine Rückmeldung.
+ * Der Name steht für den Screenreader und erscheint bei langem Druck.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun IconLink(link: BarLink, ink: Color) {
+    val context = LocalContext.current
+    Box(
+        Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = link.label,
+                onLongClick = { Toast.makeText(context, link.label, Toast.LENGTH_SHORT).show() },
+                onClick = link.onTap,
+            )
+            .semantics { contentDescription = link.label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(link.icon!!, contentDescription = null, Modifier.size(28.dp), tint = ink)
+    }
+}

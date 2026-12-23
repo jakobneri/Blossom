@@ -17,6 +17,8 @@ sealed interface Ziel {
     data object Team : Ziel { override val key = "team" }
     /** Treffer aus den Code-Graphen für [query]. */
     data class Code(val query: String) : Ziel { override val key = "code:$query" }
+    /** Die Abläufe im Code; mit [id] ein einzelner Ablauf. */
+    data class Wege(val id: String? = null) : Ziel { override val key = if (id == null) "wege" else "wege:$id" }
     /** „Wohin mit …?“ für einen Text oder Einträge; der Zustand liegt in der Oberfläche und übersteht keinen Neustart. */
     data object Wohin : Ziel { override val key = "wohin" }
 
@@ -36,6 +38,7 @@ sealed interface Ziel {
                 "felder" -> Felder
                 "sichern" -> Sichern
                 "agenten" -> Agenten
+                "wege" -> Wege(parts.getOrNull(1))
                 "code" -> key.substringAfter(':').takeIf { it.isNotBlank() }?.let(::Code)
                 else -> null
             }
@@ -50,6 +53,7 @@ sealed interface Ziel {
 fun open(stack: List<Ziel>, target: Ziel): List<Ziel> = when (target) {
     stack.last() -> stack
     is Ziel.Eintrag, Ziel.Leiste, Ziel.Wohin -> stack + target
+    is Ziel.Wege -> if (target.id != null) stack + target else listOf(Ziel.Start, target)
     Ziel.Start -> listOf(Ziel.Start)
     else -> listOf(Ziel.Start, target)
 }
