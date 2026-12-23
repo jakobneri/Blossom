@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -43,6 +44,7 @@ internal fun Eingabe(
     paint: Paint,
     singleLine: Boolean = true,
     keyboard: KeyboardOptions = KeyboardOptions.Default,
+    actions: KeyboardActions = KeyboardActions.Default,
     minHeight: androidx.compose.ui.unit.Dp = 56.dp,
     modifier: Modifier = Modifier,
 ) {
@@ -53,6 +55,7 @@ internal fun Eingabe(
             onValueChange = onChange,
             singleLine = singleLine,
             keyboardOptions = keyboard,
+            keyboardActions = actions,
             textStyle = LocalTextStyle.current.copy(color = paint.ink, fontSize = 17.sp, lineHeight = 24.sp),
             cursorBrush = SolidColor(paint.ink),
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp)

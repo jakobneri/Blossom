@@ -17,6 +17,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -145,7 +150,7 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit, onOld: (() -> Unit)? = null) = Com
         val ground = Paint(dot, if (dark) Color.Black else Color.White)
         val target = stack.last()
         // Eigener Zustand je Ziel, sonst behielte ein Eintrag die Stelle des vorigen. Start, Feld und Leiste teilen die Bühne.
-        key(if (target is Ziel.Feld || target == Ziel.Leiste || target == Ziel.Wohin) Ziel.Start.key else target.key) {
+        key(if (target is Ziel.Feld || target == Ziel.Leiste) Ziel.Start.key else target.key) {
             Load(store, "fields", ground, { api.fields() }) { all ->
                 fun paint(field: String?): Paint {
                     val tones = all.fields.find { it.id == field }?.tones ?: return ground
@@ -168,9 +173,15 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit, onOld: (() -> Unit)? = null) = Com
                     Ziel.Papierkorb -> Papierkorb(api, store, ground, ::paint)
                     is Ziel.Code -> Code(api, store, target.query, ground)
                     is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint, finder, go, pop)
-                    // Nach einem Neustart oder wenn nichts zu wählen ist, bleibt bei „Wohin“ nichts zu tun.
-                    Ziel.Wohin -> if (finder.choice == null) LaunchedEffect(Unit) { pop() }
-                    else Stage(api, store, all, ui, isEvening(ui.time, now), dark, target, stage, finder, ::paint, go, pop)
+                    Ziel.Wohin -> {
+                        val choice = finder.choice
+                        // Nach einem Neustart oder wenn nichts zu wählen ist, bleibt bei „Wohin“ nichts zu tun.
+                        if (choice == null) LaunchedEffect(Unit) { pop() }
+                        else {
+                            finder.attach(api, store, all, ui, go)
+                            Wohin(all, choice, finder, ground, ::paint, pop)
+                        }
+                    }
                     is Ziel.Feld, Ziel.Start, Ziel.Leiste ->
                         Stage(api, store, all, ui, isEvening(ui.time, now), dark, target, stage, finder, ::paint, go, pop)
                 }
@@ -285,7 +296,6 @@ private fun Stage(
         },
         search = when {
             target == Ziel.Leiste -> finder.shown(api, store, all, ui, go)
-            target == Ziel.Wohin -> finder.choice?.let { finder.picking(all, it, go, pop) }
             else -> null
         },
         state = state,
@@ -315,7 +325,7 @@ private sealed interface Notice {
 }
 
 /** Was in „Wohin mit …?“ zugeordnet wird: ein [draft], der noch nicht gespeichert ist, oder vorhandene [items]. */
-private class Choice(val title: String, val draft: String?, val items: List<AssignItem>, val suggestion: Suggestion?)
+private class Choice(val title: String, val draft: String?, val items: List<AssignItem>, val suggestion: Suggestion?, val placement: Placement? = null)
 
 /**
  * Eingabe und letzte Antwort der Suche, dazu Speichern und Zuordnen. Bleibt beim Öffnen eines Treffers und beim
@@ -557,43 +567,12 @@ private class Finder(query: MutableState<String>) {
         )
     }
 
-    /** Die Leiste in „Wohin mit …?“: der Filter für die Themen, die Ziele stehen in den Feldern. */
+    /** Verbindet die Liste „Wohin mit …?“ mit Server, Feldern und Navigation, damit ein Tipp zuordnen kann. */
     @Composable
-    fun picking(all: FieldsResponse, choice: Choice, go: (Ziel) -> Unit, pop: () -> Unit): Search {
-        val resources = LocalResources.current
-        this.go = go
-        val first = choice.suggestion?.topic?.id
-        val aims = pickAims(
-            all.fields, pick, first,
-            { resources.getString(R.string.neu_field_only, it) },
-            { name, field -> resources.getString(R.string.neu_topic_new, name, field) },
-        )
-        val groups = listOfNotNull(
-            BarGroup(
-                "",
-                listOfNotNull(
-                    BarLink(resources.getString(R.string.neu_later)) { later(pop) }.takeIf { choice.draft != null },
-                    BarLink(resources.getString(R.string.neu_cancel)) { pop() },
-                ),
-                null,
-            ),
-        )
-        return Search(
-            value = pick,
-            results = null,
-            message = resources.getString(R.string.neu_where, choice.title),
-            drafting = true,
-            aims = aims,
-            onAim = { aim -> choose(aim.target, pop) },
-            groups = groups,
-            focus = focus,
-            onFocused = { focus = false },
-            onChange = { pick = it },
-            onSubmit = {
-                // Genau ein Ziel: das gilt.
-                aims.flatten().singleOrNull()?.let { choose(it.target, pop) }
-            },
-        )
+    fun attach(api: NeuApi, store: Vorrat, all: FieldsResponse, ui: UiConfig, go: (Ziel) -> Unit) {
+        this.api = api; this.store = store; this.fields = all.fields; this.filing = ui.filing.mode; this.go = go
+        scope = rememberCoroutineScope()
+        context = LocalContext.current
     }
 
     /** Was Enter mit dem Getippten tut: dort speichern, wo der Vorschlag es hinlegt, oder fragen. */
@@ -812,7 +791,7 @@ private fun Entry(
                     editing = true
                 }
                 Rund(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.neu_move), own) {
-                    finder.choose(Choice(entry.title, null, listOf(AssignItem(entry.kind, entry.id, entry.version)), null))
+                    finder.choose(Choice(entry.title, null, listOf(AssignItem(entry.kind, entry.id, entry.version)), null, entry.placement))
                     go(Ziel.Wohin)
                 }
                 Rund(Icons.Filled.Delete, stringResource(R.string.neu_delete), own) { asking = true }
@@ -880,6 +859,71 @@ private fun Code(api: NeuApi, store: Vorrat, query: String, ground: Paint) =
             }
         }
     }
+
+/**
+ * „Wohin mit …?“ als Liste: wo der Eintrag liegt, der beste Vorschlag, dann alle Felder zum Aufklappen mit ihren
+ * Themen. Ein Tipp ordnet zu; mit Suchtext zeigen die Felder nur passende Themen oder bieten ein neues an.
+ */
+@Composable
+private fun Wohin(all: FieldsResponse, choice: Choice, finder: Finder, ground: Paint, paint: (String?) -> Paint, pop: () -> Unit) {
+    val resources = LocalResources.current
+    val first = choice.suggestion?.topic?.id
+    val aims = pickAims(
+        all.fields, finder.pick, first,
+        { resources.getString(R.string.neu_topic_none) },
+        { name, field -> resources.getString(R.string.neu_topic_create, name, field) },
+    )
+    val searching = finder.pick.isNotBlank()
+    var opened by remember { mutableStateOf(setOfNotNull(choice.suggestion?.field)) }
+    val suggestion = choice.suggestion
+    val suggested = suggestion?.let { s ->
+        val label = s.topic?.name ?: all.fields.find { it.id == s.field }?.name
+        label?.let { Aim(if (s.topic != null) Target(topic = s.topic.id) else Target(field = s.field), it) }
+    }
+    val current = choice.placement?.let { p -> p.topic?.name ?: all.fields.find { it.id == p.field }?.name }
+
+    Page(ground, bar = {
+        Knoepfe(cols = 2) {
+            if (choice.draft != null) Knopf(stringResource(R.string.neu_later_button), ground) { finder.later(pop) }
+            else Box()
+            Knopf(stringResource(R.string.neu_cancel_button), ground) { pop() }
+        }
+    }) {
+        Title(if (choice.items.size > 1) pluralStringResource(R.plurals.neu_where_many, choice.items.size, choice.items.size) else stringResource(R.string.neu_where, choice.title), ground)
+        current?.let { Text(stringResource(R.string.neu_now_in, it), Modifier.padding(bottom = 12.dp), color = ground.ink.copy(alpha = 0.75f), fontSize = 17.sp) }
+        Eingabe(
+            finder.pick, { finder.pick = it }, stringResource(R.string.neu_topic_search), ground,
+            keyboard = KeyboardOptions(imeAction = ImeAction.Done),
+            actions = KeyboardActions(onDone = { aims.flatten().singleOrNull()?.let { finder.choose(it.target, pop) } }),
+        )
+        if (suggested != null && !searching) {
+            SettingName(stringResource(R.string.neu_suggestion), ground)
+            Line(suggested.label, ground) { finder.choose(suggested.target, pop) }
+        }
+        all.fields.forEachIndexed { i, field ->
+            val list = aims[i]
+            if (searching && list.isEmpty()) return@forEachIndexed
+            val own = paint(field.id)
+            val expanded = searching || field.id in opened
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(own.ground).padding(horizontal = 14.dp, vertical = 4.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { opened = toggled(opened, field.id) }
+                        .semantics { this.selected = expanded }.heightIn(min = 52.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(field.name, Modifier.weight(1f), color = own.ink, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
+                    Text(if (expanded) "–" else "+", color = own.ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                }
+                if (expanded) for (aim in list) {
+                    // Wo der Eintrag schon liegt, bleibt die Zeile sichtbar, ist aber grau und tut nichts.
+                    if (isCurrent(aim.target, choice.placement)) Box(Modifier.alpha(0.4f).semantics { disabled() }) { Line(aim.label, own) {} }
+                    else Line(aim.label, own) { finder.choose(aim.target, pop) }
+                }
+            }
+        }
+        if (searching && aims.all { it.isEmpty() }) Text(stringResource(R.string.neu_nothing_found), color = ground.ink, fontSize = 17.sp)
+    }
+}
 
 /** Der Papierkorb: wiederherstellen oder endgültig löschen. */
 @Composable
