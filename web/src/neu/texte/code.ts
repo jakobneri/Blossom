@@ -36,6 +36,11 @@ const de = {
   'code.graphNote': 'Der Code-Graph kennt nicht jeden Aufruf, bei Methoden fehlen viele.',
   'code.asOf': 'Eingelesen vom Stand {commit}.',
   'code.noDoc': 'Signatur und Beschreibung fehlen, solange der Server sie nicht einliest.',
+  'wege.title': 'Abläufe',
+  'wege.count': '{steps} Schritte · {gaps} Lücken',
+  'wege.gap': 'Lücke',
+  'wege.nodoc': 'Kein Kommentar im Code.',
+  'wege.nograph': 'Der Code-Graph „{graph}“ ist auf dem Server nicht eingelesen. Zeilen fehlen, alle Schritte gelten als Lücke.',
 }
 
 const en: Record<keyof typeof de, string> = {
@@ -75,6 +80,11 @@ const en: Record<keyof typeof de, string> = {
   'code.graphNote': 'The code graph does not know every call, many method calls are missing.',
   'code.asOf': 'Read at commit {commit}.',
   'code.noDoc': 'Signature and description are missing until the server reads them.',
+  'wege.title': 'Flows',
+  'wege.count': '{steps} steps · {gaps} gaps',
+  'wege.gap': 'Gap',
+  'wege.nodoc': 'No comment in the code.',
+  'wege.nograph': 'The code graph "{graph}" is not imported on the server. Lines are missing and every step counts as a gap.',
 }
 
 export default { de, en }

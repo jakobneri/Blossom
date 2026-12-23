@@ -28,7 +28,7 @@ import {
 import OffeneSeite from '../eintrag/OffeneSeite.tsx'
 import { START, type Notice, type Route } from '../eintrag/route.ts'
 import type { Act } from './fluss.ts'
-import Leiste, { type Pill } from './Leiste.tsx'
+import Leiste, { type Pill, type Tool } from './Leiste.tsx'
 import { useMeasure } from './messen.ts'
 import { useSaving } from './speichern.ts'
 import { barSize, type Bar } from './suche.ts'
@@ -317,7 +317,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         ? { label: text('ziel.later'), onTap: () => void saving.save(pick.draft!) }
         : null
     : !query.trim()
-      ? { label: text('suche.settings'), quiet: true, onTap: () => goTo('einstellungen') }
+      ? null
       : {
           label: saving.busy
             ? text('suche.saving')
@@ -330,6 +330,11 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
           ink: suggestedField >= 0 ? ink(fields[suggestedField], dark) : undefined,
           onTap: submit,
         }
+  const tools: Tool[] = [
+    { label: text('suche.code'), icon: 'code', onTap: () => goTo('code') },
+    { label: text('papierkorb.title'), icon: 'trash', onTap: () => goTo('papierkorb') },
+    { label: text('suche.settings'), icon: 'settings', onTap: () => goTo('einstellungen') },
+  ]
   const side: Pill | null = pick
     ? { label: text('ziel.cancel'), onTap: () => history.back() }
     : query.trim() && !asks && wordy
@@ -904,6 +909,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
           stacked={compact && !!value && !pick}
           side={side}
           main={main}
+          tools={pick ? [] : tools}
           busy={saving.busy}
           groups={groups}
           onOpen={navigate}
