@@ -8,7 +8,7 @@ use axum::{
     Form, Json, Router,
     extract::{Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::{Html, IntoResponse, Redirect, Response},
+    response::{IntoResponse, Redirect, Response},
     routing::{get, post},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -20,6 +20,7 @@ use blossom_service::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::seite::{self, escape, page, secure_html};
 use crate::util::{encode, query, read_cookie};
 
 const CIMD_MAX_BYTES: u64 = 64 * 1024;
@@ -260,55 +261,15 @@ struct Decision {
 }
 
 fn error_page(status: StatusCode, msg: &str) -> Response {
-    let body = page(
-        "Anmeldung nicht möglich",
-        &format!("<p>{}</p>", escape(msg)),
-    );
-    secure_html(status, body)
-}
-
-fn secure_html(status: StatusCode, body: String) -> Response {
-    let mut res = (status, Html(body)).into_response();
-    let h = res.headers_mut();
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"),
-    );
-    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    h.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
-    res
-}
-
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-}
-
-fn page(title: &str, inner: &str) -> String {
-    format!(
-        r#"<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{t} · Blossom</title>
-<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(#232634,#0d0f15);color:#f5f5f7;font:16px/1.5 system-ui,sans-serif}}
-main{{max-width:28rem;padding:2rem;background:#1b1e29;border-radius:1rem;box-shadow:0 10px 40px #0008}}h1{{font-size:1.3rem;color:#fbd3e0;margin-top:0}}
-ul{{padding-left:1.2rem}}code{{color:#f28db2}}.row{{display:flex;gap:.75rem;margin-top:1.5rem}}button{{flex:1;padding:.7rem;border:0;border-radius:.6rem;font-size:1rem;cursor:pointer}}
-.ok{{background:#f28db2;color:#1b1e29;font-weight:600}}.no{{background:#2e3243;color:#f5f5f7}}small{{color:#9aa0b4}}</style></head>
-<body><main><h1>{t}</h1>{inner}</main></body></html>"#,
-        t = escape(title)
-    )
+    seite::error_page(status, "Anmeldung nicht möglich", msg)
 }
 
 fn scope_label(s: Scope) -> &'static str {
     match s {
-        Scope::NotesRead => "Notizen lesen",
-        Scope::NotesWrite => "Notizen anlegen und ändern",
-        Scope::KnowledgeRead => "Agent-Wissen lesen",
-        Scope::KnowledgeWrite => "Agent-Wissen schreiben",
+        Scope::NotesRead => "Deine Einträge lesen",
+        Scope::NotesWrite => "Deine Einträge anlegen und ändern",
+        Scope::KnowledgeRead => "Einträge von Agenten lesen",
+        Scope::KnowledgeWrite => "Einträge von Agenten schreiben",
         Scope::StatsRead => "Statistik ansehen",
         Scope::Admin => "Verwaltung",
     }

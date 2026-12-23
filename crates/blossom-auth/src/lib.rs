@@ -6,6 +6,7 @@
 mod google;
 mod oauth;
 mod pending;
+mod seite;
 mod util;
 
 use std::{sync::Arc, time::Duration};
@@ -231,12 +232,11 @@ struct CallbackQuery {
 }
 
 fn fail(status: StatusCode, msg: &str) -> Response {
-    (
+    seite::error_page(
         status,
-        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
-        format!("Login fehlgeschlagen: {msg}\n"),
+        "Anmeldung nicht möglich",
+        &format!("Login fehlgeschlagen: {msg}"),
     )
-        .into_response()
 }
 
 async fn callback(
