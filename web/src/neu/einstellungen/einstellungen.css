@@ -62,14 +62,26 @@
   color: inherit;
 }
 
+/* Knöpfe sehen nie wie Text aus: eigene Fläche mit Rand, der wichtigste gefüllt (wie in der App). */
 .link {
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch, 44px);
+  padding: 0 18px;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  background: color-mix(in oklab, currentColor 8%, transparent);
   font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
 }
 
 .link.strong {
-  font-weight: 700;
+  color: var(--settings);
+  background: var(--settings-ink);
+  border-color: var(--settings-ink);
 }
 
 .link:disabled {
