@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="brand/blossom-logo-rose-dark-512.png" alt="Blossom logo" width="160">
+  <img src="web/public/marke/icon-512.png" alt="Blossom logo" width="160">
 </p>
 
 <h1 align="center">Blossom</h1>
 
 <p align="center">A self-hosted AI memory.<br>
-Notes and agent knowledge in one place, a 3D knowledge graph, and an MCP server for Claude, Gemini and other agents.</p>
+Notes and agent knowledge in one place, sorted into a few colored fields around one point, with an MCP server for Claude, Gemini and other agents.</p>
 
 ---
 
@@ -13,14 +13,16 @@ Notes and agent knowledge in one place, a 3D knowledge graph, and an MCP server 
 
 Blossom stores your notes and the things your AI agents learn about you and your projects. Agents read and write over MCP (with OAuth); you browse and edit everything in a web app, on Android, and on the Mac. The server needs no LLM: structure comes from the agents, search and similarity come from local embeddings.
 
-- **Notes and agent knowledge**: Markdown notes in folders, plus short agent-written facts, kept separate. Agent writes are versioned (revisions, audit log, soft delete, optimistic locking).
-- **3D graph**: you in the center, topics as clouds around you, entities and links as stars. Topics are derived from the entities your agents attach to entries.
+- **Entries in fields and topics**: everything you or an agent saves is an entry (Markdown). Entries live in a few colored **fields** (1 to 12, 8 recommended) and in **topics** below them. Field size shows importance. Agent writes are versioned (revisions, audit log, soft delete, optimistic locking), and you can lock any entry against agents.
+- **One point for everything**: the black point in the middle of the fields is search, saving and settings. Saving suggests a target field and topic; the entry can be moved afterwards. Moving, merging and renaming topics works by list or by dragging.
+- **Rights per agent**: set per agent and field what it may read and change. Agents cannot create fields or change rules.
+- **Settings in the app**: colors, number of fields, fonts and animation curves are adjustable in the settings or in `blossom.toml`, with a history of changes.
 - **MCP for agents**: Claude, Gemini CLI and any MCP client can recall, search, write and link. Imported content is flagged as data to guard against prompt injection.
-- **Code graphs**: give the server a repository URL and it imports and indexes the code graph itself (needs Graphify in the image, see below). Agents can then explain, search and trace paths through code.
+- **Code**: give the server a repository URL and it imports and indexes the code graph itself (needs Graphify in the image, see below). Code shows up in search, and **Wege** explain how a flow works step by step in plain language. Agents can explain, search and trace paths through code.
 - **Browser setup**: the first start prints a one-time setup URL. The wizard creates a local admin (email and password) or connects Google sign-in.
 - **Encrypted backup to Google Drive**: restic and rclone are built in, configured in the browser under Settings → Backup, runs daily.
 - **Import**: Obsidian or Markdown ZIP, another Blossom server (URL and API token), or a backup snapshot. Imports are previewed first and can be repeated without creating duplicates ([ADR 0022](docs/adr/0022-import-aus-mehreren-quellen.md)).
-- **Apps**: Android app (native notes and editor, graph via the web app), macOS app (SwiftUI), iOS app in preparation.
+- **Apps**: web app and Android app share the same new interface (fields around the point, search, offline saving on Android). macOS app (SwiftUI) follows, iOS app in preparation. The previous interface stays reachable under `/f/` and via `ui.neu_enabled = false` as a way back.
 - **Privacy**: every server serves a public policy at `/privacy`.
 - **Efficient**: one Rust binary, SQLite, no database server. Target on a Raspberry Pi 5: under 50 MB RAM idle, near-zero idle CPU, start in under a second. The embedding model loads lazily and unloads after 10 minutes idle.
 
@@ -39,7 +41,7 @@ Images are tagged `v<server version>` (from `Cargo.toml`, also shown by `/health
 
 ## Apps
 
-- **Android**: APKs are published as GitHub releases tagged `android-v*`. Android and server versions are independent.
+- **Android**: APKs are published as GitHub releases tagged `android-v*`. Android and server versions are independent. The new interface is the default.
 - **macOS**: [macos/](macos), builds without Xcode.
 - **iOS**: in preparation, see [ios/README.md](ios/README.md).
 
@@ -51,8 +53,8 @@ Team workspaces with members and roles work, and the web app has a workspace swi
 
 - **`blossomd`**: one Rust binary (tokio, axum) with REST API, MCP server, OAuth 2.1 server, workers and embedded web assets.
 - **Storage**: SQLite (WAL) with FTS5 and `sqlite-vec`.
-- **Web**: React, TypeScript, Vite, three.js. Built statically; Node is only needed at build time.
-- **Android**: Kotlin, Jetpack Compose, online-first with an offline outbox for new notes.
+- **Web**: React, TypeScript, Vite. Built statically; Node is only needed at build time.
+- **Android**: Kotlin, Jetpack Compose, online-first with an offline outbox for new entries.
 
 The full specification is in [docs/spec.md](docs/spec.md); design decisions are in [docs/adr/](docs/adr).
 
@@ -67,7 +69,8 @@ The full specification is in [docs/spec.md](docs/spec.md); design decisions are 
 | [`ios/`](ios) | iOS app |
 | [`deploy/`](deploy) | Docker, systemd, tunnel and backup setup |
 | [`docs/`](docs) | Spec, ADRs, plans |
-| [`brand/`](brand) | Logo variants and generator |
+| [`brand/`](brand) | Logo variants (old rosé cherry blossom) and generator |
+| [`web/public/marke/`](web/public/marke) | Current logo “Blüte”, favicon and app icon |
 
 ## Development
 
