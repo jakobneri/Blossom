@@ -1,5 +1,7 @@
 package com.n3ri.blossom.neu
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -100,7 +102,7 @@ internal fun Felder(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Paint) {
 
     Page(ground, bar = if (fields.size < MAX_FIELDS) ({
         Knoepfe(cols = 1) {
-            Knopf(stringResource(R.string.neu_fields_add), ground, primary = true) {
+            Rund(Icons.Filled.Add, stringResource(R.string.neu_fields_add), ground, primary = true) {
                 val created = newField(fields, resources.getString(R.string.neu_fields_new_name, fields.size + 1))
                 replace(fields + created)
                 open = created.id
