@@ -1,14 +1,17 @@
 // Titel und Text eines Eintrags an Ort und Stelle ändern; Notizen und Agent-Wissen sehen gleich aus.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { EntryDetail } from '../api-typen.ts'
 import { ApiError, errorText } from '../kern/api.ts'
 import { useNeu } from '../kern/kontext.ts'
 import { text } from '../texte/index.ts'
 import { prefixLines, wrapSelection, type Edit } from '../eintrag/auszeichnung.ts'
 import Symbol from '../kern/Symbol.tsx'
+import Unten from '../kern/Unten.tsx'
 import './bearbeiten.css'
 
 interface Props {
+  /** Farbe des Feldes für die Leiste unten. */
+  paint?: CSSProperties
   entry: EntryDetail
   /** Zeigt den Text wie auf der Seite (Verbindungen, Befehle, Schritte). */
   preview: (value: string) => ReactNode
@@ -16,7 +19,7 @@ interface Props {
   onDone: (changed: boolean) => void
 }
 
-export default function Aendern({ entry, preview, onDone }: Props) {
+export default function Aendern({ paint, entry, preview, onDone }: Props) {
   const { api } = useNeu()
   const [title, setTitle] = useState(entry.title)
   const [body, setBody] = useState(entry.text)
@@ -73,8 +76,10 @@ export default function Aendern({ entry, preview, onDone }: Props) {
   }
 
   const empty = own && !title.trim()
+  const formId = useId()
   return (
     <form
+      id={formId}
       className="aendern"
       onSubmit={(e) => {
         e.preventDefault()
@@ -152,17 +157,17 @@ export default function Aendern({ entry, preview, onDone }: Props) {
         </div>
       )}
       {error && <p role="alert">{error}</p>}
-      <div className="tun">
-        <button type="submit" disabled={busy || empty} aria-label={text(busy ? 'bearbeiten.saving' : 'bearbeiten.save')}>
+      <Unten className="tun" cols={2} paint={paint}>
+        <button type="submit" form={formId} title={text(busy ? 'bearbeiten.saving' : 'bearbeiten.save')} disabled={busy || empty} aria-label={text(busy ? 'bearbeiten.saving' : 'bearbeiten.save')}>
           <span className="wort">{text(busy ? 'bearbeiten.saving' : 'bearbeiten.save')}</span>
           <Symbol name="check" />
         </button>
-        <button type="button" aria-label={text('bearbeiten.cancel')} onClick={() => onDone(false)}>
+        <button type="button" aria-label={text('bearbeiten.cancel')} title={text('bearbeiten.cancel')} onClick={() => onDone(false)}>
           <span className="wort">{text('bearbeiten.cancel')}</span>
           <Symbol name="close" />
         </button>
         <span className="leise">{text('bearbeiten.hint')}</span>
-      </div>
+      </Unten>
     </form>
   )
 }

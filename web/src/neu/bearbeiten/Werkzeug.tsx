@@ -1,14 +1,17 @@
 // Am Rand eines Eintrags: Ändern, Sperren und frühere Fassungen.
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import type { EntryDetail } from '../api-typen.ts'
 import { errorText, type Fassung } from '../kern/api.ts'
 import { useNeu } from '../kern/kontext.ts'
 import { currentLocale, text } from '../texte/index.ts'
 import { useLoad } from '../eintrag/laden.ts'
 import Symbol from '../kern/Symbol.tsx'
+import Unten from '../kern/Unten.tsx'
 import './bearbeiten.css'
 
 interface Props {
+  /** Farbe des Feldes für die Leiste unten. */
+  paint?: CSSProperties
   entry: EntryDetail
   editing: boolean
   onEdit: () => void
@@ -22,7 +25,7 @@ interface Props {
 
 const when = (ts: number) => new Date(ts).toLocaleString(currentLocale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 
-export default function Werkzeug({ entry, editing, onEdit, onMove, onDeleted, onChanged }: Props) {
+export default function Werkzeug({ paint, entry, editing, onEdit, onMove, onDeleted, onChanged }: Props) {
   const { api } = useNeu()
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -50,36 +53,37 @@ export default function Werkzeug({ entry, editing, onEdit, onMove, onDeleted, on
           disabled={busy}
           aria-pressed={entry.locked}
           aria-label={text(entry.locked ? 'bearbeiten.unlock' : 'bearbeiten.lock')}
+          title={text(entry.locked ? 'bearbeiten.unlock' : 'bearbeiten.lock')}
           onClick={() => run(() => (entry.locked ? api.unlock(entry.kind, entry.id, entry.version) : api.lock(entry.kind, entry.id, entry.version)), text('bearbeiten.lock_failed'))}
         >
           <span className="wort">{text(entry.locked ? 'bearbeiten.unlock' : 'bearbeiten.lock')}</span>
           <Symbol name={entry.locked ? 'lock' : 'unlock'} />
         </button>
-        <button type="button" aria-expanded={open} aria-label={text('bearbeiten.versions')} onClick={() => setOpen(!open)}>
+        <button type="button" aria-expanded={open} aria-label={text('bearbeiten.versions')} title={text('bearbeiten.versions')} onClick={() => setOpen(!open)}>
           <span className="wort">{text('bearbeiten.versions')}</span>
           <Symbol name="history" />
         </button>
       </div>
-      <div className="knoepfe">
-        {!editing && (
-          <button type="button" aria-label={text('bearbeiten.edit')} onClick={onEdit}>
+      {!editing && (
+        <Unten className="knoepfe" paint={paint}>
+          <button type="button" aria-label={text('bearbeiten.edit')} title={text('bearbeiten.edit')} onClick={onEdit}>
             <span className="wort">{text('bearbeiten.edit')}</span>
             <Symbol name="edit" />
           </button>
-        )}
-        {entry.placement && (
-          <button type="button" aria-label={text('bearbeiten.move')} onClick={onMove}>
-            <span className="wort">{text('bearbeiten.move')}</span>
-            <Symbol name="move" />
-          </button>
-        )}
-        {!asking && (
-          <button type="button" aria-label={text('loeschen.button')} onClick={() => setAsking(true)}>
-            <span className="wort">{text('loeschen.button')}</span>
-            <Symbol name="delete" />
-          </button>
-        )}
-      </div>
+          {entry.placement && (
+            <button type="button" aria-label={text('bearbeiten.move')} title={text('bearbeiten.move')} onClick={onMove}>
+              <span className="wort">{text('bearbeiten.move')}</span>
+              <Symbol name="move" />
+            </button>
+          )}
+          {!asking && (
+            <button type="button" aria-label={text('loeschen.button')} title={text('loeschen.button')} onClick={() => setAsking(true)}>
+              <span className="wort">{text('loeschen.button')}</span>
+              <Symbol name="delete" />
+            </button>
+          )}
+        </Unten>
+      )}
       {asking && (
         <div className="loeschen" role="alertdialog" aria-label={text('loeschen.button')} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setAsking(false))}>
           <p>{text('loeschen.ask')}</p>

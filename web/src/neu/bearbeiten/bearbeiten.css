@@ -147,13 +147,6 @@
   opacity: 0.85;
 }
 
-/* Tastenkürzel gibt es mit dem Finger nicht. */
-@media (pointer: coarse) {
-  .aendern .tun .leise {
-    display: none;
-  }
-}
-
 /* Themenpflege */
 .themenpflege {
   display: flex;
@@ -372,6 +365,8 @@
   text-decoration: underline;
   text-underline-offset: 0.2em;
   cursor: pointer;
+}
+
 .papierkorb li .knoepfe {
   flex-direction: row;
   gap: 16px;
@@ -409,11 +404,77 @@
   font-weight: 700;
 }
 
-.symbol {
+/* Runde Symbolknöpfe, am Rechner und am Handy gleich; der Name steht im Tooltip und für den Screenreader am Knopf. */
+.wort {
   display: none;
 }
 
-/* Am Handy: runde Symbolknöpfe in einer festen Zeile unten, Schloss und Fassungen oben rechts. */
+.buehne .symbol,
+.symbol {
+  position: static;
+  display: block;
+  flex: none;
+}
+
+.werkzeug .oben {
+  gap: 2px;
+  margin: 0 0 0 -10px;
+}
+
+.werkzeug .oben button {
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+.runde {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.runde button {
+  width: 56px;
+  height: 56px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  background: color-mix(in oklab, currentColor 8%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.runde button:first-child,
+.runde button[type='submit'] {
+  background: currentColor;
+  border-color: currentColor;
+}
+
+.runde button:first-child svg,
+.runde button[type='submit'] svg {
+  color: var(--bar-fill, #fff);
+}
+
+.runde button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.runde .leise {
+  align-self: center;
+}
+
+/* Am Handy: eine feste Zeile unten, Schloss und Fassungen oben rechts. */
 @media (max-width: 760px), (pointer: coarse) {
   .ein:has(.werkzeug) {
     position: relative;
@@ -421,87 +482,29 @@
     padding-bottom: calc(100px + var(--tastatur, 0px));
   }
 
-  .werkzeug .wort {
-    display: none;
-  }
-
-  .werkzeug .symbol,
-  .aendern .tun .symbol {
-    display: block;
-  }
-
-  .aendern .tun .wort {
-    display: none;
-  }
-
-  .aendern .tun .symbol {
-    display: block;
-  }
-
   .werkzeug > .oben {
     position: absolute;
     top: -2px;
     right: 0;
-    display: flex;
-    gap: 2px;
+    margin: 0;
   }
 
-  .werkzeug > .oben button {
-    width: 44px;
-    height: 44px;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-  }
-
-  .werkzeug > .knoepfe,
-  .ein:has(.aendern) .aendern .tun {
+  .runde.unten {
     position: fixed;
     left: 0;
     right: 0;
     bottom: var(--tastatur, 0px);
-    z-index: 30;
+    z-index: 60;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: 56px;
     gap: 8px;
     padding: 10px 18px calc(10px + env(safe-area-inset-bottom, 0px));
     background: var(--ground);
+    color: var(--ink);
     border-top: 1px solid color-mix(in oklab, currentColor 25%, transparent);
   }
 
-  .ein:has(.aendern) .aendern .tun {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .werkzeug > .knoepfe button,
-  .aendern .tun button {
-    width: 56px;
-    height: 56px;
-    min-height: 0;
-    padding: 0;
-    justify-self: center;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-  }
-
-  .werkzeug > .knoepfe button:first-child:not([aria-label='']),
-  .aendern .tun button[type='submit'] {
-    background: var(--ink, currentColor);
-    border-color: var(--ink, currentColor);
-    color: var(--ground);
-  }
-
-  .ein:has(.aendern) .werkzeug > .knoepfe {
-    display: none;
-  }
-
-  .aendern .tun .leise {
+  .runde .leise {
     display: none;
   }
 }
