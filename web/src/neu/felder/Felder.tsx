@@ -34,12 +34,13 @@ import { useSaving } from './speichern.ts'
 import { barSize, type Bar } from './suche.ts'
 import { biggest, buildScene, circle, dragScene, type Box, type Mode, type Scene, type SceneInput, type Typing, type TypingGroup } from './szene.ts'
 import { rowNode } from './zeichnen.ts'
-import { draftTargets, isNote, mustAsk, pickTargets, splitNote } from './ziele.ts'
+import { draftTargets, isNote, mustAsk, splitNote } from './ziele.ts'
 import { navigate as goTo } from '../kern/router.ts'
 import { useDebounced, useSuggest } from './zeit.ts'
 import type { CodeHit } from '../kern/api.ts'
 import { copyText } from '../eintrag/text.tsx'
 import Lose from '../eintrag/Lose.tsx'
+import Wohin from './Wohin.tsx'
 import './felder.css'
 
 const Code = lazy(() => import('../eintrag/Code.tsx'))
@@ -156,14 +157,15 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const measure = useMeasure(heading.family, bodyFamily, codeFamily)
   const [route, setRoute] = useState<Route>(() => (history.state as { neu?: Route } | null)?.neu ?? START)
   const fieldIndex = route.field === null ? -1 : fields.findIndex((f) => f.id === route.field)
-  const pick = fieldIndex < 0 ? (route.pick ?? null) : null
+  /** Zielwahl „Wohin mit …?“: eine Liste über der Bühne (Wohin.tsx), die Felder bleiben dahinter ruhig. */
+  const wohin = fieldIndex < 0 ? (route.pick ?? null) : null
   /** Eine Seite ohne Feld: nicht zugeordnete Einträge oder Code. */
-  const paged = fieldIndex < 0 && !pick && (!!route.loose || !!route.code)
-  const searching = fieldIndex < 0 && !pick && !paged && !!route.search
-  const typing = searching || !!pick
+  const paged = fieldIndex < 0 && !wohin && (!!route.loose || !!route.code)
+  const searching = fieldIndex < 0 && !wohin && !paged && !!route.search
+  const typing = searching
   const mode = useMemo<Mode>(
-    () => (fieldIndex >= 0 ? { kind: 'open', index: fieldIndex } : pick ? { kind: 'pick' } : paged ? { kind: 'page' } : searching ? { kind: 'search' } : { kind: 'start' }),
-    [fieldIndex, searching, pick, paged],
+    () => (fieldIndex >= 0 ? { kind: 'open', index: fieldIndex } : paged ? { kind: 'page' } : searching ? { kind: 'search' } : { kind: 'start' }),
+    [fieldIndex, searching, paged],
   )
   const [notice, setNotice] = useState<Notice | null>(null)
   const queryNow = useRef('')
@@ -207,9 +209,6 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
 
   // ---------- Leiste: suchen, speichern, Ziel wählen ----------
 
-  const [filter, setFilter] = useState('')
-  /** Feld, das bei der Zielwahl groß liegt; `null` = noch nichts angetippt. */
-  const [chosen, setChosen] = useState<number | null>(null)
   const wanted = useDebounced(query.trim(), 200)
   const note = isNote(query)
   useEffect(() => {
@@ -236,7 +235,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       live = false
     }
   }, [api, searching, wanted])
-  const { suggest, pending } = useSuggest(api, pick ? (pick.draft ?? pick.title) : searching ? query : '')
+  const { suggest, pending } = useSuggest(api, searching ? query : '')
   useEffect(() => {
     const input = inputEl.current
     if (typing && input) {
@@ -244,9 +243,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       // Der erste Buchstabe kann schon dastehen; weiter geht es dahinter.
       input.setSelectionRange(input.value.length, input.value.length)
     } else if (!typing) setQuery('')
-    setFilter('')
-    setChosen(null)
-  }, [typing, pick])
+  }, [typing])
 
   const saving = useSaving({ api, fields, route, notice, setNotice, open: navigate, finish, onChanged: () => onChanged?.() })
   /** Das Getippte wird ein Eintrag: ein Satz, oder ein Wort ohne Treffer. */
@@ -273,13 +270,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }, [searching, note, query, compact, results, showsCode, codeHits, wanted])
   const targetTexts = useMemo(() => ({ here: text('ziel.here'), fresh: (topic: string) => text('ziel.fresh', { topic }) }), [])
   const suggestedField = fields.findIndex((f) => f.id === suggest?.suggestion?.field)
-  const targets = useMemo(() => {
-    if (pick) {
-      const own = fields.findIndex((f) => f.id === pick.field)
-      return pickTargets(fields, pick, filter, chosen ?? (own >= 0 ? own : suggestedField), suggest, compact, targetTexts)
-    }
-    return drafting ? draftTargets(fields, suggest, parts, targetTexts) : null
-  }, [pick, fields, filter, chosen, suggestedField, suggest, compact, drafting, parts, targetTexts])
+  const targets = useMemo(() => (drafting ? draftTargets(fields, suggest, parts, targetTexts) : null), [fields, suggest, drafting, parts, targetTexts])
 
   // Schneller als der Vorschlag: Dann entscheidet der Server beim Speichern.
   const asks = !(pending && !suggest && ui.filing.mode === 'auto') && mustAsk(ui.filing.mode, suggest?.suggestion ?? null)
@@ -287,10 +278,6 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const toPick = (field: string | null) =>
     navigate({ ...START, pick: { title: splitNote(query).title ?? query.trim().split('\n')[0], draft: query, items: [], here: [], field } })
   const submit = () => {
-    if (pick) {
-      if (targets?.aim) void saving.choose(pick, targets.aim.target)
-      return
-    }
     if (!query.trim()) return
     if (asks) toPick(null)
     else void saving.save(query)
@@ -305,18 +292,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   }
 
   const wordy = drafting || compact
-  const main: Pill | null = pick
-    ? targets?.aim
-      ? {
-          label: targets.aim.fresh ? text(compact ? 'ziel.new_in_phone' : 'ziel.new_in', { field: targets.aim.label }) : targets.aim.label,
-          color: tone(fields[targets.aim.field], dark),
-          ink: ink(fields[targets.aim.field], dark),
-          onTap: submit,
-        }
-      : pick.draft !== null && !filter.trim() && asks
-        ? { label: text('ziel.later'), onTap: () => void saving.save(pick.draft!) }
-        : null
-    : !query.trim()
+  const main: Pill | null = !query.trim()
       ? null
       : {
           label: saving.busy
@@ -335,26 +311,11 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     { label: text('papierkorb.title'), icon: 'trash', onTap: () => goTo('papierkorb') },
     { label: text('suche.settings'), icon: 'settings', onTap: () => goTo('einstellungen') },
   ]
-  const side: Pill | null = pick
-    ? { label: text('ziel.cancel'), onTap: () => history.back() }
-    : query.trim() && !asks && wordy
-      ? { label: text('suche.elsewhere'), onTap: () => toPick(aimed?.field ?? null) }
-      : null
-  const question = pick && (pick.items.length > 1 ? text('ziel.ask_many', { count: pick.items.length }) : text('ziel.ask', { title: '\u0000' }).split('\u0000'))
-  const line =
-    saving.error ??
-    (Array.isArray(question) ? (
-      <>
-        {question[0]}
-        <b>{pick!.title}</b>
-        {question[1]}
-      </>
-    ) : (
-      question
-    ))
-  const value = pick ? filter : query
+  const side: Pill | null = query.trim() && !asks && wordy ? { label: text('suche.elsewhere'), onTap: () => toPick(aimed?.field ?? null) } : null
+  const line = saving.error
+  const value = query
   const bar = barSize(
-    { value, buttons: [side?.label, main?.label].filter((l) => l !== undefined), line: !!line, picking: !!pick, groups: groups.length },
+    { value, buttons: [side?.label, main?.label].filter((l) => l !== undefined), line: !!line, groups: groups.length },
     { width: size.width, height: visible },
     compact,
     scale,
@@ -373,9 +334,9 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       results: found ? results : null,
       targets,
       groups,
-      fan: compact && lead >= 0 && !!targets && (!pick || !filter.trim() || !!targets.aim?.fresh),
+      fan: compact && lead >= 0 && !!targets,
     }
-  }, [bar.w, bar.h, bar.lines, results, inField, targets, groups, fields, parts, compact, pick, filter])
+  }, [bar.w, bar.h, bar.lines, results, inField, targets, groups, fields, parts, compact])
 
   const unassigned = data.unassigned.entries
   /** Feld im Fächer unter dem Zeiger (Fensterkoordinaten), für das Ziehen zum Verschieben. */
@@ -520,7 +481,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
       const page = m.kind === 'open' || m.kind === 'page'
       if (kind === 'open') delete pageEl.current?.dataset.da
       const to = nearest(from.frame, scene.frame)
-      const toBox = m.kind === 'search' || m.kind === 'pick' ? scene.box : circle(to)
+      const toBox = m.kind === 'search' ? scene.box : circle(to)
       const wait = settledAt(motion.curve)
       sceneRef.current = scene
       animating.current = motion.duration > 0
@@ -584,7 +545,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     shown.current = typed
     const same = room.current === visible && before && before.targets === typed.targets && before.results === typed.results && before.groups.length === typed.groups.length && before.fan === typed.fan
     room.current = visible
-    if ((mode.kind !== 'search' && mode.kind !== 'pick') || !current.current || !fontsReady) return
+    if (mode.kind !== 'search' || !current.current || !fontsReady) return
     const scene = sceneFor(mode)
     go(scene, mode, 'morph', !same)
     if (same) showLines(scene, true)
@@ -759,12 +720,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
 
   /** Antippen eines Felds: öffnet es, bei der Zielwahl klappt es seine Themen auf. */
   const tapField = (index: number) => {
-    if (mode.kind === 'pick') {
-      if (index === typed.lead) return
-      setChosen(index)
-      if (!targets?.aim?.fresh) setFilter('')
-      inputEl.current?.focus()
-    } else if (mode.kind === 'search' && drafting) {
+    if (mode.kind === 'search' && drafting) {
       if (index !== typed.lead) toPick(fields[index].id)
     } else if (mode.kind !== 'open' || index !== mode.index) openField(index)
   }
@@ -779,7 +735,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
     }
     if ('open' in act) navigate({ field: fields[index].id, topic: null, entry: act.open })
     else if ('topic' in act) navigate({ field: fields[index].id, topic: act.topic, entry: null })
-    else if ('target' in act && !saving.busy) void (pick ? saving.choose(pick, act.target) : saving.save(query, act.target))
+    else if ('target' in act && !saving.busy) void saving.save(query, act.target)
   }
 
   const onStageClick = (e: React.MouseEvent) => {
@@ -812,6 +768,7 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
   const unit = { '--u': `${((scale * ui.fonts.size) / 18).toFixed(4)}px` } as CSSProperties
 
   return (
+    <>
     <main
       ref={stage}
       className={`buehne${dragging ? ' zieht' : ''}${open || paged ? ' offen' : ''}${paged ? (route.code ? ' grund' : ' auf-punkt') : ''}${typing ? ' suchen' : ''}`}
@@ -903,20 +860,19 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
           value={value}
           lines={bar.lines}
           scale={scale}
-          placeholder={text(pick ? (compact ? 'ziel.placeholder_phone' : 'ziel.placeholder') : compact ? (query.trim() ? 'suche.placeholder_phone' : 'suche.placeholder_tools') : 'suche.placeholder')}
-          label={text(pick ? 'ziel.label' : 'suche.label')}
+          placeholder={text(compact ? (query.trim() ? 'suche.placeholder_phone' : 'suche.placeholder_tools') : 'suche.placeholder')}
+          label={text('suche.label')}
           line={line}
-          stacked={compact && !!value && !pick}
+          stacked={compact && !!value}
           side={side}
           main={main}
-          tools={pick ? [] : tools}
+          tools={tools}
           busy={saving.busy}
           groups={groups}
           onOpen={navigate}
           onChange={(next) => {
             saving.clearError()
-            if (pick) setFilter(next)
-            else setQuery(next)
+            setQuery(next)
           }}
           onEnter={onEnter}
         />
@@ -927,5 +883,17 @@ export default function Felder({ data, onChanged }: { data: FieldsResponse; onCh
         </button>
       )}
     </main>
+    {wohin && (
+      <Wohin
+        pick={wohin}
+        fields={fields}
+        busy={saving.busy}
+        error={saving.error}
+        onChoose={(target) => void saving.choose(wohin, target)}
+        onLater={wohin.draft !== null ? () => void saving.save(wohin.draft!) : null}
+        onCancel={() => history.back()}
+      />
+    )}
+    </>
   )
 }

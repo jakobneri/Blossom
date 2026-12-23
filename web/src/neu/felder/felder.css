@@ -479,3 +479,189 @@
     font-size: calc(16px * var(--s));
   }
 }
+
+/* ---------- Wohin mit …?: einfache Liste, am Handy ein Blatt von unten ---------- */
+
+.wohin {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in oklab, var(--ink) 38%, transparent);
+}
+
+.wohin-box {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 560px);
+  max-height: min(calc(100dvh - 48px), 760px);
+  padding: 22px 22px 16px;
+  background: var(--ground);
+  color: var(--ink);
+  border-radius: 20px;
+  font-family: var(--font-body);
+}
+
+.wohin h2 {
+  font-size: clamp(26px, 6vw, 34px);
+  overflow-wrap: anywhere;
+}
+
+.wohin-hier {
+  margin: 8px 0 0;
+  opacity: 0.7;
+}
+
+.wohin-scroll {
+  flex: 1;
+  min-height: 0;
+  margin: 14px -22px 0;
+  padding: 0 22px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.wohin-suche {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.wohin-suche span,
+.wohin-vorschlag > span {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  opacity: 0.7;
+}
+
+.wohin-suche input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--ink) 6%, var(--ground));
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+}
+
+.wohin-vorschlag {
+  margin-bottom: 14px;
+}
+
+.wohin-vorschlag .wohin-zeile {
+  width: 100%;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--ink) 8%, transparent);
+}
+
+.wohin-zeile {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wohin-zeile:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.wohin-zeile small {
+  font-size: 14px;
+  opacity: 0.75;
+}
+
+.wohin-feld {
+  margin-bottom: 8px;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.wohin-feld ul {
+  margin: 0;
+  padding: 0 0 6px;
+  list-style: none;
+}
+
+.wohin-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-family: var(--font-heading);
+  font-weight: var(--heading-weight);
+  font-size: 22px;
+  letter-spacing: var(--heading-spacing);
+  cursor: pointer;
+}
+
+.wohin-fehler {
+  margin: 8px 0 0;
+  font-weight: 700;
+}
+
+.wohin-tun {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+  padding-top: 12px;
+}
+
+.wohin-tun button {
+  min-height: 48px;
+  padding: 0 22px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ink) 8%, transparent);
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wohin-tun button:disabled {
+  opacity: 0.4;
+}
+
+.wohin :focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* Am Handy: Blatt von unten über die volle Breite. */
+.wohin.blatt {
+  align-items: end;
+  padding: 0;
+}
+
+.wohin.blatt .wohin-box {
+  width: 100%;
+  max-height: 88dvh;
+  border-radius: 20px 20px 0 0;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+
+.wohin.blatt .wohin-tun > button {
+  flex: 1;
+}
