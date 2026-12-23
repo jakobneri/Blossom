@@ -40,6 +40,7 @@ import com.n3ri.blossom.container
 import com.n3ri.blossom.BuildConfig
 import com.n3ri.blossom.data.ServerVersion
 import com.n3ri.blossom.neu.NeuRoot
+import com.n3ri.blossom.neu.UpdateHinweis
 import com.n3ri.blossom.update.UpdateState
 import com.n3ri.blossom.ui.theme.BackgroundBrush
 import com.n3ri.blossom.ui.theme.Rose
@@ -120,6 +121,7 @@ fun BlossomRoot(loginError: MutableState<String?>, loginBusy: MutableState<Boole
             onClose = { if (BuildConfig.DEBUG) c.openNeu(false) else activity?.finish() },
             onOld = { c.openNeu(false) },
         )
+        UpdateHinweis()
         return
     }
     Box(Modifier.fillMaxSize().background(BackgroundBrush)) {

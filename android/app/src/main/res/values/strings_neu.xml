@@ -24,6 +24,25 @@
         <item quantity="one">%1$d Eintrag</item>
         <item quantity="other">%1$d Einträge</item>
     </plurals>
+    <string name="neu_update_name">App-Update</string>
+    <string name="neu_update_version">Version %s</string>
+    <string name="neu_update_idle">Prüft bei Bedarf auf neue Versionen (GitHub-Releases).</string>
+    <string name="neu_update_checking">Prüfe …</string>
+    <string name="neu_update_current">Die App ist aktuell.</string>
+    <string name="neu_update_available">Version %s ist verfügbar. Android fragt vor der Installation noch einmal nach.</string>
+    <string name="neu_update_downloading">Lade Version %1$s … %2$d %%</string>
+    <string name="neu_update_permission">Android braucht einmalig die Freigabe „Installation aus dieser Quelle“ für Blossom. Danach hier erneut auf Installieren tippen.</string>
+    <string name="neu_update_installing">Installiere Version %s …</string>
+    <string name="neu_update_title">Neue App-Version</string>
+    <string name="neu_update_hint">Blossom %1$s ist verfügbar (installiert: %2$s).</string>
+    <string name="neu_update_install">Installieren</string>
+    <string name="neu_update_allow">Freigeben</string>
+    <string name="neu_update_later">Später</string>
+    <string name="neu_update_again">Erneut</string>
+    <string name="neu_update_check">Prüfen</string>
+    <string name="neu_update_every">Auf Updates prüfen</string>
+    <string name="neu_update_auto">Updates selbst installieren</string>
+    <string name="neu_update_auto_hint">Lädt neue Versionen von selbst und startet die Installation. Android fragt trotzdem noch einmal nach.</string>
     <string name="neu_logout">Abmelden</string>
     <string name="neu_logout_ask">%d Einträge warten noch auf das Hochladen. Sie bleiben auf dem Gerät und werden nach der nächsten Anmeldung gesendet. Trotzdem abmelden?</string>
     <string name="neu_server_old">Dein Server hat Version %1$s, die App braucht mindestens %2$s. Bitte den Server aktualisieren, sonst fehlen Funktionen.</string>
