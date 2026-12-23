@@ -953,5 +953,5 @@ fn weg_resolves_lines_from_code_graph() {
     assert!(step.gap.is_none());
     assert!(w.steps.iter().any(|s| s.gap.is_some()));
     assert!(matches!(svc.get_weg(&a, "nope"), Err(Error::NotFound)));
-    assert_eq!(svc.list_wege(&a).unwrap().len(), 3);
+    assert_eq!(svc.list_wege(&a).unwrap().len(), 8);
 }

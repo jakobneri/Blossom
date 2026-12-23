@@ -9,10 +9,15 @@ use blossom_domain::{
 
 use crate::{Error, Result, Service, require};
 
-const FILES: [&str; 3] = [
+const FILES: [&str; 8] = [
     include_str!("../wege/speichern.json"),
     include_str!("../wege/suchen.json"),
     include_str!("../wege/anmelden.json"),
+    include_str!("../wege/einsortieren.json"),
+    include_str!("../wege/loeschen.json"),
+    include_str!("../wege/agent-wissen.json"),
+    include_str!("../wege/einbetten.json"),
+    include_str!("../wege/sicherung.json"),
 ];
 
 /// Liest und prüft eine Weg-Datei (JSON).

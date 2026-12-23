@@ -1,0 +1,21 @@
+{
+  "id": "einsortieren",
+  "title": "Eintrag einsortieren",
+  "summary": "Vom Vorschlag für ein Feld bis zur gespeicherten Zuordnung",
+  "color": "gaming",
+  "graph": "blossom",
+  "steps": [
+    { "title": "Beim Tippen fragt die Oberfläche nach einem Vorschlag", "file": "web/src/neu/felder/zeit.ts", "symbol": "useSuggest", "note": "Sie wartet kurz, damit nicht jeder Buchstabe eine Anfrage auslöst." },
+    { "title": "Der Server nimmt die Frage an", "file": "crates/blossom-api/src/neu.rs", "symbol": "suggest" },
+    { "title": "Der Dienst bewertet die möglichen Ziele", "file": "crates/blossom-service/src/assign.rs", "symbol": "suggest_target" },
+    { "title": "Passende Themen und Felder werden gereiht", "file": "crates/blossom-service/src/assign.rs", "symbol": "ranked_spots", "gap": "Wie stark welches Signal zählt, steht nur in den Zahlen im Code, nicht in einer Beschreibung." },
+    { "title": "Du bestätigst, die Zuordnung geht an den Server", "file": "crates/blossom-api/src/neu.rs", "symbol": "assign" },
+    {
+      "title": "Der Dienst ordnet zu: alle oder keiner",
+      "file": "crates/blossom-service/src/assign.rs",
+      "symbol": "assign_entries",
+      "note": "Jede Änderung erhöht die Version und erzeugt Revision und Audit-Eintrag. Der Ordnerpfad bleibt."
+    },
+    { "title": "Danach wird neu eingebettet", "file": "crates/blossom-service/src/lib.rs", "symbol": "notify" }
+  ]
+}

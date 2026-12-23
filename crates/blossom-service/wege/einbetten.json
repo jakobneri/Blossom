@@ -1,0 +1,15 @@
+{
+  "id": "einbetten",
+  "title": "Suchen nach Bedeutung vorbereiten",
+  "summary": "Wie neue Texte zu Vektoren werden, ohne dass der Server im Leerlauf Strom und Speicher braucht",
+  "color": "netzwerk",
+  "graph": "blossom",
+  "steps": [
+    { "title": "Eine Änderung weckt den Worker", "file": "crates/blossom-service/src/lib.rs", "symbol": "notify", "note": "Der Worker schläft, bis er geweckt wird. Es gibt kein Abfragen im Takt." },
+    { "title": "Der Worker holt sich eine Handvoll offene Textstücke", "file": "crates/blossomd/src/main.rs", "symbol": "embed_worker" },
+    { "title": "Der Dienst bettet sie ein und verknüpft Ähnliches", "file": "crates/blossom-service/src/graph.rs", "symbol": "embed_pending" },
+    { "title": "Das Modell wird erst jetzt geladen", "file": "crates/blossom-embed/src/model.rs", "symbol": "ensure_loaded", "note": "Beim ersten Bedarf, nicht beim Start. So bleibt der Start schnell." },
+    { "title": "Der Worker merkt sich, wann das Modell zuletzt gebraucht wurde", "file": "crates/blossom-embed/src/model.rs", "symbol": "idle_deadline" },
+    { "title": "Nach zehn Minuten Ruhe wird es wieder entladen", "file": "crates/blossom-embed/src/model.rs", "symbol": "unload_if_idle", "note": "Die zehn Minuten sind der Standard und lassen sich einstellen." }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "agent-wissen",
+  "title": "Agent merkt sich etwas",
+  "summary": "Von add_knowledge bis zum gespeicherten Wissen, auch wenn es einen alten Fakt ersetzt",
+  "color": "projekte",
+  "graph": "blossom",
+  "steps": [
+    { "title": "Ein Agent ruft add_knowledge auf", "file": "crates/blossom-mcp/src/tools.rs", "symbol": "add_knowledge" },
+    { "title": "Der Dienst prüft Rechte, Inhalt und Dubletten", "file": "crates/blossom-service/src/knowledge.rs", "symbol": "add_knowledge", "note": "Gibt es schon einen fast gleichen Eintrag, wird nichts angelegt und der vorhandene zurückgegeben." },
+    { "title": "Ersetzt der Fakt einen alten, wird der geprüft", "file": "crates/blossom-service/src/knowledge.rs", "symbol": "validate_supersedes_target" },
+    { "title": "Das Wissen wird gespeichert", "file": "crates/blossom-service/src/knowledge.rs", "symbol": "insert_knowledge", "note": "Mit Revision und Audit-Eintrag. Der alte Fakt endet in derselben Transaktion." },
+    { "title": "Danach wird neu eingebettet", "file": "crates/blossom-service/src/lib.rs", "symbol": "notify" }
+  ]
+}
