@@ -17,6 +17,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextAlign
@@ -727,17 +736,21 @@ private fun Entry(
         val format = rememberFormat(draftText) { draftText = it }
         val other = conflict
         val empty = draftText.isBlank() || (entry.kind == EntryKind.Note && draftTitle.isBlank())
-        Page(own, bar = {
-            if (other == null) FormatBar(format, own)
+        Page(own, top = {
             Knoepfe(cols = 2) {
-                if (other != null) {
+                if (other == null) {
+                    Rund(Icons.Filled.Close, stringResource(R.string.neu_cancel), own) { editing = false; conflict = null }
+                    if (!empty) Rund(Icons.Filled.Check, stringResource(if (busy) R.string.neu_saving else R.string.neu_save), own, primary = true) { saveEdit() }
+                    else Box()
+                } else {
                     Knopf(stringResource(R.string.neu_edit_reload), own, primary = true) {
                         draftTitle = other.title; draftText = other.text; base = other.version; conflict = null
                     }
                     Knopf(stringResource(R.string.neu_edit_keep), own) { base = other.version; conflict = null; saveEdit() }
-                } else if (!empty) Knopf(stringResource(if (busy) R.string.neu_saving else R.string.neu_save), own, primary = true) { saveEdit() }
-                Knopf(stringResource(R.string.neu_cancel), own) { editing = false; conflict = null }
+                }
             }
+        }, bar = {
+            if (other == null) FormatBar(format, own)
         }) {
             if (entry.kind == EntryKind.Note) {
                 TextInput(draftTitle, { draftTitle = it }, stringResource(R.string.neu_edit_title), own, bold = true, singleLine = true)
@@ -749,9 +762,37 @@ private fun Entry(
         return@Load
     }
 
-    Page(own, bar = {
-        Knoepfe(cols = 3, rows = 2) {
+    Page(own, top = {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.End) {
+            val lockName = stringResource(if (entry.locked) R.string.neu_unlock else R.string.neu_lock)
+            val versionsName = stringResource(R.string.neu_versions)
+            Box(
+                Modifier.size(48.dp).clip(CircleShape)
+                    .clickable(role = Role.Button) { showVersions = !showVersions }
+                    .semantics { contentDescription = versionsName },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(HistorySymbol, null, Modifier.size(26.dp), tint = own.ink)
+            }
+            Box(
+                Modifier.size(48.dp).clip(CircleShape)
+                    .clickable(role = Role.Button) {
+                        act(R.string.neu_lock_action) {
+                            if (entry.locked) api.unlock(entry.kind, entry.id, entry.version) else api.lock(entry.kind, entry.id, entry.version)
+                            store.stamp++
+                        }
+                    }
+                    .semantics { contentDescription = lockName },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (entry.locked) Icons.Filled.Lock else LockOpenSymbol, null, Modifier.size(26.dp), tint = own.ink)
+            }
+        }
+    }, bar = {
+        Knoepfe(cols = 3) {
             if (asking) {
+                Box()
+                Knopf(stringResource(R.string.neu_cancel), own) { asking = false }
                 Knopf(stringResource(R.string.neu_delete), own, primary = true) {
                     asking = false
                     act(R.string.neu_delete) {
@@ -760,24 +801,16 @@ private fun Entry(
                         pop()
                     }
                 }
-                Knopf(stringResource(R.string.neu_cancel), own) { asking = false }
             } else {
-                Knopf(stringResource(R.string.neu_edit), own, primary = true) {
+                Rund(Icons.Filled.Edit, stringResource(R.string.neu_edit), own, primary = true) {
                     draftTitle = entry.title; draftText = entry.text; base = entry.version; conflict = null; error = null
                     editing = true
                 }
-                Knopf(stringResource(R.string.neu_move), own) {
+                Rund(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.neu_move), own) {
                     finder.choose(Choice(entry.title, null, listOf(AssignItem(entry.kind, entry.id, entry.version)), null))
                     go(Ziel.Wohin)
                 }
-                Knopf(stringResource(R.string.neu_delete), own) { asking = true }
-                Knopf(stringResource(R.string.neu_versions), own) { showVersions = !showVersions }
-                Knopf(stringResource(if (entry.locked) R.string.neu_unlock else R.string.neu_lock), own) {
-                    act(R.string.neu_lock_action) {
-                        if (entry.locked) api.unlock(entry.kind, entry.id, entry.version) else api.lock(entry.kind, entry.id, entry.version)
-                        store.stamp++
-                    }
-                }
+                Rund(Icons.Filled.Delete, stringResource(R.string.neu_delete), own) { asking = true }
             }
         }
     }) {
@@ -951,10 +984,11 @@ private fun Bars(ink: Color) {
  * (siehe [Knoepfe]); der Inhalt scrollt darüber und reicht nie darunter.
  */
 @Composable
-internal fun Page(paint: Paint, bar: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+internal fun Page(paint: Paint, bar: (@Composable () -> Unit)? = null, top: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     Bars(paint.ink)
     Box(Modifier.fillMaxSize().background(paint.ground)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            if (top != null) Column(Modifier.fillMaxWidth().padding(top = 8.dp)) { top() }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp)) { content() }
             if (bar != null) Column(Modifier.fillMaxWidth().background(paint.ground)) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(paint.ink.copy(alpha = 0.25f)))
@@ -963,6 +997,10 @@ internal fun Page(paint: Paint, bar: (@Composable () -> Unit)? = null, content: 
         }
     }
 }
+
+/** Ein leerer Platz im Raster: hält die übrigen Knöpfe an ihrer Stelle. */
+@Composable
+internal fun Box() = androidx.compose.foundation.layout.Box(Modifier)
 
 /** Innerhalb der Leiste unten sind die Knöpfe gleich breit und etwas kompakter. */
 private val InBar = compositionLocalOf { false }
@@ -982,15 +1020,34 @@ internal fun Knopf(text: String, paint: Paint, primary: Boolean = false, descrip
             .padding(horizontal = if (inBar) 4.dp else 20.dp, vertical = if (inBar) 6.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val color = if (primary) paint.ground else paint.ink
         Text(
             text,
-            color = if (primary) paint.ground else paint.ink,
+            color = color,
             fontSize = if (inBar) 15.sp else 17.sp,
             lineHeight = if (inBar) 18.sp else 22.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
             maxLines = if (inBar) 2 else 1,
         )
+    }
+}
+
+/** Runder Symbolknopf ohne Text; [name] liest der Screenreader vor. */
+@Composable
+internal fun Rund(icon: ImageVector, name: String, paint: Paint, primary: Boolean = false, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(56.dp)
+                .clip(CircleShape)
+                .background(if (primary) paint.ink else paint.ink.copy(alpha = 0.08f), CircleShape)
+                .border(2.dp, paint.ink, CircleShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = name },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, Modifier.size(26.dp), tint = if (primary) paint.ground else paint.ink)
+        }
     }
 }
 

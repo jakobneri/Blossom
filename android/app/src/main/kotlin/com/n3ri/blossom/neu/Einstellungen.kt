@@ -102,7 +102,7 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
     }
 
     Page(ground, bar = {
-        Knoepfe(cols = 2) {
+        Knoepfe(cols = 4) {
             Knopf(stringResource(R.string.neu_fields_title), ground) { go(Ziel.Felder) }
             Knopf(stringResource(R.string.neu_agents_title), ground) { go(Ziel.Agenten) }
             Knopf(stringResource(R.string.neu_backup_title), ground) { go(Ziel.Sichern) }
