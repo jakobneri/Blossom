@@ -238,6 +238,30 @@
   font-weight: 700;
 }
 
+.ueberschrift {
+  margin: calc(34 * var(--u)) 0 calc(12 * var(--u));
+  font: 700 calc(36 * var(--u)) / 1.1 var(--font-heading);
+  letter-spacing: calc(var(--heading-spacing) * 0.62);
+}
+
+.unterueberschrift {
+  margin: calc(26 * var(--u)) 0 calc(8 * var(--u));
+  font: 700 calc(28 * var(--u)) / 1.15 var(--font-heading);
+  letter-spacing: calc(var(--heading-spacing) * 0.5);
+}
+
+.liste {
+  max-width: calc(860 * var(--u));
+  margin: calc(14 * var(--u)) 0;
+  padding-left: calc(34 * var(--u));
+  font-size: calc(24 * var(--u));
+  line-height: 1.36;
+}
+
+.liste li {
+  margin-bottom: calc(8 * var(--u));
+}
+
 .schritte {
   max-width: calc(860 * var(--u));
   margin: calc(30 * var(--u)) 0 0;

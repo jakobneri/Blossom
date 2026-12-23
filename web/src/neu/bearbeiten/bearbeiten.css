@@ -401,3 +401,18 @@
   display: flex;
   gap: 16px;
 }
+
+.aendern .werkzeuge {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.aendern .werkzeuge button {
+  min-width: 40px;
+  min-height: 36px;
+  padding: 0 10px;
+  font: inherit;
+  font-weight: 700;
+}
