@@ -1,0 +1,18 @@
+{
+  "id": "suchen",
+  "title": "Suchen",
+  "summary": "Vom Tippen im Feld bis zur Trefferliste",
+  "color": "netzwerk",
+  "graph": "blossom",
+  "steps": [
+    { "title": "Du tippst ins Suchfeld", "file": "android/app/src/main/kotlin/com/n3ri/blossom/neu/NeuRoot.kt", "symbol": "NeuRoot", "note": "Die App wartet kurz (200 ms), bevor sie fragt." },
+    { "title": "Die App fragt den Server", "file": "android/app/src/main/kotlin/com/n3ri/blossom/neu/HttpApi.kt", "symbol": "search" },
+    { "title": "Der Server sucht je Feld", "file": "crates/blossom-api/src/neu.rs", "symbol": "search_fields" },
+    {
+      "title": "Der Dienst baut die Treffer",
+      "file": "crates/blossom-service/src/entries.rs",
+      "symbol": "search_fields",
+      "gap": "Die eigentliche Suche (Volltext und Embeddings) ist hier nicht weiter verfolgt."
+    }
+  ]
+}

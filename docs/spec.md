@@ -251,6 +251,7 @@ Resources: `blossom://note/{id}`, `blossom://knowledge/{id}`, `blossom://entity/
 | GET | `/code-graphs/{id}` | Metadaten eines Code-Graphen (Scope `notes:read`) |
 | GET | `/code-graphs/{id}/graph?limit=20000&focus=` | Teilgraph eines Code-Graphen (max. 50.000 Knoten, Web-Client fragt 20.000 nach Grad, `truncated`-Flag, Communities; optionaler `focus`-Key bleibt samt direkten Nachbarn erhalten, 404 bei unbekanntem Key; Scope `notes:read`, ADR 0010, 0011) |
 | GET | `/code-graphs/symbols?q=&graph=&limit=` | Symbole über eigene Code-Graphen per `LIKE` auf `label` und `source_file` suchen (`q` 2–100 Zeichen, `limit` Default 20 / max. 50; Scope `notes:read`, ADR 0011) |
+| GET | `/wege`, `/wege/{id}` | Abläufe im Code („Wege“): Liste, und ein Weg mit Zeile, Signatur und Doku je Schritt aus dem Code-Graphen; Lücken bleiben sichtbar (Scope `notes:read`, ADR 0027) |
 | GET | `/settings` | Einstellungs-Datei (`toml`), `version`, wirksame Werte `values`, gesetzte Schlüssel `changed`, `warnings` (Scope `notes:read`, ADR 0012) |
 | PATCH | `/settings` | `set` (Schlüssel → Wert), `reset` (Schlüssel, Sektion oder `*`) oder `toml` (ganze Datei); 422 bei ungültigen Werten, 409 bei veralteter `version` (Scope `notes:write`) |
 | GET | `/settings/schema` | Katalog: Sektionen und Schlüssel mit Typ, Standard, Grenzen, Erklärung (ADR 0012) |

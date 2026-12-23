@@ -30,3 +30,4 @@ Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue ode
 | 0024 | [Selbst-Updates für Server und Android-App](0024-selbst-updates.md) | angenommen |
 | 0025 | [Zeitpläne und allgemeiner Updater](0025-zeitplaene-und-allgemeiner-updater.md) | angenommen |
 | 0026 | [Neue Oberfläche mit Feldern und Themen](0026-felder-und-themen.md) | angenommen |
+| 0027 | [Wege, Abläufe im Code in Alltagssprache](0027-wege.md) | angenommen |

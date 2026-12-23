@@ -224,6 +224,42 @@
   text-underline-offset: 0.2em;
 }
 
+.werkzeuge {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+/* Nur das Symbol, ohne Kreis und Rand. Die Tippfläche ist mindestens 48 px groß. */
+.leiste button.werkzeug {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: max(48px, calc(64px * var(--s)));
+  height: max(48px, calc(64px * var(--s)));
+  padding: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+}
+
+.leiste button.werkzeug .symbol {
+  width: calc(30px * var(--s));
+  height: calc(30px * var(--s));
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.leiste button.werkzeug:active {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+@media (hover: hover) {
+  .leiste button.werkzeug:hover {
+    background: color-mix(in srgb, currentColor 14%, transparent);
+  }
+}
+
 .leiste :focus-visible {
   outline-color: currentColor;
 }

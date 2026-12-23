@@ -117,3 +117,43 @@
   .neu-code-seite { animation: neu-code-ein var(--motion-text); }
 }
 @keyframes neu-code-ein { from { opacity: 0; } }
+
+/* Wege: Liste und Kette */
+.neu-wege ul { list-style: none; padding: 0; display: grid; gap: 12px; max-width: 760px; margin-top: 8px; }
+.neu-weg-karte {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 18px 22px;
+  background: var(--dot);
+  color: var(--dot-ink);
+  text-align: left;
+}
+.neu-weg-karte b { display: block; font-size: 24px; line-height: 1.15; }
+.neu-weg-karte span { display: block; margin-top: 4px; }
+.neu-weg-karte small { display: block; margin-top: 10px; font-size: 14px; opacity: 0.75; }
+.neu-weg { max-width: none; }
+.neu-weg-kette, .neu-weg-zweig ol { list-style: none; padding: 0; max-width: 760px; margin-top: 24px; }
+.neu-weg-schritt { position: relative; padding: 0 0 16px 52px; }
+.neu-weg-schritt::before { content: ''; position: absolute; left: 17px; top: 36px; bottom: -2px; width: 2px; background: currentColor; opacity: 0.5; }
+.neu-weg-nr {
+  position: absolute; left: 0; top: 0; width: 36px; height: 36px; border-radius: 50%;
+  background: var(--dot); color: var(--dot-ink); font-weight: 800; display: flex; align-items: center; justify-content: center;
+}
+.neu-weg-schritt.klein { padding-left: 40px; }
+.neu-weg-schritt.klein .neu-weg-nr { width: 26px; height: 26px; font-size: 13px; }
+.neu-weg-schritt.klein::before { left: 12px; top: 26px; }
+.neu-weg-karte-schritt {
+  display: block; width: 100%; min-height: 48px; text-align: left; padding: 10px 14px;
+  background: var(--bg); color: inherit; border: 2px solid currentColor;
+}
+.neu-weg-karte-schritt b { display: block; font-size: 18px; line-height: 1.2; }
+.neu-weg-karte-schritt code { display: block; margin-top: 4px; font-size: 13px; opacity: 0.8; overflow-wrap: anywhere; }
+.neu-weg-karte-schritt em { display: block; margin-top: 4px; font-size: 13px; font-style: normal; opacity: 0.7; }
+.neu-weg-karte-schritt.luecke { border-style: dashed; background: transparent; }
+.neu-weg-detail { margin-top: 8px; padding: 12px 14px; background: var(--dot); color: var(--dot-ink); }
+.neu-weg-detail p { margin-top: 8px; }
+.neu-weg-detail pre { margin-top: 8px; font-family: var(--font-code); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.neu-weg-ort { font-size: 13px; overflow-wrap: anywhere; }
+.neu-weg-zweig { margin: -4px 0 16px 30px; padding: 8px 12px; border-left: 3px dashed currentColor; }
+.neu-weg-zweig h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; }
