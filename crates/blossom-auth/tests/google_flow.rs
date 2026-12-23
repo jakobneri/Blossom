@@ -229,6 +229,18 @@ async fn foreign_account_is_rejected() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
     assert!(set_cookies(&res).is_empty());
+    // Die Fehlerseite hat das neue Design und die strenge CSP.
+    assert!(
+        res.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("default-src 'none'")
+    );
+    let body = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let html = String::from_utf8_lossy(&body);
+    assert!(html.contains("nicht zugelassen") && html.contains("<svg class=\"marke\""));
 }
 
 #[tokio::test]
