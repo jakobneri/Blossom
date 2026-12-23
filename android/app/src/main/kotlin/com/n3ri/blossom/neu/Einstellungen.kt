@@ -65,7 +65,7 @@ private fun ColorSetting(row: ColorRow, ground: Paint, busy: Boolean, set: (Stri
     var typed by remember(row.key, row.current) { mutableStateOf(row.current) }
     val valid = validColor(typed)
     Column(Modifier.padding(bottom = 18.dp)) {
-        Text(stringResource(row.label), color = ground.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        SettingName(stringResource(row.label), ground)
         TextInput(typed, { typed = it }, stringResource(row.label), ground, bold = false, singleLine = true)
         if (typed.isNotBlank() && valid == null) Text(stringResource(R.string.neu_set_color_invalid), color = ground.ink, fontSize = 15.sp)
         if (valid != null && valid != row.current.lowercase()) Line(stringResource(R.string.neu_set_apply), ground) { if (!busy) set(row.key, JsonPrimitive(valid)) }
@@ -106,12 +106,12 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
         error?.let { Text(it, Modifier.padding(bottom = 8.dp), color = ground.ink, fontSize = 17.sp) }
         for (setting in settingsOf(ui)) {
             Column(Modifier.padding(bottom = 18.dp)) {
-                Text(stringResource(setting.label), color = ground.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                SettingName(stringResource(setting.label), ground)
                 setting.hint?.let { Text(stringResource(it), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp) }
                 for ((value, label) in setting.options) {
                     val chosen = value == setting.current
                     val name = if (label == 0) (value as JsonPrimitive).content else stringResource(label)
-                    Line(if (chosen) stringResource(R.string.neu_set_chosen, name) else name, ground) { set(setting, value) }
+                    Option(name, chosen, ground) { set(setting, value) }
                 }
             }
         }

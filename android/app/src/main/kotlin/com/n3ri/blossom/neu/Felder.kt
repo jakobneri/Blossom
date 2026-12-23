@@ -136,10 +136,10 @@ private fun FieldEditor(
     Column(Modifier.padding(start = 8.dp, bottom = 8.dp)) {
         TextInput(name, { name = it.take(14) }, stringResource(R.string.neu_fields_name), ground, bold = false, singleLine = true)
         if (clean.isNotEmpty() && clean != f.name) Line(stringResource(R.string.neu_set_apply), ground) { patch(f.id, "name", JsonPrimitive(clean)) }
-        Text(stringResource(R.string.neu_fields_color), color = ground.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        SettingName(stringResource(R.string.neu_fields_color), ground)
         TextInput(color, { color = it }, stringResource(R.string.neu_fields_color), ground, bold = false, singleLine = true)
         validColor(color)?.takeIf { it != f.color.lowercase() }?.let { v -> Line(stringResource(R.string.neu_set_apply), ground) { patch(f.id, "color", JsonPrimitive(v)) } }
-        Text(stringResource(R.string.neu_fields_color_dark), color = ground.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        SettingName(stringResource(R.string.neu_fields_color_dark), ground)
         TextInput(dark, { dark = it }, stringResource(R.string.neu_fields_color_dark), ground, bold = false, singleLine = true)
         val darkValue = if (dark.trim().equals("auto", true)) "auto" else validColor(dark)
         if (darkValue != null && darkValue != f.colorDark.lowercase()) Line(stringResource(R.string.neu_set_apply), ground) { patch(f.id, "color_dark", JsonPrimitive(darkValue)) }
@@ -147,8 +147,8 @@ private fun FieldEditor(
             Triple("weight_day", R.string.neu_fields_weight_day, f.weightDay),
             Triple("weight_evening", R.string.neu_fields_weight_evening, f.weightEvening),
         )) {
-            Text(stringResource(label), Modifier.padding(top = 8.dp), color = ground.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            for (w in WEIGHTS) Line(if (w == current) stringResource(R.string.neu_set_chosen, w.toString()) else w.toString(), ground) { if (w != current) patch(f.id, key, JsonPrimitive(w)) }
+            SettingName(stringResource(label), ground)
+            for (w in WEIGHTS) Option(w.toString(), w == current, ground) { if (w != current) patch(f.id, key, JsonPrimitive(w)) }
         }
         Text(stringResource(R.string.neu_fields_weight_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
         if (index > 0) Line(stringResource(R.string.neu_fields_up), ground) { shift(-1) }

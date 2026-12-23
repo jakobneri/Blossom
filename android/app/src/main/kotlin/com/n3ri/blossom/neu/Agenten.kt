@@ -93,19 +93,18 @@ private fun RightsBlock(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Paint,
                     }
                 }
             }
-            Text(stringResource(R.string.neu_agents_may), Modifier.padding(top = 8.dp), color = ground.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            fun mark(on: Boolean, name: String) = if (on) resources.getString(R.string.neu_set_chosen, name) else name
-            Line(mark(rights.read, stringResource(R.string.neu_agents_read)), ground) { save(rights.copy(read = !rights.read)) }
-            Line(mark(rights.save, stringResource(R.string.neu_agents_save)), ground) { save(rights.copy(save = !rights.save)) }
-            Line(mark(rights.delete, stringResource(R.string.neu_agents_delete)), ground) { save(rights.copy(delete = !rights.delete)) }
-            Line(mark(rights.settings, stringResource(R.string.neu_agents_settings)), ground) { save(rights.copy(settings = !rights.settings)) }
-            Text(stringResource(R.string.neu_agents_sees), Modifier.padding(top = 8.dp), color = ground.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            SettingName(stringResource(R.string.neu_agents_may), ground)
+            Option(stringResource(R.string.neu_agents_read), rights.read, ground) { save(rights.copy(read = !rights.read)) }
+            Option(stringResource(R.string.neu_agents_save), rights.save, ground) { save(rights.copy(save = !rights.save)) }
+            Option(stringResource(R.string.neu_agents_delete), rights.delete, ground) { save(rights.copy(delete = !rights.delete)) }
+            Option(stringResource(R.string.neu_agents_settings), rights.settings, ground) { save(rights.copy(settings = !rights.settings)) }
+            SettingName(stringResource(R.string.neu_agents_sees), ground)
             val all = ui.fields.map { it.id }
             val visible = workspace?.let { rights.fields[it] }
             if (workspace != null) for (f in ui.fields) {
-                Line(mark(visible == null || f.id in visible, f.name), ground) { save(withToggledField(rights, workspace, all, f.id)) }
+                Option(f.name, visible == null || f.id in visible, ground) { save(withToggledField(rights, workspace, all, f.id)) }
             }
-            Line(mark(rights.unassigned, stringResource(R.string.neu_agents_unassigned)), ground) { save(rights.copy(unassigned = !rights.unassigned)) }
+            Option(stringResource(R.string.neu_agents_unassigned), rights.unassigned, ground) { save(rights.copy(unassigned = !rights.unassigned)) }
             Text(stringResource(R.string.neu_agents_hint_fields), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
         }
     }
