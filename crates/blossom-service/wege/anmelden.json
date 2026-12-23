@@ -1,0 +1,19 @@
+{
+  "id": "anmelden",
+  "title": "Anmelden",
+  "summary": "Von der Server-Adresse bis zum gespeicherten Token",
+  "color": "projekte",
+  "graph": "blossom",
+  "steps": [
+    { "title": "Du gibst die Server-Adresse ein", "file": "android/app/src/main/kotlin/com/n3ri/blossom/auth/AuthManager.kt", "symbol": "startLogin" },
+    { "title": "Die App meldet sich einmal beim Server an", "file": "android/app/src/main/kotlin/com/n3ri/blossom/auth/AuthManager.kt", "symbol": "register" },
+    { "title": "Du meldest dich im Browser an", "gap": "Die Anmeldung im Browser liegt außerhalb des Codes und ist nicht nachverfolgt." },
+    { "title": "Die App nimmt die Rückkehr entgegen", "file": "android/app/src/main/kotlin/com/n3ri/blossom/auth/AuthManager.kt", "symbol": "handleRedirect" },
+    {
+      "title": "Das Token wird gespeichert",
+      "file": "android/app/src/main/kotlin/com/n3ri/blossom/auth/TokenStore.kt",
+      "symbol": "save",
+      "gap": "Der Token-Tausch auf dem Server ist nicht belegt."
+    }
+  ]
+}

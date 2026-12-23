@@ -1,0 +1,36 @@
+{
+  "id": "speichern",
+  "title": "Eintrag speichern",
+  "summary": "Vom Tippen bis in die Datenbank, mit Warteschlange für Offline",
+  "color": "arbeit",
+  "graph": "blossom",
+  "steps": [
+    { "title": "Du tippst und bestätigst", "file": "android/app/src/main/kotlin/com/n3ri/blossom/neu/NeuRoot.kt", "symbol": "saved" },
+    {
+      "title": "Die App schickt ihn an den Server",
+      "file": "android/app/src/main/kotlin/com/n3ri/blossom/neu/HttpApi.kt",
+      "symbol": "save",
+      "note": "Mit fester ID gesendet: 409 heißt „schon angekommen“.",
+      "branches": [
+        {
+          "label": "Wenn kein Netz da ist",
+          "steps": [
+            { "title": "Der Eintrag wartet in der Warteschlange", "file": "android/app/src/main/kotlin/com/n3ri/blossom/neu/Warteschlange.kt", "symbol": "add" },
+            { "title": "Sobald Netz da ist, wird er gesendet", "file": "android/app/src/main/kotlin/com/n3ri/blossom/neu/Warteschlange.kt", "symbol": "flush" }
+          ]
+        }
+      ]
+    },
+    { "title": "Der Server nimmt ihn an", "file": "crates/blossom-api/src/neu.rs", "symbol": "save_entry", "note": "Route POST /entries: 201 angelegt, 409 schon vorhanden, 422 ungültig." },
+    { "title": "Der Dienst prüft Rechte und doppelte IDs", "file": "crates/blossom-service/src/assign.rs", "symbol": "save_entry" },
+    {
+      "title": "Ist kein Ziel gewählt, sucht er eins",
+      "file": "crates/blossom-service/src/assign.rs",
+      "symbol": "ranked_spots",
+      "gap": "Die Schwellen für „automatisch“ stehen im Code; ob sie so gewollt sind, steht dort nicht."
+    },
+    { "title": "Die Notiz wird angelegt", "file": "crates/blossom-service/src/notes.rs", "symbol": "create_note" },
+    { "title": "Sie landet in der Datenbank", "file": "crates/blossom-store/src/repo.rs", "symbol": "insert_note" },
+    { "title": "Danach wird neu eingebettet", "file": "crates/blossom-service/src/lib.rs", "symbol": "notify", "note": "Reicht ein Schreib-Ergebnis durch und weckt bei Erfolg den Embedding-Worker." }
+  ]
+}

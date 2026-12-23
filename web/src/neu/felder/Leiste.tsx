@@ -1,6 +1,7 @@
 // Die Leiste: Suchen, Speichern und das Ziel wählen. Größe und Lage setzt die Bühne.
 import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode, Ref } from 'react'
 import type { Route } from '../eintrag/route.ts'
+import Symbol, { type SymbolName } from '../kern/Symbol.tsx'
 import type { TypingGroup } from './szene.ts'
 
 export interface Pill {
@@ -10,6 +11,13 @@ export interface Pill {
   ink?: string
   /** Unterstrichen statt gefüllt. */
   quiet?: boolean
+  onTap: () => void
+}
+
+/** Nur ein Symbol, ohne Kreis und Rand. Der Name steht als aria-label und als Tooltip. */
+export interface Tool {
+  label: string
+  icon: SymbolName
   onTap: () => void
 }
 
@@ -27,6 +35,8 @@ interface Props {
   stacked: boolean
   side: Pill | null
   main: Pill | null
+  /** Symbole der Leiste, solange nichts getippt ist. */
+  tools: Tool[]
   busy: boolean
   /** Treffer, die in keinem Feld liegen. */
   groups: TypingGroup[]
@@ -83,6 +93,15 @@ export default function Leiste(p: Props) {
         />
         {p.side && button({ ...p.side, quiet: true }, 'anders')}
         {p.main && button(p.main, 'tun')}
+        {!p.main && !p.side && p.tools.length > 0 && (
+          <div className="werkzeuge" role="group">
+            {p.tools.map((t) => (
+              <button key={t.icon} type="button" className="werkzeug" aria-label={t.label} title={t.label} onClick={t.onTap}>
+                <Symbol name={t.icon} />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {p.groups.map((g) => (
         <div key={g.label} className={`gruppe${g.code ? ' code' : ''}`} role="group" aria-label={g.label}>

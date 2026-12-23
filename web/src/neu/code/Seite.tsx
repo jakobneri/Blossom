@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
+import { usePath } from '../kern/router.ts'
 import { text } from '../texte/index.ts'
 import './code.css'
 import { CodeSeite } from './CodeSeite.tsx'
 import { CodeTreffer } from './CodeStellen.tsx'
+import { WegListe, WegSeite } from './Wege.tsx'
 import { stellenSuchen } from './modell.ts'
 import { codeQuelleLive, codeQuelleMock } from './quelle.ts'
 import type { CodeAnsicht } from './typen.ts'
@@ -11,6 +13,12 @@ const mock = import.meta.env.DEV && new URLSearchParams(location.search).get('mo
 
 /** Eigene Seite für die Code-Suche, bis die Suchleiste des Kerns Code als Treffer einbindet. */
 export default function CodeRoute() {
+  const weg = /^code\/wege\/([^/]+)$/.exec(usePath())?.[1]
+  if (weg) return <WegSeite id={decodeURIComponent(weg)} />
+  return <CodeSuche />
+}
+
+function CodeSuche() {
   const quelle = mock ? codeQuelleMock : codeQuelleLive
   const [ansicht, setAnsicht] = useState<CodeAnsicht | null>(null)
   const [frage, setFrage] = useState('')
@@ -37,7 +45,7 @@ export default function CodeRoute() {
         aria-label={text('code.title')}
         autoFocus
       />
-      {frage.trim() !== '' && <CodeTreffer stellen={treffer} onOpen={setOffen} />}
+      {frage.trim() === '' ? <WegListe /> : <CodeTreffer stellen={treffer} onOpen={setOffen} />}
     </main>
   )
 }
