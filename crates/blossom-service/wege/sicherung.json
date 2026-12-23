@@ -1,0 +1,15 @@
+{
+  "id": "sicherung",
+  "title": "Tägliche Sicherung",
+  "summary": "Vom Zeitplan bis zur verschlüsselten Kopie in Google Drive",
+  "color": "arbeit",
+  "graph": "blossom",
+  "steps": [
+    { "title": "Ein Zeitplan wartet bis zur nächsten Sicherung", "file": "crates/blossomd/src/backup.rs", "symbol": "spawn_scheduler", "note": "Er schläft bis zur Uhrzeit oder bis eine Einstellung sich ändert." },
+    { "title": "Er prüft, ob alles eingerichtet ist", "file": "crates/blossomd/src/backup.rs", "symbol": "ready", "note": "Drive verbunden, Passwort gesetzt, und die Programme restic und rclone sind da." },
+    { "title": "Die Sicherung läuft, nie zweimal gleichzeitig", "file": "crates/blossomd/src/backup.rs", "symbol": "run_backup" },
+    { "title": "Der Zugang zu Drive wird erneuert", "file": "crates/blossomd/src/backup.rs", "symbol": "write_rclone_conf" },
+    { "title": "Restic sichert einen Snapshot verschlüsselt nach Drive", "gap": "Das erledigt das Backup-Skript außerhalb des Rust-Codes (deploy/backup/blossom-backup.sh), der Code-Graph kennt es nicht." },
+    { "title": "Das Ergebnis wird gespeichert und angezeigt", "file": "crates/blossomd/src/backup.rs", "symbol": "save_last", "note": "Du siehst es unter Einstellungen, Sicherung." }
+  ]
+}

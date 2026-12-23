@@ -1,0 +1,28 @@
+{
+  "id": "loeschen",
+  "title": "Löschen und Wiederherstellen",
+  "summary": "Vom Löschen in den Papierkorb bis zum Zurückholen oder endgültigen Entfernen",
+  "color": "privat",
+  "graph": "blossom",
+  "steps": [
+    { "title": "Du löschst einen Eintrag", "file": "web/src/neu/kern/api.ts", "symbol": "remove", "note": "Die Version geht mit, damit zwei Änderungen sich nicht überschreiben." },
+    { "title": "Der Server nimmt die Anfrage an", "file": "crates/blossom-api/src/notes.rs", "symbol": "delete", "gap": "Agent-Wissen läuft über denselben Weg in crates/blossom-api/src/knowledge.rs." },
+    { "title": "Der Dienst markiert ihn als gelöscht", "file": "crates/blossom-service/src/notes.rs", "symbol": "delete_note", "note": "Gelöscht heißt hier ausgeblendet, nicht entfernt. Die Revision bleibt." },
+    {
+      "title": "Du holst ihn aus dem Papierkorb zurück",
+      "file": "web/src/neu/bearbeiten/Papierkorb.tsx",
+      "symbol": "restore",
+      "note": "Die Oberfläche nimmt die letzte Fassung vor dem Löschen.",
+      "branches": [
+        {
+          "label": "Wenn du ihn endgültig entfernst",
+          "steps": [
+            { "title": "Die Oberfläche fragt nach und sendet es", "file": "web/src/neu/kern/api.ts", "symbol": "purge" },
+            { "title": "Der Dienst entfernt ihn für immer", "file": "crates/blossom-service/src/entries.rs", "symbol": "purge_entry" }
+          ]
+        }
+      ]
+    },
+    { "title": "Der Dienst stellt die Fassung wieder her", "file": "crates/blossom-service/src/notes.rs", "symbol": "restore_note" }
+  ]
+}
