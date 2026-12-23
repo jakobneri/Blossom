@@ -5,6 +5,7 @@ import { errorText, type Fassung } from '../kern/api.ts'
 import { useNeu } from '../kern/kontext.ts'
 import { currentLocale, text } from '../texte/index.ts'
 import { useLoad } from '../eintrag/laden.ts'
+import Symbol from '../kern/Symbol.tsx'
 import './bearbeiten.css'
 
 interface Props {
@@ -43,31 +44,39 @@ export default function Werkzeug({ entry, editing, onEdit, onMove, onDeleted, on
   return (
     <div className="werkzeug">
       {entry.locked && <p className="gesperrt">{text('bearbeiten.locked')}</p>}
-      <div className="knoepfe">
-        {!editing && (
-          <button type="button" onClick={onEdit}>
-            {text('bearbeiten.edit')}
-          </button>
-        )}
-        {entry.placement && (
-          <button type="button" onClick={onMove}>
-            {text('bearbeiten.move')}
-          </button>
-        )}
+      <div className="oben">
         <button
           type="button"
           disabled={busy}
           aria-pressed={entry.locked}
+          aria-label={text(entry.locked ? 'bearbeiten.unlock' : 'bearbeiten.lock')}
           onClick={() => run(() => (entry.locked ? api.unlock(entry.kind, entry.id, entry.version) : api.lock(entry.kind, entry.id, entry.version)), text('bearbeiten.lock_failed'))}
         >
-          {text(entry.locked ? 'bearbeiten.unlock' : 'bearbeiten.lock')}
+          <span className="wort">{text(entry.locked ? 'bearbeiten.unlock' : 'bearbeiten.lock')}</span>
+          <Symbol name={entry.locked ? 'lock' : 'unlock'} />
         </button>
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {text('bearbeiten.versions')}
+        <button type="button" aria-expanded={open} aria-label={text('bearbeiten.versions')} onClick={() => setOpen(!open)}>
+          <span className="wort">{text('bearbeiten.versions')}</span>
+          <Symbol name="history" />
         </button>
+      </div>
+      <div className="knoepfe">
+        {!editing && (
+          <button type="button" aria-label={text('bearbeiten.edit')} onClick={onEdit}>
+            <span className="wort">{text('bearbeiten.edit')}</span>
+            <Symbol name="edit" />
+          </button>
+        )}
+        {entry.placement && (
+          <button type="button" aria-label={text('bearbeiten.move')} onClick={onMove}>
+            <span className="wort">{text('bearbeiten.move')}</span>
+            <Symbol name="move" />
+          </button>
+        )}
         {!asking && (
-          <button type="button" onClick={() => setAsking(true)}>
-            {text('loeschen.button')}
+          <button type="button" aria-label={text('loeschen.button')} onClick={() => setAsking(true)}>
+            <span className="wort">{text('loeschen.button')}</span>
+            <Symbol name="delete" />
           </button>
         )}
       </div>
