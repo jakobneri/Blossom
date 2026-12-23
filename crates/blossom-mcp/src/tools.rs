@@ -130,11 +130,18 @@ fn to_json<T: Serialize>(v: T) -> Result<String, ErrorData> {
     serde_json::to_string(&value).map_err(|e| ErrorData::internal_error(e.to_string(), None))
 }
 
-/// Ergänzt an jedem Objekt mit `"source": "import"` einen Hinweis.
+/// Ergänzt an jedem Objekt mit `"source": "import"` oder `author.kind = "import"` einen Hinweis.
 fn mark_imports(v: &mut Value) {
     match v {
         Value::Object(map) => {
-            if map.get("source").and_then(Value::as_str) == Some("import") {
+            let imported = map.get("source").and_then(Value::as_str) == Some("import")
+                // Einträge der Oberfläche tragen die Herkunft unter `author.kind`.
+                || map
+                    .get("author")
+                    .and_then(|a| a.get("kind"))
+                    .and_then(Value::as_str)
+                    == Some("import");
+            if imported {
                 map.insert("notice".into(), IMPORT_NOTICE.into());
             }
             map.values_mut().for_each(mark_imports);
@@ -663,6 +670,32 @@ genanntes Thema, ähnliche Einträge). Speichert nichts. Vor dem Anlegen eines E
     }
 
     #[tool(
+        description = "Listet Einträge ohne Feld seitenweise: ID, Art (note oder knowledge), \
+Titel, Auszug, Version, Sperre und, wenn es einen gibt, einen Zuordnungsvorschlag. Neueste \
+Änderung zuerst; `next_cursor` an die nächste Anfrage geben. Gleiche Rechte und Feldsicht wie \
+die anderen Lesewerkzeuge. Zum Zuordnen `assign_entries` nutzen.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_unassigned(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::ListUnassigned>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            svc.list_entries(
+                a,
+                &blossom_service::EntryQuery {
+                    unassigned: true,
+                    limit: p.limit,
+                    cursor: p.cursor,
+                    ..Default::default()
+                },
+            )
+        })
+        .await
+    }
+
+    #[tool(
         description = "Ordnet Einträge einem Thema oder Feld zu (alle oder keiner, bis 200). \
 Ohne target werden sie gelöst. Antwort enthält `undo`. Der Ordnerpfad bleibt."
     )]
@@ -885,5 +918,25 @@ impl ServerHandler for Blossom {
             Ok(None) | Err(Error::NotFound) => Err(not_found()),
             Err(e) => Err(ErrorData::invalid_request(tool_error(&e), None)),
         }
+    }
+}
+
+#[cfg(test)]
+mod import_marking_tests {
+    use super::*;
+
+    #[test]
+    fn marks_source_import_and_author_import() {
+        let mut v = serde_json::json!({
+            "items": [
+                {"title": "a", "author": {"kind": "import"}},
+                {"title": "b", "author": {"kind": "user"}},
+                {"title": "c", "source": "import"}
+            ]
+        });
+        mark_imports(&mut v);
+        assert!(v["items"][0].get("notice").is_some());
+        assert!(v["items"][1].get("notice").is_none());
+        assert!(v["items"][2].get("notice").is_some());
     }
 }
