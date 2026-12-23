@@ -26,6 +26,23 @@ Blossom stores your notes and the things your AI agents learn about you and your
 - **Privacy**: every server serves a public policy at `/privacy`.
 - **Efficient**: one Rust binary, SQLite, no database server. Target on a Raspberry Pi 5: under 50 MB RAM idle, near-zero idle CPU, start in under a second. The embedding model loads lazily and unloads after 10 minutes idle.
 
+## Screenshots
+
+Sample data, not real entries. Fields around the point, a field with its topics, an entry, search through the point, the code flows, and the same on a phone.
+
+<p>
+  <img src="docs/screenshots/start.png" alt="Start: six colored fields around the black point" width="49%">
+  <img src="docs/screenshots/feld.png" alt="A field with topics and entries" width="49%">
+</p>
+<p>
+  <img src="docs/screenshots/eintrag.png" alt="An entry with edit, move and delete" width="49%">
+  <img src="docs/screenshots/suche.png" alt="Search through the point, results per field" width="49%">
+</p>
+<p>
+  <img src="docs/screenshots/code.png" alt="Code: flows explained step by step" width="49%">
+  <img src="docs/screenshots/handy.png" alt="The same fields on a phone" width="24%">
+</p>
+
 ## Quickstart (Docker)
 
 ```bash
