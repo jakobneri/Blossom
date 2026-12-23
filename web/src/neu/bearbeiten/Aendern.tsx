@@ -5,6 +5,7 @@ import { ApiError, errorText } from '../kern/api.ts'
 import { useNeu } from '../kern/kontext.ts'
 import { text } from '../texte/index.ts'
 import { prefixLines, wrapSelection, type Edit } from '../eintrag/auszeichnung.ts'
+import Symbol from '../kern/Symbol.tsx'
 import './bearbeiten.css'
 
 interface Props {
@@ -152,11 +153,13 @@ export default function Aendern({ entry, preview, onDone }: Props) {
       )}
       {error && <p role="alert">{error}</p>}
       <div className="tun">
-        <button type="submit" disabled={busy || empty}>
-          {text(busy ? 'bearbeiten.saving' : 'bearbeiten.save')}
+        <button type="submit" disabled={busy || empty} aria-label={text(busy ? 'bearbeiten.saving' : 'bearbeiten.save')}>
+          <span className="wort">{text(busy ? 'bearbeiten.saving' : 'bearbeiten.save')}</span>
+          <Symbol name="check" />
         </button>
-        <button type="button" onClick={() => onDone(false)}>
-          {text('bearbeiten.cancel')}
+        <button type="button" aria-label={text('bearbeiten.cancel')} onClick={() => onDone(false)}>
+          <span className="wort">{text('bearbeiten.cancel')}</span>
+          <Symbol name="close" />
         </button>
         <span className="leise">{text('bearbeiten.hint')}</span>
       </div>
