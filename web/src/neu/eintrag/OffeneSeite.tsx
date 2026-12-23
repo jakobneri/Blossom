@@ -374,6 +374,7 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
           )}
           {editing ? (
             <Aendern
+              paint={field ? ctx.styleOf(field.id) : undefined}
               entry={data}
               preview={(value) => <Body source={value} ctx={ctx} />}
               onDone={(changed) => {
@@ -392,7 +393,7 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
         </div>
         <aside className="rand">
           <p>{who}</p>
-          <Werkzeug entry={data} editing={editing} onEdit={() => setEditing(true)} onMove={() => loose.move([data], field?.id ?? null)} onDeleted={() => { onRead(); go(field ? { field: field.id, topic: null, entry: null } : { ...START, loose: true }) }} onChanged={() => setAgain(again + 1)} />
+          <Werkzeug paint={field ? ctx.styleOf(field.id) : undefined} entry={data} editing={editing} onEdit={() => setEditing(true)} onMove={() => loose.move([data], field?.id ?? null)} onDeleted={() => { onRead(); go(field ? { field: field.id, topic: null, entry: null } : { ...START, loose: true }) }} onChanged={() => setAgain(again + 1)} />
           {data.replaces && (
             <p>
               <Titled source="eintrag.replaces" entry={data.replaces} onOpen={openTitle} />
