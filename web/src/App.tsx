@@ -139,8 +139,11 @@ function Splash({ text, children }: { text: string; children?: React.ReactNode }
   return (
     <main className="splash">
       <div className="splash-box">
-        <img src="/blossom-logo.svg" alt="" width={104} height={104} />
-        <h1>BLOSSOM</h1>
+        <picture>
+          <source srcSet="/marke/zeichen-dunkel.svg" media="(prefers-color-scheme: dark)" />
+          <img src="/marke/zeichen-hell.svg" alt="" width={64} height={64} />
+        </picture>
+        <h1>Blossom</h1>
         <p className="muted">{text}</p>
         {children}
       </div>

@@ -11,9 +11,12 @@ use axum::{
 const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; \
     frame-ancestors 'none'; form-action 'none'";
 
-const STYLE: &str = "body{font:16px/1.6 system-ui,sans-serif;max-width:42rem;margin:2rem auto;\
-    padding:0 1rem;color:#222}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:2rem}\
-    a{color:#b03060}footer{margin-top:3rem;font-size:.9rem;color:#666}";
+const STYLE: &str = "body{font:17px/1.55 'Atkinson Hyperlegible Next',system-ui,sans-serif;\
+    max-width:42rem;margin:2rem auto;padding:0 1.25rem;background:#f6f3ee;color:#0a0a0a}\
+    h1{font:700 2.6rem/1 'Helvetica Neue',Arial,sans-serif;letter-spacing:-.036em}\
+    h2{font:700 1.3rem/1.2 'Helvetica Neue',Arial,sans-serif;letter-spacing:-.02em;margin-top:2rem}\
+    a{color:inherit}footer{margin-top:3rem;font-size:.9rem;color:#5b5955}\
+    @media(prefers-color-scheme:dark){body{background:#141413;color:#f1eef0}footer{color:#a3a0a2}}";
 
 const PRIVACY: &str = include_str!("legal/privacy.html");
 const TERMS: &str = include_str!("legal/terms.html");
