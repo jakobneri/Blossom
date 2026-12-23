@@ -184,6 +184,7 @@ Dieselbe Service-Schicht, neue Tools:
 | Tool | Entspricht |
 |---|---|
 | `list_fields()` | `GET /fields`, ohne Farben |
+| `list_unassigned(limit?, cursor?)` | `GET /entries?unassigned=true`, mit Vorschlag je Eintrag |
 | `suggest_target(text, title?)` | `POST /entries/suggest` |
 | `assign_entries(items, target)` | `POST /entries/assign` |
 | `update_topic(topic, in_field?, name?, field?, version?)` | `PATCH /topics/{id}`; `in_field` ist das heutige Feld, `field` das neue |
@@ -233,7 +234,7 @@ Ein Agent ist ein Client mit Bearer-Token (`GET /clients`). Seine Rechte liegen 
 
 | Recht | Tools |
 |---|---|
-| `read` | `search`, `recall`, `get_note`, `list_folder`, `get_entity`, `shortest_path`, `explain_node`, `affected`, `graph_insights`, `list_code_graphs`, `code_explain`, `code_path`, `code_affected`, `list_fields`, `suggest_target` |
+| `read` | `search`, `recall`, `get_note`, `list_folder`, `get_entity`, `shortest_path`, `explain_node`, `affected`, `graph_insights`, `list_code_graphs`, `code_explain`, `code_path`, `code_affected`, `list_fields`, `list_unassigned`, `suggest_target` |
 | `save` | `create_note`, `update_note`, `move_note`, `create_folder`, `move_folder`, `add_knowledge`, `update_knowledge`, `link`, `assign_entries`, `update_topic`, `merge_topics`, `import_code_repo` |
 | `delete` | `delete_note`, `delete_folder`, `forget_knowledge`, `delete_entity`, `cleanup_orphan_entities`, `delete_code_graph` |
 | `settings` | `get_settings`, `update_settings` (nie `ui.fields`, nie Rechte) |

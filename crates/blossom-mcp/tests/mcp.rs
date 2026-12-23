@@ -149,6 +149,7 @@ async fn tools_roundtrip() {
         "get_settings",
         "update_settings",
         "list_fields",
+        "list_unassigned",
     ] {
         assert!(names.contains(&n), "missing tool {n}");
     }
@@ -932,4 +933,84 @@ async fn mcp_hides_fields_from_recall_graph_tools_and_maintenance() {
     assert!(!report.contains("LeeresThemaGeheim"), "{report}");
     let all = serde_json::to_string(&t.svc.maintenance_report(&user).unwrap()).unwrap();
     assert!(all.contains("LeeresThemaGeheim"), "{all}");
+}
+
+#[tokio::test]
+async fn mcp_list_unassigned_pages_and_respects_rights() {
+    let t = setup();
+    let user = Actor {
+        owner_id: t.owner,
+        client_id: None,
+        source: Source::Web,
+        scopes: vec![Scope::Admin],
+        rights: Default::default(),
+    };
+    let mut ids = Vec::new();
+    for (title, path) in [
+        ("Lose eins", "Ablage/a.md"),
+        ("Lose zwei", "Ablage/b.md"),
+        ("Lose drei", "Ablage/c.md"),
+        ("Zugeordnet", "Privat/d.md"),
+    ] {
+        let n = t
+            .svc
+            .create_note(
+                &user,
+                NewNote {
+                    title: title.into(),
+                    body_md: "text".into(),
+                    path: Some(path.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        ids.push(n.id.to_string());
+    }
+    t.svc.list_fields(&user).unwrap(); // leitet die Zuordnung aus den Ordnern ab
+
+    let (err, p1) = t
+        .call(&t.token, "list_unassigned", json!({ "limit": 2 }))
+        .await;
+    assert!(!err, "{p1}");
+    assert_eq!(p1["total"], 3, "{p1}");
+    assert_eq!(p1["items"].as_array().unwrap().len(), 2);
+    let item = &p1["items"][0];
+    assert!(item["id"].is_string() && item["title"].is_string() && item["preview"].is_string());
+    assert_eq!(item["kind"], "note");
+    let cursor = p1["next_cursor"].as_str().unwrap().to_owned();
+    let (_, p2) = t
+        .call(
+            &t.token,
+            "list_unassigned",
+            json!({ "limit": 2, "cursor": cursor }),
+        )
+        .await;
+    assert_eq!(p2["items"].as_array().unwrap().len(), 1, "{p2}");
+    assert!(p2["next_cursor"].is_null());
+    let all = format!("{p1}{p2}");
+    assert!(!all.contains("Zugeordnet"), "{all}");
+
+    // Ohne Recht auf nicht zugeordnete Einträge bleibt die Liste leer.
+    let agent = t
+        .svc
+        .list_clients(&user)
+        .unwrap()
+        .iter()
+        .find(|c| c.name == "agent")
+        .unwrap()
+        .id;
+    t.svc
+        .set_client_rights(
+            &user,
+            agent,
+            serde_json::from_value(json!({
+                "fields": { t.owner.to_string(): ["privat"] }, "unassigned": false
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    let (err, r) = t.call(&t.token, "list_unassigned", json!({})).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["items"].as_array().unwrap().len(), 0, "{r}");
+    assert!(!r.to_string().contains("Lose"), "{r}");
 }

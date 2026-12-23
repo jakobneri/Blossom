@@ -350,6 +350,14 @@ pub struct AssignItemParam {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListUnassigned {
+    /// Einträge pro Seite (Standard und Höchstwert wie in der Oberfläche).
+    pub limit: Option<u32>,
+    /// `next_cursor` der vorigen Seite.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct AssignEntries {
     /// Bis zu 200 Einträge.
     pub items: Vec<AssignItemParam>,

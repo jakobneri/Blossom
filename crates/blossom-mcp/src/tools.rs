@@ -663,6 +663,32 @@ genanntes Thema, ähnliche Einträge). Speichert nichts. Vor dem Anlegen eines E
     }
 
     #[tool(
+        description = "Listet Einträge ohne Feld seitenweise: ID, Art (note oder knowledge), \
+Titel, Auszug, Version, Sperre und, wenn es einen gibt, einen Zuordnungsvorschlag. Neueste \
+Änderung zuerst; `next_cursor` an die nächste Anfrage geben. Gleiche Rechte und Feldsicht wie \
+die anderen Lesewerkzeuge. Zum Zuordnen `assign_entries` nutzen.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_unassigned(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::ListUnassigned>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, move |svc, a| {
+            svc.list_entries(
+                a,
+                &blossom_service::EntryQuery {
+                    unassigned: true,
+                    limit: p.limit,
+                    cursor: p.cursor,
+                    ..Default::default()
+                },
+            )
+        })
+        .await
+    }
+
+    #[tool(
         description = "Ordnet Einträge einem Thema oder Feld zu (alle oder keiner, bis 200). \
 Ohne target werden sie gelöst. Antwort enthält `undo`. Der Ordnerpfad bleibt."
     )]
