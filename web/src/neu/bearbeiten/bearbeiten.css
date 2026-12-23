@@ -407,3 +407,49 @@
   font: inherit;
   font-weight: 700;
 }
+
+/* Am Handy: Aktionen als feste Leiste am unteren Rand, immer gleich hoch und mit festen Plätzen. */
+@media (max-width: 760px), (pointer: coarse) {
+  .ein:has(.werkzeug) {
+    padding-bottom: calc(170px + var(--tastatur, 0px));
+  }
+
+  .werkzeug > .knoepfe,
+  .ein:has(.aendern) .aendern .tun {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: var(--tastatur, 0px);
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px 18px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--ground);
+    border-top: 1px solid color-mix(in oklab, currentColor 25%, transparent);
+  }
+
+  .werkzeug > .knoepfe {
+    grid-template-rows: repeat(2, 56px);
+  }
+
+  .aendern .tun {
+    grid-template-rows: 56px;
+  }
+
+  .werkzeug > .knoepfe button,
+  .aendern .tun button {
+    min-height: 56px;
+    padding: 0 4px;
+    font-size: 15px;
+    line-height: 1.2;
+  }
+
+  .ein:has(.aendern) .werkzeug > .knoepfe {
+    display: none;
+  }
+
+  .aendern .tun .leise {
+    display: none;
+  }
+}

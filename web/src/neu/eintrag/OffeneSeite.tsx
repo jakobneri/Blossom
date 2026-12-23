@@ -6,6 +6,7 @@ import Aendern from '../bearbeiten/Aendern.tsx'
 import Themen from '../bearbeiten/Themen.tsx'
 import { useZiehen, type Fracht, type Ziel } from '../bearbeiten/Ziehen.tsx'
 import Werkzeug from '../bearbeiten/Werkzeug.tsx'
+import { useKeyboardInset } from '../kern/tastatur.ts'
 import { useNeu } from '../kern/kontext.ts'
 import { BODY_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
 import { useMeasure } from '../felder/messen.ts'
@@ -276,6 +277,7 @@ const short = (value: string, limit: number) => (value.length > limit ? `${value
 // ---------- Eintrag ----------
 
 function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, notice, actions, loose, busy }: Props) {
+  useKeyboardInset()
   const { api, dark } = useNeu()
   const ref = route.entry!
   // `again` zählt, wenn der Eintrag sich geändert hat (gespeichert, gesperrt, Fassung wiederhergestellt).
