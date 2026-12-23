@@ -24,6 +24,11 @@
         <item quantity="one">%1$d Eintrag</item>
         <item quantity="other">%1$d Einträge</item>
     </plurals>
+    <string name="neu_old_title">Alte Oberfläche</string>
+    <string name="neu_old_hint">Zur alten Oberfläche wechseln. In den Einstellungen der alten Oberfläche geht es zurück.</string>
+    <string name="neu_old_open">Alte Oberfläche öffnen</string>
+    <string name="neu_new_open">Neue Oberfläche</string>
+    <string name="neu_new_hint">Die neue Oberfläche mit den Feldern öffnen.</string>
     <string name="neu_debug_open">Neue Oberfläche mit Beispieldaten</string>
     <string name="neu_debug_hint">Nur im Debug-Build. Änderungen gelten bis zum Neustart.</string>
     <string name="neu_saving">Speichert …</string>

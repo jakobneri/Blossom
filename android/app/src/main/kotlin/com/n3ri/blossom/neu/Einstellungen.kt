@@ -1,5 +1,6 @@
 package com.n3ri.blossom.neu
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -123,5 +124,12 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
             }
         }
         for (row in colorsOf(ui)) ColorSetting(row, ground, busy, ::store)
+        LocalOldInterface.current?.let { old ->
+            Column(Modifier.padding(bottom = 18.dp)) {
+                SettingName(stringResource(R.string.neu_old_title), ground)
+                Text(stringResource(R.string.neu_old_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
+                Box(Modifier.padding(top = 8.dp)) { Knopf(stringResource(R.string.neu_old_open), ground, onClick = old) }
+            }
+        }
     }
 }

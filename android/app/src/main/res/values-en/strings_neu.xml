@@ -23,6 +23,11 @@
         <item quantity="one">%1$d entry</item>
         <item quantity="other">%1$d entries</item>
     </plurals>
+    <string name="neu_old_title">Old interface</string>
+    <string name="neu_old_hint">Switch to the old interface. Its settings switch back.</string>
+    <string name="neu_old_open">Open old interface</string>
+    <string name="neu_new_open">New interface</string>
+    <string name="neu_new_hint">Open the new interface with the fields.</string>
     <string name="neu_debug_open">New interface with sample data</string>
     <string name="neu_debug_hint">Debug build only. Changes last until restart.</string>
     <string name="neu_saving">Saving …</string>

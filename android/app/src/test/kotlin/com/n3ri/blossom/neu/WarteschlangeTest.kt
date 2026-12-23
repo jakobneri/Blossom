@@ -101,4 +101,21 @@ class FlushTest {
         assertEquals(Flush.Done, run(q) { throw ApiError(409) })
         assertEquals(0, q.size())
     }
+
+    @Test
+    fun savedInAirplaneModeArrivesOnceInOrderWhenTheNetworkReturns() {
+        val q = queue(entry("a"), entry("b"))
+        val sent = mutableListOf<String>()
+        // Flugmodus: nichts geht hinaus, nichts geht verloren.
+        assertEquals(Flush.Retry, run(q) { throw ApiError(ApiError.OFFLINE) })
+        assertEquals(listOf("a", "b"), q.all().map { it.id })
+        // Netz zurück, aber die Antwort auf den ersten Eintrag geht verloren: er kommt ein zweites Mal und gilt als angekommen.
+        var first = true
+        assertEquals(Flush.Done, run(q) { e ->
+            if (first) { first = false; sent += e.id!!; throw ApiError(409) }
+            sent += e.id!!
+        })
+        assertEquals(listOf("a", "b"), sent)
+        assertEquals(0, q.size())
+    }
 }

@@ -43,17 +43,24 @@ class AppContainer(context: Context) {
     val updater = AppUpdater(context.applicationContext, http)
     val updatePrefs = UpdatePrefs(settings)
     val neuApi by lazy { createNeuApi(context.applicationContext) }
-    /** Neue Oberfläche statt der alten, nur im Debug-Build einschaltbar. */
-    val neuOpen = MutableStateFlow(BuildConfig.DEBUG && settings.getString(NEU) != null)
+    /** Neue Oberfläche statt der alten. Im Release Standard, solange niemand zur alten zurückgewechselt ist; im Debug-Build nur auf Wunsch. */
+    val neuOpen = MutableStateFlow(neuWanted(settings.getString(NEU), BuildConfig.DEBUG))
 
     fun openNeu(open: Boolean) {
-        settings.putString(NEU, if (open) "1" else null)
+        settings.putString(NEU, if (open) "1" else "0")
         neuOpen.value = open
     }
 
     private companion object {
         const val NEU = "neue_oberflaeche"
     }
+}
+
+/** Gespeicherte Wahl ("1" neu, "0" alt); ohne Wahl gilt im Release die neue, im Debug-Build die alte Oberfläche. */
+internal fun neuWanted(saved: String?, debug: Boolean): Boolean = when (saved) {
+    "1" -> true
+    "0" -> false
+    else -> !debug
 }
 
 val Context.container: AppContainer get() = (applicationContext as BlossomApp).container

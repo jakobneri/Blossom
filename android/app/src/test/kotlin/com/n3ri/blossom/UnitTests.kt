@@ -154,4 +154,15 @@ class UnitTests {
         assertFalse(AppUpdater.isNewer("0.7.2", "0.7.2"))
         assertFalse(AppUpdater.isNewer("0.7.1", "0.7.2"))
     }
+
+    @Test
+    fun releaseOpensTheNewInterfaceUnlessTheOldOneWasChosen() {
+        assertTrue(neuWanted(null, debug = false))
+        assertTrue(neuWanted("1", debug = false))
+        assertFalse(neuWanted("0", debug = false))
+        // Der Debug-Build bleibt bei der alten Oberfläche, bis jemand die neue öffnet.
+        assertFalse(neuWanted(null, debug = true))
+        assertTrue(neuWanted("1", debug = true))
+        assertFalse(neuWanted("0", debug = true))
+    }
 }
