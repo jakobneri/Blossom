@@ -4,6 +4,7 @@ import type { EntryDetail } from '../api-typen.ts'
 import { ApiError, errorText } from '../kern/api.ts'
 import { useNeu } from '../kern/kontext.ts'
 import { text } from '../texte/index.ts'
+import { prefixLines, wrapSelection, type Edit } from '../eintrag/auszeichnung.ts'
 import './bearbeiten.css'
 
 interface Props {
@@ -26,6 +27,26 @@ export default function Aendern({ entry, preview, onDone }: Props) {
   const [conflict, setConflict] = useState<EntryDetail | null>(null)
   const first = useRef<HTMLInputElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
+  /** Auszeichnung an der Auswahl des Textfelds; danach bleibt die Auswahl stehen. */
+  const format = (change: (edit: { value: string; start: number; end: number }) => Edit) => {
+    const el = area.current
+    if (!el) return
+    const next = change({ value: body, start: el.selectionStart, end: el.selectionEnd })
+    setBody(next.value)
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(next.start, next.end)
+    })
+  }
+  const tools: [string, Parameters<typeof text>[0], (e: { value: string; start: number; end: number }) => Edit][] = [
+    ['F', 'bearbeiten.bold', (e) => wrapSelection(e.value, e.start, e.end, '**')],
+    ['K', 'bearbeiten.italic', (e) => wrapSelection(e.value, e.start, e.end, '*')],
+    ['U', 'bearbeiten.underline', (e) => wrapSelection(e.value, e.start, e.end, '++')],
+    ['H1', 'bearbeiten.heading', (e) => prefixLines(e.value, e.start, e.end, '# ')],
+    ['H2', 'bearbeiten.subheading', (e) => prefixLines(e.value, e.start, e.end, '## ')],
+    ['•', 'bearbeiten.list', (e) => prefixLines(e.value, e.start, e.end, '- ')],
+    ['1.', 'bearbeiten.numbers', (e) => prefixLines(e.value, e.start, e.end, '1. ')],
+  ]
   // Bei Agent-Wissen steht der Titel in der ersten Zeile des Texts.
   const own = entry.kind === 'note'
 
@@ -83,10 +104,19 @@ export default function Aendern({ entry, preview, onDone }: Props) {
         ))}
       </div>
       {view === 'write' ? (
+        <>
+        <div className="werkzeuge" role="toolbar" aria-label={text('bearbeiten.format')}>
+          {tools.map(([label, name, change]) => (
+            <button key={name} type="button" aria-label={text(name)} title={text(name)} onMouseDown={(e) => e.preventDefault()} onClick={() => format(change)}>
+              {label}
+            </button>
+          ))}
+        </div>
         <label>
           <span className="nur-lesen">{text('bearbeiten.text')}</span>
           <textarea ref={area} value={body} onChange={(e) => setBody(e.target.value)} rows={Math.min(24, Math.max(8, body.split('\n').length + 2))} />
         </label>
+        </>
       ) : (
         <div className="vorschau">{preview(body)}</div>
       )}
