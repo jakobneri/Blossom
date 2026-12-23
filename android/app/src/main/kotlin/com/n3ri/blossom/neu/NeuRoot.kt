@@ -122,7 +122,7 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
         val ground = Paint(dot, if (dark) Color.Black else Color.White)
         val target = stack.last()
         // Eigener Zustand je Ziel, sonst behielte ein Eintrag die Stelle des vorigen. Start, Feld und Leiste teilen die Bühne.
-        key(if (target is Ziel.Feld || target == Ziel.Leiste) Ziel.Start.key else target.key) {
+        key(if (target is Ziel.Feld || target == Ziel.Leiste || target == Ziel.Wohin) Ziel.Start.key else target.key) {
             Load(store, "fields", ground, { api.fields() }) { all ->
                 fun paint(field: String?): Paint {
                     val tones = all.fields.find { it.id == field }?.tones ?: return ground
@@ -145,15 +145,11 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
                     Ziel.Papierkorb -> Papierkorb(api, store, ground, ::paint)
                     is Ziel.Code -> Code(api, store, target.query, ground)
                     is Ziel.Eintrag -> Entry(api, store, target, ground, ::paint, finder, go, pop)
-                    Ziel.Wohin -> {
-                        val choice = finder.choice
-                        // Nach einem Neustart oder wenn nichts zu wählen ist, bleibt hier nichts zu tun.
-                        if (choice == null) LaunchedEffect(Unit) { pop() }
-                        else Wohin(all, choice, ground, ::paint, { finder.choose(it, pop) }, { finder.later(pop) }, pop)
-                    }
-                    // Die Einstellungen bekommen einen eigenen Bildschirm, bis dahin führt nichts dorthin.
+                    // Nach einem Neustart oder wenn nichts zu wählen ist, bleibt bei „Wohin“ nichts zu tun.
+                    Ziel.Wohin -> if (finder.choice == null) LaunchedEffect(Unit) { pop() }
+                    else Stage(api, store, all, ui, isEvening(ui.time, now), dark, target, stage, finder, ::paint, go, pop)
                     is Ziel.Feld, Ziel.Start, Ziel.Leiste ->
-                        Stage(api, store, all, ui, isEvening(ui.time, now), dark, target, stage, finder, ::paint, go)
+                        Stage(api, store, all, ui, isEvening(ui.time, now), dark, target, stage, finder, ::paint, go, pop)
                 }
             }
         }
@@ -217,6 +213,7 @@ private fun Stage(
     finder: Finder,
     paint: (String?) -> Paint,
     go: (Ziel) -> Unit,
+    pop: () -> Unit,
 ) {
     val resources = LocalResources.current
     val fields = remember(all, dark, resources) {
@@ -263,7 +260,11 @@ private fun Stage(
             finder.focus = true
             go(Ziel.Leiste)
         },
-        search = if (target == Ziel.Leiste) finder.shown(api, store, all, ui, go) else null,
+        search = when {
+            target == Ziel.Leiste -> finder.shown(api, store, all, ui, go)
+            target == Ziel.Wohin -> finder.choice?.let { finder.picking(all, it, go, pop) }
+            else -> null
+        },
         state = state,
     ) { index, heading, below ->
         val field = all.fields[index]
@@ -304,6 +305,8 @@ private class Finder(query: MutableState<String>) {
     var error by mutableStateOf<ApiError?>(null)
     var codeHits by mutableStateOf<Pair<String, List<CodeHit>>?>(null)
     var focus by mutableStateOf(false)
+    /** Der Filter in „Wohin mit …?“. */
+    var pick by mutableStateOf("")
     var notice by mutableStateOf<Notice?>(null)
     var busy by mutableStateOf(false)
     var choice by mutableStateOf<Choice?>(null)
@@ -376,7 +379,7 @@ private class Finder(query: MutableState<String>) {
     private fun targetOf(target: Target) = BlossomJson.encodeToJsonElement(Target.serializer(), target)
 
     /** „Wohin mit …?“ für [wanted] öffnen. */
-    fun choose(wanted: Choice) { choice = wanted }
+    fun choose(wanted: Choice) { choice = wanted; pick = ""; focus = true }
 
     fun clearNotice() { notice = null }
 
@@ -531,6 +534,45 @@ private class Finder(query: MutableState<String>) {
         )
     }
 
+    /** Die Leiste in „Wohin mit …?“: der Filter für die Themen, die Ziele stehen in den Feldern. */
+    @Composable
+    fun picking(all: FieldsResponse, choice: Choice, go: (Ziel) -> Unit, pop: () -> Unit): Search {
+        val resources = LocalResources.current
+        this.go = go
+        val first = choice.suggestion?.topic?.id
+        val aims = pickAims(
+            all.fields, pick, first,
+            { resources.getString(R.string.neu_field_only, it) },
+            { name, field -> resources.getString(R.string.neu_topic_new, name, field) },
+        )
+        val groups = listOfNotNull(
+            BarGroup(
+                "",
+                listOfNotNull(
+                    BarLink(resources.getString(R.string.neu_later)) { later(pop) }.takeIf { choice.draft != null },
+                    BarLink(resources.getString(R.string.neu_cancel)) { pop() },
+                ),
+                null,
+            ),
+        )
+        return Search(
+            value = pick,
+            results = null,
+            message = resources.getString(R.string.neu_where, choice.title),
+            drafting = true,
+            aims = aims,
+            onAim = { aim -> choose(aim.target, pop) },
+            groups = groups,
+            focus = focus,
+            onFocused = { focus = false },
+            onChange = { pick = it },
+            onSubmit = {
+                // Genau ein Ziel: das gilt.
+                aims.flatten().singleOrNull()?.let { choose(it.target, pop) }
+            },
+        )
+    }
+
     /** Was Enter mit dem Getippten tut: dort speichern, wo der Vorschlag es hinlegt, oder fragen. */
     private fun draftLine(suggest: SuggestResponse?, mode: String, r: Resources): String {
         val first = suggest?.suggestion
@@ -592,57 +634,6 @@ private class Finder(query: MutableState<String>) {
             BarGroup("", listOf(undo), always)
         }
         else -> null
-    }
-}
-
-/** „Wohin mit …?“: alle Felder mit ihren Themen; ein unbekannter Name legt ein Thema an. */
-@Composable
-private fun Wohin(
-    all: FieldsResponse,
-    choice: Choice,
-    ground: Paint,
-    paint: (String?) -> Paint,
-    choose: (Target) -> Unit,
-    later: () -> Unit,
-    cancel: () -> Unit,
-) {
-    var typed by rememberSaveable { mutableStateOf("") }
-    val matches = remember(all, typed) { matchingTopics(all.fields, typed) }
-    val unknown = typed.isNotBlank() && matches.all { it.isEmpty() }
-    Page(ground) {
-        Title(stringResource(R.string.neu_where, choice.title), ground)
-        BasicTextField(
-            value = typed,
-            onValueChange = { typed = it },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = 8.dp),
-            textStyle = LocalTextStyle.current.copy(color = ground.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold),
-            cursorBrush = SolidColor(ground.ink),
-            singleLine = true,
-            decorationBox = { inner ->
-                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), Alignment.CenterStart) {
-                    if (typed.isEmpty()) Text(stringResource(R.string.neu_topic_filter), color = ground.ink.copy(alpha = 0.6f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    inner()
-                }
-            },
-        )
-        all.fields.forEachIndexed { i, field ->
-            val own = paint(field.id)
-            val topics = matches[i]
-            if (!unknown && topics.isEmpty()) return@forEachIndexed
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(own.ground).padding(horizontal = 14.dp, vertical = 6.dp)) {
-                if (unknown) Line(stringResource(R.string.neu_topic_new, typed.trim(), field.name), own) { choose(Target(field = field.id, newTopic = typed.trim())) }
-                else {
-                    Text(field.name, Modifier.padding(top = 6.dp), color = own.ink.copy(alpha = 0.75f), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    for (topic in topics) {
-                        val mark = if (choice.suggestion?.topic?.id == topic.id) stringResource(R.string.neu_suggested) else null
-                        Line(topic.name, own, mark) { choose(Target(topic = topic.id)) }
-                    }
-                    if (typed.isBlank()) Line(stringResource(R.string.neu_field_only, field.name), own) { choose(Target(field = field.id)) }
-                }
-            }
-        }
-        if (choice.draft != null) Line(stringResource(R.string.neu_later), ground, onClick = later)
-        Line(stringResource(R.string.neu_cancel), ground, onClick = cancel)
     }
 }
 
