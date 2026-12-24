@@ -259,4 +259,8 @@
     <string name="neu_curve_fade">Text fading in</string>
     <string name="neu_fields_text">Text color (#rrggbb or auto)</string>
     <string name="neu_fields_text_dark">Text color, dark (#rrggbb or auto)</string>
+    <plurals name="neu_move_dropped">
+        <item quantity="one">A move made offline no longer applied because the entry was changed meanwhile.</item>
+        <item quantity="other">%1$d moves made offline no longer applied because the entries were changed meanwhile.</item>
+    </plurals>
 </resources>

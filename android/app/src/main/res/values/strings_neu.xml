@@ -260,4 +260,8 @@
     <string name="neu_curve_fade">Text blendet ein</string>
     <string name="neu_fields_text">Schriftfarbe (#rrggbb oder auto)</string>
     <string name="neu_fields_text_dark">Schriftfarbe, dunkel (#rrggbb oder auto)</string>
+    <plurals name="neu_move_dropped">
+        <item quantity="one">Eine Zuordnung ohne Netz galt nicht mehr, weil der Eintrag inzwischen geändert wurde.</item>
+        <item quantity="other">%1$d Zuordnungen ohne Netz galten nicht mehr, weil die Einträge inzwischen geändert wurden.</item>
+    </plurals>
 </resources>
