@@ -366,3 +366,64 @@ async fn team_with_invite_link_and_two_accounts() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn share_a_private_draft_into_the_team() {
+    let (srv, setup_token) = server();
+    let mut alice = Client::anon();
+    let (_, me) = srv
+        .call(
+            &mut alice,
+            Method::POST,
+            "/api/v1/setup",
+            None,
+            Some(json!({"token": setup_token, "methods": ["local"], "email": "alice@example.com", "password": "alice-secret-1"})),
+        )
+        .await;
+    let personal = me["user_id"].as_str().unwrap().to_owned();
+    srv.call(
+        &mut alice,
+        Method::POST,
+        "/api/v1/workspaces",
+        None,
+        Some(json!({"name": "Redaktion"})),
+    )
+    .await;
+
+    let (_, note) = srv
+        .call(
+            &mut alice,
+            Method::POST,
+            "/api/v1/notes",
+            None,
+            Some(json!({"title": "Entwurf", "body_md": "privat"})),
+        )
+        .await;
+    let id = note["id"].as_str().unwrap();
+    let (status, shared) = srv
+        .call(
+            &mut alice,
+            Method::POST,
+            &format!("/api/v1/workspaces/{personal}/share"),
+            None,
+            Some(json!({"to": "redaktion", "kind": "note", "id": id})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{shared}");
+    let (_, team_notes) = srv
+        .call(
+            &mut alice,
+            Method::GET,
+            "/api/v1/notes",
+            Some("redaktion"),
+            None,
+        )
+        .await;
+    assert_eq!(team_notes.as_array().unwrap().len(), 1);
+    assert_eq!(team_notes[0]["title"], "Entwurf");
+    // Das Original bleibt bei einer Kopie.
+    let (_, own) = srv
+        .call(&mut alice, Method::GET, "/api/v1/notes", None, None)
+        .await;
+    assert_eq!(own.as_array().unwrap().len(), 1);
+}

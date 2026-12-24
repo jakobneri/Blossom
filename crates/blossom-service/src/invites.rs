@@ -85,6 +85,7 @@ impl Service {
         email: Option<&str>,
         days: Option<u32>,
     ) -> Result<NewInvite> {
+        crate::workspaces::require_user(actor)?;
         let ctx = self.workspace_ctx(actor, Some(workspace))?;
         if ctx.role < WorkspaceRole::Admin
             || role == WorkspaceRole::Owner
@@ -138,6 +139,7 @@ impl Service {
     }
 
     pub fn list_invites(&self, actor: &Actor, workspace: Id) -> Result<Vec<InviteInfo>> {
+        crate::workspaces::require_user(actor)?;
         let ctx = self.workspace_ctx(actor, Some(workspace))?;
         if ctx.role < WorkspaceRole::Admin {
             return Err(Error::Forbidden(Scope::Admin));
@@ -149,6 +151,7 @@ impl Service {
     }
 
     pub fn revoke_invite(&self, actor: &Actor, workspace: Id, invite: Id) -> Result<()> {
+        crate::workspaces::require_user(actor)?;
         let ctx = self.workspace_ctx(actor, Some(workspace))?;
         if ctx.role < WorkspaceRole::Admin {
             return Err(Error::Forbidden(Scope::Admin));
@@ -201,6 +204,7 @@ impl Service {
     /// Beitritt mit einem bestehenden, eingeloggten Konto. Ist die Einladung an eine E-Mail
     /// gebunden, muss das Konto dazu passen.
     pub fn accept_invite(&self, actor: &Actor, token: &str) -> Result<WorkspaceInfo> {
+        crate::workspaces::require_user(actor)?;
         let inv = self.open_invite(token)?;
         let role = WorkspaceRole::parse(&inv.role).ok_or(Error::NotFound)?;
         let ts = now();
@@ -324,5 +328,6 @@ fn join(
         name: ws.name,
         slug: ws.slug,
         role,
+        agent_write: repo.agent_write_policy(ws.id)?,
     })
 }

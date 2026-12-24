@@ -56,6 +56,8 @@ pub enum Scope {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Search {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Suchbegriffe (Volltext, alle Wörter; letzter Begriff auch als Wortanfang)
     pub query: String,
     /// notes = Jakobs Notizen, knowledge = Agent-Wissen, all = beides (Standard)
@@ -72,6 +74,8 @@ pub struct Search {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Recall {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Worum es im Gespräch gerade geht, in eigenen Worten (ein paar Sätze reichen)
     pub context: String,
     /// Max. Einträge (Standard 8, höchstens 20)
@@ -80,12 +84,16 @@ pub struct Recall {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct GetNote {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Notiz-ID oder voller Pfad wie "Inbox/Idee.md"
     pub note: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CreateNote {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     pub title: String,
     /// Inhalt in Markdown
     #[serde(default)]
@@ -102,6 +110,8 @@ pub struct CreateNote {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpdateNote {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     pub id: String,
     /// Erwartete aktuelle Version (aus get_note); bei Abweichung Konflikt statt Überschreiben
     pub version: Option<i64>,
@@ -120,6 +130,8 @@ pub struct UpdateNote {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MoveNote {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     pub id: String,
     /// Neuer voller Pfad, z. B. "Archiv/Alt.md"
     pub path: String,
@@ -128,6 +140,8 @@ pub struct MoveNote {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ById {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     pub id: String,
     /// Erwartete aktuelle Version (optional)
     pub version: Option<i64>,
@@ -135,6 +149,8 @@ pub struct ById {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ListFolder {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Ordner, z. B. "Projekte"; leer = oberste Ebene
     #[serde(default)]
     pub path: String,
@@ -142,6 +158,8 @@ pub struct ListFolder {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct AddKnowledge {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Ein Fakt, eine Vorliebe, eine Referenz oder eine Zusammenfassung, eigenständig
     /// verständlich formuliert
     pub content: String,
@@ -167,6 +185,8 @@ pub struct AddKnowledge {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpdateKnowledge {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     pub id: String,
     pub version: Option<i64>,
     pub content: Option<String>,
@@ -184,12 +204,16 @@ pub struct UpdateKnowledge {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct GetEntity {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Name (auch Alias) oder ID
     pub name_or_id: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct DeleteEntity {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Name (auch Alias) oder ID
     pub name_or_id: String,
     /// Auch löschen, wenn die Entität noch Verknüpfungen hat (diese werden entfernt)
@@ -199,6 +223,8 @@ pub struct DeleteEntity {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CleanupOrphans {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Nur auflisten statt löschen (Standard: true)
     #[serde(default = "yes")]
     pub dry_run: bool,
@@ -210,6 +236,8 @@ fn yes() -> bool {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Link {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Quelle: ID (Notiz, Wissen, Entität), Notizpfad ("….md") oder Entitätsname
     pub src: String,
     /// Ziel, wie src
@@ -220,6 +248,8 @@ pub struct Link {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ShortestPath {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Startknoten: UUID, Entitätsname/-alias, Notiztitel/-pfad oder Wissensanfang
     pub src: String,
     /// Zielknoten, wie src
@@ -230,12 +260,16 @@ pub struct ShortestPath {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ExplainNode {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Knoten: UUID, Entitätsname/-alias, Notiztitel/-pfad oder Wissensanfang
     pub id_or_name: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Affected {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Ausgangsknoten: UUID, Entitätsname/-alias, Notiztitel/-pfad oder Wissensanfang
     pub seed: String,
     /// Max. Schichttiefe (Standard 2, höchstens 5)
@@ -244,6 +278,8 @@ pub struct Affected {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ImportCodeRepo {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// GitHub-Repo: `owner/repo` oder `https://github.com/owner/repo`
     pub repo: String,
     /// Name des Graphen (Standard: Repo-Name)
@@ -254,12 +290,16 @@ pub struct ImportCodeRepo {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct DeleteCodeGraph {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Name oder ID des Code-Graphen (aus list_code_graphs)
     pub graph: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CodeExplain {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Name oder ID des importierten Code-Graphen (aus list_code_graphs)
     pub graph: String,
     /// Symbol-Key oder -Name (exakt -> Präfix -> Teilstring)
@@ -268,6 +308,8 @@ pub struct CodeExplain {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CodePath {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Name oder ID des importierten Code-Graphen
     pub graph: String,
     /// Start-Symbol (Key oder Name)
@@ -280,6 +322,8 @@ pub struct CodePath {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CodeAffected {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Name oder ID des importierten Code-Graphen
     pub graph: String,
     /// Ausgangs-Symbol (Key oder Name)
@@ -309,12 +353,16 @@ pub struct UpdateSettings {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct FolderPathParam {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Ordnerpfad, z. B. "Projekte/Blossom"
     pub path: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MoveFolder {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Bisheriger Ordnerpfad
     pub from: String,
     /// Neuer Ordnerpfad (Umbenennen oder Verschieben); Inhalte werden mit einem
@@ -324,6 +372,8 @@ pub struct MoveFolder {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SuggestTarget {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Text des geplanten Eintrags.
     pub text: String,
     pub title: Option<String>,
@@ -351,6 +401,8 @@ pub struct AssignItemParam {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ListUnassigned {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Einträge pro Seite (Standard und Höchstwert wie in der Oberfläche).
     pub limit: Option<u32>,
     /// `next_cursor` der vorigen Seite.
@@ -359,6 +411,8 @@ pub struct ListUnassigned {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct AssignEntries {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Bis zu 200 Einträge.
     pub items: Vec<AssignItemParam>,
     /// Ziel für alle; ohne Angabe werden die Einträge gelöst (nicht zugeordnet).
@@ -367,6 +421,8 @@ pub struct AssignEntries {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpdateTopic {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// ID oder Name des Themas.
     pub topic: String,
     /// Feld, in dem das Thema heute liegt; nötig, wenn der Name in mehreren Feldern vorkommt.
@@ -379,6 +435,8 @@ pub struct UpdateTopic {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MergeTopics {
+    /// Team-Workspace (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche.
+    pub workspace: Option<String>,
     /// Thema, das verschwindet (ID oder Name).
     pub from: String,
     /// Thema, das alles übernimmt (ID oder Name).

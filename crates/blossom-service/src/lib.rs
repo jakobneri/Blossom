@@ -31,6 +31,7 @@ mod server_config;
 mod session;
 pub mod settings;
 mod setup;
+mod share;
 mod snapshot;
 mod stats;
 mod suggestions;
@@ -101,6 +102,7 @@ pub use settings::{
 };
 pub use settings::{Hint, SchemaField, SchemaSection, Settings, SettingsPatch, SettingsSchema};
 pub use setup::{LoginMethod, SetupRequest, SetupStatus};
+pub use share::{ShareKind, ShareMode, Shared};
 pub use snapshot::{SOURCE_BACKUP, open_snapshot};
 pub use stats::{
     Bucket, ClientUsage, EmbedStats, Growth, GrowthDay, HistoryDay, Overview, QueryCount,

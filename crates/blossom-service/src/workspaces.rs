@@ -1,6 +1,6 @@
 //! Workspace-Zugriff (ADR 0021): jede Fachlogik geht über einen geprüften `WorkspaceCtx`.
 
-use blossom_domain::{Actor, Id, Scope, ValidationError, WorkspaceCtx, WorkspaceRole, now};
+use blossom_domain::{Actor, Id, Scope, Source, ValidationError, WorkspaceCtx, WorkspaceRole, now};
 use blossom_store::{MemberRow, WorkspaceRow};
 
 use crate::{Error, Result, Service};
@@ -13,6 +13,8 @@ pub struct WorkspaceInfo {
     pub name: String,
     pub slug: String,
     pub role: WorkspaceRole,
+    /// Team-Richtlinie für Agenten: `on` (Standard) oder `off` (nur lesen).
+    pub agent_write: String,
 }
 
 impl Service {
@@ -48,12 +50,17 @@ impl Service {
                     continue;
                 };
                 let role = WorkspaceRole::parse(&m.role).ok_or(Error::NotFound)?;
+                // Eine Agent-Verbindung sieht nur freigegebene Teams.
+                if kind == "team" && !agent_allowed(repo, actor, id)? {
+                    continue;
+                }
                 out.push(WorkspaceInfo {
                     id,
                     kind,
                     name,
                     slug,
                     role,
+                    agent_write: repo.agent_write_policy(id)?,
                 });
             }
             Ok(out)
@@ -132,15 +139,39 @@ impl Service {
             }
         };
         let ctx = self.workspace_ctx(actor, Some(id))?;
+        let mut scopes = scopes_for(actor, ctx.role);
+        if actor.source == Source::Agent && id != actor.owner_id {
+            // Agenten brauchen eine Freigabe je Verbindung; das Team kann ihnen das Schreiben nehmen.
+            let (allowed, write) = self.store.read(|repo| {
+                Ok::<_, Error>((
+                    agent_allowed(repo, actor, id)?,
+                    repo.agent_write_policy(id)? == "on",
+                ))
+            })?;
+            if !allowed {
+                return Err(Error::NotFound);
+            }
+            // Team-Verwaltung bleibt Nutzern vorbehalten, auch bei Admin-Scope des Agenten.
+            scopes.retain(|s| *s != Scope::Admin);
+            if !write {
+                scopes.retain(|s| {
+                    matches!(
+                        s,
+                        Scope::NotesRead | Scope::KnowledgeRead | Scope::StatsRead
+                    )
+                });
+            }
+        }
         Ok(Actor {
             owner_id: ctx.workspace_id,
-            scopes: scopes_for(actor, ctx.role),
+            scopes,
             ..actor.clone()
         })
     }
 
     /// Legt einen Team-Workspace an. Nur Instanz-Admins; der Ersteller wird Owner.
     pub fn create_team(&self, actor: &Actor, name: &str) -> Result<WorkspaceInfo> {
+        require_user(actor)?;
         let name = name.trim();
         if name.is_empty() || name.chars().count() > MAX_WORKSPACE_NAME_LEN {
             return Err(ValidationError::new("name", "must be 1-80 characters").into());
@@ -175,11 +206,13 @@ impl Service {
                 name: name.into(),
                 slug,
                 role: WorkspaceRole::Owner,
+                agent_write: "on".into(),
             })
         })
     }
 
     fn require_workspace_admin(&self, actor: &Actor, workspace: Id) -> Result<WorkspaceCtx> {
+        require_user(actor)?;
         let ctx = self.workspace_ctx(actor, Some(workspace))?;
         if ctx.role < WorkspaceRole::Admin {
             return Err(Error::Forbidden(Scope::Admin));
@@ -199,6 +232,7 @@ impl Service {
     }
 
     pub fn list_members(&self, actor: &Actor, workspace: Id) -> Result<Vec<Member>> {
+        require_user(actor)?;
         self.workspace_ctx(actor, Some(workspace))?;
         let rows = self.store.read(|repo| repo.members_of(workspace))?;
         Ok(rows.into_iter().filter_map(member).collect())
@@ -251,6 +285,7 @@ impl Service {
 
     /// Entfernt ein Mitglied; man darf sich selbst verlassen, solange ein Owner bleibt.
     pub fn remove_member(&self, actor: &Actor, workspace: Id, user: Id) -> Result<()> {
+        require_user(actor)?;
         self.team_only(workspace)?;
         let ctx = self.workspace_ctx(actor, Some(workspace))?;
         if user != ctx.user_id && ctx.role < WorkspaceRole::Admin {
@@ -279,5 +314,92 @@ impl Service {
             )?;
             Ok(())
         })
+    }
+}
+
+/// Darf die Verbindung des Actors in diesem Team arbeiten? Nutzer immer, Agenten nur mit Freigabe.
+fn agent_allowed(repo: &blossom_store::Repo<'_>, actor: &Actor, workspace: Id) -> Result<bool> {
+    if actor.source != Source::Agent {
+        return Ok(true);
+    }
+    match actor.client_id {
+        Some(client) => Ok(repo.agent_granted(client, workspace)?),
+        None => Ok(false),
+    }
+}
+
+impl Service {
+    /// Team-Workspaces, in denen die Agent-Verbindung arbeiten darf. Nur der Nutzer.
+    pub fn client_workspaces(&self, actor: &Actor, client: Id) -> Result<Vec<Id>> {
+        require_user(actor)?;
+        self.store.read(|repo| {
+            repo.get_client(actor.owner_id, client)?
+                .ok_or(Error::NotFound)?;
+            Ok(repo.agent_grants(client)?)
+        })
+    }
+
+    /// Ersetzt die Freigaben einer Agent-Verbindung. Nur Teams, in denen der Nutzer Mitglied ist.
+    /// Nur der Nutzer, nie ein Agent.
+    pub fn set_client_workspaces(
+        &self,
+        actor: &Actor,
+        client: Id,
+        workspaces: &[Id],
+    ) -> Result<Vec<Id>> {
+        require_user(actor)?;
+        let mut unique = workspaces.to_vec();
+        unique.sort();
+        unique.dedup();
+        let ts = now();
+        self.store.write(|repo| {
+            repo.get_client(actor.owner_id, client)?
+                .ok_or(Error::NotFound)?;
+            for ws in &unique {
+                let team = repo.workspace_by_id(*ws)?.is_some_and(|w| w.kind == "team");
+                if !team || repo.membership(*ws, actor.owner_id)?.is_none() {
+                    return Err(Error::NotFound);
+                }
+            }
+            repo.set_agent_grants(client, &unique, ts)?;
+            repo.insert_audit(
+                actor.owner_id,
+                actor.client_id,
+                "client.workspaces",
+                &format!("client:{client}:{}", unique.len()),
+                ts,
+            )?;
+            Ok(unique)
+        })
+    }
+
+    /// Team-Richtlinie für Agenten setzen (`on` oder `off`). Admin oder Owner des Teams.
+    pub fn set_agent_write(&self, actor: &Actor, workspace: Id, value: &str) -> Result<()> {
+        require_user(actor)?;
+        if !matches!(value, "on" | "off") {
+            return Err(ValidationError::new("agent_write", "must be on or off").into());
+        }
+        self.require_workspace_admin(actor, workspace)?;
+        self.team_only(workspace)?;
+        let ts = now();
+        self.store.write(|repo| {
+            repo.set_agent_write_policy(workspace, value, ts)?;
+            repo.insert_audit(
+                workspace,
+                actor.client_id,
+                "workspace.agent_write",
+                &format!("policy:{value}"),
+                ts,
+            )?;
+            Ok(())
+        })
+    }
+}
+
+pub(crate) fn require_user(actor: &Actor) -> Result<()> {
+    if crate::server_config::is_user(actor) {
+        Ok(())
+    } else {
+        Err(Error::UserOnly)
     }
 }

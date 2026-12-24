@@ -354,3 +354,91 @@ impl Repo<'_> {
         Ok(())
     }
 }
+
+impl Repo<'_> {
+    pub fn agent_granted(&self, client: Id, workspace: Id) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM agent_grant WHERE client_id = ?1 AND workspace_id = ?2)",
+            params![blob(&client), blob(&workspace)],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn agent_grants(&self, client: Id) -> Result<Vec<Id>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT workspace_id FROM agent_grant WHERE client_id = ?1 ORDER BY granted_at, workspace_id")?;
+        let rows = stmt.query_map([blob(&client)], |r| id_at(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Ersetzt die Freigaben einer Verbindung.
+    pub fn set_agent_grants(&self, client: Id, workspaces: &[Id], now: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM agent_grant WHERE client_id = ?1",
+            [blob(&client)],
+        )?;
+        for ws in workspaces {
+            self.conn.execute(
+                "INSERT INTO agent_grant (client_id, workspace_id, granted_at) VALUES (?1, ?2, ?3)",
+                params![blob(&client), blob(ws), now],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// `on` (Standard) oder `off`.
+    pub fn agent_write_policy(&self, workspace: Id) -> Result<String> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT agent_write FROM workspace_policy WHERE workspace_id = ?1",
+                [blob(&workspace)],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| "on".to_owned()))
+    }
+
+    pub fn set_agent_write_policy(&self, workspace: Id, value: &str, now: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO workspace_policy (workspace_id, agent_write, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (workspace_id) DO UPDATE SET agent_write = excluded.agent_write,
+                 updated_at = excluded.updated_at",
+            params![blob(&workspace), value, now],
+        )?;
+        Ok(())
+    }
+}
+
+impl Repo<'_> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_share_link(
+        &self,
+        src_workspace: Id,
+        src_kind: &str,
+        src_id: Id,
+        dst_workspace: Id,
+        dst_id: Id,
+        mode: &str,
+        by_user: Id,
+        now: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO share_link (id, src_workspace, src_kind, src_id, dst_workspace, dst_id, mode, by_user, ts)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                blob(&Id::new()),
+                blob(&src_workspace),
+                src_kind,
+                blob(&src_id),
+                blob(&dst_workspace),
+                blob(&dst_id),
+                mode,
+                blob(&by_user),
+                now
+            ],
+        )?;
+        Ok(())
+    }
+}

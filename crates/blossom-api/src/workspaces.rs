@@ -5,7 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use blossom_service::{
-    InviteInfo, InvitePreview, NewInvite,
+    InviteInfo, InvitePreview, NewInvite, ShareKind, ShareMode, Shared,
     domain::{Id, WorkspaceRole},
 };
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,8 @@ pub struct WorkspaceDto {
     pub slug: String,
     /// Eigene Rolle im Workspace.
     pub role: WorkspaceRole,
+    /// Team-Richtlinie für Agenten: `on` oder `off` (nur lesen).
+    pub agent_write: String,
 }
 
 impl From<blossom_service::WorkspaceInfo> for WorkspaceDto {
@@ -38,6 +40,7 @@ impl From<blossom_service::WorkspaceInfo> for WorkspaceDto {
             name: w.name,
             slug: w.slug,
             role: w.role,
+            agent_write: w.agent_write,
         }
     }
 }
@@ -225,4 +228,100 @@ pub async fn invite_signup(
     })
     .await?;
     Ok(with_session_cookie(info, &session).into_response())
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyPatch {
+    /// `on` (Agenten dürfen schreiben) oder `off` (nur lesen).
+    pub agent_write: String,
+}
+
+/// Team-Richtlinie setzen (Admin oder Owner, nur Nutzer).
+#[utoipa::path(patch, path = "/workspaces/{id}", tag = "workspaces", request_body = PolicyPatch,
+    responses((status = 204), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn patch(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+    Json(body): Json<PolicyPatch>,
+) -> ApiResult<StatusCode> {
+    blocking(&s, move |svc| {
+        svc.set_agent_write(&a, id, &body.agent_write)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClientWorkspaces {
+    /// Team-Workspaces (IDs), in denen die Verbindung arbeiten darf. Der persönliche immer.
+    pub workspaces: Vec<Id>,
+}
+
+/// Freigegebene Teams einer Agent-Verbindung (nur Nutzer).
+#[utoipa::path(get, path = "/clients/{id}/workspaces", tag = "workspaces",
+    responses((status = 200, body = ClientWorkspaces), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn client_workspaces(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<ClientWorkspaces>> {
+    let workspaces = blocking(&s, move |svc| svc.client_workspaces(&a, id)).await?;
+    Ok(Json(ClientWorkspaces { workspaces }))
+}
+
+/// Ersetzt die freigegebenen Teams einer Agent-Verbindung (nur Nutzer, nur eigene Teams).
+#[utoipa::path(put, path = "/clients/{id}/workspaces", tag = "workspaces", request_body = ClientWorkspaces,
+    responses((status = 200, body = ClientWorkspaces), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn set_client_workspaces(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+    Json(body): Json<ClientWorkspaces>,
+) -> ApiResult<Json<ClientWorkspaces>> {
+    let workspaces = blocking(&s, move |svc| {
+        svc.set_client_workspaces(&a, id, &body.workspaces)
+    })
+    .await?;
+    Ok(Json(ClientWorkspaces { workspaces }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShareRequest {
+    /// Ziel-Workspace (ID oder Slug).
+    pub to: String,
+    pub kind: ShareKind,
+    #[schema(value_type = String)]
+    pub id: Id,
+    /// `copy` (Standard) oder `move`.
+    pub mode: Option<ShareMode>,
+}
+
+/// Teilt einen Eintrag bewusst in einen anderen Workspace (Kopie mit Herkunft oder Verschieben).
+/// Nur Nutzer, nie ein Agent. `{from}` ist der Quell-Workspace (ID oder Slug).
+#[utoipa::path(post, path = "/workspaces/{from}/share", tag = "workspaces", request_body = ShareRequest,
+    responses((status = 201, body = Shared), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn share(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(from): Path<String>,
+    Json(body): Json<ShareRequest>,
+) -> ApiResult<(StatusCode, Json<Shared>)> {
+    let shared = blocking(&s, move |svc| {
+        svc.share_entry(
+            &a,
+            &from,
+            &body.to,
+            body.kind,
+            body.id,
+            body.mode.unwrap_or(ShareMode::Copy),
+        )
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(shared)))
 }

@@ -237,3 +237,269 @@ fn teams_roles_and_isolation() {
         Err(Error::Conflict { .. })
     ));
 }
+
+#[test]
+fn agents_need_a_grant_per_team_and_obey_the_write_policy() {
+    use blossom_service::ClientKind;
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let admin = actor_for(&svc, "admin@example.com");
+    let other = actor_for(&svc, "other@example.com");
+    let team = svc.create_team(&admin, "Labor").unwrap();
+    let foreign = svc.create_team(&other, "Fremd").unwrap();
+
+    let (client, token) = svc
+        .create_api_token(
+            admin.owner_id,
+            "claude",
+            ClientKind::Agent,
+            &[
+                Scope::NotesRead,
+                Scope::NotesWrite,
+                Scope::KnowledgeRead,
+                Scope::KnowledgeWrite,
+            ],
+        )
+        .unwrap();
+    let agent = svc.authenticate(&token).unwrap();
+    assert_eq!(agent.source, Source::Agent);
+
+    // Ohne Freigabe gibt es das Team für den Agenten nicht.
+    assert!(matches!(
+        svc.scoped_actor(&agent, Some("labor")),
+        Err(Error::NotFound)
+    ));
+    assert_eq!(svc.list_workspaces(&agent).unwrap().len(), 1);
+    // Der Nutzer selbst kommt hinein.
+    assert!(svc.scoped_actor(&admin, Some("labor")).is_ok());
+
+    // Agenten dürfen keine Freigaben setzen, Fremde Teams lassen sich nicht freigeben.
+    assert!(matches!(
+        svc.set_client_workspaces(&agent, client.id, &[team.id]),
+        Err(Error::UserOnly)
+    ));
+    assert!(matches!(
+        svc.set_client_workspaces(&admin, client.id, &[foreign.id]),
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        svc.set_client_workspaces(&admin, client.id, &[admin.owner_id]),
+        Err(Error::NotFound)
+    ));
+
+    svc.set_client_workspaces(&admin, client.id, &[team.id, team.id])
+        .unwrap();
+    assert_eq!(
+        svc.client_workspaces(&admin, client.id).unwrap(),
+        vec![team.id]
+    );
+    let in_team = svc.scoped_actor(&agent, Some("labor")).unwrap();
+    assert_eq!(in_team.owner_id, team.id);
+    svc.create_note(&in_team, note("Vom Agenten")).unwrap();
+    assert_eq!(svc.list_workspaces(&agent).unwrap().len(), 2);
+
+    // Team verbietet Agenten das Schreiben: lesen geht, schreiben nicht. Nutzer bleiben frei.
+    svc.set_agent_write(&admin, team.id, "off").unwrap();
+    let ro = svc.scoped_actor(&agent, Some("labor")).unwrap();
+    assert_eq!(svc.list_notes(&ro, &NoteQuery::default()).unwrap().len(), 1);
+    assert!(matches!(
+        svc.create_note(&ro, note("Verboten")),
+        Err(Error::Forbidden(_))
+    ));
+    let user_in_team = svc.scoped_actor(&admin, Some("labor")).unwrap();
+    svc.create_note(&user_in_team, note("Vom Nutzer")).unwrap();
+    assert!(matches!(
+        svc.set_agent_write(&agent, team.id, "on"),
+        Err(Error::UserOnly)
+    ));
+    assert!(svc.set_agent_write(&admin, team.id, "vielleicht").is_err());
+
+    // Widerruf der Freigabe schließt den Agenten sofort wieder aus.
+    svc.set_client_workspaces(&admin, client.id, &[]).unwrap();
+    assert!(matches!(
+        svc.scoped_actor(&agent, Some("labor")),
+        Err(Error::NotFound)
+    ));
+}
+
+#[test]
+fn sharing_copies_or_moves_between_workspaces_with_provenance() {
+    use blossom_service::{ShareKind, ShareMode};
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let admin = actor_for(&svc, "admin@example.com");
+    let bob = plain_user(&svc, "bob@example.com");
+    let team = svc.create_team(&admin, "Planung").unwrap();
+    svc.set_member(&admin, team.id, "bob@example.com", WorkspaceRole::Guest)
+        .unwrap();
+
+    let draft = svc
+        .create_note(
+            &admin,
+            NewNote {
+                title: "Entwurf".into(),
+                path: Some("Projekte/".into()),
+                body_md: "Erst privat".into(),
+                tags: vec!["plan".into()],
+                ..NewNote::default()
+            },
+        )
+        .unwrap();
+    let fact = svc
+        .add_knowledge(
+            &admin,
+            NewKnowledge {
+                content: "Budget liegt bei 5000".into(),
+                ..NewKnowledge::default()
+            },
+        )
+        .unwrap()
+        .knowledge;
+
+    // Kopie ins Team: Original bleibt, Kopie ist im Team lesbar und unabhängig.
+    let shared = svc
+        .share_entry(
+            &admin,
+            &admin.owner_id.to_string(),
+            "planung",
+            ShareKind::Note,
+            draft.id,
+            ShareMode::Copy,
+        )
+        .unwrap();
+    assert_eq!(shared.workspace_id, team.id);
+    let team_actor = svc.scoped_actor(&admin, Some("planung")).unwrap();
+    let copy = svc.get_note(&team_actor, shared.id).unwrap();
+    assert_eq!(
+        (copy.title.as_str(), copy.body_md.as_str()),
+        ("Entwurf", "Erst privat")
+    );
+    assert!(copy.path.as_str().starts_with("Projekte/"));
+    assert_eq!(copy.tags, ["plan"]);
+    assert!(svc.get_note(&admin, draft.id).unwrap().deleted_at.is_none());
+
+    // Verschieben: Original landet im Papierkorb des Quell-Workspaces.
+    svc.share_entry(
+        &admin,
+        "planung",
+        "planung",
+        ShareKind::Note,
+        copy.id,
+        ShareMode::Copy,
+    )
+    .expect_err("same workspace");
+    let moved = svc
+        .share_entry(
+            &admin,
+            &admin.owner_id.to_string(),
+            "planung",
+            ShareKind::Knowledge,
+            fact.id,
+            ShareMode::Move,
+        )
+        .unwrap();
+    assert!(
+        svc.get_knowledge(&admin, fact.id)
+            .unwrap()
+            .knowledge
+            .deleted_at
+            .is_some()
+    );
+    assert_eq!(
+        svc.get_knowledge(&team_actor, moved.id)
+            .unwrap()
+            .knowledge
+            .content,
+        "Budget liegt bei 5000"
+    );
+
+    // Gäste dürfen nichts ins Team teilen, Fremde kennen das Team nicht, Agenten teilen nie.
+    let bob_note = svc.create_note(&bob, note("Bobs Idee")).unwrap();
+    assert!(matches!(
+        svc.share_entry(
+            &bob,
+            &bob.owner_id.to_string(),
+            "planung",
+            ShareKind::Note,
+            bob_note.id,
+            ShareMode::Copy
+        ),
+        Err(Error::Forbidden(_))
+    ));
+    let outsider = plain_user(&svc, "mallory@example.com");
+    assert!(matches!(
+        svc.share_entry(
+            &outsider,
+            &outsider.owner_id.to_string(),
+            "planung",
+            ShareKind::Note,
+            bob_note.id,
+            ShareMode::Copy
+        ),
+        Err(Error::NotFound)
+    ));
+    // Fremde Einträge lassen sich nicht über einen anderen Quell-Workspace holen.
+    assert!(matches!(
+        svc.share_entry(
+            &admin,
+            &admin.owner_id.to_string(),
+            "planung",
+            ShareKind::Note,
+            bob_note.id,
+            ShareMode::Copy
+        ),
+        Err(Error::NotFound)
+    ));
+}
+
+#[test]
+fn agents_cannot_manage_teams_even_with_admin_scope_and_grant() {
+    use blossom_service::ClientKind;
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let admin = actor_for(&svc, "admin@example.com");
+    let team = svc.create_team(&admin, "Labor").unwrap();
+    let (client, token) = svc
+        .create_api_token(
+            admin.owner_id,
+            "claude",
+            ClientKind::Agent,
+            &[Scope::NotesRead, Scope::NotesWrite, Scope::Admin],
+        )
+        .unwrap();
+    let agent = svc.authenticate(&token).unwrap();
+    svc.set_client_workspaces(&admin, client.id, &[team.id])
+        .unwrap();
+
+    let user_only = |r: Result<(), Error>| assert!(matches!(r, Err(Error::UserOnly)), "{r:?}");
+    user_only(svc.create_team(&agent, "X").map(|_| ()));
+    user_only(svc.list_members(&agent, team.id).map(|_| ()));
+    user_only(svc.set_member(&agent, team.id, "evil@example.com", WorkspaceRole::Admin));
+    user_only(svc.remove_member(&agent, team.id, admin.owner_id));
+    user_only(
+        svc.create_invite(&agent, team.id, WorkspaceRole::Member, None, None)
+            .map(|_| ()),
+    );
+    user_only(svc.list_invites(&agent, team.id).map(|_| ()));
+    user_only(svc.accept_invite(&agent, "token").map(|_| ()));
+
+    // Übertragen (Teilen) bleibt Nutzern vorbehalten, auch mit Freigabe.
+    let n = svc.create_note(&admin, note("Privat")).unwrap();
+    assert!(matches!(
+        svc.share_entry(
+            &agent,
+            &admin.owner_id.to_string(),
+            "labor",
+            blossom_service::ShareKind::Note,
+            n.id,
+            blossom_service::ShareMode::Copy,
+        ),
+        Err(Error::UserOnly)
+    ));
+
+    // Im freigegebenen Team behält der Agent kein Admin.
+    let scoped = svc.scoped_actor(&agent, Some("labor")).unwrap();
+    assert!(!scoped.has(Scope::Admin));
+    assert!(scoped.has(Scope::NotesWrite));
+
+    // Mit dem Widerruf verfallen die Freigaben.
+    svc.revoke_client(&admin, client.id).unwrap();
+    assert!(svc.client_workspaces(&admin, client.id).unwrap().is_empty());
+}

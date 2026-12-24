@@ -1014,3 +1014,65 @@ async fn mcp_list_unassigned_pages_and_respects_rights() {
     assert_eq!(r["items"].as_array().unwrap().len(), 0, "{r}");
     assert!(!r.to_string().contains("Lose"), "{r}");
 }
+
+#[tokio::test]
+async fn agents_work_in_granted_teams_via_the_workspace_parameter() {
+    let t = setup();
+    let user = Actor {
+        owner_id: t.owner,
+        client_id: None,
+        source: Source::Web,
+        scopes: vec![Scope::Admin],
+        rights: Default::default(),
+    };
+    let team = t.svc.create_team(&user, "Support").unwrap();
+    let agent = t.svc.authenticate(&t.token).unwrap();
+
+    // Ohne Freigabe ist das Team nicht erreichbar, der persönliche Workspace schon.
+    let args = json!({"title": "Ticket", "content": "Text", "workspace": "support"});
+    let (is_err, out) = t.call(&t.token, "create_note", args.clone()).await;
+    assert!(is_err, "{out}");
+    let (is_err, list) = t.call(&t.token, "list_workspaces", json!({})).await;
+    assert!(!is_err);
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["kind"], "personal");
+
+    t.svc
+        .set_client_workspaces(&user, agent.client_id.unwrap(), &[team.id])
+        .unwrap();
+    let (is_err, out) = t.call(&t.token, "create_note", args).await;
+    assert!(!is_err, "{out}");
+    let (_, list) = t.call(&t.token, "list_workspaces", json!({})).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+
+    // Die Notiz liegt im Team, nicht im persönlichen Workspace.
+    let (_, team_hits) = t
+        .call(
+            &t.token,
+            "search",
+            json!({"query": "Ticket", "workspace": team.slug}),
+        )
+        .await;
+    assert_eq!(team_hits.as_array().map(Vec::len), Some(1), "{team_hits}");
+    let (_, own_hits) = t.call(&t.token, "search", json!({"query": "Ticket"})).await;
+    assert_eq!(own_hits.as_array().map(Vec::len), Some(0), "{own_hits}");
+
+    // Team sperrt Schreiben für Agenten.
+    t.svc.set_agent_write(&user, team.id, "off").unwrap();
+    let (is_err, _) = t
+        .call(
+            &t.token,
+            "create_note",
+            json!({"title": "Nein", "content": "x", "workspace": "support"}),
+        )
+        .await;
+    assert!(is_err);
+    let (is_err, _) = t
+        .call(
+            &t.token,
+            "search",
+            json!({"query": "Ticket", "workspace": "support"}),
+        )
+        .await;
+    assert!(!is_err);
+}
