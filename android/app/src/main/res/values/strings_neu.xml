@@ -264,4 +264,22 @@
         <item quantity="one">Eine Zuordnung ohne Netz galt nicht mehr, weil der Eintrag inzwischen geändert wurde.</item>
         <item quantity="other">%1$d Zuordnungen ohne Netz galten nicht mehr, weil die Einträge inzwischen geändert wurden.</item>
     </plurals>
+    <string name="neu_team_agents_write">Agenten dürfen im Team schreiben</string>
+    <string name="neu_team_agents_write_hint">Aus lässt Agenten im Team nur lesen. Das gilt für alle Agenten; Mitglieder schreiben weiter.</string>
+    <string name="neu_join_title">Einladung annehmen</string>
+    <string name="neu_join_hint">Link oder Code der Einladung einfügen.</string>
+    <string name="neu_join_check">Prüfen</string>
+    <string name="neu_join_as">%1$s als %2$s</string>
+    <string name="neu_join_accept">Beitreten</string>
+    <string name="neu_join_invalid">Die Einladung gilt nicht mehr oder ist falsch.</string>
+    <string name="neu_join_action">Beitreten</string>
+    <string name="neu_agents_teams">Teams</string>
+    <string name="neu_agents_team_readonly">%1$s (nur lesen)</string>
+    <string name="neu_agents_teams_hint">Gibst du ein Team frei, kann dieser Agent dort lesen und schreiben und dabei auch Persönliches lesen und ins Team schreiben. Nur du änderst das.</string>
+    <string name="neu_share_open">In ein Team übertragen</string>
+    <string name="neu_share_hint">Die Kopie ist danach unabhängig. Verschieben legt das Original in den Papierkorb.</string>
+    <string name="neu_share_copy">Kopieren</string>
+    <string name="neu_share_move">Verschieben</string>
+    <string name="neu_share_copied">Kopiert nach %1$s</string>
+    <string name="neu_share_action">Übertragen</string>
 </resources>

@@ -1,18 +1,19 @@
 use axum::{
     Json,
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use blossom_service::{
-    Error, NewSession, SESSION_COOKIE, SESSION_TTL_MS, SessionInfo, SetupRequest, SetupStatus,
+    Error, NewSession, PasskeyInfo, PasskeyLoginFinish, PasskeyOptions, PasskeyRegisterFinish,
+    SESSION_COOKIE, SESSION_TTL_MS, SessionInfo, SetupRequest, SetupStatus, domain::Id,
 };
 use serde::Deserialize;
 use utoipa::ToSchema;
 
 use crate::{
     AppState,
-    auth::{CSRF_HEADER, read_cookie},
+    auth::{Auth, CSRF_HEADER, read_cookie},
     blocking,
     error::{ApiError, ApiResult, ErrorBody},
 };
@@ -121,4 +122,67 @@ pub async fn logout(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<
         .expect("static cookie"),
     );
     Ok(res)
+}
+
+/// Optionen zum Registrieren eines Passkeys (eingeloggt).
+#[utoipa::path(post, path = "/session/passkey/register/begin", tag = "system",
+    responses((status = 200, body = PasskeyOptions), (status = 409, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn passkey_register_begin(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+) -> ApiResult<Json<PasskeyOptions>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.passkey_register_begin(&a)).await?,
+    ))
+}
+
+/// Schließt die Registrierung ab und speichert den Passkey.
+#[utoipa::path(post, path = "/session/passkey/register/finish", tag = "system", request_body = PasskeyRegisterFinish,
+    responses((status = 200, body = PasskeyInfo), (status = 401, body = ErrorBody), (status = 409, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn passkey_register_finish(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Json(req): Json<PasskeyRegisterFinish>,
+) -> ApiResult<Json<PasskeyInfo>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.passkey_register_finish(&a, &req)).await?,
+    ))
+}
+
+#[utoipa::path(get, path = "/session/passkeys", tag = "system",
+    responses((status = 200, body = Vec<PasskeyInfo>)), security(("bearer" = [])))]
+pub async fn passkeys(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+) -> ApiResult<Json<Vec<PasskeyInfo>>> {
+    Ok(Json(blocking(&s, move |svc| svc.list_passkeys(&a)).await?))
+}
+
+#[utoipa::path(delete, path = "/session/passkeys/{id}", tag = "system",
+    responses((status = 204), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn passkey_delete(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    blocking(&s, move |svc| svc.delete_passkey(&a, id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Optionen zum Anmelden mit Passkey (öffentlich).
+#[utoipa::path(post, path = "/session/passkey/login/begin", tag = "system",
+    responses((status = 200, body = PasskeyOptions), (status = 409, body = ErrorBody)))]
+pub async fn passkey_login_begin(State(s): State<AppState>) -> ApiResult<Json<PasskeyOptions>> {
+    Ok(Json(blocking(&s, |svc| svc.passkey_login_begin()).await?))
+}
+
+/// Meldet mit einem Passkey an und setzt das Session-Cookie.
+#[utoipa::path(post, path = "/session/passkey/login/finish", tag = "system", request_body = PasskeyLoginFinish,
+    responses((status = 200, body = SessionInfo), (status = 401, body = ErrorBody)))]
+pub async fn passkey_login_finish(
+    State(s): State<AppState>,
+    Json(req): Json<PasskeyLoginFinish>,
+) -> ApiResult<Response> {
+    let (session, info) = blocking(&s, move |svc| svc.passkey_login_finish(&req)).await?;
+    Ok(with_session_cookie(info, &session))
 }

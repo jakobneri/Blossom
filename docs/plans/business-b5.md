@@ -4,6 +4,8 @@ Stand 2026-12-24. B0 bis B4 sind umgesetzt (siehe ADR 0021, Abschnitte „Umsetz
 
 ## 1. Passkeys (WebAuthn)
 
+**Umgesetzt (Weg A, 2026-12-24):** `crates/blossom-service/src/webauthn.rs` (Prüfung, eigener kleiner CBOR-Leser, ES256 mit `p256`), `passkey.rs` (Ablauf), Migration 23, REST unter `/session/passkey/...` (siehe `docs/neu/vertrag.md`). Offen: Oberfläche (Registrieren in den Einstellungen, Anmeldeseite) und ein Test mit einem echten Gerät. Der Rest dieses Abschnitts ist die ursprüngliche Planung.
+
 Ziel: Anmelden mit Passkey zusätzlich zu E-Mail und Passwort (Spec F8, Phase B1).
 
 Offene Entscheidung: Bibliothek. `webauthn-rs` ist die verbreitete Wahl, zieht aber `openssl` nach. Das erschwert die Cross-Builds für aarch64 und das Docker-Image (CLAUDE.md: neue Abhängigkeiten nur mit Grund, schlank halten). Zwei Wege:

@@ -133,6 +133,9 @@ async fn run(
                 move || notify.notify_one()
             });
     }
+    if let Some(url) = config.server.public_url.as_deref() {
+        service.set_public_url(url);
+    }
     let service = Arc::new(service);
     let _ = service_ref.set(Arc::downgrade(&service));
     if service.metrics_enabled() {

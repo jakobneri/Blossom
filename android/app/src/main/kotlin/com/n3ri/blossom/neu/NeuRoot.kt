@@ -668,6 +668,50 @@ private fun Entries(page: EntryPage, paint: Paint, go: (Ziel) -> Unit) {
 }
 
 @Composable
+private fun ShareToTeam(api: NeuApi, entry: EntryDetail, ground: Paint, store: Vorrat, pop: () -> Unit) {
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val workspaces by produceState<List<WorkspaceInfo>?>(null, entry.id) { value = try { api.workspaces() } catch (_: ApiError) { emptyList() } }
+    var open by rememberSaveable(entry.id) { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember(entry.id) { mutableStateOf<String?>(null) }
+    val all = workspaces ?: return
+    val me = all.find { it.kind == "personal" } ?: return
+    val teams = shareTargets(all)
+    if (teams.isEmpty()) return
+    fun share(team: WorkspaceInfo, move: Boolean) {
+        if (busy) return
+        busy = true
+        message = null
+        scope.launch {
+            try {
+                api.share(me.id, team.id, entry.kind, entry.id, move)
+                if (move) { store.stamp++; pop() } else { message = resources.getString(R.string.neu_share_copied, team.name); open = false }
+            } catch (e: ApiError) {
+                message = resources.failure(R.string.neu_share_action, e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+    Column(Modifier.padding(vertical = 6.dp)) {
+        message?.let { Text(it, Modifier.padding(bottom = 6.dp), color = ground.ink, fontSize = 17.sp) }
+        if (!open) Knopf(stringResource(R.string.neu_share_open), ground) { open = true }
+        else {
+            Text(stringResource(R.string.neu_share_hint), Modifier.padding(bottom = 6.dp), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
+            for (team in teams) {
+                Text(team.name, Modifier.padding(top = 6.dp), color = ground.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Knopf(stringResource(R.string.neu_share_copy), ground, primary = true) { share(team, false) }
+                    Knopf(stringResource(R.string.neu_share_move), ground) { share(team, true) }
+                }
+            }
+            Box(Modifier.padding(top = 8.dp)) { Knopf(stringResource(R.string.neu_cancel_button), ground) { open = false } }
+        }
+    }
+}
+
+@Composable
 private fun Entry(
     api: NeuApi,
     store: Vorrat,
@@ -820,6 +864,7 @@ private fun Entry(
                 for (link in notice.second) Box(Modifier.padding(vertical = 4.dp)) { Knopf(link.label, own, onClick = link.onTap) }
             }
             error?.let { Text(it, Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp) }
+            ShareToTeam(api, entry, own, store, pop)
             if (entry.locked) Text(stringResource(R.string.neu_locked), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 15.sp)
             if (asking) Text(stringResource(R.string.neu_delete_ask), Modifier.padding(vertical = 6.dp), color = own.ink, fontSize = 17.sp)
             if (showVersions) {

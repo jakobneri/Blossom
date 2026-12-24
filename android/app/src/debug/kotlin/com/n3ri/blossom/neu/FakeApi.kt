@@ -40,7 +40,7 @@ class FakeApi(
     private val rules = mutableListOf(load<SavedRule>("rule-saved").rule)
     private val entries = LinkedHashMap<String, EntryDetail>()
     private val trash = LinkedHashMap<String, EntryDetail>()
-    private val teams = listOf(WorkspaceInfo("u1", "personal", "Persönlich", "me", "owner"), WorkspaceInfo("t1", "team", "Garten-WG", "garten", "admin"))
+    private var teams = listOf(WorkspaceInfo("u1", "personal", "Persönlich", "me", "owner"), WorkspaceInfo("t1", "team", "Garten-WG", "garten", "admin"))
     private val people = mutableMapOf("t1" to mutableListOf(
         Member("u1", "ich@example.org", "Ich", "admin"),
         Member("u2", "owner@example.org", null, "owner"),
@@ -196,6 +196,40 @@ class FakeApi(
         val old = list.find { it.userId == userId } ?: missing()
         if (old.role == "owner" && list.count { it.role == "owner" } == 1) throw error(409, "conflict", "last owner")
         list.remove(old)
+        Unit
+    }
+
+    private val invites = mapOf("einladung1234" to InvitePreview("Reise-Gruppe", "member", null, true))
+    private val joined = mutableSetOf<String>()
+    private val grants = mutableMapOf<String, List<String>>()
+
+    override suspend fun invite(token: String) = answer { invites[token] ?: missing() }
+
+    override suspend fun acceptInvite(token: String) = answer {
+        val invite = invites[token] ?: missing()
+        if (!joined.add(token)) missing()
+        teams = teams + WorkspaceInfo("t-$token", "team", invite.workspaceName, "reise", invite.role)
+        Unit
+    }
+
+    override suspend fun clientWorkspaces(client: String) = answer {
+        if (clientList.none { it.id == client }) missing()
+        grants[client] ?: emptyList()
+    }
+
+    override suspend fun putClientWorkspaces(client: String, workspaces: List<String>) = answer {
+        if (clientList.none { it.id == client }) missing()
+        grants[client] = workspaces
+    }
+
+    override suspend fun setAgentWrite(workspace: String, on: Boolean) = answer {
+        if (teams.none { it.id == workspace && it.kind == "team" }) missing()
+        teams = teams.map { if (it.id == workspace) it.copy(agentWrite = if (on) "on" else "off") else it }
+    }
+
+    override suspend fun share(from: String, to: String, kind: EntryKind, id: String, move: Boolean) = answer {
+        if (teams.none { it.id == to && it.kind == "team" }) missing()
+        if (move) entries.remove(id)
         Unit
     }
 

@@ -443,6 +443,90 @@ impl Repo<'_> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasskeyRow {
+    pub id: Id,
+    pub user_id: Id,
+    pub credential_id: Vec<u8>,
+    pub public_key: Vec<u8>,
+    pub sign_count: u32,
+    pub name: String,
+    pub created_at: Timestamp,
+    pub last_used: Option<Timestamp>,
+}
+
+const PASSKEY_COLS: &str =
+    "id, user_id, credential_id, public_key, sign_count, name, created_at, last_used";
+
+fn passkey_row(r: &Row<'_>) -> rusqlite::Result<PasskeyRow> {
+    Ok(PasskeyRow {
+        id: id_at(r, 0)?,
+        user_id: id_at(r, 1)?,
+        credential_id: r.get(2)?,
+        public_key: r.get(3)?,
+        sign_count: r.get(4)?,
+        name: r.get(5)?,
+        created_at: r.get(6)?,
+        last_used: r.get(7)?,
+    })
+}
+
+impl Repo<'_> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_passkey(
+        &self,
+        id: Id,
+        user: Id,
+        credential_id: &[u8],
+        public_key: &[u8],
+        sign_count: u32,
+        name: &str,
+        now: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO passkey (id, user_id, credential_id, public_key, sign_count, name, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![blob(&id), blob(&user), credential_id, public_key, sign_count, name, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn passkey_by_credential(&self, credential_id: &[u8]) -> Result<Option<PasskeyRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {PASSKEY_COLS} FROM passkey WHERE credential_id = ?1"),
+                [credential_id],
+                passkey_row,
+            )
+            .optional()?)
+    }
+
+    pub fn passkeys_of(&self, user: Id) -> Result<Vec<PasskeyRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {PASSKEY_COLS} FROM passkey WHERE user_id = ?1 ORDER BY created_at"
+        ))?;
+        let rows = stmt.query_map([blob(&user)], passkey_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn touch_passkey(&self, id: Id, sign_count: u32, now: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "UPDATE passkey SET sign_count = ?2, last_used = ?3 WHERE id = ?1",
+            params![blob(&id), sign_count, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_passkey(&self, user: Id, id: Id) -> Result<bool> {
+        let n = self.conn.execute(
+            "DELETE FROM passkey WHERE id = ?1 AND user_id = ?2",
+            params![blob(&id), blob(&user)],
+        )?;
+        Ok(n > 0)
+    }
+}
+
 /// Verbindung eines Nutzers zu einer fremden Instanz (ADR 0030). `token_enc` ist
 /// verschlüsselt; Entschlüsseln macht nur die Service-Schicht.
 #[derive(Debug, Clone, PartialEq, Eq)]

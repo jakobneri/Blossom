@@ -24,6 +24,7 @@ pub mod metrics;
 mod neu;
 mod notes;
 pub mod oauth;
+mod passkey;
 mod recall;
 mod remote;
 pub mod rights;
@@ -40,6 +41,7 @@ mod tokens;
 mod topics;
 mod users;
 mod visibility;
+pub mod webauthn;
 mod wege;
 mod workspaces;
 
@@ -88,6 +90,7 @@ pub use neu::{
     Counts, EntryKind, FieldView, FieldsView, MAX_READ_ITEMS, ReadItem, ReadRequest, TopicView,
 };
 pub use notes::{NoteQuery, Revision};
+pub use passkey::{PasskeyInfo, PasskeyLoginFinish, PasskeyOptions, PasskeyRegisterFinish};
 pub use recall::RecallItem;
 pub use remote::{
     MAX_FORWARD_BODY, RemoteCall, RemoteConfig, RemoteInstanceInfo, RemoteLinked, RemoteTeam,
@@ -156,6 +159,8 @@ pub struct Service {
     server_config: Option<Arc<dyn ServerConfigBackend>>,
     /// Verbindung zu fremden Instanzen (ADR 0030); `None` = aus.
     remote: Option<remote::RemoteConfig>,
+    /// Passkeys: Origin und RP-ID aus `server.public_url`, offene Challenges (5 min).
+    passkeys: passkey::State,
 }
 
 impl std::fmt::Debug for Service {
@@ -202,6 +207,7 @@ impl Service {
             setup_token: Mutex::new(None),
             server_config: None,
             remote: None,
+            passkeys: passkey::State::default(),
         }
     }
 

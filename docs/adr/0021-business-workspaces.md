@@ -66,6 +66,13 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 - Übertragen von Einträgen zwischen Workspaces (Teilen: kopieren oder verschieben, Spec F7) ist Nutzern vorbehalten: `share_entry` lehnt Agenten ab und es gibt kein MCP-Tool dafür. Agenten dürfen Übertragungen erst vorschlagen, wenn es Vorschläge gibt (Folge-PR); ein Mensch bestätigt. Restrisiko: Eine freigegebene Verbindung kann Inhalte lesen und mit eigenem Aufruf im Team neu anlegen. Das deckt die Freigabe ab, ist aber kein Übertragen mit Herkunft.
 - Team-Verwaltung (Mitglieder, Einladungen, Teams anlegen) ist Nutzern vorbehalten (`UserOnly`); Agenten behalten im Team nie den Scope `admin`.
 - Teilen übernimmt die Kennzeichnung `import` bei Notizen. Freigaben verfallen mit dem Widerruf der Verbindung.
+## Umsetzung B1/B5 (Passkeys)
+
+- Weg A aus `docs/plans/business-b5.md`: nur ES256, eigener kleiner Prüfer auf `p256` (reine Rust-Kryptographie), kein `openssl`, kein `webauthn-rs`. Einzige neue Abhängigkeit ist `p256`. Migration 23 (`passkey`).
+- Sicherheitskritischer Eigenbau (CBOR-Leser, Prüfung): Tests mit simuliertem Authenticator (Registrierung, Anmeldung, falsche Challenge, Origin, RP-ID, Typ, Signatur, manipulierte Daten, Replay, Zähler, fremde Challenge, abgelaufene und unbekannte IDs). Ein Test mit echten Geräten steht aus.
+- Passkeys sind nur ein Login-Faktor; Registrieren nur aus eingeloggter Sitzung.
+- Nutzerverifikation ist Pflicht (`userVerification: required`, UV-Flag wird geprüft), weil der Passkey das Passwort ersetzt. Offene Challenges: getrennte Grenze je Art (Anmeldung, Registrierung), beim Überlauf fällt die älteste weg.
+- Bekannte Grenze: Ein Passkey lässt sich mit der laufenden Sitzung registrieren. Wer ein Sitzungs-Cookie stiehlt, kann sich so dauerhaften Zugang anlegen. Folgearbeit: frische Anmeldung oder Passwort vor dem Registrieren verlangen.
 
 ## Umsetzung B5 (Verbindung zu fremder Instanz)
 
