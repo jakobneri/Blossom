@@ -168,3 +168,22 @@ class VerschiebungenTest {
         assertEquals(1, q.size())
     }
 }
+
+class AltlastenTest {
+    @Test
+    fun anOldNoteBecomesAnEntryWithTheSameIdAndItsTagsInTheText() {
+        val old = com.n3ri.blossom.outbox.OutboxNote("id-1", "Einkauf", "Milch\n", "Inbox/", "haushalt\nliste", 1)
+        val entry = com.n3ri.blossom.outbox.entryOf(old)
+        assertEquals("id-1", entry.id)
+        assertEquals("Einkauf", entry.title)
+        assertEquals("Milch\n\n#haushalt #liste", entry.text)
+        assertEquals(null, entry.target)
+    }
+
+    @Test
+    fun anOldNoteWithoutTagsOrTitleStaysAsItWas() {
+        val entry = com.n3ri.blossom.outbox.entryOf(com.n3ri.blossom.outbox.OutboxNote("id-2", " ", "Text", null, "", 1))
+        assertEquals("Text", entry.text)
+        assertEquals(null, entry.title)
+    }
+}

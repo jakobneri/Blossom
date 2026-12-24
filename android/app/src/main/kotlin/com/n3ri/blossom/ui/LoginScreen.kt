@@ -79,13 +79,9 @@ fun LoginScreen(error: MutableState<String?>, busy: MutableState<Boolean>) {
                 busy.value = true
                 scope.launch {
                     runCatching { c.auth.startLogin(ctx, server) }
-                        .onFailure { error.value = it.userMessage() }
+                        .onFailure { error.value = if (it is java.io.IOException) "Keine Verbindung zum Server" else it.message ?: "Anmeldung fehlgeschlagen" }
                     busy.value = false
                 }
-            }
-            if (BuildConfig.DEBUG) {
-                Spacer(Modifier.height(12.dp))
-                Knopf(stringResource(R.string.neu_debug_open), paint) { c.openNeu(true) }
             }
             error.value?.let {
                 Spacer(Modifier.height(16.dp))
