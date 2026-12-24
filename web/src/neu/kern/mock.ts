@@ -47,7 +47,7 @@ export function mockUi(count: number): UiConfig {
       weight_evening: f.evening / 20,
     }),
   )
-  return { ...DEFAULT_UI, neu_enabled: true, fields }
+  return { ...DEFAULT_UI, fields }
 }
 
 interface MockTopic extends TopicRef {

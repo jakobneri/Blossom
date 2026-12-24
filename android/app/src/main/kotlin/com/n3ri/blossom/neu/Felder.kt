@@ -124,6 +124,8 @@ internal fun Felder(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Paint) {
     }
 }
 
+private data class Quint(val label: Int, val typed: String, val current: String, val key: String, val change: (String) -> Unit)
+
 @Composable
 private fun FieldEditor(
     f: FieldConfig,
@@ -137,6 +139,8 @@ private fun FieldEditor(
     var name by remember(f.id, f.name) { mutableStateOf(f.name) }
     var color by remember(f.id, f.color) { mutableStateOf(f.color) }
     var dark by remember(f.id, f.colorDark) { mutableStateOf(f.colorDark) }
+    var ink by remember(f.id, f.text) { mutableStateOf(f.text) }
+    var inkDark by remember(f.id, f.textDark) { mutableStateOf(f.textDark) }
     val clean = name.trim()
     Column(Modifier.padding(start = 8.dp, bottom = 8.dp)) {
         TextInput(name, { name = it.take(14) }, stringResource(R.string.neu_fields_name), ground, bold = false, singleLine = true)
@@ -148,6 +152,15 @@ private fun FieldEditor(
         TextInput(dark, { dark = it }, stringResource(R.string.neu_fields_color_dark), ground, bold = false, singleLine = true)
         val darkValue = if (dark.trim().equals("auto", true)) "auto" else validColor(dark)
         if (darkValue != null && darkValue != f.colorDark.lowercase()) Knopf(stringResource(R.string.neu_set_apply), ground, primary = true) { patch(f.id, "color_dark", JsonPrimitive(darkValue)) }
+        for ((label, typed, current, key, change) in listOf(
+            Quint(R.string.neu_fields_text, ink, f.text, "text") { v: String -> ink = v },
+            Quint(R.string.neu_fields_text_dark, inkDark, f.textDark, "text_dark") { v: String -> inkDark = v },
+        )) {
+            SettingName(stringResource(label), ground)
+            TextInput(typed, change, stringResource(label), ground, bold = false, singleLine = true)
+            val value = validColorOrAuto(typed)
+            if (value != null && value != current.lowercase()) Knopf(stringResource(R.string.neu_set_apply), ground, primary = true) { patch(f.id, key, JsonPrimitive(value)) }
+        }
         for ((key, label, current) in listOf(
             Triple("weight_day", R.string.neu_fields_weight_day, f.weightDay),
             Triple("weight_evening", R.string.neu_fields_weight_evening, f.weightEvening),

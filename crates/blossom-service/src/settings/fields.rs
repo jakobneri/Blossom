@@ -454,7 +454,7 @@ mod tests {
 
     #[test]
     fn no_list_means_start_fields() {
-        let (fields, warnings) = effective(&doc("[ui]\nneu_enabled = true\n"));
+        let (fields, warnings) = effective(&doc("[ui]\nside = \"right\"\n"));
         assert_eq!(fields.len(), 5);
         assert_eq!(fields[4].id, "arbeit");
         assert!(warnings.is_empty());

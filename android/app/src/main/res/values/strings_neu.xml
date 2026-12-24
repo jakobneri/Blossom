@@ -69,6 +69,7 @@
     <string name="neu_rule">Alles mit „%1$s“ immer hierher</string>
     <string name="neu_rule_done">Alles mit „%1$s“ kommt ab jetzt hierher.</string>
     <string name="neu_rule_done_place">Alles mit „%1$s“ kommt ab jetzt in %2$s.</string>
+    <string name="neu_move_queued">Keine Verbindung. Die Zuordnung wird gesendet, sobald das Netz wieder da ist.</string>
     <string name="neu_queued">Keine Verbindung. Der Eintrag wird gesendet, sobald das Netz wieder da ist.</string>
     <string name="neu_topic_search">Thema suchen oder neu anlegen</string>
     <string name="neu_suggestion">Vorschlag</string>
@@ -221,7 +222,7 @@
     <string name="neu_fields_color_dark">Farbe, dunkel (#rrggbb oder auto)</string>
     <string name="neu_fields_weight_day">Größe am Tag</string>
     <string name="neu_fields_weight_evening">Größe am Abend</string>
-    <string name="neu_fields_weight_hint">Je höher das Gewicht, desto größer das Feld. Schriftfarben stellst du im Web ein.</string>
+    <string name="neu_fields_weight_hint">Je höher das Gewicht, desto größer das Feld. Mehr stellst du im Web ein.</string>
     <string name="neu_fields_up">nach oben</string>
     <string name="neu_fields_down">nach unten</string>
     <string name="neu_fields_remove">Feld entfernen</string>
@@ -242,4 +243,25 @@
     <string name="neu_flows_nograph">Der Code-Graph „%1$s“ ist auf dem Server nicht eingelesen. Zeilen fehlen, alle Schritte gelten als Lücke.</string>
     <string name="neu_flows_as_of">Eingelesen vom Stand %1$s.</string>
     <string name="neu_flows_none">Noch keine Abläufe.</string>
+    <string name="neu_set_calm">Ruhe großer Flächen in Prozent</string>
+    <string name="neu_set_calm_hint">0 lässt offene Felder in voller Farbe, 100 macht sie blasser und ruhiger.</string>
+    <string name="neu_curves_title">Animationskurven</string>
+    <string name="neu_curves_show">Kurven einstellen</string>
+    <string name="neu_curves_hide">Kurven ausblenden</string>
+    <string name="neu_curves_hint">Wie eine Bewegung beschleunigt und bremst. Eigene Werte stellst du im Web ein.</string>
+    <string name="neu_curves_custom">Eigene Kurve (im Web eingestellt)</string>
+    <string name="neu_curve_brake">Bremsend (Standard)</string>
+    <string name="neu_curve_ease">Weich an Anfang und Ende</string>
+    <string name="neu_curve_spring">Federnd</string>
+    <string name="neu_curve_linear">Gleichmäßig</string>
+    <string name="neu_curve_text">Ausklingend</string>
+    <string name="neu_curve_open">Öffnen</string>
+    <string name="neu_curve_close">Zurück zum Start</string>
+    <string name="neu_curve_search">Felder beim Tippen ordnen</string>
+    <string name="neu_curve_release">Punkt loslassen</string>
+    <string name="neu_curve_drag">Namen folgen dem Punkt</string>
+    <string name="neu_curve_grow">Feld wächst</string>
+    <string name="neu_curve_fade">Text blendet ein</string>
+    <string name="neu_fields_text">Schriftfarbe (#rrggbb oder auto)</string>
+    <string name="neu_fields_text_dark">Schriftfarbe, dunkel (#rrggbb oder auto)</string>
 </resources>

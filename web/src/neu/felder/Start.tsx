@@ -25,13 +25,5 @@ export default function Start() {
 
   if (error) return <p className="message" role="alert">{errorText(text('kern.load'), error)}</p>
   if (!data) return <p className="message">{text('kern.loading')}</p>
-  return (
-    <>
-      <Felder data={data} onChanged={() => setReload((n) => n + 1)} />
-      {/* Die alte Oberfläche bleibt erreichbar (ADR 0026), bis sie entfällt. */}
-      <a className="alt-link" href="/f/">
-        {text('kern.oldInterface')}
-      </a>
-    </>
-  )
+  return <Felder data={data} onChanged={() => setReload((n) => n + 1)} />
 }

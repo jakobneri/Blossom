@@ -12,7 +12,6 @@ Farben sind `"#rrggbb"` oder `"oklch(L C H)"` (L 0 bis 1 oder in %, C 0 bis 0.4,
 
 | Name | Standard | Möglich |
 |---|---|---|
-| `neu_enabled` | `true` | die neue Oberfläche unter `/neu` ist der Standard; aus heißt: `/neu` gibt es nicht, `/` bleibt die alte Oberfläche |
 | `side` | `"right"` | `"right"`, `"left"`: Seite des Punkts am Handy |
 
 ### `[[ui.fields]]`
@@ -114,7 +113,6 @@ Je Bewegung ein Block `[ui.motion.<name>]`:
 
 ```toml
 [ui]
-neu_enabled = true
 side = "left"
 
 [[ui.fields]]
@@ -192,14 +190,9 @@ Es gilt `similar_threshold <= related_threshold <= duplicate_threshold`, sonst 4
 
 Alles andere ist nie sichtbar und nie schreibbar: Secrets, Pfade, Ports, Adressen, Anmeldedaten. Weitere Schlüssel kommen nur über einen PR, der diese Liste ändert.
 
-## Standard und Rückweg
+## Startseite
 
-Seit dem Umstieg ist `ui.neu_enabled` standardmäßig an: `/` leitet angemeldete Nutzer auf `/neu` weiter, die Startseite der neuen Oberfläche trägt oben rechts den Link „Alte Oberfläche“ (`/f/`), die alte Oberfläche den Link „Neue Oberfläche“ (`/neu`). Alle alten Pfade (`/n/…`, `/graph`, `/stats`, `/code`, `/settings` …) und die WebViews der Android-App laden unverändert die alte Oberfläche. Wer bei der alten bleiben will, schaltet je Nutzer aus: in den Einstellungen unter „blossom.toml“ oder mit `PATCH /settings`. Dann antwortet `/neu` mit 404 und `/` bleibt die alte Oberfläche.
-
-```toml
-[ui]
-neu_enabled = false
-```
+`/` leitet angemeldete Nutzer auf `/neu` weiter, sonst zeigt sie Anmeldung oder Einrichtung. Die alte Oberfläche (`/f/`) und der Schalter `ui.neu_enabled` sind seit Server 0.6.18 entfernt (ADR 0028); ein übrig gebliebener Eintrag in `blossom.toml` ist unschädlich und wird als unbekannter Schlüssel gemeldet. Der Rückweg zur alten Version geht über den Snapshot (`deploy/README.md`).
 
 Zum Entwickeln ohne Server: `cd web && npm run dev`, dann `/neu?mock=1&felder=8` öffnen (1 bis 12 Felder, erfundene Daten). Den Mock-Schalter gibt es nur im Dev-Server.
 

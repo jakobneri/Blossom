@@ -15,4 +15,4 @@ Ausnahmen, die alle bearbeiten dürfen:
 
 Braucht ein Paket eine Änderung am Vertrag oder an einer gemeinsamen Datei, macht sie der Kern in einem eigenen PR.
 
-Bis zum Umstieg bleiben die alte Oberfläche (`web/src/views`, `web/src/graph`), `macos/`, `ios/`, `deploy/` und `.github/` unverändert.
+Bis zum Umstieg blieben die alte Oberfläche, `macos/`, `ios/`, `deploy/` und `.github/` unverändert.

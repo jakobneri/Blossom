@@ -11,7 +11,6 @@ import { BackupSetup } from './Drive.tsx'
 import { BackupSchedule } from './Sichern.tsx'
 import Import from './Import.tsx'
 import Protokoll from './Protokoll.tsx'
-import Oberflaeche from './Oberflaeche.tsx'
 import Sprache from './Sprache.tsx'
 import Update from './Update.tsx'
 
@@ -288,14 +287,6 @@ export const ITEMS: Item[] = [
     label: 'einstellungen.language',
     words: ['sprache', 'language', 'deutsch', 'english', 'englisch'],
     render: () => <Sprache key="language" />,
-  },
-  {
-    id: 'ui.neu_enabled',
-    area: 'aussehen',
-    group: 'einstellungen.ui.label',
-    label: 'einstellungen.ui.label',
-    words: ['oberfläche', 'alt', 'alte', 'neu', 'neue', 'zurück', 'umstieg', 'interface'],
-    render: (c) => <Oberflaeche key="neu_enabled" c={c} />,
   },
   {
     id: 'editor.autosave_ms',

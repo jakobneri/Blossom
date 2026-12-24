@@ -1,3 +1,7 @@
+body {
+  margin: 0;
+}
+
 /* Anmeldung, Einrichtung und Ladebild im neuen Design: Creme und Schwarz, Heros Bold, Atkinson, Pillenknöpfe.
    Gleiche Farben und Schriften wie die neue Oberfläche (src/neu/stil/tokens.css), eigene Datei, weil diese
    Seiten zur alten Oberfläche gehören und vor der Anmeldung laden. */

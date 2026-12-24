@@ -68,6 +68,7 @@
     <string name="neu_rule">Always put everything with “%1$s” here</string>
     <string name="neu_rule_done">Everything with “%1$s” goes here from now on.</string>
     <string name="neu_rule_done_place">Everything with “%1$s” goes to %2$s from now on.</string>
+    <string name="neu_move_queued">No connection. The move is sent as soon as the network is back.</string>
     <string name="neu_queued">No connection. The entry is sent as soon as the network is back.</string>
     <string name="neu_topic_search">Search a topic or create one</string>
     <string name="neu_suggestion">Suggestion</string>
@@ -220,7 +221,7 @@
     <string name="neu_fields_color_dark">Color, dark (#rrggbb or auto)</string>
     <string name="neu_fields_weight_day">Size by day</string>
     <string name="neu_fields_weight_evening">Size in the evening</string>
-    <string name="neu_fields_weight_hint">The higher the weight, the larger the field. Set text colors in the web app.</string>
+    <string name="neu_fields_weight_hint">The higher the weight, the larger the field. Set more in the web app.</string>
     <string name="neu_fields_up">move up</string>
     <string name="neu_fields_down">move down</string>
     <string name="neu_fields_remove">Remove field</string>
@@ -241,4 +242,25 @@
     <string name="neu_flows_nograph">The code graph “%1$s” is not imported on the server. Lines are missing and every step counts as a gap.</string>
     <string name="neu_flows_as_of">Read at commit %1$s.</string>
     <string name="neu_flows_none">No flows yet.</string>
+    <string name="neu_set_calm">Calm of large areas in percent</string>
+    <string name="neu_set_calm_hint">0 keeps open fields in full color, 100 makes them paler and calmer.</string>
+    <string name="neu_curves_title">Animation curves</string>
+    <string name="neu_curves_show">Adjust curves</string>
+    <string name="neu_curves_hide">Hide curves</string>
+    <string name="neu_curves_hint">How a movement speeds up and slows down. Set custom values in the web app.</string>
+    <string name="neu_curves_custom">Custom curve (set in the web app)</string>
+    <string name="neu_curve_brake">Braking (default)</string>
+    <string name="neu_curve_ease">Soft at start and end</string>
+    <string name="neu_curve_spring">Springy</string>
+    <string name="neu_curve_linear">Even</string>
+    <string name="neu_curve_text">Fading out</string>
+    <string name="neu_curve_open">Opening</string>
+    <string name="neu_curve_close">Back to start</string>
+    <string name="neu_curve_search">Fields rearranging while typing</string>
+    <string name="neu_curve_release">Releasing the dot</string>
+    <string name="neu_curve_drag">Names following the dot</string>
+    <string name="neu_curve_grow">Field growing</string>
+    <string name="neu_curve_fade">Text fading in</string>
+    <string name="neu_fields_text">Text color (#rrggbb or auto)</string>
+    <string name="neu_fields_text_dark">Text color, dark (#rrggbb or auto)</string>
 </resources>

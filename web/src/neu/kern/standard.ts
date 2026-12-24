@@ -9,7 +9,6 @@ function field(id: string, name: string, color: string, weight_day: number, weig
 }
 
 export const DEFAULT_UI: UiConfig = {
-  neu_enabled: true,
   side: 'right',
   fields: [
     field('privat', 'Privat', '#f7bccb', 0.75, 0.9),

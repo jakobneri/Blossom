@@ -1032,10 +1032,10 @@ mod tests {
     fn schema_hides_new_interface_keys_by_default() {
         let keys = |neu| schema(neu).fields.iter().map(|f| f.key).collect::<Vec<_>>();
         let has_section = |neu| schema(neu).sections.iter().any(|s| s.key == "ui");
-        assert!(!keys(false).contains(&"ui.neu_enabled") && !has_section(false));
-        assert!(keys(true).contains(&"ui.neu_enabled") && has_section(true));
+        assert!(!keys(false).contains(&"ui.side") && !has_section(false));
+        assert!(keys(true).contains(&"ui.side") && has_section(true));
         let s = view(SETTINGS_HEADER.to_owned(), 0, None);
-        assert_eq!(s.values["ui"]["neu_enabled"], true);
+        assert_eq!(s.values["ui"]["side"], "right");
     }
 
     #[test]
@@ -1102,6 +1102,17 @@ mod tests {
         let s = view("x = [".into(), 3, None);
         assert_eq!(s.warnings.len(), 1);
         assert_eq!(s.values["graph"]["physics"]["gravity"], 0.06);
+    }
+
+    #[test]
+    fn leftover_neu_enabled_only_warns() {
+        let s = view(
+            format!("{SETTINGS_HEADER}[ui]\nneu_enabled = false\nside = \"left\"\n"),
+            1,
+            None,
+        );
+        assert_eq!(s.values["ui"]["side"], "left");
+        assert!(s.values["ui"].get("neu_enabled").is_none());
     }
 
     #[test]

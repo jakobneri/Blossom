@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.n3ri.blossom.R
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -51,8 +52,44 @@ internal fun settingsOf(ui: UiConfig): List<Choice2> {
             listOf(50, 75, 100, 150, 200).map { JsonPrimitive(it) to 0 }),
         Choice2("ui.fonts.size", R.string.neu_set_size, null, JsonPrimitive(ui.fonts.size),
             listOf(16, 18, 20, 22, 24).map { JsonPrimitive(it) to 0 }),
+        Choice2("ui.colors.calm", R.string.neu_set_calm, R.string.neu_set_calm_hint, JsonPrimitive(ui.colors.calm),
+            listOf(0, 25, 50, 75, 100).map { JsonPrimitive(it) to 0 }),
     )
 }
+
+/** Eine Kurve zum Auswählen: vier Zahlen wie bei `cubic-bezier`. */
+internal class CurvePreset(val label: Int, val points: List<Float>)
+
+internal val CURVES = listOf(
+    CurvePreset(R.string.neu_curve_brake, listOf(0.25f, 1f, 0.5f, 1f)),
+    CurvePreset(R.string.neu_curve_ease, listOf(0.45f, 0f, 0.55f, 1f)),
+    CurvePreset(R.string.neu_curve_spring, listOf(0.34f, 1.56f, 0.64f, 1f)),
+    CurvePreset(R.string.neu_curve_linear, listOf(0f, 0f, 1f, 1f)),
+    CurvePreset(R.string.neu_curve_text, listOf(0.25f, 0.1f, 0.25f, 1f)),
+)
+
+/** Die Auswahl, die zu [curve] passt; `null` bei einem eigenen Wert aus dem Web. */
+internal fun presetOf(curve: List<Float>): CurvePreset? =
+    CURVES.firstOrNull { p -> p.points.size == curve.size && p.points.zip(curve).all { (a, b) -> kotlin.math.abs(a - b) < 0.001f } }
+
+/** Eine Bewegung und ihre Kurve. [key] ist der Schlüssel in den Einstellungen. */
+internal class CurveRow(val key: String, val label: Int, val current: List<Float>)
+
+internal fun curvesOf(ui: UiConfig): List<CurveRow> = ui.motion.let { m ->
+    listOf(
+        CurveRow("ui.motion.open.curve", R.string.neu_curve_open, m.open.curve),
+        CurveRow("ui.motion.close.curve", R.string.neu_curve_close, m.close.curve),
+        CurveRow("ui.motion.search_morph.curve", R.string.neu_curve_search, m.searchMorph.curve),
+        CurveRow("ui.motion.release.curve", R.string.neu_curve_release, m.release.curve),
+        CurveRow("ui.motion.drag_follow.curve", R.string.neu_curve_drag, m.dragFollow.curve),
+        CurveRow("ui.motion.grow.curve", R.string.neu_curve_grow, m.grow.curve),
+        CurveRow("ui.motion.text.curve", R.string.neu_curve_fade, m.text.curve),
+    )
+}
+
+/** Farbe oder `auto` (Schwarz oder Weiß nach Lesbarkeit); sonst `null`. */
+internal fun validColorOrAuto(text: String): String? =
+    if (text.trim().equals("auto", ignoreCase = true)) "auto" else validColor(text)
 
 /** Eine Farbe als `#rrggbb`. [key] ist der Schlüssel in den Einstellungen. */
 internal class ColorRow(val key: String, val label: Int, val current: String)
@@ -78,6 +115,28 @@ private fun ColorSetting(row: ColorRow, ground: Paint, busy: Boolean, set: (Stri
         if (typed.isNotBlank() && valid == null) Text(stringResource(R.string.neu_set_color_invalid), color = ground.ink, fontSize = 15.sp)
         if (valid != null && valid != row.current.lowercase()) Knopf(stringResource(R.string.neu_set_apply), ground, primary = true) { if (!busy) set(row.key, JsonPrimitive(valid)) }
         Knopf(stringResource(R.string.neu_set_reset), ground) { if (!busy) set(row.key, null) }
+    }
+}
+
+@Composable
+private fun CurveSettings(ui: UiConfig, ground: Paint, busy: Boolean, set: (String, JsonElement?) -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    Column(Modifier.padding(bottom = 18.dp)) {
+        SettingName(stringResource(R.string.neu_curves_title), ground)
+        Text(stringResource(R.string.neu_curves_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
+        Box(Modifier.padding(top = 8.dp)) {
+            Knopf(stringResource(if (shown) R.string.neu_curves_hide else R.string.neu_curves_show), ground) { shown = !shown }
+        }
+        if (shown) for (row in curvesOf(ui)) {
+            val chosen = presetOf(row.current)
+            Column(Modifier.padding(top = 12.dp)) {
+                Text(stringResource(row.label), color = ground.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                for (preset in CURVES) Option(stringResource(preset.label), preset == chosen, ground) {
+                    if (!busy && preset != chosen) set(row.key, JsonArray(preset.points.map { JsonPrimitive(it) }))
+                }
+                if (chosen == null) Option(stringResource(R.string.neu_curves_custom), true, ground) {}
+            }
+        }
     }
 }
 
@@ -138,6 +197,7 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
             }
         }
         for (row in colorsOf(ui)) ColorSetting(row, ground, busy, ::store)
+        CurveSettings(ui, ground, busy, ::store)
         if (!BuildConfig.DEBUG) {
             AppUpdate(ground)
             Abmelden(ground)
@@ -170,7 +230,7 @@ private fun Abmelden(ground: Paint) {
         } ?: Box(Modifier.padding(top = 8.dp)) {
             Knopf(stringResource(R.string.neu_logout), ground) {
                 scope.launch {
-                    val waiting = Warteschlange.of(context).size() + container.outbox.dao.all().size
+                    val waiting = waitingCount(context) + container.outbox.dao.all().size
                     if (waiting > 0) asking = waiting else container.auth.logout()
                 }
             }

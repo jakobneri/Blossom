@@ -1,6 +1,8 @@
 package com.n3ri.blossom.neu
 
+import com.n3ri.blossom.data.BlossomJson
 import java.io.File
+import kotlinx.serialization.json.encodeToJsonElement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -117,5 +119,52 @@ class FlushTest {
         })
         assertEquals(listOf("a", "b"), sent)
         assertEquals(0, q.size())
+    }
+}
+
+class VerschiebungenTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun queue(vararg moves: QueuedMove) = Verschiebungen(File(folder.root, "moves.json")).also { q -> moves.forEach(q::add) }
+    private fun move(id: String, entry: String = "e-$id") = QueuedMove(
+        id, AssignRequest(listOf(AssignItem(EntryKind.Note, entry, version = 3)), BlossomJson.encodeToJsonElement(Target.serializer(), Target(field = "garten"))),
+    )
+    private fun run(q: Verschiebungen, assign: suspend (AssignRequest) -> Unit) = kotlinx.coroutines.runBlocking { flushMoves(q, assign) }
+
+    @Test
+    fun movesSurviveARestartInOrderWithTheirVersions() {
+        queue(move("a"), move("b"))
+        val again = queue()
+        assertEquals(listOf("a", "b"), again.all().map { it.id })
+        assertEquals(3L, again.all().first().request.items.single().version)
+    }
+
+    @Test
+    fun movedInAirplaneModeArrivesOnceInOrderWhenTheNetworkReturns() {
+        val q = queue(move("a"), move("b"))
+        assertEquals(Flush.Retry, run(q) { throw ApiError(ApiError.OFFLINE) })
+        assertEquals(2, q.size())
+        val sent = mutableListOf<String>()
+        assertEquals(Flush.Done, run(q) { sent += it.items.single().id })
+        assertEquals(listOf("e-a", "e-b"), sent)
+        assertEquals(0, q.size())
+        assertFalse(File(folder.root, "moves.json").exists())
+    }
+
+    @Test
+    fun aRefusedMoveDropsOutAndTheNextOneStillGoesOut() {
+        val q = queue(move("a"), move("b"))
+        val sent = mutableListOf<String>()
+        // 409: der Eintrag wurde inzwischen geändert, die neuere Änderung gilt.
+        assertEquals(Flush.Done, run(q) { if (it.items.single().id == "e-a") throw ApiError(409) else sent += it.items.single().id })
+        assertEquals(listOf("e-b"), sent)
+        assertEquals(0, q.size())
+    }
+
+    @Test
+    fun signedOutKeepsEverything() {
+        val q = queue(move("a"))
+        assertEquals(Flush.SignedOut, run(q) { throw ApiError(401) })
+        assertEquals(1, q.size())
     }
 }
