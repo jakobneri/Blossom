@@ -82,7 +82,9 @@ impl FromRequestParts<AppState> for WsAuth {
             .map(str::to_owned)
         else {
             // Verknüpfte Konten haben keinen persönlichen Workspace (ADR 0030).
-            if state.linked_possible() {
+            // Agenten laufen immer durch `scoped_actor`: mit offenem Thread-Ruf (ADR 0031) ist
+            // der persönliche Workspace für sie gesperrt.
+            if state.linked_possible() || actor.source == blossom_service::domain::Source::Agent {
                 let scoped =
                     crate::blocking(state, move |svc| svc.scoped_actor(&actor, None)).await?;
                 return Ok(WsAuth(scoped));

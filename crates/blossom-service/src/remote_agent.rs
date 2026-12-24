@@ -342,7 +342,8 @@ impl Service {
         let (Source::Agent, Some(client)) = (actor.source, actor.client_id) else {
             return Ok(Vec::new());
         };
-        if self.remote.is_none() {
+        // Mit offenem Thread-Ruf arbeitet der Agent nur im Team des Rufs (ADR 0031).
+        if self.remote.is_none() || self.agent_call_lock(actor)?.is_some() {
             return Ok(Vec::new());
         }
         self.store.read(|repo| {
@@ -367,6 +368,10 @@ impl Service {
         let (Source::Agent, Some(client)) = (actor.source, actor.client_id) else {
             return Err(Error::NotFound);
         };
+        // Mit offenem Thread-Ruf arbeitet der Agent nur im Team des Rufs (ADR 0031).
+        if self.agent_call_lock(actor)?.is_some() {
+            return Err(Error::NotFound);
+        }
         let cfg = self.remote_config()?;
         let (remote, slug) = parse_target(target).ok_or(Error::NotFound)?;
         let user = actor.owner_id;

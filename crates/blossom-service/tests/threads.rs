@@ -503,3 +503,36 @@ fn guests_cannot_list_callable_agents() {
         Err(Error::Forbidden(_))
     ));
 }
+
+#[test]
+fn an_open_call_also_closes_the_remote_tools() {
+    use blossom_service::AgentCall;
+    let s = setup();
+    let (cid, claude) = (&s.claude.0, &s.claude.1);
+    let call = || AgentCall::Search {
+        query: "x".into(),
+        limit: None,
+    };
+    // Ohne Ruf kommt die Anfrage bis zur Konfiguration (hier ohne Schlüsseldatei: ReadOnly).
+    assert!(matches!(
+        s.svc.agent_remote_call(claude, "remote:a/b", call()),
+        Err(Error::ReadOnly)
+    ));
+    s.svc
+        .create_thread(
+            &s.anna,
+            Some(&s.team),
+            NewThread {
+                title: "Auftrag".into(),
+                body_md: Some("los".into()),
+                call: vec![*cid],
+            },
+        )
+        .unwrap();
+    // Mit offenem Ruf sind die Tools für fremde Instanzen zu.
+    assert!(matches!(
+        s.svc.agent_remote_call(claude, "remote:a/b", call()),
+        Err(Error::NotFound)
+    ));
+    assert!(s.svc.agent_remote_workspaces(claude).unwrap().is_empty());
+}
