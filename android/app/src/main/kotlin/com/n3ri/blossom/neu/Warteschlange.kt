@@ -61,7 +61,7 @@ class Warteschlange(private val file: File) {
 
 /** Eine Zuordnung, die ohne Netz gewählt wurde. [id] ist nur der Name in der Liste. */
 @kotlinx.serialization.Serializable
-data class QueuedMove(val id: String, val request: AssignRequest)
+data class QueuedMove(val id: String, val request: AssignRequest, val workspace: String? = null)
 
 /**
  * Zuordnungen und Verschiebungen ohne Netz, in der Reihenfolge der Wahl. Die Einträge behalten ihr Feld, bis die
@@ -150,10 +150,10 @@ suspend fun flush(queue: Warteschlange, save: suspend (NewEntry) -> Unit): Flush
  * Sendet die Zuordnungen der Reihe nach. Eine, die der Server ablehnt (Ziel gelöscht, Eintrag inzwischen geändert
  * oder verschoben), fällt weg: Der Eintrag liegt dann weiter, wo er ist, und es geht nichts verloren.
  */
-suspend fun flushMoves(queue: Verschiebungen, assign: suspend (AssignRequest) -> Unit): Flush {
+suspend fun flushMoves(queue: Verschiebungen, assign: suspend (QueuedMove) -> Unit): Flush {
     for (move in queue.all()) {
         try {
-            assign(move.request)
+            assign(move)
             queue.remove(move.id)
         } catch (e: ApiError) {
             when {
@@ -173,7 +173,7 @@ class WarteschlangeWorker(context: Context, params: WorkerParameters) : Coroutin
     override suspend fun doWork(): Result {
         val api = applicationContext.container.neuApi
         val entries = flush(Warteschlange.of(applicationContext)) { api.save(it) }
-        val moves = if (entries == Flush.SignedOut) entries else flushMoves(Verschiebungen.of(applicationContext)) { api.assign(it) }
+        val moves = if (entries == Flush.SignedOut) entries else flushMoves(Verschiebungen.of(applicationContext)) { api.assignIn(it.workspace, it.request) }
         return when {
             entries == Flush.SignedOut || moves == Flush.SignedOut -> Result.failure()
             entries == Flush.Retry || moves == Flush.Retry -> Result.retry()

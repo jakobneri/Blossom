@@ -739,3 +739,5 @@ a.link {
 }
 
 .agent .label { margin-top: 18px; }
+
+.vorschlaege .auszug { white-space: pre-wrap; border-left: 3px solid var(--muted); padding-left: 10px; max-height: 8em; overflow: hidden; }

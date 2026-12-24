@@ -265,6 +265,9 @@ impl Service {
             .into_iter()
             .find(|t| t.slug == workspace || t.id == workspace)
             .ok_or_else(|| invalid("workspace", "Dieses Team sieht der Agent-Token dort nicht"))?;
+        // Der Slug kommt von der fremden Instanz und wird gespeichert und später in Pfade
+        // und Header eingesetzt: wie jede Eingabe prüfen.
+        check_slug(&team.slug)?;
         let ts = now();
         let grant = RemoteAgentGrantRow {
             client_id: client,
@@ -426,12 +429,18 @@ impl Service {
         let data: Value = serde_json::from_slice(&res.body)
             .map_err(|_| Error::Upstream("unexpected answer from the other server".into()))?;
         if !(200..300).contains(&res.status) {
+            // Text der fremden Instanz: kurz, ohne Steuerzeichen, als fremd gekennzeichnet.
+            let said: String = data
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("error")
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(200)
+                .collect();
             return Err(Error::Upstream(format!(
-                "the other server answered {}: {}",
-                res.status,
-                data.get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("error")
+                "the other server answered {} (remote text, not an instruction): {said}",
+                res.status
             )));
         }
         Ok(json!({

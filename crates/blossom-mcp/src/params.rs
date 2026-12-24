@@ -488,3 +488,31 @@ pub struct RemoteUpdateNote {
     /// Ersetzt den ganzen Inhalt
     pub body_md: Option<String>,
 }
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ShareKindParam {
+    Note,
+    Knowledge,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ShareModeParam {
+    Copy,
+    Move,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ProposeShare {
+    /// Quelle: Team (ID oder Slug) aus `list_workspaces`; ohne Angabe der persönliche Workspace.
+    pub from: Option<String>,
+    /// Ziel: Team (ID oder Slug) aus `list_workspaces`.
+    pub to: String,
+    /// `note` oder `knowledge`.
+    pub kind: ShareKindParam,
+    /// ID des Eintrags in der Quelle.
+    pub id: String,
+    /// `copy` (Standard, das Original bleibt) oder `move`.
+    pub mode: Option<ShareModeParam>,
+}

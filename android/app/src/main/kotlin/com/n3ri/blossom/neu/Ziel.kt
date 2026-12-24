@@ -15,6 +15,8 @@ sealed interface Ziel {
     data object Sichern : Ziel { override val key = "sichern" }
     data object Felder : Ziel { override val key = "felder" }
     data object Team : Ziel { override val key = "team" }
+    /** Wahl zwischen „Persönlich“ und den Teams. */
+    data object Bereiche : Ziel { override val key = "bereiche" }
     /** Treffer aus den Code-Graphen für [query]. */
     data class Code(val query: String) : Ziel { override val key = "code:$query" }
     /** Die Abläufe im Code; mit [id] ein einzelner Ablauf. */
@@ -35,6 +37,7 @@ sealed interface Ziel {
                 "papierkorb" -> Papierkorb
                 "wohin" -> Wohin
                 "team" -> Team
+                "bereiche" -> Bereiche
                 "felder" -> Felder
                 "sichern" -> Sichern
                 "agenten" -> Agenten

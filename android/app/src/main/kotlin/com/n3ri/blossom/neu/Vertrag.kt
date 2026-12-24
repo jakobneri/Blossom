@@ -117,6 +117,8 @@ data class NewEntry(
     val text: String,
     val title: String? = null,
     val target: Target? = null,
+    /** In welchem Workspace der Eintrag ankommt: `null` ist der persönliche, sonst die ID eines Teams. Gehört nicht in die Anfrage. */
+    val workspace: String? = null,
 )
 
 @Serializable
@@ -533,8 +535,11 @@ fun inviteToken(text: String): String? {
     return (fromLink ?: t.takeIf { it.matches(Regex("[A-Za-z0-9_-]{8,}")) })
 }
 
-/** Teams, in die der Nutzer Einträge übertragen kann: Gäste dürfen nicht schreiben. */
-fun shareTargets(all: List<WorkspaceInfo>): List<WorkspaceInfo> = all.filter { it.kind == "team" && it.role != "guest" }
+/** Workspaces, in die der Nutzer Einträge aus [from] übertragen kann: überall, wo er schreiben darf, außer dort, wo der Eintrag liegt. */
+fun shareTargets(all: List<WorkspaceInfo>, from: String): List<WorkspaceInfo> = all.filter { it.id != from && it.role != "guest" }
+
+/** Teams, in denen der Nutzer schreiben darf (Gäste nicht). */
+fun writableTeams(all: List<WorkspaceInfo>): List<WorkspaceInfo> = all.filter { it.kind == "team" && it.role != "guest" }
 
 /** Freigegebene Teams nach dem Umschalten von [team]. */
 fun toggledTeam(granted: List<String>, team: String): List<String> = if (team in granted) granted - team else granted + team

@@ -1076,3 +1076,77 @@ async fn agents_work_in_granted_teams_via_the_workspace_parameter() {
         .await;
     assert!(!is_err);
 }
+
+#[tokio::test]
+async fn agents_only_propose_transfers_and_the_user_decides() {
+    let t = setup();
+    let user = Actor {
+        owner_id: t.owner,
+        client_id: None,
+        source: Source::Web,
+        scopes: vec![Scope::Admin],
+        rights: Default::default(),
+    };
+    let team = t.svc.create_team(&user, "Support").unwrap();
+    let agent = t.svc.authenticate(&t.token).unwrap();
+    let note = t
+        .svc
+        .create_note(
+            &user,
+            blossom_service::domain::NewNote {
+                title: "Entwurf".into(),
+                body_md: "Text".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let args = json!({"to": "support", "kind": "note", "id": note.id.to_string()});
+
+    // Ohne Freigabe für das Team gibt es kein Ziel.
+    let (is_err, _) = t.call(&t.token, "propose_share", args.clone()).await;
+    assert!(is_err);
+
+    t.svc
+        .set_client_workspaces(&user, agent.client_id.unwrap(), &[team.id])
+        .unwrap();
+    let (is_err, out) = t.call(&t.token, "propose_share", args).await;
+    assert!(!is_err, "{out}");
+    assert_eq!(out["title"], "Entwurf");
+
+    // Es wurde nichts übertragen, nur vorgeschlagen.
+    let (_, hits) = t
+        .call(
+            &t.token,
+            "search",
+            json!({"query": "Entwurf", "workspace": "support"}),
+        )
+        .await;
+    assert_eq!(hits.as_array().map(Vec::len), Some(0), "{hits}");
+    let open = t.svc.list_share_proposals(&user).unwrap();
+    assert_eq!(open.len(), 1);
+    // Der Agent sieht und entscheidet Vorschläge nie.
+    assert!(t.svc.list_share_proposals(&agent).is_err());
+    assert!(
+        t.svc
+            .decide_share_proposal(&agent, open[0].id, true)
+            .is_err()
+    );
+
+    t.svc
+        .decide_share_proposal(&user, open[0].id, true)
+        .unwrap();
+    let (_, hits) = t
+        .call(
+            &t.token,
+            "search",
+            json!({"query": "Entwurf", "workspace": "support"}),
+        )
+        .await;
+    assert_eq!(hits.as_array().map(Vec::len), Some(1), "{hits}");
+    assert!(t.svc.list_share_proposals(&user).unwrap().is_empty());
+    assert!(
+        t.svc
+            .decide_share_proposal(&user, open[0].id, true)
+            .is_err()
+    );
+}

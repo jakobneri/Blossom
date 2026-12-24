@@ -80,6 +80,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0024_remote_instance.sql"),
     ),
     (
+        "share_proposal",
+        include_str!("../migrations/0025_share_proposal.sql"),
+    ),
+    (
         "linked_user",
         include_str!("../migrations/0026_linked_user.sql"),
     ),

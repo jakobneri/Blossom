@@ -48,14 +48,57 @@ class TeamsTest {
         assertNull(inviteToken(""))
     }
 
+    private val all = listOf(
+        WorkspaceInfo("u1", "personal", "Persönlich", "me", "owner"),
+        WorkspaceInfo("t1", "team", "Garten", "garten", "member"),
+        WorkspaceInfo("t2", "team", "Reise", "reise", "guest"),
+    )
+
     @Test
-    fun onlyTeamsWithWriteRightsAreTargets() {
-        val all = listOf(
-            WorkspaceInfo("u1", "personal", "Persönlich", "me", "owner"),
-            WorkspaceInfo("t1", "team", "Garten", "garten", "member"),
-            WorkspaceInfo("t2", "team", "Reise", "reise", "guest"),
-        )
-        assertEquals(listOf("t1"), shareTargets(all).map { it.id })
+    fun anEntryCanGoWhereTheUserMayWriteExceptWhereItLies() {
+        assertEquals(listOf("t1"), shareTargets(all, "u1").map { it.id })
+        assertEquals(listOf("u1"), shareTargets(all, "t1").map { it.id })
+        assertEquals(listOf("u1", "t1"), shareTargets(all, "t2").map { it.id })
+        assertEquals(listOf("t1"), writableTeams(all).map { it.id })
+    }
+
+    @Test
+    fun guestsAndUnknownTeamsOnlyRead() {
+        assertEquals(false, isReadOnly(null, all))
+        assertEquals(false, isReadOnly("t1", all))
+        assertEquals(true, isReadOnly("t2", all))
+        assertEquals(true, isReadOnly("t9", all))
+    }
+
+    @Test
+    fun theWorkspaceHeaderGoesOnlyToContentPaths() {
+        assertEquals("t1", workspaceHeader("/entries", "t1"))
+        assertEquals("t1", workspaceHeader("/entries/note/abc", "t1"))
+        assertEquals("t1", workspaceHeader("/fields", "t1"))
+        assertEquals("t1", workspaceHeader("/search/fields", "t1"))
+        assertNull(workspaceHeader("/entries", null))
+        assertNull(workspaceHeader("/settings", "t1"))
+        assertNull(workspaceHeader("/workspaces", "t1"))
+        assertNull(workspaceHeader("/workspaces/t1/members", "t1"))
+        assertNull(workspaceHeader("/clients/c1/workspaces", "t1"))
+        assertNull(workspaceHeader("/invites/abc/accept", "t1"))
+    }
+
+    @Test
+    fun theChosenAreaIsKeptAndFallsBackWhenTheTeamIsGone() {
+        val saved = mutableMapOf<String, String?>()
+        val area = Bereich({ saved[it] }, { k, v -> saved[k] = v })
+        assertNull(area.current)
+        area.learn(all)
+        area.choose("t1")
+        assertEquals("t1", Bereich({ saved[it] }, { k, v -> saved[k] = v }).current)
+        assertEquals("Garten", area.name("Persönlich"))
+        assertEquals(false, area.readOnly)
+        // Die Liste kennt das Team nicht mehr: zurück zu „Persönlich“.
+        area.learn(all.filter { it.id != "t1" })
+        assertNull(area.current)
+        assertNull(saved["neu_workspace"])
+        assertEquals("Persönlich", area.name("Persönlich"))
     }
 
     @Test

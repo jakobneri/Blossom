@@ -91,7 +91,8 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         remote::list, remote::link, remote::unlink, remote::teams, remote::grants, remote::grant,
         remote::revoke, workspaces::accept_invite,
         workspaces::invite_signup, workspaces::patch, workspaces::client_workspaces,
-        workspaces::set_client_workspaces, workspaces::share,
+        workspaces::set_client_workspaces, workspaces::share, workspaces::share_proposals,
+        workspaces::accept_share_proposal, workspaces::reject_share_proposal,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -245,6 +246,15 @@ pub fn router(service: AppState) -> Router {
         )
         .route("/workspaces/{id}", axum::routing::patch(workspaces::patch))
         .route("/workspaces/{from}/share", post(workspaces::share))
+        .route("/share-proposals", get(workspaces::share_proposals))
+        .route(
+            "/share-proposals/{id}/accept",
+            post(workspaces::accept_share_proposal),
+        )
+        .route(
+            "/share-proposals/{id}/reject",
+            post(workspaces::reject_share_proposal),
+        )
         .route(
             "/clients/{id}/workspaces",
             get(workspaces::client_workspaces).put(workspaces::set_client_workspaces),
