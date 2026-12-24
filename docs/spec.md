@@ -324,7 +324,7 @@ Liegt unter `/neu` und ist seit dem Umstieg die einzige Oberfläche; die alte We
 
 ## 15. Android-App
 
-Kotlin, Jetpack Compose, Ktor-Client. Seit ADR 0028 gibt es nur die neue Oberfläche; Room bleibt nur, um alte Outbox-Notizen zu übernehmen.
+Kotlin, Jetpack Compose, Ktor-Client. Seit ADR 0029 gibt es nur die neue Oberfläche; Room bleibt nur, um alte Outbox-Notizen zu übernehmen.
 
 - **Oberfläche (ADR 0026):** dieselben Felder und Themen wie §14a, komplett nativ ohne WebView: Start mit Feldern und Punkt, Suche und Speichern in der Leiste, Eintrag lesen und bearbeiten, Verschieben als Liste, Papierkorb, Fassungen, Code-Suche und Wege, Einstellungen, Team.
 - **Share-Intent:** geteilter Text oder Link → Schnellnotiz → Warteschlange, der Server ordnet zu.

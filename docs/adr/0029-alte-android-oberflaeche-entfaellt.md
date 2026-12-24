@@ -1,4 +1,4 @@
-# 0028: Die alte Android-Oberfläche entfällt
+# 0029: Die alte Android-Oberfläche entfällt
 
 - Status: angenommen
 - Datum: 2026-12-24

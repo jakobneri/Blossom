@@ -1,6 +1,6 @@
 # android/: Hinweise für Claude
 
-Android-App für Blossom (Spec §15, ADR 0007, 0026, 0028). Bauen und Testen: siehe README.md (`./gradlew testDebugUnitTest assembleDebug`).
+Android-App für Blossom (Spec §15, ADR 0007, 0026, 0029). Bauen und Testen: siehe README.md (`./gradlew testDebugUnitTest assembleDebug`).
 
 - Kotlin, Jetpack Compose, Ktor-Client (Android-Engine), kotlinx.serialization. Room nur, um Notizen der alten App zu übernehmen (`outbox/`). Keine Navigations-, DI- oder Markdown-Bibliothek.
 - Es gibt nur die neue Oberfläche (`neu/`). Der Debug-Build („Blossom Test“) läuft mit Beispieldaten ohne Anmeldung, der Release-Build mit dem Server.
