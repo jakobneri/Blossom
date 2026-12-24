@@ -18,6 +18,7 @@ export default function Einladung({ team, isOwner }: { team: string; isOwner: bo
   const [role, setRole] = useState<Invite['role']>('member')
   const [days, setDays] = useState(7)
   const [email, setEmail] = useState('')
+  const [linked, setLinked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -39,7 +40,7 @@ export default function Einladung({ team, isOwner }: { team: string; isOwner: bo
     setProblem(null)
     setCopied(false)
     try {
-      setFresh(await createInvite(team, { role, days, ...(email.trim() ? { email: email.trim() } : {}) }))
+      setFresh(await createInvite(team, { role, days, linked, ...(email.trim() ? { email: email.trim() } : {}) }))
       setEmail('')
       await load()
     } catch (err) {
@@ -79,8 +80,12 @@ export default function Einladung({ team, isOwner }: { team: string; isOwner: bo
           {DAYS.map((d) => <option key={d} value={d}>{text(d === 1 ? 'einladung.link.days_1' : 'einladung.link.days_n', { n: d })}</option>)}
         </select>
         <input className="field-input" type="email" placeholder={text('einladung.link.email')} aria-label={text('einladung.link.email')} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <label className="check">
+          <input type="checkbox" checked={linked} onChange={(e) => setLinked(e.target.checked)} /> {text('einladung.link.linked')}
+        </label>
         <button type="submit" className="link strong" disabled={busy}>{text(busy ? 'einladung.link.creating' : 'einladung.link.create')}</button>
       </form>
+      {linked && <p className="hint">{text('einladung.link.linked_hint')}</p>}
       {fresh && (
         <div className="neuer-link">
           <p className="hint">{text('einladung.link.new')}</p>

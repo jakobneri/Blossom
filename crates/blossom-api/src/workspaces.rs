@@ -141,6 +141,10 @@ pub struct NewInviteRequest {
     pub email: Option<String>,
     /// Gültigkeit in Tagen (1 bis 30, Standard 7).
     pub days: Option<u32>,
+    /// Das neue Konto ist ein verknüpftes: Es hält sein Privates auf der eigenen Instanz und
+    /// bekommt hier keinen persönlichen Bereich, nur Mitgliedschaft.
+    #[serde(default)]
+    pub linked: bool,
 }
 
 /// Erzeugt einen Einladungslink. Der Token steht nur in dieser Antwort.
@@ -154,7 +158,14 @@ pub async fn create_invite(
     Json(body): Json<NewInviteRequest>,
 ) -> ApiResult<(StatusCode, Json<NewInvite>)> {
     let inv = blocking(&s, move |svc| {
-        svc.create_invite(&a, id, body.role, body.email.as_deref(), body.days)
+        svc.create_invite(
+            &a,
+            id,
+            body.role,
+            body.email.as_deref(),
+            body.days,
+            body.linked,
+        )
     })
     .await?;
     Ok((StatusCode::CREATED, Json(inv)))

@@ -160,6 +160,8 @@ pub struct Service {
     /// Verbindung zu fremden Instanzen (ADR 0030); `None` = aus.
     remote: Option<remote::RemoteConfig>,
     remote_in_flight: std::sync::atomic::AtomicUsize,
+    /// Gibt es verknüpfte Konten (ohne persönlichen Workspace)? Nur dann kostet die Prüfung etwas.
+    linked_possible: std::sync::atomic::AtomicBool,
     /// Passkeys: Origin und RP-ID aus `server.public_url`, offene Challenges (5 min).
     passkeys: passkey::State,
 }
@@ -195,6 +197,7 @@ impl Default for SimilarSettings {
 
 impl Service {
     pub fn new(store: Store) -> Self {
+        let linked = store.read(|r| r.any_linked_user()).unwrap_or(true);
         Self {
             store,
             started: Instant::now(),
@@ -209,6 +212,7 @@ impl Service {
             server_config: None,
             remote: None,
             remote_in_flight: std::sync::atomic::AtomicUsize::new(0),
+            linked_possible: std::sync::atomic::AtomicBool::new(linked),
             passkeys: passkey::State::default(),
         }
     }

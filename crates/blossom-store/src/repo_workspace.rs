@@ -608,3 +608,64 @@ impl Repo<'_> {
         Ok(())
     }
 }
+
+impl Repo<'_> {
+    /// Verknüpftes Konto (ADR 0030): Nutzer ohne persönlichen Workspace.
+    pub fn insert_linked_user(
+        &self,
+        id: Id,
+        email: &str,
+        role: &str,
+        now: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO user (id, email, role, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![blob(&id), email, role, now],
+        )?;
+        self.conn.execute(
+            "INSERT INTO linked_user (user_id, created_at) VALUES (?1, ?2)",
+            params![blob(&id), now],
+        )?;
+        Ok(())
+    }
+
+    pub fn is_linked_user(&self, id: Id) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT 1 FROM linked_user WHERE user_id = ?1",
+                params![blob(&id)],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+
+    pub fn any_linked_user(&self) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row("SELECT 1 FROM linked_user LIMIT 1", [], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
+    pub fn mark_invite_linked(&self, invite: Id) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO invite_linked (invite_id) VALUES (?1)",
+            params![blob(&invite)],
+        )?;
+        Ok(())
+    }
+
+    pub fn invite_is_linked(&self, invite: Id) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT 1 FROM invite_linked WHERE invite_id = ?1",
+                params![blob(&invite)],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+}

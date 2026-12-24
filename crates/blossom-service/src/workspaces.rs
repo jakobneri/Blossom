@@ -127,6 +127,11 @@ impl Service {
     /// Workspace. Fremde Workspaces sind `NotFound`.
     pub fn scoped_actor(&self, actor: &Actor, workspace: Option<&str>) -> Result<Actor> {
         let Some(key) = workspace.map(str::trim).filter(|k| !k.is_empty()) else {
+            // Ein verknüpftes Konto hat hier keinen persönlichen Workspace (ADR 0030): ohne
+            // Team-Angabe gibt es nichts zu zeigen.
+            if self.needs_workspace(actor)? {
+                return Err(Error::NotFound);
+            }
             return Ok(actor.clone());
         };
         let id = match key.parse::<Id>() {
@@ -167,6 +172,23 @@ impl Service {
             scopes,
             ..actor.clone()
         })
+    }
+
+    /// Ob der Aufrufer ein verknüpftes Konto ist und ohne Team-Angabe nichts sieht. Kostet nur
+    /// etwas, solange es auf dieser Instanz überhaupt verknüpfte Konten gibt.
+    pub fn needs_workspace(&self, actor: &Actor) -> Result<bool> {
+        if !self.linked_possible() {
+            return Ok(false);
+        }
+        Ok(self
+            .store
+            .read(|repo| repo.is_linked_user(actor.owner_id))?)
+    }
+
+    /// Gibt es verknüpfte Konten? Billige Vorprüfung für den Aufrufer.
+    pub fn linked_possible(&self) -> bool {
+        self.linked_possible
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Legt einen Team-Workspace an. Nur Instanz-Admins; der Ersteller wird Owner.

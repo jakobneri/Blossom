@@ -22,7 +22,7 @@ Wer sein Blossom privat hostet, soll ein Team auf der Instanz einer Firma oder v
 
 ## Nicht Teil dieses Schritts
 
-- Konto-Typ `linked` ohne persönlichen Workspace auf der Team-Instanz (Spec §2), `require_sso`, JIT-Anlage, Export beim Verlassen.
+- `require_sso`, JIT-Anlage, Export beim Verlassen.
 - Agenten-Freigabe je Verbindung und `workspace`-Parameter `remote:…` im MCP.
 - Code-Graphen über die Verbindung, Oberfläche (Team-Umschalter).
 - Der bestehende Import „Blossom-Server“ (ADR 0022) nutzt noch nicht denselben geschützten Client (nur Admins, Token nur im Speicher).
@@ -31,3 +31,9 @@ Wer sein Blossom privat hostet, soll ein Team auf der Instanz einer Firma oder v
 
 - Neue Abhängigkeit `chacha20poly1305` (ohne Standard-Features), neue Datei `remote.key` im Datenverzeichnis. `deploy/backup/blossom-backup.sh` sichert sie mit in das restic-Repo (Tag `blossom-key`, clientseitig verschlüsselt wie die Datenbank; Schlüssel und Datenbank liegen damit im selben Backup, wer es entschlüsseln kann, liest auch die Tokens); Wiederherstellen steht in `deploy/README.md`. Ohne Schlüssel startet der Server weiter, nur die Verbindungen müssen neu eingetragen werden.
 - Tests: Einheiten für Adressprüfung, Pfad-Erlaubnisliste und Verschlüsselung; `crates/blossom-api/tests/remote.rs` mit zwei Instanzen (B auf einem lokalen Port).
+
+## Verknüpfte Konten (Spec §2, Kontoarten)
+
+- Eine Einladung kann `linked` sein (Admin-Wahl beim Erzeugen, Tabelle `invite_linked`, Migration 26). Meldet sich jemand damit neu an, entsteht ein Konto ohne persönlichen Workspace (Tabelle `linked_user`) mit Mitgliedschaft im Team. Sein Privates liegt auf seiner eigenen Instanz. Bestehende Konten behalten ihren persönlichen Bereich, auch wenn sie so eine Einladung annehmen.
+- Ein verknüpftes Konto sieht ohne `X-Workspace` nichts: `scoped_actor` ohne Team-Angabe gibt 404, für Nutzer und Agenten. Mit Team-Angabe gilt die Mitgliedschaft wie immer. Die Prüfung kostet auf Instanzen ohne verknüpfte Konten nichts (ein Merker im Speicher, beim Start aus der Datenbank gelesen).
+- Offene Kante: Endpunkte, die den persönlichen Workspace voraussetzen und nicht über `WsAuth` laufen (Sperren, Einstellungen), liefern für verknüpfte Konten leere Ergebnisse oder Fehler statt Daten. Es entsteht kein Zugriff auf fremde Daten.

@@ -81,6 +81,12 @@ impl FromRequestParts<AppState> for WsAuth {
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned)
         else {
+            // Verknüpfte Konten haben keinen persönlichen Workspace (ADR 0030).
+            if state.linked_possible() {
+                let scoped =
+                    crate::blocking(state, move |svc| svc.scoped_actor(&actor, None)).await?;
+                return Ok(WsAuth(scoped));
+            }
             return Ok(WsAuth(actor));
         };
         let scoped = crate::blocking(state, move |svc| svc.scoped_actor(&actor, Some(&ws))).await?;
