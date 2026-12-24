@@ -276,10 +276,17 @@
     <string name="neu_agents_teams">Teams</string>
     <string name="neu_agents_team_readonly">%1$s (nur lesen)</string>
     <string name="neu_agents_teams_hint">Gibst du ein Team frei, kann dieser Agent dort lesen und schreiben und dabei auch Persönliches lesen und ins Team schreiben. Nur du änderst das.</string>
-    <string name="neu_share_open">In ein Team übertragen</string>
+    <string name="neu_share_open">Übertragen</string>
     <string name="neu_share_hint">Die Kopie ist danach unabhängig. Verschieben legt das Original in den Papierkorb.</string>
     <string name="neu_share_copy">Kopieren</string>
     <string name="neu_share_move">Verschieben</string>
     <string name="neu_share_copied">Kopiert nach %1$s</string>
     <string name="neu_share_action">Übertragen</string>
+    <string name="neu_area_personal">Persönlich</string>
+    <string name="neu_area_title">Wo arbeitest du?</string>
+    <string name="neu_area_hint">Alles, was du siehst und speicherst, gehört zu Persönlich oder zum gewählten Team. Einträge, die auf das Netz warten, bleiben dort, wo du sie gespeichert hast.</string>
+    <string name="neu_area_none">Du bist in keinem Team. Eine Einladung nimmst du unter Team an.</string>
+    <string name="neu_area_read_only">%1$s · nur lesen</string>
+    <string name="neu_area_change">Zwischen Persönlich und Team wechseln, jetzt: %1$s</string>
+    <string name="neu_area_settings_hint">Einstellungen gelten für dich, nicht für das Team.</string>
 </resources>

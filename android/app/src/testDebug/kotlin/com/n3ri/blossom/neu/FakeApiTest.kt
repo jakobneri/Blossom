@@ -226,7 +226,7 @@ class FakeApiTest {
 
     @Test
     fun membersCanBeInvitedChangedAndRemoved() = runBlocking {
-        assertEquals(listOf("team"), api.workspaces().filter { it.kind == "team" }.map { it.kind })
+        assertEquals(listOf("Garten-WG", "Reise-Gruppe"), api.workspaces().filter { it.kind == "team" }.map { it.name })
         api.setMember("t1", "neu@example.org", "member")
         val added = api.members("t1").single { it.email == "neu@example.org" }
         api.setMember("t1", "neu@example.org", "admin")
@@ -283,5 +283,41 @@ class FakeApiTest {
         assertEquals(true, some.flatten().none { it.target.newTopic != null })
         val none = pickAims(fields, "  zzzqq ", null, only, created)
         assertEquals(fields.map { Target(field = it.id, newTopic = "zzzqq") }, none.map { it.single().target })
+    }
+}
+
+class FakeApiWorkspacesTest {
+    private var current: String? = null
+    private val api = FakeApi({ File("../../docs/neu/beispiele/$it.json").readText() }, now = { 1_798_000_000_000 }, workspace = { current })
+
+    @Test
+    fun eachWorkspaceHasItsOwnEntries() = runBlocking {
+        val mine = api.entries().total
+        current = "t1"
+        val team = api.entries()
+        assertEquals(3L, team.total)
+        assertEquals(true, mine != team.total)
+        // Ein Eintrag aus dem Team ist im persönlichen Workspace nicht zu finden.
+        current = null
+        assertEquals(404, runCatching { api.entry(EntryKind.Note, team.items.first().id) }.exceptionOrNull().let { (it as ApiError).status })
+    }
+
+    @Test
+    fun anEntrySavedForATeamLandsThereEvenAfterTheChoiceChanged() = runBlocking {
+        current = null // inzwischen zurück zu „Persönlich“
+        val saved = api.save(NewEntry(id = "q1", text = "Aus der Warteschlange", workspace = "t1")).entry
+        assertEquals(4L, api.entries().let { current = "t1"; api.entries().total })
+        assertEquals(saved.id, api.entry(EntryKind.Note, "q1").id)
+        current = null
+        assertEquals(404, (runCatching { api.entry(EntryKind.Note, "q1") }.exceptionOrNull() as ApiError).status)
+    }
+
+    @Test
+    fun aQueuedMoveRunsInItsOwnWorkspace() = runBlocking {
+        current = "t1"
+        val id = api.entries().items.first().id
+        current = null
+        val moved = api.assignIn("t1", AssignRequest(listOf(AssignItem(EntryKind.Note, id)), BlossomJson.encodeToJsonElement(Target(field = "garten"))))
+        assertEquals("garten", moved.items.single().placement?.field)
     }
 }

@@ -275,10 +275,17 @@
     <string name="neu_agents_teams">Teams</string>
     <string name="neu_agents_team_readonly">%1$s (read only)</string>
     <string name="neu_agents_teams_hint">If you grant a team, this agent can read and write there, and in doing so read personal entries and write them into the team. Only you change this.</string>
-    <string name="neu_share_open">Transfer to a team</string>
+    <string name="neu_share_open">Transfer</string>
     <string name="neu_share_hint">The copy is independent afterwards. Moving puts the original in the trash.</string>
     <string name="neu_share_copy">Copy</string>
     <string name="neu_share_move">Move</string>
     <string name="neu_share_copied">Copied to %1$s</string>
     <string name="neu_share_action">Transferring</string>
+    <string name="neu_area_personal">Personal</string>
+    <string name="neu_area_title">Where do you work?</string>
+    <string name="neu_area_hint">Everything you see and save belongs to the chosen area. Entries waiting for the network stay in the area where you saved them.</string>
+    <string name="neu_area_none">You are in no team. Accept an invitation under Team.</string>
+    <string name="neu_area_read_only">%1$s · read only</string>
+    <string name="neu_area_change">Change area, now: %1$s</string>
+    <string name="neu_area_settings_hint">Settings apply to you, not to the team.</string>
 </resources>

@@ -21,6 +21,8 @@ interface NeuApi {
     suspend fun save(entry: NewEntry): SavedEntry
     /** Alle oder keiner. */
     suspend fun assign(request: AssignRequest): AssignResponse
+    /** Wie [assign], aber im Workspace [workspace] (`null` ist der persönliche), etwa für eine Zuordnung aus der Warteschlange. */
+    suspend fun assignIn(workspace: String?, request: AssignRequest): AssignResponse
     /** [undo] ist [AssignResponse.undo], unverändert. */
     suspend fun undo(undo: JsonElement): AssignResponse
     suspend fun search(query: String, perField: Int = 5): FieldSearch

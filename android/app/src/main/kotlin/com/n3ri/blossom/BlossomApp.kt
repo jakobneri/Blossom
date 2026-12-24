@@ -39,6 +39,7 @@ class AppContainer(context: Context) {
     val outbox = Outbox(context)
     val updater = AppUpdater(context.applicationContext, http)
     val updatePrefs = UpdatePrefs(settings)
+    val bereich = com.n3ri.blossom.neu.Bereich(settings::getString, settings::putString)
     val neuApi by lazy { createNeuApi(context.applicationContext) }
 }
 

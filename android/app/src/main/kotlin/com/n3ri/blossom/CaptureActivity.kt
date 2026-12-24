@@ -68,6 +68,10 @@ class CaptureActivity : ComponentActivity() {
         var title by rememberSaveable { mutableStateOf(initialTitle) }
         var body by rememberSaveable { mutableStateOf(initialBody) }
         var saving by remember { mutableStateOf(false) }
+        // Gäste schreiben nicht ins Team: Die Schnellnotiz geht dann in „Persönlich“.
+        val bereich = container.bereich
+        val workspace = if (bereich.readOnly) null else bereich.current
+        val where = if (workspace == null) "Persönlich" else bereich.name("Persönlich") ?: "Team"
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -87,7 +91,7 @@ class CaptureActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text("Schnellnotiz", color = paint.ink, fontFamily = HeadingFamily, fontWeight = FontWeight.Bold, fontSize = 28.sp, letterSpacing = (-0.9).sp)
-                Text("Wird einem Feld zugeordnet und gesendet, sobald Netz da ist.", color = paint.ink.copy(alpha = 0.75f), fontSize = 15.sp, modifier = Modifier.padding(bottom = 12.dp))
+                Text("Landet in $where, wird einem Feld zugeordnet und gesendet, sobald Netz da ist.", color = paint.ink.copy(alpha = 0.75f), fontSize = 15.sp, modifier = Modifier.padding(bottom = 12.dp))
                 Eingabe(title, { title = it }, "Titel (optional)", paint)
                 Eingabe(body, { body = it }, "Notiz", paint, singleLine = false, minHeight = 140.dp, modifier = Modifier.focusRequester(focus))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
@@ -97,7 +101,7 @@ class CaptureActivity : ComponentActivity() {
                         saving = true
                         scope.launch {
                             val t = title.trim().ifEmpty { titleFrom(body) }
-                            Warteschlange.of(this@CaptureActivity).add(NewEntry(id = UuidV7.generate(), text = body.ifBlank { t }, title = t))
+                            Warteschlange.of(this@CaptureActivity).add(NewEntry(id = UuidV7.generate(), text = body.ifBlank { t }, title = t, workspace = workspace))
                             Warteschlange.schedule(this@CaptureActivity)
                             Toast.makeText(this@CaptureActivity, "Gespeichert", Toast.LENGTH_SHORT).show()
                             finish()

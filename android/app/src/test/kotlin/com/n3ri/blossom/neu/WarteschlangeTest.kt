@@ -129,7 +129,7 @@ class VerschiebungenTest {
     private fun move(id: String, entry: String = "e-$id") = QueuedMove(
         id, AssignRequest(listOf(AssignItem(EntryKind.Note, entry, version = 3)), BlossomJson.encodeToJsonElement(Target.serializer(), Target(field = "garten"))),
     )
-    private fun run(q: Verschiebungen, assign: suspend (AssignRequest) -> Unit) = kotlinx.coroutines.runBlocking { flushMoves(q, assign) }
+    private fun run(q: Verschiebungen, assign: suspend (QueuedMove) -> Unit) = kotlinx.coroutines.runBlocking { flushMoves(q, assign) }
 
     @Test
     fun movesSurviveARestartInOrderWithTheirVersions() {
@@ -145,7 +145,7 @@ class VerschiebungenTest {
         assertEquals(Flush.Retry, run(q) { throw ApiError(ApiError.OFFLINE) })
         assertEquals(2, q.size())
         val sent = mutableListOf<String>()
-        assertEquals(Flush.Done, run(q) { sent += it.items.single().id })
+        assertEquals(Flush.Done, run(q) { sent += it.request.items.single().id })
         assertEquals(listOf("e-a", "e-b"), sent)
         assertEquals(0, q.size())
         assertFalse(File(folder.root, "moves.json").exists())
@@ -156,7 +156,7 @@ class VerschiebungenTest {
         val q = queue(move("a"), move("b"))
         val sent = mutableListOf<String>()
         // 409: der Eintrag wurde inzwischen geändert, die neuere Änderung gilt.
-        assertEquals(Flush.Done, run(q) { if (it.items.single().id == "e-a") throw ApiError(409) else sent += it.items.single().id })
+        assertEquals(Flush.Done, run(q) { if (it.request.items.single().id == "e-a") throw ApiError(409) else sent += it.request.items.single().id })
         assertEquals(listOf("e-b"), sent)
         assertEquals(0, q.size())
         // Die abgelehnte wird einmal gemeldet, dann ist der Zähler leer.
@@ -188,5 +188,41 @@ class AltlastenTest {
         val entry = com.n3ri.blossom.outbox.entryOf(com.n3ri.blossom.outbox.OutboxNote("id-2", " ", "Text", null, "", 1))
         assertEquals("Text", entry.text)
         assertEquals(null, entry.title)
+    }
+}
+
+class BereichWarteschlangeTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test
+    fun anEntryKeepsItsWorkspaceInTheFileWhileTheChoiceChanges() {
+        val q = Warteschlange(File(folder.root, "q.json"))
+        q.add(NewEntry(id = "a", text = "für das Team", workspace = "t1"))
+        q.add(NewEntry(id = "b", text = "für mich"))
+        val again = Warteschlange(File(folder.root, "q.json")).all()
+        assertEquals(listOf("t1", null), again.map { it.workspace })
+    }
+
+    @Test
+    fun theWorkspaceIsNotPartOfTheRequestBody() {
+        val body = BlossomJson.encodeToString(NewEntry.serializer(), NewEntry(id = "a", text = "x", workspace = null))
+        assertEquals(false, body.contains("workspace"))
+    }
+
+    @Test
+    fun aQueuedMoveKeepsItsWorkspace() {
+        val q = Verschiebungen(File(folder.root, "m.json"))
+        q.add(QueuedMove("m1", AssignRequest(listOf(AssignItem(EntryKind.Note, "e", 1))), "t1"))
+        assertEquals("t1", Verschiebungen(File(folder.root, "m.json")).all().single().workspace)
+    }
+
+    @Test
+    fun theWorkerSendsEachEntryToItsOwnWorkspace() {
+        val q = Warteschlange(File(folder.root, "q.json"))
+        q.add(NewEntry(id = "a", text = "x", workspace = "t1"))
+        q.add(NewEntry(id = "b", text = "y"))
+        val seen = mutableListOf<Pair<String?, String?>>()
+        kotlinx.coroutines.runBlocking { flush(q) { seen += it.id to it.workspace } }
+        assertEquals(listOf<Pair<String?, String?>>("a" to "t1", "b" to null), seen)
     }
 }
