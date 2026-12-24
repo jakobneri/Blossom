@@ -66,3 +66,7 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 - Übertragen von Einträgen zwischen Workspaces (Teilen: kopieren oder verschieben, Spec F7) ist Nutzern vorbehalten: `share_entry` lehnt Agenten ab und es gibt kein MCP-Tool dafür. Agenten dürfen Übertragungen erst vorschlagen, wenn es Vorschläge gibt (Folge-PR); ein Mensch bestätigt. Restrisiko: Eine freigegebene Verbindung kann Inhalte lesen und mit eigenem Aufruf im Team neu anlegen. Das deckt die Freigabe ab, ist aber kein Übertragen mit Herkunft.
 - Team-Verwaltung (Mitglieder, Einladungen, Teams anlegen) ist Nutzern vorbehalten (`UserOnly`); Agenten behalten im Team nie den Scope `admin`.
 - Teilen übernimmt die Kennzeichnung `import` bei Notizen. Freigaben verfallen mit dem Widerruf der Verbindung.
+
+## Umsetzung B5 (Verbindung zu fremder Instanz)
+
+- Siehe [ADR 0030](0030-verbindung-zu-fremder-instanz.md): Verknüpfung per Token, verschlüsselt gespeichert, Weiterleitung per `X-Workspace: remote:<id>/<team>`, SSRF-Schutz beim Verbinden, nur für Nutzer. Abweichung von Plan B5: erst Token statt OAuth.
