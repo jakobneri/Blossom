@@ -6,6 +6,7 @@ mod config;
 mod guard;
 mod legal;
 mod live_config;
+mod remote_key;
 mod schedule;
 mod setup;
 mod update;
@@ -111,6 +112,10 @@ async fn run(
             github_token: Some(secrets.github_token.trim().to_owned()).filter(|t| !t.is_empty()),
             timeout: std::time::Duration::from_secs(config.code.timeout_secs.max(10)),
         });
+    }
+    match remote_key::load_or_create(&config.storage.data_dir) {
+        Ok(key) => service = service.with_remote(blossom_service::RemoteConfig::new(key)),
+        Err(e) => tracing::error!(error = %e, "linking other servers is off (no usable key file)"),
     }
     if let Some(model) = embed_model(&config, Arc::clone(&service_ref), Arc::clone(&notify)) {
         service = service

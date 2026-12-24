@@ -17,6 +17,7 @@ mod maintenance;
 pub mod metrics;
 mod neu;
 mod notes;
+mod remote;
 mod rights;
 mod server_config;
 mod session;
@@ -84,7 +85,8 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         fonts::list, fonts::upload, fonts::delete, fonts::file,
         workspaces::list, workspaces::create, workspaces::members, workspaces::set_member,
         workspaces::remove_member, workspaces::create_invite, workspaces::list_invites,
-        workspaces::revoke_invite, workspaces::invite_preview, workspaces::accept_invite,
+        workspaces::revoke_invite, workspaces::invite_preview,
+        remote::list, remote::link, remote::unlink, remote::teams, workspaces::accept_invite,
         workspaces::invite_signup, workspaces::patch, workspaces::client_workspaces,
         workspaces::set_client_workspaces, workspaces::share,
     ),
@@ -263,6 +265,12 @@ pub fn router(service: AppState) -> Router {
             "/workspaces/{id}/members/{user_id}",
             axum::routing::delete(workspaces::remove_member),
         )
+        .route("/remote-instances", get(remote::list).post(remote::link))
+        .route(
+            "/remote-instances/{id}",
+            axum::routing::delete(remote::unlink),
+        )
+        .route("/remote-instances/{id}/teams", get(remote::teams))
         .route("/session", get(session::info))
         .route("/session/token", post(session::login_token))
         .route("/session/login", post(session::login_password))
@@ -284,6 +292,11 @@ pub fn router(service: AppState) -> Router {
         .route("/entries/{kind}/{id}/lock", post(rights::lock))
         .route("/entries/{kind}/{id}/unlock", post(rights::unlock));
 
+    // Aufrufe mit `X-Workspace: remote:…` gehen an eine verknüpfte Instanz (ADR 0030).
+    let v1 = v1.layer(axum::middleware::from_fn_with_state(
+        service.clone(),
+        remote::forward,
+    ));
     Router::new()
         // Ohne Präfix für Uptime-Checks und Reverse-Proxy-Health-Probes.
         .route("/health", get(admin::health))

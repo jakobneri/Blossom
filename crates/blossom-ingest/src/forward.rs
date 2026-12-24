@@ -96,10 +96,11 @@ pub fn normalize_base_url(raw: &str, allow_local: bool) -> Result<String, Source
     if host.is_empty() {
         return Err(bad("invalid server URL"));
     }
-    if !allow_local && let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
-        if !is_public_ip(ip) {
-            return Err(bad("this address is not public"));
-        }
+    if !allow_local
+        && let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>()
+        && !is_public_ip(ip)
+    {
+        return Err(bad("this address is not public"));
     }
     if !allow_local && (host.eq_ignore_ascii_case("localhost") || host.ends_with(".localhost")) {
         return Err(bad("this address is not public"));

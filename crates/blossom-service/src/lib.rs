@@ -89,7 +89,9 @@ pub use neu::{
 };
 pub use notes::{NoteQuery, Revision};
 pub use recall::RecallItem;
-pub use remote::{MAX_FORWARD_BODY, RemoteConfig, RemoteInstanceInfo, RemoteLinked, RemoteTeam};
+pub use remote::{
+    MAX_FORWARD_BODY, RemoteCall, RemoteConfig, RemoteInstanceInfo, RemoteLinked, RemoteTeam,
+};
 pub use rights::{ClientRights, DefaultRights, LockRef, LockState, MAX_LOCK_BATCH, RightsUpdate};
 pub use rules::{NewRule, Rule, RuleList, RulePatch, SavedRule};
 pub use server_config::{

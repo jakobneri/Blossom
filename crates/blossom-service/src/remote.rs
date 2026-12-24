@@ -77,6 +77,18 @@ impl From<&RemoteInstanceRow> for RemoteInstanceInfo {
     }
 }
 
+/// Eine durchzureichende Inhalts-Anfrage.
+#[derive(Debug)]
+pub struct RemoteCall {
+    /// Slug oder ID des Teams auf der fremden Instanz.
+    pub workspace: String,
+    pub method: String,
+    /// Pfad ab `/api/v1`, mit Query.
+    pub path_and_query: String,
+    pub content_type: Option<String>,
+    pub body: Vec<u8>,
+}
+
 /// Ein Team auf der fremden Instanz.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct RemoteTeam {
@@ -116,7 +128,9 @@ fn seal(key: &[u8; 32], aad: &[u8], token: &str) -> Result<Vec<u8>> {
 
 fn open(key: &[u8; 32], aad: &[u8], blob: &[u8]) -> Result<String> {
     if blob.len() < 1 + 12 + 16 || blob[0] != FORMAT_V1 {
-        return Err(Error::internal("stored token has an unknown format"));
+        return Err(Error::Upstream(
+            "the stored token cannot be read, link the server again".into(),
+        ));
     }
     let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
     let pt = cipher
@@ -127,7 +141,9 @@ fn open(key: &[u8; 32], aad: &[u8], blob: &[u8]) -> Result<String> {
                 aad,
             },
         )
-        .map_err(|_| Error::internal("stored token cannot be decrypted (key changed?)"))?;
+        .map_err(|_| {
+            Error::Upstream("the stored token cannot be read, link the server again".into())
+        })?;
     String::from_utf8(pt).map_err(Error::internal)
 }
 
@@ -360,12 +376,16 @@ impl Service {
         &self,
         actor: &Actor,
         id: Id,
-        workspace: &str,
-        method: &str,
-        path_and_query: &str,
-        content_type: Option<&str>,
-        body: Vec<u8>,
+        call: RemoteCall,
     ) -> Result<ForwardResponse> {
+        let RemoteCall {
+            workspace,
+            method,
+            path_and_query,
+            content_type,
+            body,
+        } = call;
+        let (workspace, method, path_and_query) = (&*workspace, &*method, &*path_and_query);
         require_user(actor)?;
         let cfg = self.remote_config()?;
         check_slug(workspace)?;
@@ -387,7 +407,7 @@ impl Service {
                 method,
                 path_and_query,
                 workspace: Some(workspace),
-                content_type,
+                content_type: content_type.as_deref(),
                 body,
             },
             cfg.allow_local,

@@ -326,6 +326,7 @@ dependencies = [
  "blossom-embed",
  "blossom-mcp",
  "blossom-service",
+ "getrandom 0.4.4",
  "rust-embed",
  "serde",
  "serde_json",
