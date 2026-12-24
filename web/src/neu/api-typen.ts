@@ -333,7 +333,6 @@ export interface Motion {
 }
 
 export interface UiConfig {
-  neu_enabled: boolean
   side: 'right' | 'left'
   fields: FieldConfig[]
   colors: {

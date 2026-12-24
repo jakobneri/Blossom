@@ -66,18 +66,3 @@ h2 {
   margin-bottom: 0.3em;
 }
 
-/* Link zur alten Oberfläche: klein, aber immer sichtbar. */
-.alt-link {
-  position: fixed;
-  top: 10px;
-  right: 14px;
-  z-index: 5;
-  font-size: 12px;
-  color: var(--ink, currentColor);
-  opacity: 0.7;
-  text-decoration: underline;
-}
-.alt-link:hover,
-.alt-link:focus-visible {
-  opacity: 1;
-}

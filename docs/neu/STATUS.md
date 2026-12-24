@@ -21,4 +21,4 @@ Werte: offen, startklar, in Review, fertig.
 | A2 | Android: Einstellungen, Bearbeiten, Code, Teams | A1, S1b | fertig bis auf Kurven und Schriftfarben der Felder (nur im Web); Test-APKs laufen auf dem Gerät |
 | T | Texte gegen das Glossar prüfen | W3b, W4, A2 | offen |
 | R | Rollback-Probe mit Snapshot auf einer Kopie | T | offen |
-| Umstieg | `/neu` wird Standard, alte Oberfläche bleibt als Rückweg (Code noch nicht entfernt) | R | in Prüfung |
+| Umstieg | `/neu` wird Standard; alte Web-Oberfläche entfernt (ADR 0028, Server 0.6.18) | R | fertig |

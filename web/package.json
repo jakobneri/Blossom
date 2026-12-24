@@ -9,31 +9,18 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "rolldown src/graph/cloudLayout.ts --platform node --format esm --file node_modules/.tmp/cloudLayout.mjs --external d3-force-3d && node --test tests/cloud-layout.mjs",
     "test:neu": "node --test \"tests/neu/*.test.ts\"",
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@codemirror/autocomplete": "^6.20.4",
-    "@codemirror/commands": "^6.11.2",
-    "@codemirror/lang-markdown": "^6.5.3",
-    "@codemirror/language": "^6.13.1",
-    "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.2",
-    "@lezer/highlight": "^1.2.5",
-    "@tabler/icons-react": "^3.56.0",
-    "3d-force-graph": "^1.80.3",
-    "d3-force-3d": "^3.0.8",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "three": "^0.187.0"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
