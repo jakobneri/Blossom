@@ -437,3 +437,51 @@ fn content_tables_reference_workspace_and_data_survives_migration_14() {
         .unwrap();
     assert_eq!(violations, 0);
 }
+
+fn has_table(conn: &Connection, name: &str) -> bool {
+    conn.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [name],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap()
+        == 1
+}
+
+#[test]
+fn databases_at_version_23_and_24_get_both_later_tables() {
+    // Version 23: weder remote_instance (24) noch share_proposal (25) existieren.
+    let path = temp_db("migrations-23");
+    drop(Store::open(&path).unwrap());
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch("DROP TABLE share_proposal; DROP TABLE remote_instance;")
+        .unwrap();
+    conn.pragma_update(None, "user_version", 23).unwrap();
+    drop(conn);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+    drop(store);
+    let conn = Connection::open(&path).unwrap();
+    assert!(has_table(&conn, "remote_instance") && has_table(&conn, "share_proposal"));
+    drop(conn);
+
+    // Version 24: remote_instance ist da und behält seine Zeilen, share_proposal kommt dazu.
+    let path = temp_db("migrations-24");
+    drop(Store::open(&path).unwrap());
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch("DROP TABLE share_proposal;").unwrap();
+    conn.pragma_update(None, "user_version", 24).unwrap();
+    let before: i64 = conn
+        .query_row("SELECT count(*) FROM remote_instance", [], |r| r.get(0))
+        .unwrap();
+    drop(conn);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+    drop(store);
+    let conn = Connection::open(&path).unwrap();
+    assert!(has_table(&conn, "share_proposal"));
+    let after: i64 = conn
+        .query_row("SELECT count(*) FROM remote_instance", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(before, after);
+}

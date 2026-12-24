@@ -25,6 +25,7 @@ mod neu;
 mod notes;
 pub mod oauth;
 mod passkey;
+mod proposals;
 mod recall;
 mod remote;
 pub mod rights;
@@ -91,6 +92,7 @@ pub use neu::{
 };
 pub use notes::{NoteQuery, Revision};
 pub use passkey::{PasskeyInfo, PasskeyLoginFinish, PasskeyOptions, PasskeyRegisterFinish};
+pub use proposals::ShareProposal;
 pub use recall::RecallItem;
 pub use remote::{
     MAX_FORWARD_BODY, RemoteCall, RemoteConfig, RemoteInstanceInfo, RemoteLinked, RemoteTeam,
