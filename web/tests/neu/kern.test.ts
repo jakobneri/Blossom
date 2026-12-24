@@ -14,12 +14,10 @@ const at = (h: number, m = 0) => new Date(2026, 0, 5, h, m)
 
 test('missing settings fall back to defaults, foreign keys are dropped', () => {
   assert.equal(readUi(undefined), DEFAULT_UI)
-  const ui = readUi({ ui: { neu_enabled: true, colors: { accent: '#123456', calm: 40 }, font: { size: 15 }, motion: 3 } })
-  assert.equal(ui.neu_enabled, true)
+  const ui = readUi({ ui: { colors: { accent: '#123456', calm: 40 }, font: { size: 15 }, motion: 3 } })
   assert.deepEqual(ui.colors, { ...DEFAULT_UI.colors, calm: 40 })
   assert.deepEqual(ui.motion, DEFAULT_UI.motion)
   assert.ok(!('font' in ui))
-  assert.equal(readUi({ ui: { neu_enabled: false } }).neu_enabled, false)
 })
 
 test('evening follows the clock, also when it starts after midnight', () => {

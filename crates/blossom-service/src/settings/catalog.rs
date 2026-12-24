@@ -881,12 +881,6 @@ pub const FIELDS: &[Field] = &[
         Kind::Color("#8fe3b0"),
     ),
     // ---- ui (neue Oberfläche) -----------------------------------------------
-    neu(
-        "ui.neu_enabled",
-        "Neue Oberfläche",
-        "Die neue Oberfläche unter /neu ist der Standard. Aus: /neu gibt es nicht, die alte Oberfläche bleibt unter /f/ und bei allen alten Links.",
-        Kind::Bool(true),
-    ),
     // ---- ui: Einstellungen der neuen Oberfläche (docs/neu/konfiguration.md) ----
     neu(
         "ui.side",

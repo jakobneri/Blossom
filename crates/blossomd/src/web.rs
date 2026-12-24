@@ -29,9 +29,8 @@ const RESERVED: [&str; 5] = ["/api/", "/mcp", "/oauth/", "/.well-known/", "/heal
 /// Seite der neuen Oberfläche; nur über `/neu` erreichbar.
 const NEU: &str = "neu.html";
 
-/// Neue Oberfläche (ADR 0026): `/neu` gibt es nur, wenn der angemeldete Nutzer
-/// `ui.neu_enabled` nicht ausgeschaltet hat (Standard: an), sonst 404. Die Startseite `/`
-/// leitet dann dorthin; alle anderen Pfade und die alte Oberfläche unter `/f/` bleiben.
+/// Oberfläche (ADR 0026): `/neu` gibt es nur mit gültiger Sitzung, sonst 404. Die Startseite `/`
+/// leitet Angemeldete dorthin; ohne Sitzung zeigt sie Anmeldung oder Einrichtung.
 pub fn neu_router(service: Arc<Service>) -> Router {
     Router::new()
         .route("/", get(serve_root))
@@ -45,7 +44,7 @@ async fn serve_root(State(service): State<Arc<Service>>, headers: HeaderMap, uri
     let Some(token) = blossom_auth::read_cookie(&headers, SESSION_COOKIE) else {
         return serve(uri).await;
     };
-    let enabled = tokio::task::spawn_blocking(move || neu_enabled(&service, &token))
+    let enabled = tokio::task::spawn_blocking(move || signed_in(&service, &token))
         .await
         .unwrap_or(false);
     if enabled && Assets::get(NEU).is_some() {
@@ -59,7 +58,7 @@ async fn serve_neu(State(service): State<Arc<Service>>, headers: HeaderMap) -> R
     let Some(token) = blossom_auth::read_cookie(&headers, SESSION_COOKIE) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let enabled = tokio::task::spawn_blocking(move || neu_enabled(&service, &token))
+    let enabled = tokio::task::spawn_blocking(move || signed_in(&service, &token))
         .await
         .unwrap_or(false);
     match Assets::get(NEU) {
@@ -68,11 +67,8 @@ async fn serve_neu(State(service): State<Arc<Service>>, headers: HeaderMap) -> R
     }
 }
 
-fn neu_enabled(service: &Service, token: &str) -> bool {
-    service
-        .authenticate_session(token)
-        .and_then(|s| service.get_settings(&s.actor))
-        .is_ok_and(|s| s.values["ui"]["neu_enabled"] == true)
+fn signed_in(service: &Service, token: &str) -> bool {
+    service.authenticate_session(token).is_ok()
 }
 
 pub async fn serve(uri: Uri) -> Response {
@@ -163,9 +159,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn neu_needs_session_and_switch() {
+    async fn neu_needs_session() {
         use axum::{body::Body, http::Request};
-        use blossom_service::{ClientKind, SettingsPatch, Store, domain::Scope};
+        use blossom_service::{ClientKind, Store, domain::Scope};
         use tower::ServiceExt;
 
         let svc = Arc::new(Service::new(Store::open_in_memory().unwrap()));
@@ -187,7 +183,7 @@ mod tests {
                 .status()
         };
         let paths = ["/neu", "/neu/", "/neu/einstellungen/felder"];
-        // Ohne gebaute Webapp fehlt die Seite selbst; der Schalter wirkt trotzdem.
+        // Ohne gebaute Webapp fehlt die Seite selbst.
         let built = Assets::get(NEU).is_some();
         let page = if built {
             StatusCode::OK
@@ -199,8 +195,7 @@ mod tests {
         } else {
             StatusCode::OK
         };
-        // Standard: an.
-        assert!(neu_enabled(&svc, &session) && !neu_enabled(&svc, "wrong"));
+        assert!(signed_in(&svc, &session) && !signed_in(&svc, "wrong"));
         for path in paths {
             assert_eq!(status(path, Some(&session)).await, page);
             assert_eq!(status(path, None).await, StatusCode::NOT_FOUND);
@@ -210,27 +205,11 @@ mod tests {
             status("/neu.html", Some(&session)).await,
             StatusCode::NOT_FOUND
         );
-        // Startseite: angemeldet auf die neue Oberfläche, sonst die alte (Anmeldung).
+        // Startseite: angemeldet auf die Oberfläche, sonst die Anmeldung.
         if built {
             assert_eq!(status("/", Some(&session)).await, home);
             assert_eq!(status("/", None).await, StatusCode::OK);
         }
-
-        // Ausgeschaltet: /neu gibt es nicht, `/` bleibt die alte Oberfläche.
-        let actor = svc.authenticate_session(&session).unwrap().actor;
-        let patch = SettingsPatch {
-            toml: Some("[ui]\nneu_enabled = false\n".into()),
-            ..Default::default()
-        };
-        svc.update_settings(&actor, patch).unwrap();
-        assert!(!neu_enabled(&svc, &session));
-        for path in paths {
-            assert_eq!(status(path, Some(&session)).await, StatusCode::NOT_FOUND);
-        }
-        assert_ne!(
-            status("/", Some(&session)).await,
-            StatusCode::TEMPORARY_REDIRECT
-        );
     }
 
     #[test]

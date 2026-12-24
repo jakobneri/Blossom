@@ -27,9 +27,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
-    // Zwei Seiten: die bisherige Oberfläche und die neue unter /neu (ADR 0026).
+    // Zwei Seiten: Anmeldung und Einrichtung unter / und die Oberfläche unter /neu (ADR 0026).
     rolldownOptions: { input: ['index.html', 'neu.html'] },
-    // three.js (Graph) und CodeMirror (Editor) sind groß, werden aber erst bei Bedarf geladen.
-    chunkSizeWarningLimit: 1600,
   },
 })

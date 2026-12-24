@@ -6,7 +6,7 @@ Aktuelles Logo „Blüte“: fünf Blütenblätter in den Feldfarben um den schw
 
 ## Altes Logo (Kirschblüte, rosé)
 
-Bleibt für die alte Oberfläche unter `/f/` und die Dateien in diesem Ordner.
+Nur noch Archiv: die alte Oberfläche ist entfernt.
 
 Offizielles Logo: Kirschblüte als Line-Art im Rosé-Verlauf (`#FFFFFF` → `#FBD3E0` → `#F28DB2`).
 

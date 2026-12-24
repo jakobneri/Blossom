@@ -1,6 +1,4 @@
 // REST-Client für /api/v1 (Spec §10). Auth per Session-Cookie, CSRF-Token bei Schreibzugriffen;
-// in der Android-App per Bearer-Token (embed.ts).
-import { appBridge } from './embed.ts'
 import { getDateLocale, t, translate, type Locale } from './i18n.tsx'
 
 export type Id = string
@@ -618,19 +616,17 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && csrf) headers['X-CSRF-Token'] = csrf
-  if (appBridge) headers['Authorization'] = `Bearer ${appBridge.token()}`
   applyWorkspace(headers, path, method)
   const res = await fetch(url(path, query), {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: appBridge ? 'omit' : 'same-origin',
+    credentials: 'same-origin',
   })
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
-    if (res.status === 401 && appBridge) appBridge.expired()
-    else if (res.status === 401 && path !== '/session') onUnauthorized.dispatchEvent(new Event('401'))
+    if (res.status === 401 && path !== '/session') onUnauthorized.dispatchEvent(new Event('401'))
     throw new ApiError(
       res.status,
       data.error ?? 'error',
@@ -725,17 +721,15 @@ async function uploadVault<T>(file: File, folder: string, dryRun: boolean, kind:
     'Content-Type': kind === 'vault' ? 'application/zip' : 'application/octet-stream',
   }
   if (csrf) headers['X-CSRF-Token'] = csrf
-  if (appBridge) headers['Authorization'] = `Bearer ${appBridge.token()}`
   applyWorkspace(headers, `/import/${kind}`, 'POST')
   const res = await fetch(url(`/import/${kind}`, { dry_run: dryRun, folder }), {
     method: 'POST',
     headers,
     body: file,
-    credentials: appBridge ? 'omit' : 'same-origin',
+    credentials: 'same-origin',
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
-    if (res.status === 401 && appBridge) appBridge.expired()
     throw new ApiError(
       res.status,
       data.error ?? 'error',

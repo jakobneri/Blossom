@@ -22,7 +22,7 @@ Blossom stores your notes and the things your AI agents learn about you and your
 - **Browser setup**: the first start prints a one-time setup URL. The wizard creates a local admin (email and password) or connects Google sign-in.
 - **Encrypted backup to Google Drive**: restic and rclone are built in, configured in the browser under Settings → Backup, runs daily.
 - **Import**: Obsidian or Markdown ZIP, another Blossom server (URL and API token), or a backup snapshot. Imports are previewed first and can be repeated without creating duplicates ([ADR 0022](docs/adr/0022-import-aus-mehreren-quellen.md)).
-- **Apps**: web app and Android app share the same new interface (fields around the point, search, offline saving on Android). macOS app (SwiftUI) follows, iOS app in preparation. The previous interface stays reachable under `/f/` and via `ui.neu_enabled = false` as a way back.
+- **Apps**: web app and Android app share the same new interface (fields around the point, search, offline saving on Android). macOS app (SwiftUI) follows, iOS app in preparation. The previous web interface has been removed.
 - **Privacy**: every server serves a public policy at `/privacy`.
 - **Efficient**: one Rust binary, SQLite, no database server. Target on a Raspberry Pi 5: under 50 MB RAM idle, near-zero idle CPU, start in under a second. The embedding model loads lazily and unloads after 10 minutes idle.
 

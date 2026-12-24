@@ -32,8 +32,6 @@ export default function App() {
 
   if (state.status === 'loading') return <p className="message">{text('kern.loading')}</p>
   if (state.status === 'error') return <LoadError error={state.error} />
-  // Der Server liefert die Seite dann gar nicht erst aus; das hier gilt für den Dev-Server.
-  if (!state.ui.neu_enabled) return <NotFound />
   return <Shell api={state.api} ui={state.ui} />
 }
 

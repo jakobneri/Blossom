@@ -313,7 +313,7 @@ React + TypeScript + Vite, statisch gebaut und in `blossomd` eingebettet.
 
 ## 14a. Neue Oberfläche (im Bau, ADR 0026)
 
-Liegt unter `/neu` hinter der Einstellung `ui.neu_enabled` (Standard aus) neben der Webapp aus §14 und ersetzt sie erst mit dem Umstieg. Stand der Pakete: [neu/STATUS.md](neu/STATUS.md).
+Liegt unter `/neu` und ist seit dem Umstieg die einzige Oberfläche; die alte Webapp aus §14 ist entfernt (ADR 0028), `/` zeigt nur noch Anmeldung und Einrichtung. Stand der Pakete: [neu/STATUS.md](neu/STATUS.md).
 
 - **Felder:** Der Bildschirm besteht aus Farbflächen, die sich in einem Punkt treffen. Ihre Größe folgt Gewicht, Nutzung und Tageszeit. Empfohlen sind bis zu 8 Felder, ab 9 erscheint ein Hinweis, mehr als 12 lehnt der Server ab.
 - **Punkt:** Suche, Speichern und Einstellungen. Treffer erscheinen in ihrem Feld. Gibt es nicht zugeordnete Einträge, steht ihre Zahl am Punkt; Antippen öffnet die Liste zum Einsortieren, einzeln oder mehrere auf einmal, mit Vorschlag, falls vorhanden.
