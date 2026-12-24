@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, errorText } from '../kern/api.ts'
 import { text, type TextKey } from '../texte/index.ts'
 import Einladung, { Richtlinie } from './Einladung.tsx'
+import Vorschlaege from './Vorschlaege.tsx'
+import { personalWorkspace } from './netz.ts'
 import { teamsWithPolicy } from './team-netz.ts'
 import { members as loadMembers, removeMember, setMember } from './netz2.ts'
 import type { Member, Role, Workspace } from './s2-typen.ts'
@@ -25,8 +27,10 @@ function memberError(error: unknown): string {
 export default function Team() {
   const [teams, setTeams] = useState<(Workspace & { agent_write?: 'on' | 'off' })[] | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const [personal, setPersonal] = useState<string | null>(null)
   useEffect(() => {
     let active = true
+    personalWorkspace().then((id) => active && setPersonal(id), () => undefined)
     teamsWithPolicy().then((all) => active && setTeams(all as never), (e: unknown) => active && setError(e))
     return () => {
       active = false
@@ -36,6 +40,7 @@ export default function Team() {
   if (!teams.length) return <p className="quiet">{text('einstellungen.team.only_you')}</p>
   return (
     <div className="team">
+      <Vorschlaege personal={personal} />
       {teams.map((t) => (
         <TeamBlock key={t.id} team={t} />
       ))}

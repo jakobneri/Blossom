@@ -50,3 +50,19 @@ import { passkeysSupported, registerPasskey } from '../../webauthn.ts'
 export { passkeysSupported }
 const post = <T>(path: string, body?: unknown) => request<T>('POST', path, body)
 export const addPasskey = (name: string) => registerPasskey<PasskeyInfo>(post, name)
+
+export interface Proposal {
+  id: string
+  agent: string
+  from_workspace: string
+  from_name: string
+  to_workspace: string
+  to_name: string
+  kind: 'note' | 'knowledge'
+  entry_id: string
+  mode: 'copy' | 'move'
+  title: string
+  created_at: number
+}
+export const listProposals = () => request<Proposal[]>('GET', '/share-proposals')
+export const decideProposal = (id: string, accept: boolean) => request<void>('POST', `/share-proposals/${id}/${accept ? 'accept' : 'reject'}`)
