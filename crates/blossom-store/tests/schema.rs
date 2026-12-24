@@ -485,3 +485,49 @@ fn databases_at_version_23_and_24_get_both_later_tables() {
         .unwrap();
     assert_eq!(before, after);
 }
+
+#[test]
+fn databases_at_versions_24_25_and_26_catch_up_to_the_current_schema() {
+    // Tabellen, die erst nach dem jeweiligen Stand dazukamen (neueste zuerst).
+    let added: [(u32, &[&str]); 3] = [
+        (27, &["remote_agent_grant"]),
+        (26, &["linked_user", "invite_linked"]),
+        (25, &["share_proposal"]),
+    ];
+    for from in [24u32, 25, 26] {
+        let path = temp_db(&format!("catch-up-{from}"));
+        drop(Store::open(&path).unwrap());
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+            for (version, tables) in added {
+                if version > from {
+                    for t in tables {
+                        conn.execute_batch(&format!("DROP TABLE {t};")).unwrap();
+                    }
+                }
+            }
+            conn.pragma_update(None, "user_version", from).unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.schema_version().unwrap(),
+            SCHEMA_VERSION,
+            "from {from}"
+        );
+        drop(store);
+        let conn = Connection::open(&path).unwrap();
+        for (_, tables) in added {
+            for t in tables {
+                let n: i64 = conn
+                    .query_row(
+                        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                        [t],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(n, 1, "{t} missing after catching up from {from}");
+            }
+        }
+    }
+}

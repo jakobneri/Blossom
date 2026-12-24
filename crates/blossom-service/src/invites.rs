@@ -54,6 +54,8 @@ pub struct InvitePreview {
     pub email: Option<String>,
     /// Neue Konten per Einladung sind erlaubt (lokaler Login aktiv).
     pub signup_allowed: bool,
+    /// Ein neues Konto wäre ein verknüpftes ohne persönlichen Bereich auf diesem Server.
+    pub linked: bool,
 }
 
 fn info(r: &InviteRow) -> Option<InviteInfo> {
@@ -84,6 +86,7 @@ impl Service {
         role: WorkspaceRole,
         email: Option<&str>,
         days: Option<u32>,
+        linked: bool,
     ) -> Result<NewInvite> {
         crate::workspaces::require_user(actor)?;
         let ctx = self.workspace_ctx(actor, Some(workspace))?;
@@ -117,6 +120,9 @@ impl Service {
                 ts,
                 expires_at,
             )?;
+            if linked {
+                repo.mark_invite_linked(id)?;
+            }
             repo.insert_audit(
                 workspace,
                 actor.client_id,
@@ -198,6 +204,10 @@ impl Service {
             role: WorkspaceRole::parse(&inv.role).ok_or(Error::NotFound)?,
             email: inv.email,
             signup_allowed: self.local_signup_allowed(),
+            linked: self
+                .store
+                .read(|repo| repo.invite_is_linked(inv.id))
+                .unwrap_or(false),
         })
     }
 
@@ -261,13 +271,19 @@ impl Service {
                     None,
                 ));
             }
-            repo.insert_user(user_id, &email, "user", ts)?;
+            // Verknüpfte Konten halten ihr Privates auf der eigenen Instanz: hier nur Mitgliedschaft.
+            let linked = repo.invite_is_linked(inv.id)?;
+            if linked {
+                repo.insert_linked_user(user_id, &email, "user", ts)?;
+            } else {
+                repo.insert_user(user_id, &email, "user", ts)?;
+            }
             if let Some(n) = name {
                 repo.set_user_name(user_id, n)?;
             }
             repo.set_credential(user_id, "password", &hash, ts)?;
             repo.insert_audit(
-                user_id,
+                if linked { inv.workspace_id } else { user_id },
                 None,
                 "user.create_invite",
                 &format!("user:{user_id}"),
@@ -275,8 +291,13 @@ impl Service {
             )?;
             let ws = join(repo, &inv, user_id, role, ts)?;
             repo.insert_session(&session_hash, user_id, &csrf, ts, expires_at)?;
-            Ok::<_, Error>(ws)
+            Ok::<_, Error>((ws, linked))
         })?;
+        let (ws, linked) = ws;
+        if linked {
+            self.linked_possible
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         Ok((
             NewSession {
                 token: session_token,

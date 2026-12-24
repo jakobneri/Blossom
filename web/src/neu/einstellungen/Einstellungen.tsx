@@ -24,6 +24,7 @@ import Sichern from './Sichern.tsx'
 import Speichern from './Speichern.tsx'
 import Passkeys from './Passkeys.tsx'
 import Team from './Team.tsx'
+import Verbunden from './Verbunden.tsx'
 import { statSentences } from './statistik.ts'
 import { stats } from './netz2.ts'
 import Verlauf from './Verlauf.tsx'
@@ -228,7 +229,14 @@ function AreaView({ c, area }: { c: SettingsApi; area: Area }) {
     case 'pflege':
       return <Pflege />
     case 'team':
-      return <Team />
+      return (
+        <>
+          <Team />
+          <Group title="einladung.remote.title">
+            <Verbunden />
+          </Group>
+        </>
+      )
     case 'datei':
       return (
         <>

@@ -474,7 +474,7 @@ fn agents_cannot_manage_teams_even_with_admin_scope_and_grant() {
     user_only(svc.set_member(&agent, team.id, "evil@example.com", WorkspaceRole::Admin));
     user_only(svc.remove_member(&agent, team.id, admin.owner_id));
     user_only(
-        svc.create_invite(&agent, team.id, WorkspaceRole::Member, None, None)
+        svc.create_invite(&agent, team.id, WorkspaceRole::Member, None, None, false)
             .map(|_| ()),
     );
     user_only(svc.list_invites(&agent, team.id).map(|_| ()));

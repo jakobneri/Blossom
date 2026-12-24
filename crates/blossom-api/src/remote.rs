@@ -13,7 +13,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use blossom_service::{
-    Error, MAX_FORWARD_BODY, RemoteCall, RemoteInstanceInfo, RemoteLinked, RemoteTeam, domain::Id,
+    Error, MAX_FORWARD_BODY, RemoteCall, RemoteGrantInfo, RemoteInstanceInfo, RemoteLinked,
+    RemoteTeam, domain::Id,
 };
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -174,4 +175,58 @@ async fn proxy(s: &AppState, req: Request, target: &str) -> Result<Response, Api
         HeaderValue::from_static("nosniff"),
     );
     Ok(out)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrantRequest {
+    /// Team auf der anderen Instanz (Slug).
+    pub workspace: String,
+    /// Agent-Token der anderen Instanz (dort unter Agenten angelegt, nicht der eigene Nutzer-Token).
+    pub token: String,
+}
+
+/// Freigaben eines Agenten für Teams verbundener Instanzen.
+#[utoipa::path(get, path = "/clients/{id}/remote-grants", tag = "workspaces",
+    responses((status = 200, body = Vec<RemoteGrantInfo>), (status = 404, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn grants(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Vec<RemoteGrantInfo>>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.list_remote_agent_grants(&a, id)).await?,
+    ))
+}
+
+/// Gibt dem Agenten ein Team einer verbundenen Instanz frei. Mit der Freigabe kann der Agent
+/// dort lesen und, wenn die andere Instanz es erlaubt, schreiben.
+#[utoipa::path(put, path = "/clients/{id}/remote-grants/{remote}", tag = "workspaces",
+    request_body = GrantRequest,
+    responses((status = 200, body = RemoteGrantInfo), (status = 422, body = ErrorBody),
+        (status = 502, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn grant(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path((id, remote)): Path<(Id, Id)>,
+    Json(req): Json<GrantRequest>,
+) -> ApiResult<Json<RemoteGrantInfo>> {
+    Ok(Json(
+        blocking(&s, move |svc| {
+            svc.grant_remote_agent(&a, id, remote, &req.workspace, &req.token)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(delete, path = "/clients/{id}/remote-grants/{remote}", tag = "workspaces",
+    responses((status = 204), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn revoke(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path((id, remote)): Path<(Id, Id)>,
+) -> ApiResult<StatusCode> {
+    blocking(&s, move |svc| svc.revoke_remote_agent(&a, id, remote)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

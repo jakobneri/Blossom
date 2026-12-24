@@ -28,6 +28,7 @@ mod passkey;
 mod proposals;
 mod recall;
 mod remote;
+mod remote_agent;
 pub mod rights;
 mod rules;
 mod server_config;
@@ -97,6 +98,7 @@ pub use recall::RecallItem;
 pub use remote::{
     MAX_FORWARD_BODY, RemoteCall, RemoteConfig, RemoteInstanceInfo, RemoteLinked, RemoteTeam,
 };
+pub use remote_agent::{AgentCall, AgentRemoteWorkspace, RemoteGrantInfo};
 pub use rights::{ClientRights, DefaultRights, LockRef, LockState, MAX_LOCK_BATCH, RightsUpdate};
 pub use rules::{NewRule, Rule, RuleList, RulePatch, SavedRule};
 pub use server_config::{
@@ -162,6 +164,10 @@ pub struct Service {
     /// Verbindung zu fremden Instanzen (ADR 0030); `None` = aus.
     remote: Option<remote::RemoteConfig>,
     remote_in_flight: std::sync::atomic::AtomicUsize,
+    /// Gleichzeitige Aufrufe je Agent-Client an fremde Instanzen.
+    remote_agent_in_flight: Mutex<HashMap<blossom_domain::Id, usize>>,
+    /// Gibt es verknüpfte Konten (ohne persönlichen Workspace)? Nur dann kostet die Prüfung etwas.
+    linked_possible: std::sync::atomic::AtomicBool,
     /// Passkeys: Origin und RP-ID aus `server.public_url`, offene Challenges (5 min).
     passkeys: passkey::State,
 }
@@ -197,6 +203,7 @@ impl Default for SimilarSettings {
 
 impl Service {
     pub fn new(store: Store) -> Self {
+        let linked = store.read(|r| r.any_linked_user()).unwrap_or(true);
         Self {
             store,
             started: Instant::now(),
@@ -211,6 +218,8 @@ impl Service {
             server_config: None,
             remote: None,
             remote_in_flight: std::sync::atomic::AtomicUsize::new(0),
+            remote_agent_in_flight: Mutex::new(HashMap::new()),
+            linked_possible: std::sync::atomic::AtomicBool::new(linked),
             passkeys: passkey::State::default(),
         }
     }

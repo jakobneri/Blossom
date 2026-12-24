@@ -28,6 +28,8 @@ pub struct ClientRights {
     #[schema(value_type = Option<String>)]
     pub client_id: Option<Id>,
     pub name: String,
+    /// Art des Clients (`web`, `android`, `agent`); fehlt bei Sitzungen im Browser.
+    pub kind: Option<String>,
     pub version: i64,
     #[schema(value_type = Option<i64>)]
     pub updated_at: Option<Timestamp>,
@@ -249,6 +251,7 @@ impl Service {
             Ok(ClientRights {
                 client_id: Some(client),
                 name: row.name,
+                kind: Some(row.kind),
                 version,
                 updated_at,
                 rights,
@@ -262,20 +265,23 @@ impl Service {
             return Ok(ClientRights {
                 client_id: None,
                 name: String::new(),
+                kind: None,
                 version: 0,
                 updated_at: None,
                 rights: actor.rights.clone(),
             });
         };
         self.store.read(|repo| {
-            let name = repo
-                .get_client(actor.owner_id, client)?
-                .map(|c| c.name)
-                .unwrap_or_default();
+            let row = repo.get_client(actor.owner_id, client)?;
+            let (name, kind) = match row {
+                Some(c) => (c.name, Some(c.kind)),
+                None => (String::new(), None),
+            };
             let (_, version, updated_at) = load_rights(repo, client)?;
             Ok(ClientRights {
                 client_id: Some(client),
                 name,
+                kind,
                 version,
                 updated_at,
                 rights: if is_user(actor) {
@@ -316,6 +322,7 @@ impl Service {
             Ok(ClientRights {
                 client_id: Some(client),
                 name: row.name,
+                kind: Some(row.kind),
                 version,
                 updated_at: Some(ts),
                 rights,

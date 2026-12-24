@@ -83,6 +83,14 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "share_proposal",
         include_str!("../migrations/0025_share_proposal.sql"),
     ),
+    (
+        "linked_user",
+        include_str!("../migrations/0026_linked_user.sql"),
+    ),
+    (
+        "remote_agent_grant",
+        include_str!("../migrations/0027_remote_agent_grant.sql"),
+    ),
 ];
 
 /// Schema-Version, die dieses Binary erwartet.
