@@ -159,6 +159,9 @@ class VerschiebungenTest {
         assertEquals(Flush.Done, run(q) { if (it.items.single().id == "e-a") throw ApiError(409) else sent += it.items.single().id })
         assertEquals(listOf("e-b"), sent)
         assertEquals(0, q.size())
+        // Die abgelehnte wird einmal gemeldet, dann ist der Zähler leer.
+        assertEquals(1, q.takeDropped())
+        assertEquals(0, q.takeDropped())
     }
 
     @Test

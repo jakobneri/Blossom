@@ -70,6 +70,15 @@ data class QueuedMove(val id: String, val request: AssignRequest)
  */
 class Verschiebungen(private val file: File) {
     private val lock = Any()
+    private val droppedFile = File(file.parentFile, file.name + ".verworfen")
+
+    /** Zählt eine Zuordnung, die der Server abgelehnt hat und die darum nicht galt. */
+    fun noteDropped() = synchronized(lock) { droppedFile.writeText((dropped() + 1).toString()) }
+
+    private fun dropped() = if (droppedFile.exists()) droppedFile.readText().trim().toIntOrNull() ?: 0 else 0
+
+    /** Wie viele Zuordnungen seit dem letzten Aufruf nicht mehr galten; setzt den Zähler zurück. */
+    fun takeDropped(): Int = synchronized(lock) { dropped().also { droppedFile.delete() } }
 
     fun all(): List<QueuedMove> = synchronized(lock) { read() }
 
@@ -150,7 +159,7 @@ suspend fun flushMoves(queue: Verschiebungen, assign: suspend (AssignRequest) ->
             when {
                 e.status == 401 -> return Flush.SignedOut
                 e.status == ApiError.OFFLINE || e.status == ApiError.UNREADABLE || e.status >= 500 || e.status == 408 || e.status == 429 -> return Flush.Retry
-                else -> queue.remove(move.id)
+                else -> { queue.remove(move.id); queue.noteDropped() }
             }
         }
     }

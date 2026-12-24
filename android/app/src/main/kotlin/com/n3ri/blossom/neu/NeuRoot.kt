@@ -318,6 +318,7 @@ private sealed interface Notice {
     data object Undone : Notice
     data object Queued : Notice
     data object MoveQueued : Notice
+    data class MoveDropped(val count: Int) : Notice
     data object Arrived : Notice
     data class Failed(val action: Int, val error: Throwable) : Notice
 }
@@ -423,7 +424,7 @@ private class Finder(query: MutableState<String>) {
     /** Meldung für die Eintragsseite: nur, was dort geschehen ist, samt Rückgängig und Regel. */
     fun entryNotice(r: Resources, go: (Ziel) -> Unit): Pair<String, List<BarLink>>? {
         val n = notice ?: return null
-        if (n is Notice.Saved || n is Notice.Queued || n is Notice.MoveQueued || n is Notice.Arrived) return null
+        if (n is Notice.Saved || n is Notice.Queued || n is Notice.MoveQueued || n is Notice.MoveDropped || n is Notice.Arrived) return null
         val group = noticeGroup(n, r, go)
         return noticeLine(n, r) to (group?.items.orEmpty() + listOfNotNull(group?.more))
     }
@@ -481,6 +482,11 @@ private class Finder(query: MutableState<String>) {
                 answer = null
                 error = e
             }
+        }
+        // Eine wartende Zuordnung, die der Server später abgelehnt hat, wird einmal gemeldet.
+        LaunchedEffect(Unit) {
+            val dropped = context?.let { Verschiebungen.of(it).takeDropped() } ?: 0
+            if (dropped > 0 && notice == null) notice = Notice.MoveDropped(dropped)
         }
         // Code-Treffer: fehlt der Graph oder das Recht, fehlen nur diese Treffer.
         LaunchedEffect(api, wanted) {
@@ -596,6 +602,7 @@ private class Finder(query: MutableState<String>) {
         Notice.Undone -> r.getString(R.string.neu_undone)
         Notice.Queued -> r.getString(R.string.neu_queued)
         Notice.MoveQueued -> r.getString(R.string.neu_move_queued)
+        is Notice.MoveDropped -> r.getQuantityString(R.plurals.neu_move_dropped, n.count, n.count)
         Notice.Arrived -> r.getString(R.string.neu_saved)
         is Notice.Failed -> r.failure(n.action, n.error)
     }
