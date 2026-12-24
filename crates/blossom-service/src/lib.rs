@@ -25,6 +25,7 @@ mod neu;
 mod notes;
 pub mod oauth;
 mod recall;
+mod remote;
 pub mod rights;
 mod rules;
 mod server_config;
@@ -88,6 +89,7 @@ pub use neu::{
 };
 pub use notes::{NoteQuery, Revision};
 pub use recall::RecallItem;
+pub use remote::{MAX_FORWARD_BODY, RemoteConfig, RemoteInstanceInfo, RemoteLinked, RemoteTeam};
 pub use rights::{ClientRights, DefaultRights, LockRef, LockState, MAX_LOCK_BATCH, RightsUpdate};
 pub use rules::{NewRule, Rule, RuleList, RulePatch, SavedRule};
 pub use server_config::{
@@ -150,6 +152,8 @@ pub struct Service {
     setup_token: Mutex<Option<String>>,
     /// Betriebswerte aus der `config.toml` (S1b); `None` = nicht verfügbar.
     server_config: Option<Arc<dyn ServerConfigBackend>>,
+    /// Verbindung zu fremden Instanzen (ADR 0030); `None` = aus.
+    remote: Option<remote::RemoteConfig>,
 }
 
 impl std::fmt::Debug for Service {
@@ -195,6 +199,7 @@ impl Service {
             repo_import_lock: Mutex::new(()),
             setup_token: Mutex::new(None),
             server_config: None,
+            remote: None,
         }
     }
 
