@@ -188,6 +188,10 @@ impl Service {
         data: &[u8],
     ) -> Result<Font> {
         require_user(actor)?;
+        // Verknüpfte Konten haben hier keinen persönlichen Bereich (ADR 0030).
+        if self.needs_workspace(actor)? {
+            return Err(Error::NotFound);
+        }
         if data.len() > MAX_FONT_BYTES {
             return Err(Error::TooLarge {
                 max_bytes: MAX_FONT_BYTES as u64,
