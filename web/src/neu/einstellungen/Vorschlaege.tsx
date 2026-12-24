@@ -51,6 +51,7 @@ export default function Vorschlaege({ personal }: { personal: string | null }) {
                 mode: text(p.mode === 'move' ? 'einladung.proposals.move' : 'einladung.proposals.copy'),
               })}
             </p>
+            {p.excerpt && <p className="hint auszug">{p.excerpt}</p>}
             <div className="actions">
               <button type="button" className="link strong" disabled={busy} onClick={() => void decide(p.id, true)}>{text('einladung.proposals.accept')}</button>
               <button type="button" className="link" disabled={busy} onClick={() => void decide(p.id, false)}>{text('einladung.proposals.reject')}</button>

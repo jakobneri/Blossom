@@ -565,8 +565,65 @@ fn proposals_can_be_rejected_and_are_limited_per_user() {
     assert!(svc.get_note(&scoped, n.id).is_err());
     assert!(svc.get_note(&admin, n.id).unwrap().deleted_at.is_none());
 
-    for _ in 0..50 {
+    for i in 0..50 {
+        let m = svc
+            .create_note(&admin, note(&format!("Privat {i}")))
+            .unwrap();
         svc.propose_share(
+            &agent,
+            None,
+            "labor",
+            ShareKind::Note,
+            m.id,
+            ShareMode::Copy,
+        )
+        .unwrap();
+    }
+    let extra = svc.create_note(&admin, note("Zu viel")).unwrap();
+    assert!(
+        svc.propose_share(
+            &agent,
+            None,
+            "labor",
+            ShareKind::Note,
+            extra.id,
+            ShareMode::Copy
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn proposals_are_exact_single_use_and_need_write_rights() {
+    use blossom_service::{ClientKind, ShareKind, ShareMode};
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let admin = actor_for(&svc, "admin@example.com");
+    let team = svc.create_team(&admin, "Labor").unwrap();
+    let mk = |name: &str, scopes: &[Scope]| {
+        let (c, t) = svc
+            .create_api_token(admin.owner_id, name, ClientKind::Agent, scopes)
+            .unwrap();
+        svc.set_client_workspaces(&admin, c.id, &[team.id]).unwrap();
+        svc.authenticate(&t).unwrap()
+    };
+    let agent = mk("schreiber", &[Scope::NotesRead, Scope::NotesWrite]);
+    let reader = mk("leser", &[Scope::NotesRead]);
+    let n = svc.create_note(&admin, note("Privat")).unwrap();
+
+    // Nur Lesen reicht nicht für einen Vorschlag.
+    assert!(
+        svc.propose_share(
+            &reader,
+            None,
+            "labor",
+            ShareKind::Note,
+            n.id,
+            ShareMode::Copy
+        )
+        .is_err()
+    );
+    let p = svc
+        .propose_share(
             &agent,
             None,
             "labor",
@@ -575,7 +632,7 @@ fn proposals_can_be_rejected_and_are_limited_per_user() {
             ShareMode::Copy,
         )
         .unwrap();
-    }
+    // Ein offener Vorschlag je Eintrag und Ziel.
     assert!(
         svc.propose_share(
             &agent,
@@ -583,8 +640,48 @@ fn proposals_can_be_rejected_and_are_limited_per_user() {
             "labor",
             ShareKind::Note,
             n.id,
-            ShareMode::Copy
+            ShareMode::Move
         )
         .is_err()
+    );
+
+    // Der Eintrag ändert sich nach dem Vorschlag: Übernehmen scheitert, der Vorschlag bleibt offen.
+    svc.update_note(
+        &admin,
+        n.id,
+        blossom_service::domain::NotePatch {
+            body_md: Some("Etwas ganz anderes".into()),
+            version: Some(n.version),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        svc.decide_share_proposal(&admin, p.id, true),
+        Err(Error::Conflict { .. })
+    ));
+    assert_eq!(svc.list_share_proposals(&admin).unwrap().len(), 1);
+
+    // Neuer Vorschlag zum aktuellen Stand: Übernehmen klappt genau einmal.
+    svc.decide_share_proposal(&admin, p.id, false).unwrap();
+    let p2 = svc
+        .propose_share(
+            &agent,
+            None,
+            "labor",
+            ShareKind::Note,
+            n.id,
+            ShareMode::Copy,
+        )
+        .unwrap();
+    assert!(p2.excerpt.contains("Etwas ganz anderes"));
+    svc.decide_share_proposal(&admin, p2.id, true).unwrap();
+    assert!(svc.decide_share_proposal(&admin, p2.id, true).is_err());
+    let scoped = svc.scoped_actor(&admin, Some("labor")).unwrap();
+    assert_eq!(
+        svc.list_notes(&scoped, &NoteQuery::default())
+            .unwrap()
+            .len(),
+        1
     );
 }

@@ -4,18 +4,19 @@
 //! Vorschlag an, der Nutzer übernimmt oder lehnt ab. Erst beim Übernehmen läuft `share_entry`,
 //! als Nutzer und mit Herkunft.
 
-use blossom_domain::{Actor, Id, now};
+use blossom_domain::{Actor, Id, Scope, now};
 use blossom_store::ProposalRow;
 use serde::Serialize;
 
 use crate::{
-    Error, Result, Service,
+    Error, Result, Service, require,
     server_config::is_user,
     share::{ShareKind, ShareMode},
 };
 
 const MAX_OPEN: usize = 50;
 const MAX_TITLE: usize = 120;
+const MAX_EXCERPT: usize = 400;
 
 /// Ein offener Vorschlag, wie ihn der Nutzer sieht. Der Titel ist Inhalt eines Agenten: nur anzeigen.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -34,6 +35,8 @@ pub struct ShareProposal {
     pub entry_id: Id,
     pub mode: ShareMode,
     pub title: String,
+    /// Anfang des Inhalts zum Zeitpunkt des Vorschlags (Inhalt eines Agenten: nur anzeigen).
+    pub excerpt: String,
     #[schema(value_type = i64)]
     pub created_at: i64,
 }
@@ -66,6 +69,7 @@ fn view(r: ProposalRow) -> Option<ShareProposal> {
         entry_id: r.entry_id,
         mode: mode_of(&r.mode)?,
         title: r.title,
+        excerpt: r.excerpt,
         created_at: r.created_at,
     })
 }
@@ -90,25 +94,26 @@ impl Service {
                 None,
             ));
         }
-        let title = match kind {
-            ShareKind::Note => {
-                let n = self.get_note(&src, id)?;
-                if n.deleted_at.is_some() {
-                    return Err(Error::NotFound);
-                }
-                n.title
-            }
-            ShareKind::Knowledge => {
-                let k = self.get_knowledge(&src, id)?.knowledge;
-                if k.deleted_at.is_some() {
-                    return Err(Error::NotFound);
-                }
-                k.content.lines().next().unwrap_or_default().to_owned()
-            }
-        };
+        // Wer nichts schreiben darf, schlägt auch nichts vor (Recht „speichern“ der Verbindung).
+        require(
+            &src,
+            match kind {
+                ShareKind::Note => Scope::NotesWrite,
+                ShareKind::Knowledge => Scope::KnowledgeWrite,
+            },
+        )?;
+        let (title, text, version) = self.proposal_entry(&src, kind, id)?;
         let title: String = title.chars().take(MAX_TITLE).collect();
+        let excerpt: String = text.chars().take(MAX_EXCERPT).collect();
         let user = actor.owner_id;
         self.store.write(|repo| {
+            let kind_s = match kind {
+                ShareKind::Note => "note",
+                ShareKind::Knowledge => "knowledge",
+            };
+            if repo.has_open_proposal(user, src.owner_id, dst.owner_id, kind_s, id)? {
+                return Err(Error::conflict("there is already an open proposal", None));
+            }
             if repo.open_proposals(user)?.len() >= MAX_OPEN {
                 return Err(Error::conflict("too many open proposals", None));
             }
@@ -146,6 +151,8 @@ impl Service {
                 }
                 .into(),
                 title,
+                excerpt,
+                entry_version: version,
                 status: "open".into(),
                 created_at: now(),
             };
@@ -184,23 +191,71 @@ impl Service {
         if p.status != "open" {
             return Err(Error::conflict("proposal already decided", None));
         }
-        if accept {
-            let (kind, mode) = match (kind_of(&p.kind), mode_of(&p.mode)) {
-                (Some(k), Some(m)) => (k, m),
-                _ => return Err(Error::internal("invalid proposal")),
-            };
-            self.share_entry(
-                actor,
-                &p.src_workspace.to_string(),
-                &p.dst_workspace.to_string(),
-                kind,
-                p.entry_id,
-                mode,
-            )?;
+        let status = if accept { "accepted" } else { "rejected" };
+        // Atomar entscheiden: ein zweiter Aufruf scheitert, es entsteht nie eine zweite Kopie.
+        let claimed = self
+            .store
+            .write(|repo| Ok::<_, Error>(repo.claim_proposal(id, status, now())?))?;
+        if !claimed {
+            return Err(Error::conflict("proposal already decided", None));
         }
-        self.store.write(|repo| {
-            repo.decide_proposal(id, if accept { "accepted" } else { "rejected" }, now())?;
-            Ok::<_, Error>(())
-        })
+        if accept && let Err(e) = self.transfer_proposal(actor, &p) {
+            self.store
+                .write(|repo| Ok::<_, Error>(repo.reopen_proposal(id)?))?;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Titel, Text und Version des Eintrags im Quell-Workspace; gelöschte gelten als nicht gefunden.
+    fn proposal_entry(
+        &self,
+        src: &Actor,
+        kind: ShareKind,
+        id: Id,
+    ) -> Result<(String, String, i64)> {
+        match kind {
+            ShareKind::Note => {
+                let n = self.get_note(src, id)?;
+                if n.deleted_at.is_some() {
+                    return Err(Error::NotFound);
+                }
+                Ok((n.title, n.body_md, n.version))
+            }
+            ShareKind::Knowledge => {
+                let k = self.get_knowledge(src, id)?.knowledge;
+                if k.deleted_at.is_some() {
+                    return Err(Error::NotFound);
+                }
+                let title = k.content.lines().next().unwrap_or_default().to_owned();
+                Ok((title, k.content, k.version))
+            }
+        }
+    }
+
+    fn transfer_proposal(&self, actor: &Actor, p: &ProposalRow) -> Result<()> {
+        let (kind, mode) = match (kind_of(&p.kind), mode_of(&p.mode)) {
+            (Some(k), Some(m)) => (k, m),
+            _ => return Err(Error::internal("invalid proposal")),
+        };
+        // Der Nutzer hat den Stand beim Vorschlag gesehen; hat sich der Eintrag seither
+        // geändert, geht nichts rüber.
+        let src = self.scoped_actor(actor, Some(&p.src_workspace.to_string()))?;
+        let (_, _, version) = self.proposal_entry(&src, kind, p.entry_id)?;
+        if version != p.entry_version {
+            return Err(Error::conflict(
+                "the entry changed since the proposal was made",
+                None,
+            ));
+        }
+        self.share_entry(
+            actor,
+            &p.src_workspace.to_string(),
+            &p.dst_workspace.to_string(),
+            kind,
+            p.entry_id,
+            mode,
+        )?;
+        Ok(())
     }
 }

@@ -115,12 +115,12 @@ Alle Pfade unter `/api/v1`. Rollen: `guest` liest, `member` schreibt, `admin` ve
 
 **Teilen:** `from` und `to` sind ID oder Slug (der persönliche Workspace hat die ID des Nutzers). Es braucht Lesen im Quell- und Schreiben im Ziel-Workspace (Gäste teilen nichts ins Team). `copy` lässt das Original, `move` legt es im Quell-Workspace in den Papierkorb. Die Kopie trägt ihre Herkunft (`share_link`), ist danach unabhängig, und Themen werden im Ziel neu zugeordnet. So entsteht „privater Entwurf, dann im Team veröffentlichen“ ohne Sichtbarkeitsfilter im Team.
 
-**Vorschläge von Agenten (F7):** Ein Agent überträgt nie selbst. Das MCP-Tool `propose_share {from?, to, kind, id, mode?}` legt einen Vorschlag an (beide Workspaces müssen für die Verbindung freigegeben sein, höchstens 50 offene je Nutzer). Der Nutzer sieht und entscheidet:
+**Vorschläge von Agenten (F7):** Ein Agent überträgt nie selbst. Das MCP-Tool `propose_share {from?, to, kind, id, mode?}` legt einen Vorschlag an (beide Workspaces müssen für die Verbindung freigegeben sein, die Verbindung braucht Schreibrecht, ein offener Vorschlag je Eintrag und Ziel, höchstens 50 offene je Nutzer). Der Nutzer sieht und entscheidet:
 
 | Methode | Pfad | Zweck |
 |---|---|---|
-| GET | `/share-proposals` | Offene Vorschläge `[{id, agent, from_workspace, from_name, to_workspace, to_name, kind, entry_id, mode, title, created_at}]` (nur Nutzer); `title` ist Inhalt eines Agenten, nur anzeigen |
-| POST | `/share-proposals/{id}/accept` | Überträgt den Eintrag als Nutzer (wie `share`, mit Herkunft); 204, 409 wenn schon entschieden, 404/403 wenn der Eintrag nicht mehr übertragbar ist |
+| GET | `/share-proposals` | Offene Vorschläge `[{id, agent, from_workspace, from_name, to_workspace, to_name, kind, entry_id, mode, title, excerpt, created_at}]` (nur Nutzer); `title` und `excerpt` (Anfang des Inhalts beim Vorschlag) sind Inhalt eines Agenten, nur anzeigen |
+| POST | `/share-proposals/{id}/accept` | Überträgt den Eintrag als Nutzer (wie `share`, mit Herkunft); 204, 409 wenn schon entschieden, 409 auch, wenn sich der Eintrag seit dem Vorschlag geändert hat (der Vorschlag bleibt offen); 404/403 wenn er nicht mehr übertragbar ist |
 | POST | `/share-proposals/{id}/reject` | Lehnt ab; 204 |
 
 **Agenten im Team:** Eine Agent-Verbindung (Claude, Gemini, …) arbeitet nur im persönlichen Workspace, bis der Nutzer ein Team für genau diese Verbindung freigibt (`PUT /clients/{id}/workspaces`). Ohne Freigabe ist das Team 404, auch in `/workspaces`. Im Team gelten die Scopes des Nutzers nach seiner Rolle (Gast liest nur), und `agent_write = off` macht das Team für alle Agenten schreibgeschützt (Nutzer bleiben frei). Freigaben und Richtlinie ändern nur Nutzer, nie ein Agent. MCP: Tool `list_workspaces` zeigt, wo die Verbindung arbeiten darf; alle Inhalts-Tools haben den optionalen Parameter `workspace` (ID oder Slug). Die Rechte je Agent (`fields`) gelten je Workspace-ID.

@@ -62,6 +62,8 @@ export interface Proposal {
   entry_id: string
   mode: 'copy' | 'move'
   title: string
+  /** Anfang des Inhalts beim Vorschlag; Inhalt eines Agenten, nur anzeigen. */
+  excerpt: string
   created_at: number
 }
 export const listProposals = () => request<Proposal[]>('GET', '/share-proposals')

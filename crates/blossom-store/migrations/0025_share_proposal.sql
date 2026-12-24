@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS share_proposal (
     entry_id      BLOB NOT NULL,
     mode          TEXT NOT NULL CHECK (mode IN ('copy', 'move')),
     title         TEXT NOT NULL,
+    excerpt       TEXT NOT NULL,
+    entry_version INTEGER NOT NULL,
     status        TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'accepted', 'rejected')),
     created_at    INTEGER NOT NULL,
     decided_at    INTEGER
