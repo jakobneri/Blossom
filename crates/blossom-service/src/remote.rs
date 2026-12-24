@@ -211,8 +211,35 @@ fn check_slug(slug: &str) -> Result<()> {
     Ok(())
 }
 
+/// Die Fehlertexte des HTTP-Clients gehen nicht an den Nutzer (sie könnten verraten, was die
+/// Instanz intern erreichen kann); sie landen nur im Log.
 fn upstream(e: blossom_ingest::SourceError) -> Error {
-    Error::Upstream(e.0)
+    tracing::warn!(error = %e.0, "linked server call failed");
+    Error::Upstream("cannot reach the server".into())
+}
+
+/// Höchstens so viele Weiterleitungen gleichzeitig (RAM auf dem Pi, Antworten bis 32 MiB).
+const MAX_IN_FLIGHT: usize = 4;
+
+struct Slot<'a>(&'a std::sync::atomic::AtomicUsize);
+
+impl<'a> Slot<'a> {
+    fn take(counter: &'a std::sync::atomic::AtomicUsize) -> Result<Self> {
+        use std::sync::atomic::Ordering::SeqCst;
+        if counter.fetch_add(1, SeqCst) >= MAX_IN_FLIGHT {
+            counter.fetch_sub(1, SeqCst);
+            return Err(Error::Upstream(
+                "too many requests to linked servers".into(),
+            ));
+        }
+        Ok(Self(counter))
+    }
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl Service {
@@ -242,6 +269,10 @@ impl Service {
         token: &str,
     ) -> Result<RemoteLinked> {
         require_user(actor)?;
+        // Verbinden lässt den Server beliebige öffentliche Hosts anfragen: nur Instanz-Admins.
+        if !actor.has(blossom_domain::Scope::Admin) {
+            return Err(Error::Forbidden(blossom_domain::Scope::Admin));
+        }
         let cfg = self.remote_config()?;
         let name = name.trim();
         if name.is_empty() || name.chars().count() > MAX_NAME {
@@ -261,6 +292,7 @@ impl Service {
         if existing.iter().any(|r| r.base_url == base) {
             return Err(Error::conflict("this server is already linked", None));
         }
+        let _slot = Slot::take(&self.remote_in_flight)?;
         let teams = self.probe_remote(&base, token, cfg.allow_local)?;
         let (id, ts) = (Id::new(), now());
         let row = RemoteInstanceRow {
@@ -308,7 +340,7 @@ impl Service {
         match res.status {
             200 => {}
             401 | 403 => return Err(invalid("token", "Die andere Instanz lehnt den Token ab")),
-            s => return Err(Error::Upstream(format!("the server answered {s}"))),
+            _ => return Err(Error::Upstream("the server answered with an error".into())),
         }
         #[derive(serde::Deserialize)]
         struct W {
@@ -400,6 +432,7 @@ impl Service {
         }
         let row = self.remote_row(actor, id)?;
         let token = open(&cfg.key, &aad(row.user_id, row.id), &row.token_enc)?;
+        let _slot = Slot::take(&self.remote_in_flight)?;
         let res = blossom_ingest::forward(
             &row.base_url,
             &token,

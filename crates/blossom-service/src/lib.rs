@@ -159,6 +159,7 @@ pub struct Service {
     server_config: Option<Arc<dyn ServerConfigBackend>>,
     /// Verbindung zu fremden Instanzen (ADR 0030); `None` = aus.
     remote: Option<remote::RemoteConfig>,
+    remote_in_flight: std::sync::atomic::AtomicUsize,
     /// Passkeys: Origin und RP-ID aus `server.public_url`, offene Challenges (5 min).
     passkeys: passkey::State,
 }
@@ -207,6 +208,7 @@ impl Service {
             setup_token: Mutex::new(None),
             server_config: None,
             remote: None,
+            remote_in_flight: std::sync::atomic::AtomicUsize::new(0),
             passkeys: passkey::State::default(),
         }
     }

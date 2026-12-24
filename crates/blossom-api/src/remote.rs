@@ -147,11 +147,31 @@ async fn proxy(s: &AppState, req: Request, target: &str) -> Result<Response, Api
     let res = blocking(s, move |svc| svc.remote_request(&actor, id, call)).await?;
     let mut out = Response::new(Body::from(res.body));
     *out.status_mut() = StatusCode::from_u16(res.status).unwrap_or(StatusCode::BAD_GATEWAY);
-    if let Some(ct) = res
-        .content_type
-        .and_then(|c| HeaderValue::from_str(&c).ok())
-    {
-        out.headers_mut().insert(header::CONTENT_TYPE, ct);
+    // Fremde Inhalte nie als Seite ausliefern: nur JSON bleibt JSON, alles andere ist ein Download.
+    let is_json = res.content_type.as_deref().is_some_and(|c| {
+        c.trim()
+            .to_ascii_lowercase()
+            .starts_with("application/json")
+    });
+    let h = out.headers_mut();
+    if is_json {
+        h.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+    } else {
+        h.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/octet-stream"),
+        );
+        h.insert(
+            header::CONTENT_DISPOSITION,
+            HeaderValue::from_static("attachment"),
+        );
     }
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     Ok(out)
 }

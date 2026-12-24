@@ -42,6 +42,7 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
         || a == 0
         || (a == 100 && (64..=127).contains(&b)) // CGNAT 100.64/10
         || (a == 192 && b == 0 && c == 0) // 192.0.0.0/24
+        || (a == 192 && b == 88 && c == 99) // 6to4-Relay 192.88.99.0/24
         || (a == 198 && (b == 18 || b == 19)) // Benchmarks 198.18/15
         || a >= 240) // reserviert 240/4
 }
@@ -60,12 +61,12 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
         let v4 = Ipv4Addr::new((s[1] >> 8) as u8, s[1] as u8, (s[2] >> 8) as u8, s[2] as u8);
         return is_public_v4(v4);
     }
-    !(ip.is_unspecified()
-        || ip.is_loopback()
-        || ip.is_multicast()
-        || (s[0] & 0xfe00) == 0xfc00 // Unique Local fc00::/7
-        || (s[0] & 0xffc0) == 0xfe80 // Link-Local fe80::/10
-        || (s[0] == 0x2001 && s[1] == 0x0db8)) // Dokumentation
+    // Erlaubnisliste: nur globale Unicast-Adressen 2000::/3, ohne Teredo (2001::/32),
+    // Dokumentation (2001:db8::/32) und 3fff::/20. Alles andere (::/96, fec0::/10, 100::/64,
+    // 64:ff9b:1::/48 usw.) bleibt gesperrt.
+    (s[0] & 0xe000) == 0x2000
+        && !(s[0] == 0x2001 && (s[1] == 0 || s[1] == 0x0db8))
+        && !(s[0] == 0x3fff && s[1] < 0x1000)
 }
 
 /// Prüft die Adresse einer fremden Instanz und gibt ihre Grundform zurück
@@ -246,7 +247,12 @@ mod tests {
         ] {
             assert!(!is_public_ip(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["1.1.1.1", "93.184.216.34", "2606:4700:4700::1111"] {
+        for ip in [
+            "1.1.1.1",
+            "93.184.216.34",
+            "2606:4700:4700::1111",
+            "2a00:1450:4001::1",
+        ] {
             assert!(is_public_ip(ip.parse().unwrap()), "{ip}");
         }
     }
