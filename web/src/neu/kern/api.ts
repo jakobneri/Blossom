@@ -85,6 +85,8 @@ export interface Fassung {
   text: string
   /** Schon gelöscht, als diese Fassung entstand. */
   deleted?: boolean
+  /** Wer sie gespeichert hat: Name eines anderen Mitglieds oder Agenten; ohne Namen warst du es selbst. */
+  von?: string | null
 }
 
 export interface CodeHit extends Stelle {
@@ -171,10 +173,10 @@ const httpApi: NeuApi = {
     await request('PATCH', `/${path(kind)}/${id}`, body)
   },
   async versions(kind, id) {
-    const list = await request<{ version: number; ts: number; snapshot: { title?: string; body_md?: string; content?: string; deleted_at?: number | null } }[]>('GET', `/${path(kind)}/${id}/revisions`)
+    const list = await request<{ version: number; ts: number; author?: { kind: string; name: string | null } | null; snapshot: { title?: string; body_md?: string; content?: string; deleted_at?: number | null } }[]>('GET', `/${path(kind)}/${id}/revisions`)
     return list.map((r) => {
       const body = r.snapshot.body_md ?? r.snapshot.content ?? ''
-      return { version: r.version, ts: r.ts, title: r.snapshot.title ?? body.split('\n')[0], text: body, deleted: r.snapshot.deleted_at != null }
+      return { version: r.version, ts: r.ts, title: r.snapshot.title ?? body.split('\n')[0], text: body, deleted: r.snapshot.deleted_at != null, von: r.author?.name ?? null }
     })
   },
   async restoreVersion(kind, id, fassung, version) {

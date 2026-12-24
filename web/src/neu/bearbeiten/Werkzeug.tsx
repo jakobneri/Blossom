@@ -138,6 +138,7 @@ function Fassungen({ entry, busy, onRestore }: { entry: EntryDetail; busy: boole
         <li key={f.version}>
           <details>
             <summary>{text('bearbeiten.version_line', { date: when(f.ts), n: f.version })}</summary>
+            {f.von && <p className="leise">{text('bearbeiten.version_by', { name: f.von })}</p>}
             <p className="fassung-titel">{f.title}</p>
             <p className="fassung-text">{f.text}</p>
             <button type="button" disabled={busy} onClick={() => onRestore(f)}>

@@ -37,6 +37,8 @@ pub struct NoteQuery {
 pub struct Revision<T> {
     pub version: i64,
     pub client_id: Option<Id>,
+    /// Wer die Fassung gespeichert hat; ohne Namen, wenn du es selbst warst.
+    pub author: Option<crate::entries::Author>,
     pub ts: Timestamp,
     pub snapshot: T,
 }
@@ -257,12 +259,20 @@ impl Service {
             if repo.get_note(actor.owner_id, id)?.is_none() {
                 return Err(Error::NotFound);
             }
+            let viewer = crate::neu::reader(repo, actor)?;
             repo.list_revisions(actor.owner_id, EntityKind::Note, id)?
                 .into_iter()
                 .map(|r| {
+                    let author = match r.client_id {
+                        Some(c) => repo
+                            .client_author(c, viewer)?
+                            .map(|(kind, name)| crate::entries::Author { kind, name }),
+                        None => None,
+                    };
                     Ok(Revision {
                         version: r.version,
                         client_id: r.client_id,
+                        author,
                         ts: r.ts,
                         snapshot: serde_json::from_str(&r.snapshot).map_err(Error::internal)?,
                     })

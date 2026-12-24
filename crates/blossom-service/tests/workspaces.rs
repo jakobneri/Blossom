@@ -685,3 +685,56 @@ fn proposals_are_exact_single_use_and_need_write_rights() {
         1
     );
 }
+
+#[test]
+fn team_entries_and_versions_name_the_other_member_but_not_yourself() {
+    use blossom_service::ClientKind;
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let admin = actor_for(&svc, "jana@example.com");
+    let bob = plain_user(&svc, "bob.meier@example.com");
+    let team = svc.create_team(&admin, "Küche").unwrap();
+    svc.set_member(
+        &admin,
+        team.id,
+        "bob.meier@example.com",
+        WorkspaceRole::Member,
+    )
+    .unwrap();
+
+    // Eigene Clients, damit Einträge einem Nutzer zugeordnet sind.
+    let mut with_client = |a: &Actor, name: &str| {
+        let (client, _) = svc
+            .create_api_token(a.owner_id, name, ClientKind::Web, &[Scope::Admin])
+            .unwrap();
+        Actor {
+            client_id: Some(client.id),
+            ..a.clone()
+        }
+    };
+    let (admin_c, bob_c) = (with_client(&admin, "web"), with_client(&bob, "web"));
+    let ws = team.id.to_string();
+    let bob_t = svc.scoped_actor(&bob_c, Some(&ws)).unwrap();
+    let admin_t = svc.scoped_actor(&admin_c, Some(&ws)).unwrap();
+    let created = svc.create_note(&bob_t, note("Speiseplan")).unwrap();
+
+    let author = |a: &Actor| {
+        let page = svc
+            .list_entries(a, &blossom_service::EntryQuery::default())
+            .unwrap();
+        let item = page.items.into_iter().find(|e| e.id == created.id).unwrap();
+        (item.author.kind, item.author.name)
+    };
+    assert_eq!(author(&admin_t), ("user".into(), Some("bob.meier".into())));
+    assert_eq!(author(&bob_t), ("user".into(), None));
+
+    let version_author = |a: &Actor| {
+        let revisions = svc.note_revisions(a, created.id).unwrap();
+        let author = revisions[0].author.clone().unwrap();
+        (author.kind, author.name)
+    };
+    assert_eq!(
+        version_author(&admin_t),
+        ("user".into(), Some("bob.meier".into()))
+    );
+    assert_eq!(version_author(&bob_t), ("user".into(), None));
+}

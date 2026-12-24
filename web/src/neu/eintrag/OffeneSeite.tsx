@@ -331,7 +331,9 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
       ? text('eintrag.by_agent', { name: data.author.name ?? 'Agent', date: date(data.created_at) })
       : data.author.kind === 'import'
         ? text('eintrag.by_import', { date: date(data.created_at) })
-        : text('eintrag.by_user', { date: date(data.created_at) })
+        : data.author.name
+          ? text('eintrag.by_member', { name: data.author.name, date: date(data.created_at) })
+          : text('eintrag.by_user', { date: date(data.created_at) })
   return (
     <div className="seitenkopf">
       <div className="weg">
