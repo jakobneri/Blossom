@@ -321,6 +321,7 @@ private sealed interface Notice {
     data class Rule(val word: String, val place: String?) : Notice
     data object Undone : Notice
     data object Queued : Notice
+    data object MoveQueued : Notice
     data object Arrived : Notice
     data class Failed(val action: Int, val error: Throwable) : Notice
 }
@@ -406,7 +407,13 @@ private class Finder(query: MutableState<String>) {
             choice = null
             changed()
         } catch (e: ApiError) {
-            notice = Notice.Failed(R.string.neu_assign, e)
+            val c = context
+            if (e.status == ApiError.OFFLINE && c != null) {
+                Verschiebungen.of(c).add(QueuedMove(UuidV7.generate(), request))
+                Warteschlange.schedule(c)
+                choice = null
+                notice = Notice.MoveQueued
+            } else notice = Notice.Failed(R.string.neu_assign, e)
         }
     }
 
@@ -420,7 +427,7 @@ private class Finder(query: MutableState<String>) {
     /** Meldung für die Eintragsseite: nur, was dort geschehen ist, samt Rückgängig und Regel. */
     fun entryNotice(r: Resources, go: (Ziel) -> Unit): Pair<String, List<BarLink>>? {
         val n = notice ?: return null
-        if (n is Notice.Saved || n is Notice.Queued || n is Notice.Arrived) return null
+        if (n is Notice.Saved || n is Notice.Queued || n is Notice.MoveQueued || n is Notice.Arrived) return null
         val group = noticeGroup(n, r, go)
         return noticeLine(n, r) to (group?.items.orEmpty() + listOfNotNull(group?.more))
     }
@@ -510,7 +517,7 @@ private class Finder(query: MutableState<String>) {
         val notice = notice.takeIf { wanted.isEmpty() }
         // Was noch nicht gesendet ist, steht in der leeren Leiste, bis es angekommen ist.
         val context = LocalContext.current
-        val waiting = remember(this.notice, busy) { Warteschlange.of(context).size() }
+        val waiting = remember(this.notice, busy) { waitingCount(context) }
         val note = notice?.let { noticeLine(it, resources) }
         return Search(
             value = query,
@@ -592,6 +599,7 @@ private class Finder(query: MutableState<String>) {
         is Notice.Rule -> n.place?.let { r.getString(R.string.neu_rule_done_place, n.word, it) } ?: r.getString(R.string.neu_rule_done, n.word)
         Notice.Undone -> r.getString(R.string.neu_undone)
         Notice.Queued -> r.getString(R.string.neu_queued)
+        Notice.MoveQueued -> r.getString(R.string.neu_move_queued)
         Notice.Arrived -> r.getString(R.string.neu_saved)
         is Notice.Failed -> r.failure(n.action, n.error)
     }

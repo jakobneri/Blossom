@@ -230,7 +230,7 @@ private fun Abmelden(ground: Paint) {
         } ?: Box(Modifier.padding(top = 8.dp)) {
             Knopf(stringResource(R.string.neu_logout), ground) {
                 scope.launch {
-                    val waiting = Warteschlange.of(context).size() + container.outbox.dao.all().size
+                    val waiting = waitingCount(context) + container.outbox.dao.all().size
                     if (waiting > 0) asking = waiting else container.auth.logout()
                 }
             }
