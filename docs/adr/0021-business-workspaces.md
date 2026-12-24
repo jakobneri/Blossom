@@ -50,3 +50,10 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 - Tabelle `invite` (Migration 20): Token nur als SHA-256-Hash, Rolle guest, member oder admin, optional an eine E-Mail gebunden, 1 bis 30 Tage gültig, einmal benutzbar. Admin-Einladungen erzeugen nur Owner.
 - Beitritt mit bestehendem Konto per `accept` (eingeloggt) oder ohne Konto per `signup`, das ein lokales Konto mit eigenem persönlichen Workspace anlegt. Kein Verknüpfen über die E-Mail (Account-Takeover, Spec §9). `signup` braucht den lokalen Login der Instanz.
 - Mit dem Ende-zu-Ende-Test `crates/blossom-api/tests/teams.rs` (Setup, Team, Link, zweites Konto, Isolation) und einem Lauf gegen das echte Binary geprüft.
+
+## Umsetzung B4 (Agenten im Team)
+
+- Migration 21: `agent_grant` (Verbindung, Team) und `workspace_policy` (`agent_write` on oder off, Standard on). Bewusst keine Spalte per `ALTER TABLE`, damit die Migration wiederholbar bleibt.
+- Gleiche Stelle für REST und MCP: `Service::scoped_actor`. Agent-Verbindungen (`Source::Agent`) kommen nur mit Freigabe in ein Team, sonst 404; bei `agent_write = off` bleiben nur Lese-Scopes. Nutzer sind davon nicht betroffen.
+- MCP: Tool `list_workspaces`, optionaler Parameter `workspace` an allen Inhalts-Tools (nicht an den Einstellungen, die persönlich bleiben). Der Tool-Text sagt dem Modell, Workspaces nie zu vermischen.
+- Abweichung von der Spec (§7 F7): Die Policy `review` (Agent legt nur Vorschläge an, Mensch bestätigt) ist noch nicht gebaut; es gibt `on` und `off`. `review` folgt mit privat zu Team teilen.

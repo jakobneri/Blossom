@@ -61,16 +61,24 @@ impl Blossom {
 
     /// Führt einen Service-Aufruf auf dem Blocking-Pool aus. Fachliche Fehler gehen als
     /// Tool-Fehler an das Modell zurück (damit es reagieren kann), nicht als Protokollfehler.
-    async fn run<T, F>(&self, parts: &Parts, f: F) -> Result<CallToolResult, ErrorData>
+    async fn run<T, F>(
+        &self,
+        parts: &Parts,
+        workspace: Option<String>,
+        f: F,
+    ) -> Result<CallToolResult, ErrorData>
     where
         T: Serialize + Send + 'static,
         F: FnOnce(&Service, &Actor) -> blossom_service::Result<T> + Send + 'static,
     {
         let actor = actor(parts)?;
         let svc = Arc::clone(&self.svc);
-        let res = tokio::task::spawn_blocking(move || f(&svc, &actor))
-            .await
-            .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        let res = tokio::task::spawn_blocking(move || {
+            let actor = svc.scoped_actor(&actor, workspace.as_deref())?;
+            f(&svc, &actor)
+        })
+        .await
+        .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
         Ok(match res {
             Ok(v) => CallToolResult::success(vec![ContentBlock::text(to_json(v)?)]),
             Err(e) => CallToolResult::error(vec![ContentBlock::text(tool_error(&e))]),
@@ -182,7 +190,8 @@ Pfade und Fundstellen. Vor dem Anlegen neuer Einträge nutzen.",
             limit: p.limit,
             include_expired: p.include_expired.unwrap_or(false),
         };
-        self.run(&parts, move |svc, a| svc.search(a, &q)).await
+        self.run(&parts, p.workspace.clone(), move |svc, a| svc.search(a, &q))
+            .await
     }
 
     #[tool(
@@ -196,8 +205,10 @@ Details dann mit get_note lesen.",
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::Recall>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| svc.recall(a, &p.context, p.limit))
-            .await
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
+            svc.recall(a, &p.context, p.limit)
+        })
+        .await
     }
 
     #[tool(
@@ -209,9 +220,11 @@ Details dann mit get_note lesen.",
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::GetNote>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| match p.note.trim().parse::<Id>() {
-            Ok(id) => svc.get_note(a, id),
-            Err(_) => svc.get_note_by_path(a, &p.note),
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
+            match p.note.trim().parse::<Id>() {
+                Ok(id) => svc.get_note(a, id),
+                Err(_) => svc.get_note_by_path(a, &p.note),
+            }
         })
         .await
     }
@@ -234,8 +247,10 @@ erwähnte Entitäten und Links zu verwandten Notizen mitgeben."
             entities: params::entities(p.entities).unwrap_or_default(),
             links: p.links.unwrap_or_default(),
         };
-        self.run(&parts, move |svc, a| svc.create_note(a, input))
-            .await
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
+            svc.create_note(a, input)
+        })
+        .await
     }
 
     #[tool(
@@ -247,7 +262,7 @@ erwähnte Entitäten und Links zu verwandten Notizen mitgeben."
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::UpdateNote>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             let id = parse_id(&p.id)?;
             let patch = NotePatch {
                 version: p.version,
@@ -269,7 +284,7 @@ erwähnte Entitäten und Links zu verwandten Notizen mitgeben."
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::MoveNote>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.move_note(a, parse_id(&p.id)?, &p.path, p.version)
         })
         .await
@@ -284,7 +299,7 @@ erwähnte Entitäten und Links zu verwandten Notizen mitgeben."
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::ById>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.delete_note(a, parse_id(&p.id)?, p.version)
         })
         .await
@@ -299,8 +314,10 @@ erwähnte Entitäten und Links zu verwandten Notizen mitgeben."
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::ListFolder>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| svc.list_folder(a, &p.path))
-            .await
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
+            svc.list_folder(a, &p.path)
+        })
+        .await
     }
 
     #[tool(description = "Leeren Ordner anlegen (Ordner entstehen sonst durch Notizpfade).")]
@@ -309,8 +326,10 @@ erwähnte Entitäten und Links zu verwandten Notizen mitgeben."
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::FolderPathParam>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| svc.create_folder(a, &p.path))
-            .await
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
+            svc.create_folder(a, &p.path)
+        })
+        .await
     }
 
     #[tool(
@@ -322,8 +341,10 @@ Nur auf Jakobs Wunsch."
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::MoveFolder>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| svc.move_folder(a, &p.from, &p.to))
-            .await
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
+            svc.move_folder(a, &p.from, &p.to)
+        })
+        .await
     }
 
     #[tool(
@@ -336,8 +357,10 @@ wiederherstellbar). Nur auf Jakobs Wunsch.",
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::FolderPathParam>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| svc.delete_folder_tree(a, &p.path))
-            .await
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
+            svc.delete_folder_tree(a, &p.path)
+        })
+        .await
     }
 
     #[tool(
@@ -352,7 +375,7 @@ Ersetzt der neue Fakt einen veralteten Eintrag, dessen ID in `supersedes` angebe
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::AddKnowledge>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             let supersedes = p.supersedes.as_deref().map(parse_id).transpose()?;
             let input = NewKnowledge {
                 content: p.content,
@@ -381,7 +404,7 @@ mit `valid_to` (Unix-ms) endet ein Fakt zeitlich, ohne ihn zu löschen."
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::UpdateKnowledge>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             let id = parse_id(&p.id)?;
             let patch = KnowledgePatch {
                 version: p.version,
@@ -408,7 +431,7 @@ mit `valid_to` (Unix-ms) endet ein Fakt zeitlich, ohne ihn zu löschen."
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::ById>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.forget_knowledge(a, parse_id(&p.id)?, p.version)
         })
         .await
@@ -424,8 +447,10 @@ Notizen und Beziehungen.",
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::GetEntity>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| svc.get_entity(a, &p.name_or_id))
-            .await
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
+            svc.get_entity(a, &p.name_or_id)
+        })
+        .await
     }
 
     #[tool(
@@ -438,7 +463,7 @@ force=true; dann werden auch diese entfernt.",
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::DeleteEntity>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.delete_entity(a, &p.name_or_id, p.force)
         })
         .await
@@ -454,7 +479,7 @@ dry_run=true (nur auflisten); dry_run=false löscht sie.",
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::CleanupOrphans>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.cleanup_orphan_entities(a, p.dry_run)
         })
         .await
@@ -471,7 +496,7 @@ oder Jakob selbst; je Entität ein Oberthema, Zyklen werden abgelehnt."
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::Link>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.link(a, &p.src, &p.dst, &p.relation)
         })
         .await
@@ -488,7 +513,7 @@ Notiztitel/-pfad oder Wissensanfang.",
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::ShortestPath>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.shortest_path(a, &p.src, &p.dst, p.max_depth)
         })
         .await
@@ -504,8 +529,10 @@ gruppiert nach Relation und Konfidenz (UUID, Name/Alias, Notiztitel/-pfad oder W
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::ExplainNode>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| svc.explain_node(a, &p.id_or_name))
-            .await
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
+            svc.explain_node(a, &p.id_or_name)
+        })
+        .await
     }
 
     #[tool(
@@ -518,8 +545,10 @@ gruppiert nach Relation und Konfidenz (UUID, Name/Alias, Notiztitel/-pfad oder W
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::Affected>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| svc.affected(a, &p.seed, p.max_depth))
-            .await
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
+            svc.affected(a, &p.seed, p.max_depth)
+        })
+        .await
     }
 
     #[tool(
@@ -531,7 +560,8 @@ Cross-Topic-Brücken zwischen Themen-Clustern.",
         &self,
         Extension(parts): Extension<Parts>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| svc.graph_insights(a)).await
+        self.run(&parts, None, move |svc, a| svc.graph_insights(a))
+            .await
     }
 
     #[tool(
@@ -542,7 +572,7 @@ Cross-Topic-Brücken zwischen Themen-Clustern.",
         &self,
         Extension(parts): Extension<Parts>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| svc.list_code_graphs(a))
+        self.run(&parts, None, move |svc, a| svc.list_code_graphs(a))
             .await
     }
 
@@ -556,7 +586,7 @@ aktualisieren; derselbe Name oder dieselbe Repo-URL ersetzt den bestehenden Grap
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::ImportCodeRepo>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.import_code_repo(a, &p.repo, p.name.as_deref(), p.project.as_deref())
         })
         .await
@@ -571,7 +601,7 @@ aktualisieren; derselbe Name oder dieselbe Repo-URL ersetzt den bestehenden Grap
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::DeleteCodeGraph>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.delete_code_graph_by_query(a, &p.graph)
         })
         .await
@@ -587,7 +617,7 @@ gruppiert nach Relation und Konfidenz (EXTRACTED/INFERRED/AMBIGUOUS).",
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::CodeExplain>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.code_explain(a, &p.graph, &p.symbol)
         })
         .await
@@ -603,7 +633,7 @@ gruppiert nach Relation und Konfidenz (EXTRACTED/INFERRED/AMBIGUOUS).",
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::CodePath>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.code_path(a, &p.graph, &p.src, &p.dst, p.max_depth)
         })
         .await
@@ -618,8 +648,35 @@ gruppiert nach Relation und Konfidenz (EXTRACTED/INFERRED/AMBIGUOUS).",
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::CodeAffected>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.code_affected(a, &p.graph, &p.symbol, p.max_depth)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Workspaces, in denen diese Verbindung arbeiten darf: der persönliche und die \
+vom Nutzer freigegebenen Teams (ID, Name, Slug, Rolle, ob Agenten schreiben dürfen). Bei allen \
+anderen Tools mit `workspace` (ID oder Slug) wählt man so ein Team; ohne Angabe gilt der \
+persönliche Workspace. Inhalte verschiedener Workspaces nie vermischen: nichts aus dem \
+persönlichen Workspace ungefragt in ein Team schreiben.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_workspaces(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(&parts, None, move |svc, a| {
+            let list = svc.list_workspaces(a)?;
+            Ok(list
+                .into_iter()
+                .map(|w| {
+                    serde_json::json!({
+                        "id": w.id, "kind": w.kind, "name": w.name, "slug": w.slug,
+                        "role": w.role, "agent_write": w.agent_write,
+                    })
+                })
+                .collect::<Vec<_>>())
         })
         .await
     }
@@ -634,7 +691,7 @@ Einstellungen und werden nur vom Nutzer geändert; Themen darunter dürfen Agent
         &self,
         Extension(parts): Extension<Parts>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, None, move |svc, a| {
             let mut v = serde_json::to_value(svc.list_fields(a)?).map_err(Error::internal_task)?;
             // Farben sind Sache der Oberfläche.
             for f in v["fields"].as_array_mut().into_iter().flatten() {
@@ -657,7 +714,7 @@ genanntes Thema, ähnliche Einträge). Speichert nichts. Vor dem Anlegen eines E
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::SuggestTarget>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.suggest_target(
                 a,
                 &SuggestRequest {
@@ -681,7 +738,7 @@ die anderen Lesewerkzeuge. Zum Zuordnen `assign_entries` nutzen.",
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::ListUnassigned>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             svc.list_entries(
                 a,
                 &blossom_service::EntryQuery {
@@ -704,7 +761,7 @@ Ohne target werden sie gelöst. Antwort enthält `undo`. Der Ordnerpfad bleibt."
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::AssignEntries>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             let items = p
                 .items
                 .into_iter()
@@ -757,7 +814,7 @@ ziehen mit). Kommt der Name in mehreren Feldern vor, `in_field` angeben oder die
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::UpdateTopic>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             let id = svc.resolve_topic(a, &p.topic, p.in_field.as_deref())?;
             svc.update_topic(
                 a,
@@ -781,7 +838,7 @@ Name wird Alias. Namen, die in mehreren Feldern vorkommen, mit from_field/into_f
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::MergeTopics>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, p.workspace.clone(), move |svc, a| {
             let from = svc.resolve_topic(a, &p.from, p.from_field.as_deref())?;
             let into = svc.resolve_topic(a, &p.into, p.into_field.as_deref())?;
             svc.merge_topic(
@@ -807,7 +864,7 @@ Oberfläche, Editor). Mit schema=true auch Typ, Standard, Grenzen und Erklärung
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<params::GetSettings>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(&parts, move |svc, a| {
+        self.run(&parts, None, move |svc, a| {
             let settings = svc.get_settings(a)?;
             let schema = if p.schema.unwrap_or(false) {
                 Some(svc.settings_schema(a, true)?)
@@ -836,7 +893,7 @@ Grenzen werden abgelehnt; Schlüssel und Grenzen vorher mit get_settings(schema=
             reset: p.reset.unwrap_or_default(),
             toml: p.toml,
         };
-        self.run(&parts, move |svc, a| svc.update_settings(a, patch))
+        self.run(&parts, None, move |svc, a| svc.update_settings(a, patch))
             .await
     }
 }

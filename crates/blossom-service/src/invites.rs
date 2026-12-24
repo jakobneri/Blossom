@@ -324,5 +324,6 @@ fn join(
         name: ws.name,
         slug: ws.slug,
         role,
+        agent_write: repo.agent_write_policy(ws.id)?,
     })
 }

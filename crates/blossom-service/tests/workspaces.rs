@@ -237,3 +237,86 @@ fn teams_roles_and_isolation() {
         Err(Error::Conflict { .. })
     ));
 }
+
+#[test]
+fn agents_need_a_grant_per_team_and_obey_the_write_policy() {
+    use blossom_service::ClientKind;
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let admin = actor_for(&svc, "admin@example.com");
+    let other = actor_for(&svc, "other@example.com");
+    let team = svc.create_team(&admin, "Labor").unwrap();
+    let foreign = svc.create_team(&other, "Fremd").unwrap();
+
+    let (client, token) = svc
+        .create_api_token(
+            admin.owner_id,
+            "claude",
+            ClientKind::Agent,
+            &[
+                Scope::NotesRead,
+                Scope::NotesWrite,
+                Scope::KnowledgeRead,
+                Scope::KnowledgeWrite,
+            ],
+        )
+        .unwrap();
+    let agent = svc.authenticate(&token).unwrap();
+    assert_eq!(agent.source, Source::Agent);
+
+    // Ohne Freigabe gibt es das Team für den Agenten nicht.
+    assert!(matches!(
+        svc.scoped_actor(&agent, Some("labor")),
+        Err(Error::NotFound)
+    ));
+    assert_eq!(svc.list_workspaces(&agent).unwrap().len(), 1);
+    // Der Nutzer selbst kommt hinein.
+    assert!(svc.scoped_actor(&admin, Some("labor")).is_ok());
+
+    // Agenten dürfen keine Freigaben setzen, Fremde Teams lassen sich nicht freigeben.
+    assert!(matches!(
+        svc.set_client_workspaces(&agent, client.id, &[team.id]),
+        Err(Error::UserOnly)
+    ));
+    assert!(matches!(
+        svc.set_client_workspaces(&admin, client.id, &[foreign.id]),
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        svc.set_client_workspaces(&admin, client.id, &[admin.owner_id]),
+        Err(Error::NotFound)
+    ));
+
+    svc.set_client_workspaces(&admin, client.id, &[team.id, team.id])
+        .unwrap();
+    assert_eq!(
+        svc.client_workspaces(&admin, client.id).unwrap(),
+        vec![team.id]
+    );
+    let in_team = svc.scoped_actor(&agent, Some("labor")).unwrap();
+    assert_eq!(in_team.owner_id, team.id);
+    svc.create_note(&in_team, note("Vom Agenten")).unwrap();
+    assert_eq!(svc.list_workspaces(&agent).unwrap().len(), 2);
+
+    // Team verbietet Agenten das Schreiben: lesen geht, schreiben nicht. Nutzer bleiben frei.
+    svc.set_agent_write(&admin, team.id, "off").unwrap();
+    let ro = svc.scoped_actor(&agent, Some("labor")).unwrap();
+    assert_eq!(svc.list_notes(&ro, &NoteQuery::default()).unwrap().len(), 1);
+    assert!(matches!(
+        svc.create_note(&ro, note("Verboten")),
+        Err(Error::Forbidden(_))
+    ));
+    let user_in_team = svc.scoped_actor(&admin, Some("labor")).unwrap();
+    svc.create_note(&user_in_team, note("Vom Nutzer")).unwrap();
+    assert!(matches!(
+        svc.set_agent_write(&agent, team.id, "on"),
+        Err(Error::UserOnly)
+    ));
+    assert!(svc.set_agent_write(&admin, team.id, "vielleicht").is_err());
+
+    // Widerruf der Freigabe schließt den Agenten sofort wieder aus.
+    svc.set_client_workspaces(&admin, client.id, &[]).unwrap();
+    assert!(matches!(
+        svc.scoped_actor(&agent, Some("labor")),
+        Err(Error::NotFound)
+    ));
+}

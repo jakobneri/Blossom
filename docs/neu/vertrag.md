@@ -93,6 +93,11 @@ Alle Pfade unter `/api/v1`. Rollen: `guest` liest, `member` schreibt, `admin` ve
 | POST | `/invites/{token}/accept` | Beitritt mit dem eingeloggten Konto |
 | POST | `/invites/{token}/signup` | Beitritt ohne Konto: `{email, password, name?}` legt ein lokales Konto an und meldet es an (Cookie) |
 
+| PATCH | `/workspaces/{id}` | Team-Richtlinie `{agent_write: "on"\|"off"}` (Admin oder Owner, nur Nutzer) |
+| GET, PUT | `/clients/{id}/workspaces` | Teams, in denen die Agent-Verbindung arbeiten darf `{workspaces: [id]}` (nur Nutzer, nur eigene Teams) |
+
+**Agenten im Team:** Eine Agent-Verbindung (Claude, Gemini, …) arbeitet nur im persönlichen Workspace, bis der Nutzer ein Team für genau diese Verbindung freigibt (`PUT /clients/{id}/workspaces`). Ohne Freigabe ist das Team 404, auch in `/workspaces`. Im Team gelten die Scopes des Nutzers nach seiner Rolle (Gast liest nur), und `agent_write = off` macht das Team für alle Agenten schreibgeschützt (Nutzer bleiben frei). Freigaben und Richtlinie ändern nur Nutzer, nie ein Agent. MCP: Tool `list_workspaces` zeigt, wo die Verbindung arbeiten darf; alle Inhalts-Tools haben den optionalen Parameter `workspace` (ID oder Slug). Die Rechte je Agent (`fields`) gelten je Workspace-ID.
+
 Einladungen gelten 1 bis 30 Tage (Standard 7) und genau einmal. Ungültige, benutzte und abgelaufene Token sind gleichermaßen 404. Eine an eine E-Mail gebundene Einladung löst nur diese Adresse ein. Ein bestehendes Konto wird nie über die E-Mail verknüpft: Es meldet sich an und nutzt `accept` (409 bei `signup` mit bekannter Adresse). `signup` braucht aktiven lokalen Login. Die öffentlichen Pfade fallen unter das strenge Limit der Anmeldung.
 
 Ändern, Löschen, frühere Fassungen und Wiederherstellen eines Eintrags laufen weiter über `/notes/{id}` und `/knowledge/{id}`. `kind` und `id` eines Eintrags passen dort direkt.
