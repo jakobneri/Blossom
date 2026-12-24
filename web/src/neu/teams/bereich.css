@@ -1,0 +1,29 @@
+.neu-bereich { position: fixed; top: 10px; left: 10px; z-index: 60; font-family: var(--font-body); font-size: 14px; }
+.neu-bereich .b-pille {
+  min-height: 32px; padding: 4px 14px; border-radius: 999px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.9); color: #0a0a0a; border: 1.5px solid #0a0a0a;
+}
+.neu-bereich .b-pille.b-team { background: #0a0a0a; color: #fff; border-color: #fff; }
+.neu-bereich .b-auswahl {
+  position: absolute; top: 40px; left: 0; width: min(340px, calc(100vw - 20px)); padding: 14px;
+  background: #0a0a0a; color: #f6f3ee; border: 1.5px solid #f6f3ee; border-radius: 18px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+.neu-bereich ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.neu-bereich li button, .neu-bereich .b-zeile button {
+  width: 100%; min-height: var(--touch, 44px); padding: 8px 14px; border-radius: 12px; text-align: left;
+  display: grid; background: #262625; color: inherit; cursor: pointer;
+}
+.neu-bereich li button[aria-checked='true'] { background: #f6f3ee; color: #0a0a0a; }
+.neu-bereich small { opacity: 0.7; }
+.neu-bereich .b-zeile { display: grid; gap: 6px; }
+.neu-bereich .b-zeile .b-ja { background: #f6f3ee; color: #0a0a0a; }
+.neu-bereich p { margin: 0 0 8px; }
+.neu-bereich .b-fuss { font-size: 12px; opacity: 0.7; margin: 8px 0 0; }
+
+.neu-bereich button { appearance: none; border: 0; margin: 0; font: inherit; box-sizing: border-box; letter-spacing: normal; text-transform: none; }
+.neu-bereich .b-pille, .neu-bereich li button, .neu-bereich .b-zeile button { box-shadow: none; position: static; }
+.neu-bereich .b-pille { border: 1.5px solid #0a0a0a; }
+.neu-bereich .b-pille.b-team { border-color: #fff; }
+.neu-bereich p, .neu-bereich small, .neu-bereich strong { position: static; white-space: normal; width: auto; display: block; overflow: visible; text-align: left; }
+.neu-bereich strong { font-family: var(--font-heading); font-weight: var(--heading-weight); font-size: 18px; letter-spacing: var(--heading-spacing); }

@@ -3,6 +3,7 @@ import { useState, type CSSProperties } from 'react'
 import type { AssignItem, EntrySummary, Field, Suggestion } from '../api-typen.ts'
 import { errorText } from '../kern/api.ts'
 import { useNeu } from '../kern/kontext.ts'
+import { useBereich } from '../kern/bereich.ts'
 import { text } from '../texte/index.ts'
 import { useLoad } from './laden.ts'
 import Meldung, { type NoticeActions } from './Meldung.tsx'
@@ -53,6 +54,7 @@ export function Vorschlag({ suggestion, fields, disabled, onTap }: { suggestion:
 
 export default function Lose({ fields, count, go, notice, actions, loose, busy }: Props) {
   const { api } = useNeu()
+  const nurLesen = useBereich().nurLesen
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set())
   const { data, error } = useLoad(() => api.entries({ unassigned: true, limit: 100 }), 'lose', `${count}/${notice?.kind ?? ''}`)
   const items = data?.items ?? []
@@ -89,7 +91,7 @@ export default function Lose({ fields, count, go, notice, actions, loose, busy }
         items.length > 0 && (
           <>
             <div className="lose-tun">
-              {chosen.length > 0 && (
+              {chosen.length > 0 && !nurLesen && (
                 <button type="button" className="voll" disabled={busy} onClick={() => loose.choose(chosen)}>
                   {text('lose.where')}
                 </button>
@@ -116,7 +118,7 @@ export default function Lose({ fields, count, go, notice, actions, loose, busy }
                     <b>{e.title}</b>
                     {e.preview && <span>{plain(e.preview)}</span>}
                   </button>
-                  <div className="lose-ziel">
+                  <div className="lose-ziel" hidden={nurLesen}>
                     {e.suggestion && <Vorschlag suggestion={e.suggestion} fields={fields} disabled={busy} onTap={() => loose.assign([into(e)])} />}
                     <button type="button" className="mehr" disabled={busy} onClick={() => loose.choose([e])}>
                       {text(e.suggestion ? 'suche.elsewhere' : 'lose.where')}

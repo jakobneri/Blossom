@@ -1,13 +1,15 @@
-import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { UiConfig } from './api-typen.ts'
 import { ApiError, createApi, errorText, type NeuApi } from './kern/api.ts'
 import { Context } from './kern/kontext.ts'
-import { usePath } from './kern/router.ts'
+import { BASE, usePath } from './kern/router.ts'
 import { loadUploadedFonts } from './kern/eigene-schriften.ts'
 import { applyTokens, cssTokens } from './kern/tokens.ts'
 import { isDark, isEvening } from './kern/zeit.ts'
 import { findPage } from './registry.ts'
 import { text } from './texte/index.ts'
+import { useBereich } from './kern/bereich.ts'
+import Bereichsanzeige from './teams/Bereichsanzeige.tsx'
 
 type State = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; api: NeuApi; ui: UiConfig }
 
@@ -49,11 +51,18 @@ function Shell({ api, ui }: { api: NeuApi; ui: UiConfig }) {
   }, [ui, dark, systemReduced])
 
   const page = findPage(usePath())
+  const { id: bereich } = useBereich()
+  // Beim Wechsel zurück zum Start; die Seiten werden neu aufgebaut, offene Entwürfe verfallen.
+  const wechsel = useCallback(() => {
+    history.replaceState(null, '', BASE)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, [])
   if (!page) return <NotFound />
   return (
     <Context value={context}>
+      <Bereichsanzeige onWechsel={wechsel} />
       <Suspense fallback={<p className="message">{text('kern.loading')}</p>}>
-        <page.component />
+        <page.component key={bereich ?? 'persoenlich'} />
       </Suspense>
     </Context>
   )

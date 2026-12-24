@@ -103,6 +103,35 @@ impl Repo<'_> {
             .unwrap_or(fallback))
     }
 
+    /// Wer hinter einem Client steht, für die Anzeige: `("agent", Agentname)` oder `("user", Name)`.
+    /// Der Name fehlt, wenn der Nutzer `viewer` selbst ist.
+    pub fn client_author(
+        &self,
+        client: Id,
+        viewer: Id,
+    ) -> Result<Option<(String, Option<String>)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT c.kind, c.name, c.owner_id, COALESCE(NULLIF(u.name, ''),
+                        CASE WHEN instr(u.email, '@') > 1 THEN substr(u.email, 1, instr(u.email, '@') - 1) END)
+                   FROM client c LEFT JOIN user u ON u.id = c.owner_id WHERE c.id = ?1",
+                params![blob(&client)],
+                |r| {
+                    let kind: String = r.get(0)?;
+                    let name: String = r.get(1)?;
+                    let owner = id_at(r, 2)?;
+                    let user: Option<String> = r.get(3)?;
+                    Ok(if kind == "agent" {
+                        ("agent".to_string(), Some(name))
+                    } else {
+                        ("user".to_string(), if owner == viewer { None } else { user })
+                    })
+                },
+            )
+            .optional()?)
+    }
+
     /// Eintragszahlen je Zuordnung.
     pub fn placement_counts(
         &self,
@@ -513,7 +542,8 @@ WITH e AS (
 ), x AS (
     SELECT e.kind, e.id, e.title, e.text, e.updated_at, e.version, e.deleted_at,
            CASE WHEN e.source = 'import' THEN 'import' WHEN c.kind = 'agent' THEN 'agent' ELSE 'user' END AS author_kind,
-           CASE WHEN c.kind = 'agent' THEN c.name END AS author_name,
+           CASE WHEN c.kind = 'agent' THEN c.name
+                WHEN c.owner_id <> :user THEN COALESCE(NULLIF(u.name, ''), CASE WHEN instr(u.email, '@') > 1 THEN substr(u.email, 1, instr(u.email, '@') - 1) END) END AS author_name,
            COALESCE(p.field_id, tf.field_id) AS field_id, p.topic_id, te.name AS topic_name,
            p.origin, p.confidence,
            (e.deleted_at IS NULL AND e.updated_at >= :baseline
@@ -531,6 +561,7 @@ WITH e AS (
                             AND sx.dst_kind = 'knowledge' AND sx.dst_id = e.id))) AS expired
       FROM e
       LEFT JOIN client c ON c.id = e.created_by
+      LEFT JOIN user u ON u.id = c.owner_id
       LEFT JOIN entry_placement p ON p.kind = e.kind AND p.entry_id = e.id
       LEFT JOIN topic_field tf ON tf.topic_id = p.topic_id
       LEFT JOIN entity te ON te.id = p.topic_id
