@@ -75,7 +75,9 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         rights::get, rights::put, rights::me, rights::default_get, rights::default_put,
         rights::lock, rights::unlock, rights::lock_many, rights::unlock_many,
         session::info, session::login_token, session::login_password, session::logout,
-        session::setup_status, session::setup,
+        session::setup_status, session::setup, session::passkey_register_begin,
+        session::passkey_register_finish, session::passkeys, session::passkey_delete,
+        session::passkey_login_begin, session::passkey_login_finish,
         settings::get, settings::schema, settings::update, settings::history, settings::undo,
         server_config::get, server_config::update,
         neu::fields, neu::mark_read, neu::entries, neu::entry, neu::search_fields,
@@ -269,6 +271,27 @@ pub fn router(service: AppState) -> Router {
         .route("/setup/status", get(session::setup_status))
         .route("/setup", post(session::setup))
         .route("/session/logout", post(session::logout))
+        .route(
+            "/session/passkey/register/begin",
+            post(session::passkey_register_begin),
+        )
+        .route(
+            "/session/passkey/register/finish",
+            post(session::passkey_register_finish),
+        )
+        .route(
+            "/session/passkey/login/begin",
+            post(session::passkey_login_begin),
+        )
+        .route(
+            "/session/passkey/login/finish",
+            post(session::passkey_login_finish),
+        )
+        .route("/session/passkeys", get(session::passkeys))
+        .route(
+            "/session/passkeys/{id}",
+            axum::routing::delete(session::passkey_delete),
+        )
         .route("/audit", get(admin::audit))
         .route("/stats", get(metrics::stats))
         .route("/clients", get(admin::clients))

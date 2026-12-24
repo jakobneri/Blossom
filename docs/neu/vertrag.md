@@ -78,6 +78,21 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 | DELETE | `/fonts/{id}` | Eigene Schrift löschen | |
 | GET | `/fonts/{id}/file` | Schriftdatei | |
 
+### Passkeys
+
+Anmeldung mit Passkey (WebAuthn, ES256) zusätzlich zu E-Mail und Passwort. Braucht `server.public_url` mit `https://` (oder localhost). Alle Pfade unter `/api/v1/session` und damit unter dem strengen Anmelde-Limit. Binärwerte sind base64url.
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| POST | `/session/passkey/register/begin` | Optionen für `navigator.credentials.create` `{challenge_id, public_key}` (eingeloggt, nur Nutzer) |
+| POST | `/session/passkey/register/finish` | `{challenge_id, name?, client_data_json, attestation_object}` speichert den Passkey (409 bei Duplikat) |
+| GET | `/session/passkeys` | Eigene Passkeys `[{id, name, created_at, last_used}]` |
+| DELETE | `/session/passkeys/{id}` | Passkey löschen |
+| POST | `/session/passkey/login/begin` | Öffentlich: Optionen für `navigator.credentials.get` (ohne Konto, der Browser bietet seine Passkeys an) |
+| POST | `/session/passkey/login/finish` | `{challenge_id, credential_id, client_data_json, authenticator_data, signature}` setzt das Session-Cookie, sonst 401 |
+
+Eine Challenge gilt fünf Minuten und genau einmal. Geprüft werden Typ, Challenge, Origin, RP-ID, User-Present, Signatur und der Signaturzähler. Ein Passkey wird nie über die E-Mail einem Konto zugeordnet: Registrieren geht nur aus einer eingeloggten Sitzung. Die Attestierung wird nicht ausgewertet (wir brauchen nur den öffentlichen Schlüssel).
+
 ### Teams und Einladungen
 
 Alle Pfade unter `/api/v1`. Rollen: `guest` liest, `member` schreibt, `admin` verwaltet Mitglieder und Einladungen, `owner` kann zusätzlich Admins und Owner bestimmen. Ein Team behält immer mindestens einen Owner. Teams legen nur Admins der Instanz an.
