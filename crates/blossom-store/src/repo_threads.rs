@@ -411,6 +411,17 @@ impl Repo<'_> {
         )?)
     }
 
+    /// Workspaces, in denen die Verbindung einen bestätigten, noch nicht beantworteten Ruf hat,
+    /// der nicht älter als `since` ist.
+    pub fn open_call_workspaces(&self, client: Id, since: Timestamp) -> Result<Vec<Id>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT workspace_id FROM thread_call
+             WHERE client_id = ?1 AND status = 'approved' AND created_at >= ?2",
+        )?;
+        let rows = stmt.query_map(params![blob(&client), since], |r| id_at(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Gibt es in diesem Thread schon einen offenen Ruf (wartend oder bestätigt) an die Verbindung?
     pub fn has_open_call(&self, thread: Id, client: Id) -> Result<bool> {
         Ok(self.conn.query_row(

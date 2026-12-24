@@ -36,6 +36,7 @@ impl Service {
 
     /// Alle Workspaces, in denen der Nutzer Mitglied ist.
     pub fn list_workspaces(&self, actor: &Actor) -> Result<Vec<WorkspaceInfo>> {
+        let lock = self.agent_call_lock(actor)?;
         self.store.read(|repo| {
             let mut out = Vec::new();
             for m in repo.memberships_of_user(actor.owner_id)? {
@@ -52,6 +53,10 @@ impl Service {
                 let role = WorkspaceRole::parse(&m.role).ok_or(Error::NotFound)?;
                 // Eine Agent-Verbindung sieht nur freigegebene Teams.
                 if kind == "team" && !agent_allowed(repo, actor, id)? {
+                    continue;
+                }
+                // Mit offenem Ruf nur das Team dieses Rufs.
+                if lock.as_ref().is_some_and(|set| !set.contains(&id)) {
                     continue;
                 }
                 out.push(WorkspaceInfo {
@@ -126,10 +131,12 @@ impl Service {
     /// Workspace und die Scopes folgen der Rolle. Alle Fachlogik arbeitet danach in diesem
     /// Workspace. Fremde Workspaces sind `NotFound`.
     pub fn scoped_actor(&self, actor: &Actor, workspace: Option<&str>) -> Result<Actor> {
+        // Ein Agent mit offenem Ruf arbeitet nur im Team dieses Rufs (ADR 0031).
+        let lock = self.agent_call_lock(actor)?;
         let Some(key) = workspace.map(str::trim).filter(|k| !k.is_empty()) else {
             // Ein verknüpftes Konto hat hier keinen persönlichen Workspace (ADR 0030): ohne
             // Team-Angabe gibt es nichts zu zeigen.
-            if self.needs_workspace(actor)? {
+            if lock.is_some() || self.needs_workspace(actor)? {
                 return Err(Error::NotFound);
             }
             return Ok(actor.clone());
@@ -143,6 +150,9 @@ impl Service {
                     .id
             }
         };
+        if lock.as_ref().is_some_and(|set| !set.contains(&id)) {
+            return Err(Error::NotFound);
+        }
         let ctx = self.workspace_ctx(actor, Some(id))?;
         let mut scopes = scopes_for(actor, ctx.role);
         if actor.source == Source::Agent && id != actor.owner_id {
