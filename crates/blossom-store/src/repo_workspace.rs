@@ -608,3 +608,132 @@ impl Repo<'_> {
         Ok(())
     }
 }
+
+/// Vorschlag eines Agenten, einen Eintrag in einen anderen Workspace zu übertragen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalRow {
+    pub id: Id,
+    pub user_id: Id,
+    pub client_id: Option<Id>,
+    pub agent_name: String,
+    pub src_workspace: Id,
+    pub src_name: String,
+    pub dst_workspace: Id,
+    pub dst_name: String,
+    pub kind: String,
+    pub entry_id: Id,
+    pub mode: String,
+    pub title: String,
+    /// Anfang des Inhalts zum Zeitpunkt des Vorschlags.
+    pub excerpt: String,
+    /// Version des Eintrags beim Vorschlag; beim Übernehmen muss sie noch gelten.
+    pub entry_version: i64,
+    pub status: String,
+    pub created_at: Timestamp,
+}
+
+const PROPOSAL_COLS: &str = "id, user_id, client_id, agent_name, src_workspace, src_name, dst_workspace, dst_name, kind, entry_id, mode, title, excerpt, entry_version, status, created_at";
+
+fn proposal_row(r: &Row<'_>) -> rusqlite::Result<ProposalRow> {
+    Ok(ProposalRow {
+        id: id_at(r, 0)?,
+        user_id: id_at(r, 1)?,
+        client_id: opt_id_at(r, 2)?,
+        agent_name: r.get(3)?,
+        src_workspace: id_at(r, 4)?,
+        src_name: r.get(5)?,
+        dst_workspace: id_at(r, 6)?,
+        dst_name: r.get(7)?,
+        kind: r.get(8)?,
+        entry_id: id_at(r, 9)?,
+        mode: r.get(10)?,
+        title: r.get(11)?,
+        excerpt: r.get(12)?,
+        entry_version: r.get(13)?,
+        status: r.get(14)?,
+        created_at: r.get(15)?,
+    })
+}
+
+impl Repo<'_> {
+    pub fn insert_proposal(&self, p: &ProposalRow) -> Result<()> {
+        self.conn.execute(
+            &format!("INSERT INTO share_proposal ({PROPOSAL_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"),
+            params![
+                blob(&p.id),
+                blob(&p.user_id),
+                p.client_id.as_ref().map(blob),
+                p.agent_name,
+                blob(&p.src_workspace),
+                p.src_name,
+                blob(&p.dst_workspace),
+                p.dst_name,
+                p.kind,
+                blob(&p.entry_id),
+                p.mode,
+                p.title,
+                p.excerpt,
+                p.entry_version,
+                p.status,
+                p.created_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn open_proposals(&self, user: Id) -> Result<Vec<ProposalRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {PROPOSAL_COLS} FROM share_proposal WHERE user_id = ?1 AND status = 'open' ORDER BY created_at DESC"
+        ))?;
+        let rows = stmt.query_map([blob(&user)], proposal_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn proposal(&self, user: Id, id: Id) -> Result<Option<ProposalRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {PROPOSAL_COLS} FROM share_proposal WHERE id = ?1 AND user_id = ?2"
+                ),
+                params![blob(&id), blob(&user)],
+                proposal_row,
+            )
+            .optional()?)
+    }
+
+    /// Gibt es schon einen offenen Vorschlag für diesen Eintrag und dieses Ziel?
+    pub fn has_open_proposal(
+        &self,
+        user: Id,
+        src: Id,
+        dst: Id,
+        kind: &str,
+        entry: Id,
+    ) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM share_proposal WHERE user_id = ?1 AND src_workspace = ?2
+               AND dst_workspace = ?3 AND kind = ?4 AND entry_id = ?5 AND status = 'open')",
+            params![blob(&user), blob(&src), blob(&dst), kind, blob(&entry)],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Entscheidet atomar: nur ein offener Vorschlag wird angenommen oder abgelehnt.
+    pub fn claim_proposal(&self, id: Id, status: &str, now: Timestamp) -> Result<bool> {
+        let n = self.conn.execute(
+            "UPDATE share_proposal SET status = ?2, decided_at = ?3 WHERE id = ?1 AND status = 'open'",
+            params![blob(&id), status, now],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Macht eine Entscheidung rückgängig, wenn das Übertragen danach scheiterte.
+    pub fn reopen_proposal(&self, id: Id) -> Result<()> {
+        self.conn.execute(
+            "UPDATE share_proposal SET status = 'open', decided_at = NULL WHERE id = ?1",
+            [blob(&id)],
+        )?;
+        Ok(())
+    }
+}

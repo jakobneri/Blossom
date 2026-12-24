@@ -185,6 +185,7 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
             oldServer?.let { Text(stringResource(R.string.neu_server_old, it, ServerVersion.MIN), Modifier.padding(bottom = 12.dp), color = ground.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
         }
         error?.let { Text(it, Modifier.padding(bottom = 8.dp), color = ground.ink, fontSize = 17.sp) }
+        if (LocalBereich.current?.team == true) Text(stringResource(R.string.neu_area_settings_hint), Modifier.padding(bottom = 12.dp), color = ground.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         for (setting in settingsOf(ui)) {
             Column(Modifier.padding(bottom = 18.dp)) {
                 SettingName(stringResource(setting.label), ground)

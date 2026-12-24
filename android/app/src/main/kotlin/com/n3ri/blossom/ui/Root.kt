@@ -24,7 +24,7 @@ fun BlossomRoot(loginError: MutableState<String?>, loginBusy: MutableState<Boole
     if (BuildConfig.DEBUG || tokens != null) {
         val activity = LocalActivity.current
         // „Zurück“ am Start verlässt die App.
-        NeuRoot(c.neuApi, onClose = { activity?.finish() })
+        NeuRoot(c.neuApi, c.bereich, onClose = { activity?.finish() })
         UpdateHinweis()
         return
     }

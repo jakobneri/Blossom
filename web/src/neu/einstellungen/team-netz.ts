@@ -72,3 +72,21 @@ export const listRemotes = () => request<RemoteInstance[]>('GET', '/remote-insta
 export const linkRemote = (body: { name: string; url: string; token: string }) => request<RemoteLinked>('POST', '/remote-instances', body)
 export const unlinkRemote = (id: string) => request<void>('DELETE', `/remote-instances/${id}`)
 export const remoteTeams = (id: string) => request<RemoteTeam[]>('GET', `/remote-instances/${id}/teams`)
+
+export interface Proposal {
+  id: string
+  agent: string
+  from_workspace: string
+  from_name: string
+  to_workspace: string
+  to_name: string
+  kind: 'note' | 'knowledge'
+  entry_id: string
+  mode: 'copy' | 'move'
+  title: string
+  /** Anfang des Inhalts beim Vorschlag; Inhalt eines Agenten, nur anzeigen. */
+  excerpt: string
+  created_at: number
+}
+export const listProposals = () => request<Proposal[]>('GET', '/share-proposals')
+export const decideProposal = (id: string, accept: boolean) => request<void>('POST', `/share-proposals/${id}/${accept ? 'accept' : 'reject'}`)

@@ -31,6 +31,8 @@ class HttpApi(
     private val server: () -> String,
     private val token: suspend (refresh: Boolean) -> String?,
     private val loggedOut: suspend () -> Unit,
+    /** Der gewählte Team-Workspace (ID); `null` ist der persönliche. Geht als `X-Workspace` an die Inhalts-Endpunkte. */
+    private val workspace: () -> String? = { null },
 ) : NeuApi {
     override suspend fun ui() = readUi(get<JsonElement>("/settings"))
 
@@ -57,9 +59,12 @@ class HttpApi(
     override suspend fun suggest(text: String, title: String?): SuggestResponse =
         post("/entries/suggest", SuggestRequest(text, title))
 
-    override suspend fun save(entry: NewEntry): SavedEntry = post("/entries", entry)
+    // Ein neuer Eintrag trägt seinen Workspace selbst: Er kann in der Warteschlange gelegen haben, während gewechselt wurde.
+    override suspend fun save(entry: NewEntry): SavedEntry = post("/entries", entry.copy(workspace = null), entry.workspace)
 
     override suspend fun assign(request: AssignRequest): AssignResponse = post("/entries/assign", request)
+
+    override suspend fun assignIn(workspace: String?, request: AssignRequest): AssignResponse = post("/entries/assign", request, workspace)
 
     override suspend fun undo(undo: JsonElement): AssignResponse = post("/entries/assign", undo)
 
@@ -168,8 +173,8 @@ class HttpApi(
     private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, String?>): T =
         read(call(HttpMethod.Get, path, null, query.toList()))
 
-    private suspend inline fun <reified B, reified T> post(path: String, body: B): T =
-        read(call(HttpMethod.Post, path, BlossomJson.encodeToString(body)))
+    private suspend inline fun <reified B, reified T> post(path: String, body: B, inWorkspace: String? = workspace()): T =
+        read(call(HttpMethod.Post, path, BlossomJson.encodeToString(body), inWorkspace = inWorkspace))
 
     private inline fun <reified T> read(text: String): T = try {
         BlossomJson.decodeFromString(text)
@@ -182,10 +187,11 @@ class HttpApi(
         path: String,
         json: String?,
         query: List<Pair<String, String?>> = emptyList(),
+        inWorkspace: String? = workspace(),
     ): String = try {
-        var (status, text) = attempt(method, path, json, query, token(false) ?: throw ApiError(401))
+        var (status, text) = attempt(method, path, json, query, token(false) ?: throw ApiError(401), inWorkspace)
         if (status == 401) {
-            val (again, answer) = attempt(method, path, json, query, token(true) ?: throw ApiError(401))
+            val (again, answer) = attempt(method, path, json, query, token(true) ?: throw ApiError(401), inWorkspace)
             if (again == 401) loggedOut()
             status = again
             text = answer
@@ -204,11 +210,13 @@ class HttpApi(
         json: String?,
         query: List<Pair<String, String?>>,
         token: String,
+        inWorkspace: String?,
     ): Pair<Int, String> {
         val res = http.request(server() + "/api/v1" + path) {
             this.method = method
             header(HttpHeaders.Authorization, "Bearer $token")
             header(HttpHeaders.Accept, "application/json")
+            workspaceHeader(path, inWorkspace)?.let { header("X-Workspace", it) }
             query.forEach { (key, value) -> if (value != null) parameter(key, value) }
             if (json != null) setBody(TextContent(json, ContentType.Application.Json))
         }
@@ -255,6 +263,13 @@ internal fun settingRequest(key: String, value: JsonElement?): String = buildJso
     if (value == null) put("reset", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(key))))
     else put("set", buildJsonObject { put(key, value) })
 }.toString()
+
+/** Pfade, die immer dem Nutzer gehören und keinen Workspace kennen. Alles andere arbeitet im gewählten. */
+private val PERSONAL = listOf("/settings", "/workspaces", "/clients", "/invites", "/backup", "/schedule", "/fonts", "/health")
+
+/** Der Wert für `X-Workspace`, oder `null`, wo er nicht gilt. */
+internal fun workspaceHeader(path: String, workspace: String?): String? =
+    workspace?.takeIf { w -> PERSONAL.none { path == it || path.startsWith("$it/") } }
 
 internal fun shareBody(to: String, kind: EntryKind, id: String, move: Boolean): String = buildJsonObject {
     put("to", to)
