@@ -38,7 +38,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.n3ri.blossom.ui.parseTags
+import com.n3ri.blossom.data.UuidV7
+import com.n3ri.blossom.neu.NewEntry
+import com.n3ri.blossom.neu.Warteschlange
 import com.n3ri.blossom.neu.Eingabe
 import com.n3ri.blossom.neu.HeadingFamily
 import com.n3ri.blossom.neu.Knopf
@@ -46,13 +48,11 @@ import com.n3ri.blossom.neu.WithNeuText
 import com.n3ri.blossom.neu.basePaint
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.n3ri.blossom.ui.theme.Muted
-import com.n3ri.blossom.ui.theme.Slate
 import kotlinx.coroutines.launch
 
 /**
- * Schnellnotiz: aus dem Teilen-Menü (Text/Link) oder per App-Shortcut. Landet immer in der
- * Outbox und geht von dort zum Server, auch wenn gerade kein Netz da ist (Spec §15).
+ * Schnellnotiz: aus dem Teilen-Menü (Text/Link) oder per App-Shortcut. Landet immer in der Warteschlange der
+ * neuen Oberfläche und geht von dort zum Server, auch wenn gerade kein Netz da ist. Der Server ordnet zu.
  */
 class CaptureActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,7 +67,6 @@ class CaptureActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         var title by rememberSaveable { mutableStateOf(initialTitle) }
         var body by rememberSaveable { mutableStateOf(initialBody) }
-        var tags by rememberSaveable { mutableStateOf("") }
         var saving by remember { mutableStateOf(false) }
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
@@ -88,10 +87,9 @@ class CaptureActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text("Schnellnotiz", color = paint.ink, fontFamily = HeadingFamily, fontWeight = FontWeight.Bold, fontSize = 28.sp, letterSpacing = (-0.9).sp)
-                Text("Landet in Inbox/ und wird gesendet, sobald Netz da ist.", color = paint.ink.copy(alpha = 0.75f), fontSize = 15.sp, modifier = Modifier.padding(bottom = 12.dp))
+                Text("Wird einem Feld zugeordnet und gesendet, sobald Netz da ist.", color = paint.ink.copy(alpha = 0.75f), fontSize = 15.sp, modifier = Modifier.padding(bottom = 12.dp))
                 Eingabe(title, { title = it }, "Titel (optional)", paint)
                 Eingabe(body, { body = it }, "Notiz", paint, singleLine = false, minHeight = 140.dp, modifier = Modifier.focusRequester(focus))
-                Eingabe(tags, { tags = it }, "Tags", paint)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
                     Knopf("Abbrechen", paint) { finish() }
                     Knopf("Speichern", paint, primary = true) {
@@ -99,7 +97,8 @@ class CaptureActivity : ComponentActivity() {
                         saving = true
                         scope.launch {
                             val t = title.trim().ifEmpty { titleFrom(body) }
-                            container.outbox.add(t, body, null, parseTags(tags))
+                            Warteschlange.of(this@CaptureActivity).add(NewEntry(id = UuidV7.generate(), text = body.ifBlank { t }, title = t))
+                            Warteschlange.schedule(this@CaptureActivity)
                             Toast.makeText(this@CaptureActivity, "Gespeichert", Toast.LENGTH_SHORT).show()
                             finish()
                         }

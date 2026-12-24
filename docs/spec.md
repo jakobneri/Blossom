@@ -324,15 +324,13 @@ Liegt unter `/neu` und ist seit dem Umstieg die einzige Oberfläche; die alte We
 
 ## 15. Android-App
 
-Kotlin, Jetpack Compose, Ktor-Client, Room nur für die Outbox.
+Kotlin, Jetpack Compose, Ktor-Client. Seit ADR 0029 gibt es nur die neue Oberfläche; Room bleibt nur, um alte Outbox-Notizen zu übernehmen.
 
-- **Screens:** Ordner, Notiz (lesen/bearbeiten), Suche, Quick-Capture, Statistik (`/stats`), Einstellungen.
-- **Share-Intent:** geteilter Text/Link → neue Notiz in `Inbox/`.
-- **Offline-Warteschlange:** Neue Notizen werden lokal mit UUIDv7 gespeichert und per WorkManager gesendet, sobald Netz da ist. Lesen und Bearbeiten nur online.
-- **3D-Graph und Statistik:** WebView auf die Webapp im Einbettungsmodus (Token über JS-Schnittstelle), Rückfall auf Custom Tab mit Browser-Anmeldung (ADR 0007).
-- **Einstellungen:** native Screens übernehmen `ui.colors` aus `/settings` (beim Start und bei Rückkehr in die App); Graph und Statistik folgen über die WebView der Webapp (ADR 0012).
-- **Aufbau:** ein Modul, keine Navigations-/DI-/Markdown-Bibliothek, Ktor-Android-Engine; Release-APK per R8, lokal gebaut (ADR 0007).
-- **Neue App (ADR 0026, im Bau):** dieselben Felder und Themen wie §14a, komplett nativ ohne WebView.
+- **Oberfläche (ADR 0026):** dieselben Felder und Themen wie §14a, komplett nativ ohne WebView: Start mit Feldern und Punkt, Suche und Speichern in der Leiste, Eintrag lesen und bearbeiten, Verschieben als Liste, Papierkorb, Fassungen, Code-Suche und Wege, Einstellungen, Team.
+- **Share-Intent:** geteilter Text oder Link → Schnellnotiz → Warteschlange, der Server ordnet zu.
+- **Offline-Warteschlange:** Neue Einträge und Zuordnungen werden lokal gespeichert (Einträge mit UUIDv7) und per WorkManager in Reihenfolge gesendet, sobald Netz da ist. Bearbeiten nur online.
+- **Einstellungen:** die Werte aus `/settings` (`ui.*`) werden in der App gelesen und geändert (ADR 0012).
+- **Aufbau:** ein Modul, keine Navigations-/DI-/Markdown-Bibliothek, Ktor-Android-Engine; Release-APK per R8 (ADR 0007).
 
 ## 15a. macOS-App
 
