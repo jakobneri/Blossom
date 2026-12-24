@@ -31,6 +31,15 @@ interface NeuApi {
     suspend fun setMember(workspace: String, email: String, role: String)
     /** 409, wenn es der letzte Inhaber ist. */
     suspend fun removeMember(workspace: String, userId: String)
+    suspend fun invite(token: String): InvitePreview
+    suspend fun acceptInvite(token: String)
+    /** Teams, in denen die Agent-Verbindung [client] arbeiten darf (IDs); der persönliche Workspace gehört immer dazu. */
+    suspend fun clientWorkspaces(client: String): List<String>
+    suspend fun putClientWorkspaces(client: String, workspaces: List<String>)
+    /** Team-Richtlinie: dürfen Agenten im Team schreiben. */
+    suspend fun setAgentWrite(workspace: String, on: Boolean)
+    /** Überträgt einen Eintrag als Kopie oder (mit [move]) durch Verschieben vom Workspace [from] in [to]. */
+    suspend fun share(from: String, to: String, kind: EntryKind, id: String, move: Boolean)
     suspend fun backup(): BackupStatus
     suspend fun runBackup()
     /** Zeitpläne für Sicherung und Update; unbekannte Teile bleiben beim Zurückschreiben erhalten. */

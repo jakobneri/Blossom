@@ -263,4 +263,22 @@
         <item quantity="one">A move made offline no longer applied because the entry was changed meanwhile.</item>
         <item quantity="other">%1$d moves made offline no longer applied because the entries were changed meanwhile.</item>
     </plurals>
+    <string name="neu_team_agents_write">Agents may write in the team</string>
+    <string name="neu_team_agents_write_hint">Off lets agents only read in the team. It applies to all agents; members keep writing.</string>
+    <string name="neu_join_title">Accept an invitation</string>
+    <string name="neu_join_hint">Paste the link or code of the invitation.</string>
+    <string name="neu_join_check">Check</string>
+    <string name="neu_join_as">%1$s as %2$s</string>
+    <string name="neu_join_accept">Join</string>
+    <string name="neu_join_invalid">The invitation is no longer valid or wrong.</string>
+    <string name="neu_join_action">Joining</string>
+    <string name="neu_agents_teams">Teams</string>
+    <string name="neu_agents_team_readonly">%1$s (read only)</string>
+    <string name="neu_agents_teams_hint">If you grant a team, this agent can read and write there, and in doing so read personal entries and write them into the team. Only you change this.</string>
+    <string name="neu_share_open">Transfer to a team</string>
+    <string name="neu_share_hint">The copy is independent afterwards. Moving puts the original in the trash.</string>
+    <string name="neu_share_copy">Copy</string>
+    <string name="neu_share_move">Move</string>
+    <string name="neu_share_copied">Copied to %1$s</string>
+    <string name="neu_share_action">Transferring</string>
 </resources>

@@ -516,7 +516,28 @@ data class CodeHit(
 
 /** Ein Workspace der Oberfläche heißt Persönlich oder Team; [role] ist `guest`, `member`, `admin` oder `owner`. */
 @Serializable
-data class WorkspaceInfo(val id: String, val kind: String, val name: String, val slug: String = "", val role: String)
+data class WorkspaceInfo(val id: String, val kind: String, val name: String, val slug: String = "", val role: String, val agentWrite: String = "on")
+
+/** `GET /invites/{token}`: was die eingeladene Person vor dem Beitritt sieht. */
+@Serializable
+data class InvitePreview(val workspaceName: String, val role: String, val email: String? = null, val signupAllowed: Boolean = false)
+
+/** `GET /clients/{id}/workspaces`: Teams, in denen die Verbindung arbeiten darf. */
+@Serializable
+data class ClientTeams(val workspaces: List<String> = emptyList())
+
+/** Der Token aus einem Einladungslink (`…/?einladung=<token>`) oder der Token allein; `null`, wenn nichts darin steht. */
+fun inviteToken(text: String): String? {
+    val t = text.trim()
+    val fromLink = Regex("[?&]einladung=([^&#\\s]+)").find(t)?.groupValues?.get(1)
+    return (fromLink ?: t.takeIf { it.matches(Regex("[A-Za-z0-9_-]{8,}")) })
+}
+
+/** Teams, in die der Nutzer Einträge übertragen kann: Gäste dürfen nicht schreiben. */
+fun shareTargets(all: List<WorkspaceInfo>): List<WorkspaceInfo> = all.filter { it.kind == "team" && it.role != "guest" }
+
+/** Freigegebene Teams nach dem Umschalten von [team]. */
+fun toggledTeam(granted: List<String>, team: String): List<String> = if (team in granted) granted - team else granted + team
 
 @Serializable
 data class Member(val userId: String, val email: String, val name: String? = null, val role: String)

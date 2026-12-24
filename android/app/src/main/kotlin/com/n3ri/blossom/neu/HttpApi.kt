@@ -78,6 +78,26 @@ class HttpApi(
         call(HttpMethod.Delete, "/workspaces/$workspace/members/$userId", null)
     }
 
+    override suspend fun invite(token: String): InvitePreview = get("/invites/$token")
+
+    override suspend fun acceptInvite(token: String) {
+        call(HttpMethod.Post, "/invites/$token/accept", "{}")
+    }
+
+    override suspend fun clientWorkspaces(client: String): List<String> = get<ClientTeams>("/clients/$client/workspaces").workspaces
+
+    override suspend fun putClientWorkspaces(client: String, workspaces: List<String>) {
+        call(HttpMethod.Put, "/clients/$client/workspaces", BlossomJson.encodeToString(ClientTeams(workspaces)))
+    }
+
+    override suspend fun setAgentWrite(workspace: String, on: Boolean) {
+        call(HttpMethod.Patch, "/workspaces/$workspace", buildJsonObject { put("agent_write", if (on) "on" else "off") }.toString())
+    }
+
+    override suspend fun share(from: String, to: String, kind: EntryKind, id: String, move: Boolean) {
+        call(HttpMethod.Post, "/workspaces/$from/share", shareBody(to, kind, id, move))
+    }
+
     override suspend fun backup(): BackupStatus = get("/backup")
 
     override suspend fun runBackup() {
@@ -234,6 +254,13 @@ internal fun readList(text: String): List<Fassung> = try {
 internal fun settingRequest(key: String, value: JsonElement?): String = buildJsonObject {
     if (value == null) put("reset", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(key))))
     else put("set", buildJsonObject { put(key, value) })
+}.toString()
+
+internal fun shareBody(to: String, kind: EntryKind, id: String, move: Boolean): String = buildJsonObject {
+    put("to", to)
+    put("kind", if (kind == EntryKind.Note) "note" else "knowledge")
+    put("id", id)
+    put("mode", if (move) "move" else "copy")
 }.toString()
 
 internal fun memberBody(email: String, role: String): String = buildJsonObject {
