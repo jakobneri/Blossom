@@ -7,6 +7,7 @@ import type { SettingsApi } from './daten.ts'
 import { getDefaultRights, getRights, listAgents, personalWorkspace, putDefaultRights, putRights } from './netz.ts'
 import { isMissing } from './fehlt.ts'
 import { lastSeen } from './format.ts'
+import AgentRemote from './AgentRemote.tsx'
 import AgentTeams from './AgentTeams.tsx'
 import type { Client, ClientRights, DefaultRights } from './s1b-typen.ts'
 
@@ -191,6 +192,7 @@ function Rights({
             </>
           )}
           {agentId !== null && <AgentTeams agent={agentId} />}
+          {agentId !== null && <AgentRemote agent={agentId} />}
         </>
       )}
     </section>
