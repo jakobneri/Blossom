@@ -15,6 +15,8 @@ import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -335,9 +337,11 @@ fun FieldStage(
     // Ohne die Tastatur: Sie verschiebt nur die Leiste.
     val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val direction = LocalLayoutDirection.current
+    // Wo man gerade arbeitet, steht oben links; die Felder rücken darunter.
+    val area = LocalBereich.current
     val safe = Safe(
         insets.getLeft(density, direction) / px,
-        insets.getTop(density) / px,
+        insets.getTop(density) / px + if (area != null) BANNER_DP else 0.0,
         insets.getRight(density, direction) / px,
         insets.getBottom(density) / px,
     )
@@ -600,6 +604,12 @@ fun FieldStage(
                     clip = true
                     shape = RoundedCornerShape(((state.box?.radius ?: 0.0) * px).toFloat())
                 },
+            )
+        }
+        area?.let {
+            BereichBanner(
+                it, colors.dotInk, colors.dot,
+                Modifier.align(Alignment.TopStart).padding(start = (safe.left + 14).dp, top = (safe.top - BANNER_DP + 6).dp),
             )
         }
     }

@@ -17,8 +17,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** [FakeApi] mit den Beispielen, die der Debug-Build als Assets mitbringt. */
-fun fakeApi(context: Context, delayMs: Long = 150) =
-    FakeApi({ name -> context.assets.open("$name.json").use { it.readBytes().decodeToString() } }, delayMs)
+fun fakeApi(context: Context, delayMs: Long = 150, workspace: () -> String? = { null }) =
+    FakeApi({ name -> context.assets.open("$name.json").use { it.readBytes().decodeToString() } }, delayMs, workspace = workspace)
 
 /**
  * [NeuApi] ohne Server, nur im Debug-Build. Beginnt mit docs/neu/beispiele, merkt sich Änderungen bis
@@ -29,6 +29,8 @@ class FakeApi(
     private val example: (name: String) -> String,
     private val delayMs: Long = 0,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Der gewählte Team-Workspace; `null` ist der persönliche. Jedes Team hat seine eigenen Einträge. */
+    private val workspace: () -> String? = { null },
 ) : NeuApi {
     /** Jede Anfrage scheitert wie ohne Netz. */
     @Volatile
@@ -38,9 +40,18 @@ class FakeApi(
     private val base: FieldsResponse = load("fields")
     private val topics = base.fields.flatMap { it.topics }.toMutableList()
     private val rules = mutableListOf(load<SavedRule>("rule-saved").rule)
-    private val entries = LinkedHashMap<String, EntryDetail>()
-    private val trash = LinkedHashMap<String, EntryDetail>()
-    private var teams = listOf(WorkspaceInfo("u1", "personal", "Persönlich", "me", "owner"), WorkspaceInfo("t1", "team", "Garten-WG", "garten", "admin"))
+    private val personalEntries = LinkedHashMap<String, EntryDetail>()
+    private val teamEntries = mutableMapOf<String, LinkedHashMap<String, EntryDetail>>()
+    private val trashes = mutableMapOf<String?, LinkedHashMap<String, EntryDetail>>()
+    /** Der Workspace der Anfrage, die gerade läuft (die Antworten laufen nacheinander unter der Sperre). */
+    private var scope: String? = null
+    private val entries: LinkedHashMap<String, EntryDetail> get() = scope?.let { teamEntries.getOrPut(it) { teamSeed(it) } } ?: personalEntries
+    private val trash: LinkedHashMap<String, EntryDetail> get() = trashes.getOrPut(scope) { LinkedHashMap() }
+    private var teams = listOf(
+        WorkspaceInfo("u1", "personal", "Persönlich", "me", "owner"),
+        WorkspaceInfo("t1", "team", "Garten-WG", "garten", "admin"),
+        WorkspaceInfo("t2", "team", "Reise-Gruppe", "reise", "guest"),
+    )
     private val people = mutableMapOf("t1" to mutableListOf(
         Member("u1", "ich@example.org", "Ich", "admin"),
         Member("u2", "owner@example.org", null, "owner"),
@@ -67,7 +78,7 @@ class FakeApi(
         val search: FieldSearch = load("search")
         val details = listOf(load<EntryDetail>("entry"), load<SavedEntry>("entry-saved").entry) + listOfNotNull(search.best)
         val lists = load<EntryPage>("entries").items + load<EntryPage>("entries-unassigned").items
-        (details + lists.map(::detail)).forEach { entries.putIfAbsent(it.id, it) }
+        (details + lists.map(::detail)).forEach { personalEntries.putIfAbsent(it.id, it) }
     }
 
     /** Gesetzte Werte, Schlüssel in Punktschreibweise; sie überstimmen das Beispiel. */
@@ -149,7 +160,7 @@ class FakeApi(
         SuggestResponse(all.firstOrNull(), all.drop(1).take(3))
     }
 
-    override suspend fun save(entry: NewEntry) = answer {
+    override suspend fun save(entry: NewEntry) = answer(entry.workspace) {
         if (entry.text.isBlank()) invalid("text is empty")
         val id = entry.id ?: UuidV7.generate()
         entries[id]?.let { throw error(409, "conflict", "id exists").with(currentVersion = it.version) }
@@ -168,6 +179,8 @@ class FakeApi(
     }
 
     override suspend fun assign(request: AssignRequest) = answer { assignAll(request) }
+
+    override suspend fun assignIn(workspace: String?, request: AssignRequest) = answer(workspace) { assignAll(request) }
 
     override suspend fun undo(undo: JsonElement) = answer {
         // Beim Einlesen wird aus einem `null`-Ziel ein fehlendes, deshalb kommt es aus den Rohdaten.
@@ -229,7 +242,10 @@ class FakeApi(
 
     override suspend fun share(from: String, to: String, kind: EntryKind, id: String, move: Boolean) = answer {
         if (teams.none { it.id == to && it.kind == "team" }) missing()
+        val source = entries[id] ?: missing()
         if (move) entries.remove(id)
+        scope = to
+        entries[id + "-" + to] = source.copy(id = id + "-" + to, placement = null, version = 1)
         Unit
     }
 
@@ -438,10 +454,21 @@ class FakeApi(
 
     // ---------- Hilfen ----------
 
-    private suspend fun <T> answer(block: () -> T): T {
+    private suspend fun <T> answer(inWorkspace: String? = workspace(), block: () -> T): T {
         delay(delayMs)
         if (offline) throw ApiError(ApiError.OFFLINE)
-        return lock.withLock { block() }
+        return lock.withLock { scope = inWorkspace; block() }
+    }
+
+    /** Ein paar Einträge, damit ein Team nicht leer beginnt. Sie liegen ohne Zuordnung. */
+    private fun teamSeed(team: String): LinkedHashMap<String, EntryDetail> {
+        val time = now()
+        val seed = LinkedHashMap<String, EntryDetail>()
+        for ((i, title) in listOf("Gemeinsame Einkaufsliste", "Wer gießt wann", "Ideen für den Sommer").withIndex()) {
+            val id = "$team-e${i + 1}"
+            seed[id] = EntryDetail(EntryKind.Note, id, title, title, Author("user"), null, isNew = false, expired = false, updatedAt = time - i * 60_000L, version = 1, text = "$title\n\nGeteilt im Team.", createdAt = time)
+        }
+        return seed
     }
 
     private inline fun <reified T> load(name: String): T = BlossomJson.decodeFromString(example(name))

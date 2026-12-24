@@ -118,7 +118,7 @@ private fun TeamGrants(api: NeuApi, store: Vorrat, ground: Paint, client: String
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    Load(store, "teams:$client", ground, { shareTargets(api.workspaces()).let { teams -> teams to api.clientWorkspaces(client) } }, page = { it() }) { (teams, granted) ->
+    Load(store, "teams:$client", ground, { writableTeams(api.workspaces()).let { teams -> teams to api.clientWorkspaces(client) } }, page = { it() }) { (teams, granted) ->
         if (teams.isEmpty()) return@Load
         SettingName(stringResource(R.string.neu_agents_teams), ground)
         error?.let { Text(it, color = ground.ink, fontSize = 17.sp) }

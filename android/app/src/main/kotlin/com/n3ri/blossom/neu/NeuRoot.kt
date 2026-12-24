@@ -118,8 +118,16 @@ internal class Vorrat {
  * dazwischen bewegen. Die übrigen Bildschirme sind noch schlichte Listen.
  */
 @Composable
-fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
+fun NeuRoot(api: NeuApi, bereich: Bereich, onClose: () -> Unit) {
+    // Jeder Workspace hat seinen eigenen Zustand: Wer wechselt, sieht nichts vom vorigen.
+    val workspace = bereich.current
+    key(workspace) { NeuRoot(api, bereich, workspace, onClose) }
+}
+
+@Composable
+private fun NeuRoot(api: NeuApi, bereich: Bereich, workspace: String?, onClose: () -> Unit) = CompositionLocalProvider(
     LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = BodyFamily, fontWeight = FontWeight.Medium),
+    LocalReadOnly provides bereich.readOnly,
 ) {
     var stack by rememberSaveable(
         stateSaver = listSaver<List<Ziel>, String>(save = { list -> list.map { it.key } }, restore = { Ziel.restore(it) }),
@@ -127,7 +135,11 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
     val store = remember(api) { Vorrat() }
     val stage = remember { StageState() }
     val query = rememberSaveable { mutableStateOf("") }
-    val finder = remember(api) { Finder(query) }
+    val finder = remember(api) { Finder(query, bereich) }
+    // Name und Rolle der Workspaces: beim Start und nach Änderungen neu, sonst gilt der letzte bekannte Stand.
+    LaunchedEffect(api, store.stamp) {
+        try { bereich.learn(api.workspaces()) } catch (_: ApiError) { }
+    }
     // „Zurück“ vom Start ruft [onClose] auf.
     BackHandler { back(stack)?.let { stack = it } ?: onClose() }
     val activity = LocalActivity.current as? ComponentActivity
@@ -139,14 +151,16 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
     val go: (Ziel) -> Unit = { stack = open(stack, it) }
     val pop = { stack = back(stack) ?: stack }
     val plain = isDark(DEFAULT_UI.time, now, systemDark).let { if (it) Paint(Color.Black, Color.White) else Paint(Color.White, Color.Black) }
+    val personal = stringResource(R.string.neu_area_personal)
+    val area = BereichZeile(workspace, bereich.name(personal) ?: "…", workspace != null, bereich.readOnly) { go(Ziel.Bereiche) }
 
-    Load(store, "ui", plain, { api.ui() }) { ui ->
+    CompositionLocalProvider(LocalBereich provides area) { Load(store, "ui", plain, { api.ui() }) { ui ->
         val dark = isDark(ui.time, now, systemDark)
         val dot = colorOf(if (dark) ui.colors.dotDark else ui.colors.dot, Color.Black)
         val ground = Paint(dot, if (dark) Color.Black else Color.White)
         val target = stack.last()
         // Eigener Zustand je Ziel, sonst behielte ein Eintrag die Stelle des vorigen. Start, Feld und Leiste teilen die Bühne.
-        key(if (target is Ziel.Feld || target == Ziel.Leiste) Ziel.Start.key else target.key) {
+        if (target == Ziel.Bereiche) Bereiche(bereich, ground, pop) else key(if (target is Ziel.Feld || target == Ziel.Leiste) Ziel.Start.key else target.key) {
             Load(store, "fields", ground, { api.fields() }) { all ->
                 fun paint(field: String?): Paint {
                     val tones = all.fields.find { it.id == field }?.tones ?: return ground
@@ -184,6 +198,24 @@ fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
                 }
             }
         }
+    } }
+}
+
+/** Die Wahl zwischen „Persönlich“ und den Teams. Danach beginnt die Oberfläche im gewählten Workspace am Start. */
+@Composable
+private fun Bereiche(bereich: Bereich, ground: Paint, pop: () -> Unit) {
+    val all = bereich.known
+    BackHandler { pop() }
+    Page(ground) {
+        Title(stringResource(R.string.neu_area_title), ground)
+        Text(stringResource(R.string.neu_area_hint), Modifier.padding(bottom = 12.dp), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
+        Option(stringResource(R.string.neu_area_personal), bereich.current == null, ground) { if (bereich.current != null) bereich.choose(null) else pop() }
+        for (team in all.filter { it.kind == "team" }) {
+            val label = stringResource(R.string.neu_team_member, team.name, stringResource(roleLabel(team.role)))
+            Option(label, bereich.current == team.id, ground) { if (bereich.current != team.id) bereich.choose(team.id) else pop() }
+        }
+        if (all.none { it.kind == "team" }) Text(stringResource(R.string.neu_area_none), Modifier.padding(top = 12.dp), color = ground.ink, fontSize = 17.sp)
+        Box(Modifier.padding(top = 16.dp)) { Knopf(stringResource(R.string.neu_cancel_button), ground, onClick = pop) }
     }
 }
 
@@ -330,7 +362,7 @@ private class Choice(val title: String, val draft: String?, val items: List<Assi
  * Eingabe und letzte Antwort der Suche, dazu Speichern und Zuordnen. Bleibt beim Öffnen eines Treffers und beim
  * Schließen der Leiste stehen.
  */
-private class Finder(query: MutableState<String>) {
+private class Finder(query: MutableState<String>, private val bereich: Bereich) {
     var query by query
     /** Letzte Antwort und die Eingabe, zu der sie gehört. */
     var answer by mutableStateOf<Pair<String, FieldSearch>?>(null)
@@ -372,9 +404,12 @@ private class Finder(query: MutableState<String>) {
 
     private fun saved(draft: String, target: Target?) = launch {
         val api = api ?: return@launch
+        if (bereich.readOnly) return@launch
+        val workspace = bereich.current
         val id = pendingId ?: UuidV7.generate().also { pendingId = it }
         val split = splitNote(draft)
-        val entry = NewEntry(id = id, text = split.text, title = split.title, target = target)
+        // Der Workspace gilt von hier an für diesen Eintrag, auch wenn er in der Warteschlange liegt und inzwischen gewechselt wird.
+        val entry = NewEntry(id = id, text = split.text, title = split.title, target = target, workspace = workspace)
         try {
             val result = api.save(entry)
             pendingId = null; query = ""; choice = null
@@ -397,8 +432,10 @@ private class Finder(query: MutableState<String>) {
 
     private fun assigned(request: AssignRequest) = launch {
         val api = api ?: return@launch
+        if (bereich.readOnly) return@launch
+        val workspace = bereich.current
         try {
-            val res = api.assign(request)
+            val res = api.assignIn(workspace, request)
             val places = res.items.map { placeOf(it.placement) }.toSet()
             notice = Notice.Moved(res.items.size, places.singleOrNull(), res.undo, res.ruleOffer)
             choice = null
@@ -406,7 +443,7 @@ private class Finder(query: MutableState<String>) {
         } catch (e: ApiError) {
             val c = context
             if (e.status == ApiError.OFFLINE && c != null) {
-                Verschiebungen.of(c).add(QueuedMove(UuidV7.generate(), request))
+                Verschiebungen.of(c).add(QueuedMove(UuidV7.generate(), request, workspace))
                 Warteschlange.schedule(c)
                 choice = null
                 notice = Notice.MoveQueued
@@ -502,7 +539,7 @@ private class Finder(query: MutableState<String>) {
         val results = answer?.second
         val current = results.takeIf { answer?.first == wanted }
         val code = codeHits?.takeIf { it.first == wanted }?.second.orEmpty().takeIf { showsCode(wanted, it, current) }.orEmpty()
-        val drafting = isDrafting(wanted, current)
+        val drafting = !LocalReadOnly.current && isDrafting(wanted, current)
         // Der Vorschlag kommt 300 ms nach der letzten Taste; bis dahin bleibt der letzte stehen.
         LaunchedEffect(api, wanted, drafting) {
             // Entscheidet Blossom allein, braucht es keinen Vorschlag vom Server.
@@ -676,17 +713,18 @@ private fun ShareToTeam(api: NeuApi, entry: EntryDetail, ground: Paint, store: V
     var busy by remember { mutableStateOf(false) }
     var message by remember(entry.id) { mutableStateOf<String?>(null) }
     val all = workspaces ?: return
-    val me = all.find { it.kind == "personal" } ?: return
-    val teams = shareTargets(all)
+    val from = LocalBereich.current?.id ?: all.find { it.kind == "personal" }?.id ?: return
+    val teams = shareTargets(all, from)
     if (teams.isEmpty()) return
+    val personalName = stringResource(R.string.neu_area_personal)
     fun share(team: WorkspaceInfo, move: Boolean) {
         if (busy) return
         busy = true
         message = null
         scope.launch {
             try {
-                api.share(me.id, team.id, entry.kind, entry.id, move)
-                if (move) { store.stamp++; pop() } else { message = resources.getString(R.string.neu_share_copied, team.name); open = false }
+                api.share(from, team.id, entry.kind, entry.id, move)
+                if (move) { store.stamp++; pop() } else { message = resources.getString(R.string.neu_share_copied, if (team.kind == "personal") personalName else team.name); open = false }
             } catch (e: ApiError) {
                 message = resources.failure(R.string.neu_share_action, e)
             } finally {
@@ -700,7 +738,7 @@ private fun ShareToTeam(api: NeuApi, entry: EntryDetail, ground: Paint, store: V
         else {
             Text(stringResource(R.string.neu_share_hint), Modifier.padding(bottom = 6.dp), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
             for (team in teams) {
-                Text(team.name, Modifier.padding(top = 6.dp), color = ground.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(if (team.kind == "personal") personalName else team.name, Modifier.padding(top = 6.dp), color = ground.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Knopf(stringResource(R.string.neu_share_copy), ground, primary = true) { share(team, false) }
                     Knopf(stringResource(R.string.neu_share_move), ground) { share(team, true) }
@@ -723,6 +761,7 @@ private fun Entry(
     pop: () -> Unit,
 ) = Load(store, target.key, ground, { api.entry(target.kind, target.id) }) { entry ->
     val own = paint(entry.placement?.field)
+    val readOnly = LocalReadOnly.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -815,7 +854,7 @@ private fun Entry(
             ) {
                 Icon(HistorySymbol, null, Modifier.size(26.dp), tint = own.ink)
             }
-            Box(
+            if (!readOnly) Box(
                 Modifier.size(48.dp).clip(CircleShape)
                     .clickable(role = Role.Button) {
                         act(R.string.neu_lock_action) {
@@ -829,7 +868,7 @@ private fun Entry(
                 Icon(if (entry.locked) Icons.Filled.Lock else LockOpenSymbol, null, Modifier.size(26.dp), tint = own.ink)
             }
         }
-    }, bar = {
+    }, bar = if (readOnly) null else ({
         Knoepfe(cols = 3) {
             if (asking) {
                 Box()
@@ -854,7 +893,7 @@ private fun Entry(
                 Rund(Icons.Filled.Delete, stringResource(R.string.neu_delete), own) { asking = true }
             }
         }
-    }) {
+    })) {
         Title(entry.title, own)
         Marked(entry.text, own)
         Column(Modifier.padding(top = 24.dp)) {
@@ -883,7 +922,7 @@ private fun Entry(
                         if (openVersion == f.version) {
                             Text(f.title, Modifier.padding(bottom = 4.dp), color = own.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                             Text(f.text, Modifier.padding(bottom = 8.dp), color = own.ink, fontSize = 17.sp, lineHeight = 25.sp)
-                            Box(Modifier.padding(bottom = 8.dp)) {
+                            if (!readOnly) Box(Modifier.padding(bottom = 8.dp)) {
                                 Knopf(stringResource(R.string.neu_trash_restore), own) {
                                     act(R.string.neu_trash_restore) {
                                         api.restoreVersion(entry.kind, entry.id, f.version, entry.version)
@@ -987,6 +1026,7 @@ private fun Wohin(all: FieldsResponse, choice: Choice, finder: Finder, ground: P
 @Composable
 private fun Papierkorb(api: NeuApi, store: Vorrat, ground: Paint, paint: (String?) -> Paint) =
     Load(store, "entries:trash", ground, { api.entries(EntryQuery(deleted = true, limit = 100)) }) { page ->
+        val readOnly = LocalReadOnly.current
         val resources = LocalResources.current
         val scope = rememberCoroutineScope()
         var busy by remember { mutableStateOf(false) }
@@ -1020,7 +1060,8 @@ private fun Papierkorb(api: NeuApi, store: Vorrat, ground: Paint, paint: (String
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(own.ground).padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text(entry.title, color = own.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text(stringResource(R.string.neu_trash_deleted, day.format(java.util.Date(entry.updatedAt))), color = own.ink.copy(alpha = 0.75f), fontSize = 15.sp)
-                    if (asking?.id == entry.id) {
+                    if (readOnly) Unit
+                    else if (asking?.id == entry.id) {
                         Text(stringResource(R.string.neu_trash_purge_ask, entry.title), Modifier.padding(top = 6.dp), color = own.ink, fontSize = 17.sp)
                         Knopf(stringResource(R.string.neu_trash_purge), own, primary = true) {
                             asking = null
@@ -1093,8 +1134,10 @@ internal fun Bars(ink: Color) {
 @Composable
 internal fun Page(paint: Paint, bar: (@Composable () -> Unit)? = null, top: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     Bars(paint.ink)
+    val area = LocalBereich.current
     Box(Modifier.fillMaxSize().background(paint.ground)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            area?.let { BereichBanner(it, paint.ink, paint.ground, Modifier.padding(start = 14.dp, top = 6.dp)) }
             if (top != null) Column(Modifier.fillMaxWidth().padding(top = 8.dp)) { top() }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp)) { content() }
             if (bar != null) Column(Modifier.fillMaxWidth().background(paint.ground)) {
