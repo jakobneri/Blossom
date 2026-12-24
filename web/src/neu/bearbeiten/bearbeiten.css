@@ -506,3 +506,28 @@
     display: none;
   }
 }
+
+/* Übertragen in ein Team: kleines Feld unter den Symbolen oben, mit echten Knöpfen. */
+.werkzeug .teilen {
+  flex-basis: 100%;
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+}
+.werkzeug .teilen .knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.werkzeug .oben .teilen button {
+  width: auto;
+  height: auto;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.werkzeug .oben .teilen select {
+  min-height: 44px;
+  font: inherit;
+}

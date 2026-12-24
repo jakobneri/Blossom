@@ -22,6 +22,7 @@ import { FontsContext, useFonts } from './Schriften.tsx'
 import Pflege from './Pflege.tsx'
 import Sichern from './Sichern.tsx'
 import Speichern from './Speichern.tsx'
+import Passkeys from './Passkeys.tsx'
 import Team from './Team.tsx'
 import { statSentences } from './statistik.ts'
 import { stats } from './netz2.ts'
@@ -200,6 +201,9 @@ function AreaView({ c, area }: { c: SettingsApi; area: Area }) {
           <Server />
           <Group title="einstellungen.update.title">
             <Update />
+          </Group>
+          <Group title="einladung.passkey.title">
+            <Passkeys />
           </Group>
         </>
       )

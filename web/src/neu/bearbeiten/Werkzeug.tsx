@@ -6,6 +6,7 @@ import { useNeu } from '../kern/kontext.ts'
 import { currentLocale, text } from '../texte/index.ts'
 import { useLoad } from '../eintrag/laden.ts'
 import Symbol from '../kern/Symbol.tsx'
+import Teilen from './Teilen.tsx'
 import Unten from '../kern/Unten.tsx'
 import './bearbeiten.css'
 
@@ -63,6 +64,7 @@ export default function Werkzeug({ paint, entry, editing, onEdit, onMove, onDele
           <span className="wort">{text('bearbeiten.versions')}</span>
           <Symbol name="history" />
         </button>
+        {entry.deleted_at == null && <Teilen entry={entry} onMoved={onDeleted} />}
       </div>
       {!editing && (
         <Unten className="knoepfe" paint={paint}>
