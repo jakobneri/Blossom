@@ -6,7 +6,7 @@ import { useNeu } from '../kern/kontext.ts'
 import { currentLocale, text } from '../texte/index.ts'
 import { useLoad } from '../eintrag/laden.ts'
 import Symbol from '../kern/Symbol.tsx'
-import Teilen from './Teilen.tsx'
+import { TeilenFeld, TeilenKnopf } from './Teilen.tsx'
 import Unten from '../kern/Unten.tsx'
 import './bearbeiten.css'
 
@@ -32,6 +32,7 @@ export default function Werkzeug({ paint, entry, editing, onEdit, onMove, onDele
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState(false)
+  const [sharing, setSharing] = useState(false)
 
   const run = async (job: () => Promise<void>, failed: string) => {
     setBusy(true)
@@ -64,8 +65,9 @@ export default function Werkzeug({ paint, entry, editing, onEdit, onMove, onDele
           <span className="wort">{text('bearbeiten.versions')}</span>
           <Symbol name="history" />
         </button>
-        {entry.deleted_at == null && <Teilen entry={entry} onMoved={onDeleted} />}
+        {entry.deleted_at == null && <TeilenKnopf open={sharing} onToggle={() => setSharing(!sharing)} />}
       </div>
+      {sharing && entry.deleted_at == null && <TeilenFeld entry={entry} onMoved={onDeleted} onClose={() => setSharing(false)} />}
       {!editing && (
         <Unten className="knoepfe" paint={paint}>
           <button type="button" aria-label={text('bearbeiten.edit')} title={text('bearbeiten.edit')} onClick={onEdit}>

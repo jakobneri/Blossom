@@ -509,7 +509,6 @@
 
 /* Übertragen in ein Team: kleines Feld unter den Symbolen oben, mit echten Knöpfen. */
 .werkzeug .teilen {
-  flex-basis: 100%;
   display: grid;
   gap: 8px;
   padding: 8px 0;
@@ -519,7 +518,7 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.werkzeug .oben .teilen button {
+.werkzeug .teilen button {
   width: auto;
   height: auto;
   min-height: 44px;
@@ -527,7 +526,13 @@
   border-radius: 22px;
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
-.werkzeug .oben .teilen select {
+.werkzeug .teilen select {
   min-height: 44px;
   font: inherit;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border: 2px solid currentColor;
+  border-radius: 22px;
+  padding: 0 16px;
 }
+.werkzeug .teilen select option { color: #111; }
