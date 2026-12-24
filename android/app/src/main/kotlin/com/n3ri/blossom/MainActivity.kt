@@ -34,12 +34,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Farben aus der Einstellungs-Datei (ADR 0012): Agenten oder die Webapp können sie geändert haben.
-        if (container.auth.tokens.value != null) lifecycleScope.launch { container.userSettings.refresh() }
-        // Was ohne Netz oder vor einer Abmeldung liegen blieb, geht beim Start und nach der Anmeldung hinaus.
-        if (container.auth.tokens.value != null && com.n3ri.blossom.neu.waitingCount(this) > 0) Warteschlange.schedule(this)
-        // Notizen der alten App, die vor dem Update noch warteten (Datenbank bleibt beim Update erhalten).
-        if (container.auth.tokens.value != null) lifecycleScope.launch { if (container.outbox.dao.all().isNotEmpty()) container.outbox.schedule() }
+        if (container.auth.tokens.value == null) return
+        lifecycleScope.launch {
+            // Notizen der alten App, die vor dem Update noch warteten, kommen in die neue Warteschlange.
+            container.outbox.migrate(Warteschlange.of(this@MainActivity))
+            // Was ohne Netz oder vor einer Abmeldung liegen blieb, geht beim Start und nach der Anmeldung hinaus.
+            if (com.n3ri.blossom.neu.waitingCount(this@MainActivity) > 0) Warteschlange.schedule(this@MainActivity)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -56,8 +57,6 @@ class MainActivity : ComponentActivity() {
             runCatching { container.auth.handleRedirect(uri) }
                 .onSuccess {
                     loginError.value = null
-                    container.outbox.schedule()
-                    container.userSettings.refresh()
                 }
                 .onFailure { loginError.value = it.message ?: "Anmeldung fehlgeschlagen" }
             loginBusy.value = false

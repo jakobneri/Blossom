@@ -113,17 +113,13 @@ internal class Vorrat {
     var stamp by mutableIntStateOf(0)
 }
 
-/** Wechsel zurück zur alten Oberfläche; `null`, wo es keinen gibt. */
-internal val LocalOldInterface = staticCompositionLocalOf<(() -> Unit)?> { null }
-
 /**
  * Neue Oberfläche. Start und offenes Feld liegen auf einer gemeinsamen Bühne, damit sich die Felder
  * dazwischen bewegen. Die übrigen Bildschirme sind noch schlichte Listen.
  */
 @Composable
-fun NeuRoot(api: NeuApi, onClose: () -> Unit, onOld: (() -> Unit)? = null) = CompositionLocalProvider(
+fun NeuRoot(api: NeuApi, onClose: () -> Unit) = CompositionLocalProvider(
     LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = BodyFamily, fontWeight = FontWeight.Medium),
-    LocalOldInterface provides onOld,
 ) {
     var stack by rememberSaveable(
         stateSaver = listSaver<List<Ziel>, String>(save = { list -> list.map { it.key } }, restore = { Ziel.restore(it) }),

@@ -202,13 +202,6 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
             AppUpdate(ground)
             Abmelden(ground)
         }
-        LocalOldInterface.current?.let { old ->
-            Column(Modifier.padding(bottom = 18.dp)) {
-                SettingName(stringResource(R.string.neu_old_title), ground)
-                Text(stringResource(R.string.neu_old_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
-                Box(Modifier.padding(top = 8.dp)) { Knopf(stringResource(R.string.neu_old_open), ground, onClick = old) }
-            }
-        }
     }
 }
 
@@ -230,7 +223,7 @@ private fun Abmelden(ground: Paint) {
         } ?: Box(Modifier.padding(top = 8.dp)) {
             Knopf(stringResource(R.string.neu_logout), ground) {
                 scope.launch {
-                    val waiting = waitingCount(context) + container.outbox.dao.all().size
+                    val waiting = waitingCount(context)
                     if (waiting > 0) asking = waiting else container.auth.logout()
                 }
             }

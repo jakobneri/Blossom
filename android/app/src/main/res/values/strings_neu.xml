@@ -46,12 +46,8 @@
     <string name="neu_logout">Abmelden</string>
     <string name="neu_logout_ask">%d Einträge warten noch auf das Hochladen. Sie bleiben auf dem Gerät und werden nach der nächsten Anmeldung gesendet. Trotzdem abmelden?</string>
     <string name="neu_server_old">Dein Server hat Version %1$s, die App braucht mindestens %2$s. Bitte den Server aktualisieren, sonst fehlen Funktionen.</string>
-    <string name="neu_old_title">Alte Oberfläche</string>
-    <string name="neu_old_hint">Zur alten Oberfläche wechseln. In den Einstellungen der alten Oberfläche geht es zurück.</string>
-    <string name="neu_old_open">Alte Oberfläche öffnen</string>
     <string name="neu_new_open">Neue Oberfläche</string>
     <string name="neu_new_hint">Die neue Oberfläche mit den Feldern öffnen.</string>
-    <string name="neu_debug_open">Neue Oberfläche mit Beispieldaten</string>
     <string name="neu_debug_hint">Nur im Debug-Build. Änderungen gelten bis zum Neustart.</string>
     <string name="neu_saving">Speichert …</string>
     <string name="neu_save">Speichern</string>

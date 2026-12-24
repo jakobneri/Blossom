@@ -5,10 +5,12 @@ Kotlin + Jetpack Compose, ein Modul `app`. Anforderungen: [Spec §15](../docs/sp
 ```
 app/src/main/kotlin/com/n3ri/blossom/
 ├─ auth/   OAuth (DCR, PKCE, Custom Tab, Refresh), Tokens im Keystore
-├─ data/   Ktor-Client für /api/v1, Modelle, Einstellungen, UUIDv7
-├─ outbox/ Warteschlange für neue Notizen (Room + WorkManager)
-└─ ui/     Compose-Screens, Navigation (eigener Stapel), Markdown, WebView für Graph/Statistik
-CaptureActivity.kt  Schnellnotiz (Teilen-Menü, App-Shortcut) → Outbox
+├─ data/   Einstellungen, Serverversion, Modelle der Anmeldung, UUIDv7
+├─ neu/    die Oberfläche: Bühne mit Feldern, Einträge, Einstellungen, Team, Wege; REST-Client, Warteschlange (WorkManager)
+├─ outbox/ übernimmt Notizen der alten App in die Warteschlange (Room, entfällt später)
+├─ update/ In-App-Update
+└─ ui/     Wurzel (Anmeldung oder neue Oberfläche) und Theme
+CaptureActivity.kt  Schnellnotiz (Teilen-Menü, App-Shortcut) → Warteschlange
 ```
 
 ## Bauen

@@ -4,29 +4,14 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
-import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.work.BackoffPolicy
-import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
-import com.n3ri.blossom.container
-import com.n3ri.blossom.data.ApiException
-import com.n3ri.blossom.data.NewNote
-import com.n3ri.blossom.data.NotLoggedInException
-import com.n3ri.blossom.data.UuidV7
-import kotlinx.coroutines.flow.Flow
-import java.io.IOException
-import java.util.concurrent.TimeUnit
+import com.n3ri.blossom.neu.NewEntry
+import com.n3ri.blossom.neu.Warteschlange
 
-/** Offline angelegte Notiz, die noch zum Server muss (Spec §15). Die ID ist schon die endgültige. */
+/** Notiz der alten App, die noch zum Server musste. Die ID ist schon die endgültige. */
 @Entity(tableName = "outbox")
 data class OutboxNote(
     @PrimaryKey val id: String,
@@ -42,20 +27,11 @@ data class OutboxNote(
 
 @Dao
 interface OutboxDao {
-    @Insert
-    suspend fun insert(n: OutboxNote)
-
     @Query("SELECT * FROM outbox ORDER BY createdAt")
     suspend fun all(): List<OutboxNote>
 
-    @Query("SELECT * FROM outbox ORDER BY createdAt")
-    fun observe(): Flow<List<OutboxNote>>
-
     @Query("DELETE FROM outbox WHERE id = :id")
     suspend fun delete(id: String)
-
-    @Query("UPDATE outbox SET attempts = attempts + 1, lastError = :error WHERE id = :id")
-    suspend fun failed(id: String, error: String)
 }
 
 @Database(entities = [OutboxNote::class], version = 1, exportSchema = true)
@@ -63,63 +39,30 @@ abstract class OutboxDb : RoomDatabase() {
     abstract fun dao(): OutboxDao
 }
 
-/** Warteschlange für neue Notizen: lokal speichern, per WorkManager senden, sobald Netz da ist. */
+/**
+ * Nur noch zum Übernehmen: Notizen, die die alte App vor dem Update noch nicht gesendet hatte, wandern mit ihrer
+ * ID in die Warteschlange der neuen Oberfläche. Neue Einträge landen dort, nicht mehr hier. Kann entfallen, sobald
+ * keine Installation mehr eine Version vor 0.8.0 hat.
+ */
 class Outbox(private val context: Context) {
     private val db by lazy { Room.databaseBuilder(context, OutboxDb::class.java, "outbox.db").build() }
     val dao: OutboxDao get() = db.dao()
 
-    suspend fun add(title: String, body: String, folder: String?, tags: List<String>): String {
-        val id = UuidV7.generate()
-        val path = folder?.trim()?.trim('/')?.takeIf { it.isNotEmpty() }?.let { "$it/" }
-        dao.insert(OutboxNote(id, title, body, path, tags.joinToString("\n"), System.currentTimeMillis()))
-        schedule()
-        return id
-    }
-
-    fun schedule() {
-        val req = OneTimeWorkRequestBuilder<OutboxWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, req)
-    }
-
-    private companion object {
-        const val WORK = "outbox"
+    /** Anzahl der übernommenen Notizen. Ohne alte Datenbank kostet der Aufruf nichts. */
+    suspend fun migrate(queue: Warteschlange): Int {
+        if (!context.getDatabasePath("outbox.db").exists()) return 0
+        val old = dao.all()
+        for (note in old) {
+            queue.add(entryOf(note))
+            dao.delete(note.id)
+        }
+        return old.size
     }
 }
 
-/** Sendet die Warteschlange. POST mit fester ID ist idempotent, doppeltes Senden schadet nicht. */
-class OutboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val c = applicationContext.container
-        val dao = c.outbox.dao
-        var retry = false
-        for (n in dao.all()) {
-            try {
-                c.api.createNote(
-                    NewNote(
-                        id = n.id,
-                        title = n.title,
-                        bodyMd = n.body,
-                        path = n.path,
-                        tags = n.tags.split('\n').filter { it.isNotBlank() },
-                    ),
-                )
-                dao.delete(n.id)
-            } catch (e: IOException) {
-                dao.failed(n.id, "Keine Verbindung")
-                retry = true
-                break
-            } catch (e: NotLoggedInException) {
-                dao.failed(n.id, "Nicht angemeldet")
-                return Result.failure() // nach dem Login erneut angestoßen
-            } catch (e: ApiException) {
-                dao.failed(n.id, e.message ?: "Fehler ${e.status}")
-                // 4xx (außer 408/429) wird nicht besser: liegen lassen, Nutzer sieht es in „Mehr“.
-                if (e.status >= 500 || e.status == 408 || e.status == 429) { retry = true; break }
-            }
-        }
-        return if (retry) Result.retry() else Result.success()
-    }
+/** Die Notiz der alten App als neuer Eintrag. Tags gehen als Zeile `#tag` am Ende des Textes mit. */
+fun entryOf(note: OutboxNote): NewEntry {
+    val tags = note.tags.split('\n').filter { it.isNotBlank() }
+    val text = if (tags.isEmpty()) note.body else note.body.trimEnd() + "\n\n" + tags.joinToString(" ") { "#$it" }
+    return NewEntry(id = note.id, text = text, title = note.title.ifBlank { null })
 }
