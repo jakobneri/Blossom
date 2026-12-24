@@ -445,3 +445,46 @@ pub struct MergeTopics {
     pub into_field: Option<String>,
     pub version: Option<i64>,
 }
+
+/// Alle Tools für verbundene Instanzen: `workspace` ist Pflicht und kommt aus `list_workspaces`.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemoteSearch {
+    /// Ein Eintrag mit `kind: remote` aus `list_workspaces`, z. B. "remote:<id>/<team>".
+    pub workspace: String,
+    /// Suchbegriffe (höchstens 200 Zeichen)
+    pub query: String,
+    /// Max. Treffer (Standard 5, höchstens 10)
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemoteGetNote {
+    /// Ein Eintrag mit `kind: remote` aus `list_workspaces`.
+    pub workspace: String,
+    /// Notiz-ID
+    pub id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemoteCreateNote {
+    /// Ein Eintrag mit `kind: remote` aus `list_workspaces`.
+    pub workspace: String,
+    pub title: String,
+    /// Inhalt in Markdown (höchstens 64 KiB)
+    #[serde(default)]
+    pub body_md: String,
+    pub path: Option<String>,
+    pub tags: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemoteUpdateNote {
+    /// Ein Eintrag mit `kind: remote` aus `list_workspaces`.
+    pub workspace: String,
+    pub id: String,
+    /// Erwartete aktuelle Version (aus remote_get_note); bei Abweichung Konflikt
+    pub version: Option<i64>,
+    pub title: Option<String>,
+    /// Ersetzt den ganzen Inhalt
+    pub body_md: Option<String>,
+}

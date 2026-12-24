@@ -669,3 +669,94 @@ impl Repo<'_> {
             .is_some())
     }
 }
+
+/// Freigabe eines Agenten für ein Team einer verbundenen Instanz (ADR 0030).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteAgentGrantRow {
+    pub client_id: Id,
+    pub remote_id: Id,
+    pub workspace_slug: String,
+    pub token_enc: Vec<u8>,
+    pub created_at: Timestamp,
+}
+
+fn grant_row(r: &Row<'_>) -> rusqlite::Result<RemoteAgentGrantRow> {
+    Ok(RemoteAgentGrantRow {
+        client_id: id_at(r, 0)?,
+        remote_id: id_at(r, 1)?,
+        workspace_slug: r.get(2)?,
+        token_enc: r.get(3)?,
+        created_at: r.get(4)?,
+    })
+}
+
+const GRANT_COLS: &str = "client_id, remote_id, workspace_slug, token_enc, created_at";
+
+impl Repo<'_> {
+    pub fn upsert_remote_agent_grant(&self, row: &RemoteAgentGrantRow) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO remote_agent_grant (client_id, remote_id, workspace_slug, token_enc, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (client_id, remote_id) DO UPDATE SET
+                workspace_slug = excluded.workspace_slug,
+                token_enc = excluded.token_enc,
+                created_at = excluded.created_at",
+            params![
+                blob(&row.client_id),
+                blob(&row.remote_id),
+                row.workspace_slug,
+                row.token_enc,
+                row.created_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn remote_agent_grant(
+        &self,
+        client: Id,
+        remote: Id,
+    ) -> Result<Option<RemoteAgentGrantRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {GRANT_COLS} FROM remote_agent_grant WHERE client_id = ?1 AND remote_id = ?2"
+                ),
+                params![blob(&client), blob(&remote)],
+                grant_row,
+            )
+            .optional()?)
+    }
+
+    pub fn remote_agent_grants_of(&self, client: Id) -> Result<Vec<RemoteAgentGrantRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {GRANT_COLS} FROM remote_agent_grant WHERE client_id = ?1 ORDER BY created_at"
+        ))?;
+        let rows = stmt.query_map(params![blob(&client)], grant_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn delete_remote_agent_grant(&self, client: Id, remote: Id) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM remote_agent_grant WHERE client_id = ?1 AND remote_id = ?2",
+            params![blob(&client), blob(&remote)],
+        )? > 0)
+    }
+
+    pub fn delete_remote_agent_grants_for_remote(&self, remote: Id) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM remote_agent_grant WHERE remote_id = ?1",
+            params![blob(&remote)],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_remote_agent_grants_for_client(&self, client: Id) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM remote_agent_grant WHERE client_id = ?1",
+            params![blob(&client)],
+        )?;
+        Ok(())
+    }
+}

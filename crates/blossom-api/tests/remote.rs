@@ -400,3 +400,241 @@ async fn private_instance_shows_a_team_of_another_instance() {
         .await;
     assert!(list.as_array().unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_grant_uses_its_own_token_and_stays_inside_its_team() {
+    use blossom_service::{AgentCall, ClientKind, Error};
+
+    // B: Team „Einkauf“ und ein zweites „Lager“, ein Nutzer-Token und ein Agent-Token.
+    let (b, b_svc) = instance(None);
+    let mut alice = setup(&b, &b_svc, "alice@team.example").await;
+    let mut slugs = Vec::new();
+    let mut ids = Vec::new();
+    for name in ["Einkauf", "Lager"] {
+        let (_, t) = b
+            .call(
+                &mut alice,
+                Method::POST,
+                "/api/v1/workspaces",
+                None,
+                Some(json!({"name": name})),
+            )
+            .await;
+        slugs.push(t["slug"].as_str().unwrap().to_owned());
+        ids.push(t["id"].as_str().unwrap().to_owned());
+    }
+    let (_, me) = b
+        .call(&mut alice, Method::GET, "/api/v1/session", None, None)
+        .await;
+    let alice_id: Id = me["user_id"].as_str().unwrap().parse().unwrap();
+    let scopes = [Scope::NotesRead, Scope::NotesWrite];
+    let (_, user_token) = b_svc
+        .create_api_token(alice_id, "Verbindung", ClientKind::Web, &scopes)
+        .unwrap();
+    let (b_agent, b_agent_token) = b_svc
+        .create_api_token(alice_id, "Claude", ClientKind::Agent, &scopes)
+        .unwrap();
+    // Der Agent darf bei B nur „Einkauf“ sehen.
+    let (status, _) = b
+        .call(
+            &mut alice,
+            Method::PUT,
+            &format!("/api/v1/clients/{}/workspaces", b_agent.id),
+            None,
+            Some(json!({"workspaces": [ids[0]]})),
+        )
+        .await;
+    assert!(status.is_success(), "{status}");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let b_url = format!("http://{}", listener.local_addr().unwrap());
+    let b_router = b.router.clone();
+    tokio::spawn(async move { axum::serve(listener, b_router).await.unwrap() });
+
+    // A: Verbindung mit dem Nutzer-Token, ein lokaler Agent.
+    let (a, a_svc) = instance(Some(RemoteConfig::new([3; 32]).allow_local_for_tests()));
+    let mut carol = setup(&a, &a_svc, "carol@private.example").await;
+    let (_, linked) = a
+        .call(
+            &mut carol,
+            Method::POST,
+            "/api/v1/remote-instances",
+            None,
+            Some(json!({"name": "Firma", "url": b_url, "token": user_token})),
+        )
+        .await;
+    let rid: Id = linked["id"].as_str().unwrap().parse().unwrap();
+    let (_, carol_me) = a
+        .call(&mut carol, Method::GET, "/api/v1/session", None, None)
+        .await;
+    let carol_id: Id = carol_me["user_id"].as_str().unwrap().parse().unwrap();
+    let (a_agent, a_agent_token) = a_svc
+        .create_api_token(carol_id, "Claude", ClientKind::Agent, &scopes)
+        .unwrap();
+    let agent = a_svc.authenticate(&a_agent_token).unwrap();
+    let grant_uri = format!("/api/v1/clients/{}/remote-grants/{rid}", a_agent.id);
+    let target = format!("remote:{rid}/{}", slugs[0]);
+    let search = || AgentCall::Search {
+        query: "Rahmenvertrag".into(),
+        limit: None,
+    };
+
+    // Ohne Freigabe: 404.
+    assert!(matches!(
+        a_svc.agent_remote_call(&agent, &target, search()),
+        Err(Error::NotFound)
+    ));
+    assert!(a_svc.agent_remote_workspaces(&agent).unwrap().is_empty());
+
+    // Der Nutzer-Token wird als Agent-Token abgelehnt, ein fremdes Team auch.
+    let (status, _) = a
+        .call(
+            &mut carol,
+            Method::PUT,
+            &grant_uri,
+            None,
+            Some(json!({"workspace": slugs[0], "token": user_token})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = a
+        .call(
+            &mut carol,
+            Method::PUT,
+            &grant_uri,
+            None,
+            Some(json!({"workspace": slugs[1], "token": b_agent_token})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Ein Agent darf sich nicht selbst freigeben.
+    let mut as_agent = Client {
+        bearer: Some(a_agent_token.clone()),
+        ..Client::default()
+    };
+    let (status, _) = a
+        .call(
+            &mut as_agent,
+            Method::PUT,
+            &grant_uri,
+            None,
+            Some(json!({"workspace": slugs[0], "token": b_agent_token})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Freigabe mit dem Agent-Token.
+    let (status, g) = a
+        .call(
+            &mut carol,
+            Method::PUT,
+            &grant_uri,
+            None,
+            Some(json!({"workspace": slugs[0], "token": b_agent_token})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{g}");
+    let listed = serde_json::to_string(&a_svc.agent_remote_workspaces(&agent).unwrap()).unwrap();
+    assert!(listed.contains(&target));
+    assert!(
+        !listed.contains(&b_url) && !listed.contains(&b_agent_token),
+        "no address or token: {listed}"
+    );
+
+    // Schreiben und Lesen im freigegebenen Team; die Antwort ist als fremd gekennzeichnet.
+    let made = a_svc
+        .agent_remote_call(
+            &agent,
+            &target,
+            AgentCall::CreateNote {
+                title: "Mueller".into(),
+                body_md: "Rahmenvertrag".into(),
+                path: None,
+                tags: vec![],
+            },
+        )
+        .unwrap();
+    assert_eq!(made["source"], "remote");
+    let id: Id = made["data"]["id"].as_str().unwrap().parse().unwrap();
+    let got = a_svc
+        .agent_remote_call(&agent, &target, AgentCall::GetNote { id })
+        .unwrap();
+    assert_eq!(got["data"]["title"], "Mueller");
+    let hits = a_svc.agent_remote_call(&agent, &target, search()).unwrap();
+    assert!(hits["data"].is_array());
+    // Bei B steht der Eintrag unter dem Agenten, nicht unter dem Nutzer.
+    let (_, audit) = b
+        .call(&mut alice, Method::GET, "/api/v1/audit", None, None)
+        .await;
+    assert!(
+        audit.to_string().contains(&b_agent.id.to_string()),
+        "{audit}"
+    );
+
+    // Anderes Team, andere Verbindung, falscher Aufrufer: 404.
+    let other = format!("remote:{rid}/{}", slugs[1]);
+    assert!(matches!(
+        a_svc.agent_remote_call(&agent, &other, search()),
+        Err(Error::NotFound)
+    ));
+    let elsewhere = format!("remote:{}/{}", Id::new(), slugs[0]);
+    assert!(matches!(
+        a_svc.agent_remote_call(&agent, &elsewhere, search()),
+        Err(Error::NotFound)
+    ));
+    let user_actor = a_svc
+        .authenticate(&{
+            let (_, t) = a_svc
+                .create_api_token(carol_id, "Web", ClientKind::Web, &scopes)
+                .unwrap();
+            t
+        })
+        .unwrap();
+    assert!(matches!(
+        a_svc.agent_remote_call(&user_actor, &target, search()),
+        Err(Error::NotFound)
+    ));
+
+    // Verbietet B den Agenten das Schreiben, kommt das durch.
+    let (status, _) = b
+        .call(
+            &mut alice,
+            Method::PATCH,
+            &format!("/api/v1/workspaces/{}", ids[0]),
+            None,
+            Some(json!({"agent_write": "off"})),
+        )
+        .await;
+    assert!(status.is_success(), "{status}");
+    let denied = a_svc.agent_remote_call(
+        &agent,
+        &target,
+        AgentCall::CreateNote {
+            title: "x".into(),
+            body_md: String::new(),
+            path: None,
+            tags: vec![],
+        },
+    );
+    assert!(matches!(denied, Err(Error::Upstream(_))), "{denied:?}");
+    assert!(
+        a_svc.agent_remote_call(&agent, &target, search()).is_ok(),
+        "reading still works"
+    );
+
+    // Widerruf des Agent-Clients löscht die Freigaben.
+    let admin = a_svc
+        .authenticate(&{
+            let (_, t) = a_svc
+                .create_api_token(carol_id, "Admin", ClientKind::Web, &[Scope::Admin])
+                .unwrap();
+            t
+        })
+        .unwrap();
+    a_svc.revoke_client(&admin, a_agent.id).unwrap();
+    assert!(
+        a_svc
+            .list_remote_agent_grants(&admin, a_agent.id)
+            .unwrap()
+            .is_empty()
+    );
+}
