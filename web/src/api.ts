@@ -1,3 +1,4 @@
+import { signInWithPasskey } from './webauthn.ts'
 // REST-Client für /api/v1 (Spec §10). Auth per Session-Cookie, CSRF-Token bei Schreibzugriffen;
 import { getDateLocale, t, translate, type Locale } from './i18n.tsx'
 
@@ -561,6 +562,13 @@ export interface WorkspaceMember {
   role: WorkspaceRole
 }
 
+export interface InvitePreview {
+  workspace_name: string
+  role: WorkspaceRole
+  email: string | null
+  signup_allowed: boolean
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -774,6 +782,12 @@ export const api = {
   session: () => request<Session>('GET', '/session'),
   loginWithToken: (token: string) => request<Session>('POST', '/session/token', { token }),
   logout: () => request<void>('POST', '/session/logout'),
+  passkeyLogin: () => signInWithPasskey<Session>((path, body) => request('POST', path, body)),
+  invitePreview: (token: string) =>
+    request<InvitePreview>('GET', `/invites/${encodeURIComponent(token)}`),
+  inviteAccept: (token: string) => request<unknown>('POST', `/invites/${encodeURIComponent(token)}/accept`),
+  inviteSignup: (token: string, body: { email: string; password: string; name?: string }) =>
+    request<Session>('POST', `/invites/${encodeURIComponent(token)}/signup`, body),
   health: () => request<Health>('GET', '/health'),
 
   workspaces: () => request<Workspace[]>('GET', '/workspaces'),
