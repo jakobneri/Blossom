@@ -7,6 +7,7 @@ import type { SettingsApi } from './daten.ts'
 import { getDefaultRights, getRights, listAgents, personalWorkspace, putDefaultRights, putRights } from './netz.ts'
 import { isMissing } from './fehlt.ts'
 import { lastSeen } from './format.ts'
+import AgentTeams from './AgentTeams.tsx'
 import type { Client, ClientRights, DefaultRights } from './s1b-typen.ts'
 
 /** Die Sichtbarkeit je Feld setzt der Server ab 0.5.14 durch. Bei einem älteren Server lehnt er sie mit 422 ab. */
@@ -189,6 +190,7 @@ function Rights({
               </p>
             </>
           )}
+          {agentId !== null && <AgentTeams agent={agentId} />}
         </>
       )}
     </section>
