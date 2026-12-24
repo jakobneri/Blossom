@@ -68,6 +68,7 @@
     <string name="neu_rule">Always put everything with “%1$s” here</string>
     <string name="neu_rule_done">Everything with “%1$s” goes here from now on.</string>
     <string name="neu_rule_done_place">Everything with “%1$s” goes to %2$s from now on.</string>
+    <string name="neu_move_queued">No connection. The move is sent as soon as the network is back.</string>
     <string name="neu_queued">No connection. The entry is sent as soon as the network is back.</string>
     <string name="neu_topic_search">Search a topic or create one</string>
     <string name="neu_suggestion">Suggestion</string>

@@ -69,6 +69,7 @@
     <string name="neu_rule">Alles mit „%1$s“ immer hierher</string>
     <string name="neu_rule_done">Alles mit „%1$s“ kommt ab jetzt hierher.</string>
     <string name="neu_rule_done_place">Alles mit „%1$s“ kommt ab jetzt in %2$s.</string>
+    <string name="neu_move_queued">Keine Verbindung. Die Zuordnung wird gesendet, sobald das Netz wieder da ist.</string>
     <string name="neu_queued">Keine Verbindung. Der Eintrag wird gesendet, sobald das Netz wieder da ist.</string>
     <string name="neu_topic_search">Thema suchen oder neu anlegen</string>
     <string name="neu_suggestion">Vorschlag</string>
