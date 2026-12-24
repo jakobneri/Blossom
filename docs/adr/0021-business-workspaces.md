@@ -73,3 +73,7 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 - Passkeys sind nur ein Login-Faktor; Registrieren nur aus eingeloggter Sitzung.
 - Nutzerverifikation ist Pflicht (`userVerification: required`, UV-Flag wird geprüft), weil der Passkey das Passwort ersetzt. Offene Challenges: getrennte Grenze je Art (Anmeldung, Registrierung), beim Überlauf fällt die älteste weg.
 - Bekannte Grenze: Ein Passkey lässt sich mit der laufenden Sitzung registrieren. Wer ein Sitzungs-Cookie stiehlt, kann sich so dauerhaften Zugang anlegen. Folgearbeit: frische Anmeldung oder Passwort vor dem Registrieren verlangen.
+
+## Umsetzung B5 (Verbindung zu fremder Instanz)
+
+- Siehe [ADR 0030](0030-verbindung-zu-fremder-instanz.md): Verknüpfung per Token, verschlüsselt gespeichert, Weiterleitung per `X-Workspace: remote:<id>/<team>`, SSRF-Schutz beim Verbinden, nur für Nutzer. Abweichung von Plan B5: erst Token statt OAuth.

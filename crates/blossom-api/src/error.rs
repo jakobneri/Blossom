@@ -82,6 +82,7 @@ impl IntoResponse for ApiError {
             Error::ReadOnly => (StatusCode::CONFLICT, "read_only", None),
             Error::RightMissing(_) => (StatusCode::FORBIDDEN, "right_missing", None),
             Error::Locked { .. } => (StatusCode::LOCKED, "locked", None),
+            Error::Upstream(_) => (StatusCode::BAD_GATEWAY, "bad_gateway", None),
             Error::Store(e) => {
                 tracing::error!(error = %e, "internal error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", None)

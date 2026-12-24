@@ -526,3 +526,85 @@ impl Repo<'_> {
         Ok(n > 0)
     }
 }
+
+/// Verbindung eines Nutzers zu einer fremden Instanz (ADR 0030). `token_enc` ist
+/// verschlüsselt; Entschlüsseln macht nur die Service-Schicht.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteInstanceRow {
+    pub id: Id,
+    pub user_id: Id,
+    pub name: String,
+    pub base_url: String,
+    pub token_enc: Vec<u8>,
+    pub created_at: Timestamp,
+    pub last_ok_at: Option<Timestamp>,
+}
+
+fn remote_row(r: &Row<'_>) -> rusqlite::Result<RemoteInstanceRow> {
+    Ok(RemoteInstanceRow {
+        id: id_at(r, 0)?,
+        user_id: id_at(r, 1)?,
+        name: r.get(2)?,
+        base_url: r.get(3)?,
+        token_enc: r.get(4)?,
+        created_at: r.get(5)?,
+        last_ok_at: r.get(6)?,
+    })
+}
+
+const REMOTE_COLS: &str = "id, user_id, name, base_url, token_enc, created_at, last_ok_at";
+
+impl Repo<'_> {
+    pub fn insert_remote_instance(&self, row: &RemoteInstanceRow) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO remote_instance (id, user_id, name, base_url, token_enc, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                blob(&row.id),
+                blob(&row.user_id),
+                row.name,
+                row.base_url,
+                row.token_enc,
+                row.created_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn remote_instances(&self, user: Id) -> Result<Vec<RemoteInstanceRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {REMOTE_COLS} FROM remote_instance WHERE user_id = ?1 ORDER BY created_at"
+        ))?;
+        let rows = stmt.query_map(params![blob(&user)], remote_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Nur die Verbindung des Nutzers selbst; fremde IDs liefern `None`.
+    pub fn remote_instance(&self, user: Id, id: Id) -> Result<Option<RemoteInstanceRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {REMOTE_COLS} FROM remote_instance WHERE id = ?1 AND user_id = ?2"
+                ),
+                params![blob(&id), blob(&user)],
+                remote_row,
+            )
+            .optional()?)
+    }
+
+    pub fn delete_remote_instance(&self, user: Id, id: Id) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM remote_instance WHERE id = ?1 AND user_id = ?2",
+            params![blob(&id), blob(&user)],
+        )? > 0)
+    }
+
+    pub fn touch_remote_instance(&self, id: Id, now: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "UPDATE remote_instance SET last_ok_at = ?2 WHERE id = ?1",
+            params![blob(&id), now],
+        )?;
+        Ok(())
+    }
+}
