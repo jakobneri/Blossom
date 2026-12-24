@@ -109,6 +109,56 @@ pub fn normalize_base_url(raw: &str, allow_local: bool) -> Result<String, Source
     Ok(format!("{scheme}://{}", rest.to_ascii_lowercase()))
 }
 
+/// Prüft die Adresse eines Weck-Empfängers (Webhook): `https://host[:port]/pfad?query`, ohne
+/// Zugangsdaten und Fragment. Der Host wird wie bei fremden Instanzen geprüft
+/// ([`normalize_base_url`]); der Pfad darf beliebig sein. `allow_local` gehört nur in Tests.
+pub fn normalize_hook_url(raw: &str, allow_local: bool) -> Result<String, SourceError> {
+    let bad = |m: &str| SourceError(m.to_owned());
+    let raw = raw.trim();
+    if raw.len() > 512 || raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(bad("invalid URL"));
+    }
+    if raw.contains('#') || raw.contains('\\') {
+        return Err(bad("invalid URL"));
+    }
+    let (scheme, rest) = raw
+        .split_once("://")
+        .ok_or_else(|| bad("URL must start with https://"))?;
+    let cut = rest.find(['/', '?']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(cut);
+    let base = normalize_base_url(&format!("{scheme}://{authority}"), allow_local)?;
+    Ok(format!("{base}{tail}"))
+}
+
+/// Schickt einen JSON-POST an `url` (schon durch [`normalize_hook_url`]) mit zusätzlichen
+/// Headern und gibt den Status zurück. Kein Redirect, keine Cookies, keine Umgebungs-Proxys,
+/// nur öffentliche Adressen; die Antwort wird nicht gelesen (höchstens 64 KiB verworfen).
+pub fn post_json(
+    url: &str,
+    headers: &[(&str, String)],
+    body: Vec<u8>,
+    allow_local: bool,
+) -> Result<u16, SourceError> {
+    let err = |m: String| SourceError(m);
+    let mut builder = ureq::http::Request::builder()
+        .method("POST")
+        .uri(url)
+        .header("Content-Type", "application/json")
+        .header("User-Agent", "blossomd");
+    for (k, v) in headers {
+        builder = builder.header(*k, v);
+    }
+    let request = builder
+        .body(body)
+        .map_err(|e| err(format!("invalid request: {e}")))?;
+    let mut res = agent(allow_local)
+        .run(request)
+        .map_err(|e| err(format!("cannot reach the address: {e}")))?;
+    let status = res.status().as_u16();
+    let _ = res.body_mut().with_config().limit(64 * 1024).read_to_vec();
+    Ok(status)
+}
+
 /// Löst Namen auf und lässt nur öffentliche Adressen durch. Weil `ureq` genau diese
 /// Adressen verbindet, gibt es zwischen Prüfung und Verbindung keine zweite Namensauflösung.
 #[derive(Debug)]
@@ -225,6 +275,33 @@ pub fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hook_urls_keep_their_path_but_not_unsafe_hosts() {
+        assert_eq!(
+            normalize_hook_url(" https://Hooks.Example.com/wake?a=1 ", false).unwrap(),
+            "https://hooks.example.com/wake?a=1"
+        );
+        assert_eq!(
+            normalize_hook_url("https://example.com", false).unwrap(),
+            "https://example.com"
+        );
+        for bad in [
+            "http://example.com/x",
+            "https://user:pw@example.com/x",
+            "https://example.com/x#frag",
+            "https://127.0.0.1/x",
+            "https://localhost/x",
+            "https://[::1]/x",
+            "https://10.0.0.1:8080/x",
+            "https://example.com/a b",
+            "example.com/x",
+            "https://example.com@evil.test/x",
+        ] {
+            assert!(normalize_hook_url(bad, false).is_err(), "{bad}");
+        }
+        assert!(normalize_hook_url("http://127.0.0.1:9/x", true).is_ok());
+    }
 
     #[test]
     fn blocks_non_public_addresses() {

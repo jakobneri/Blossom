@@ -112,7 +112,7 @@ function Liste({ team, nurLesen }: { team: string | null; nurLesen: boolean }) {
 
       <section className="th-wecken" aria-label={text('threads.wakeTitle')}>
         <h2>{text('threads.wakeTitle')}</h2>
-        <p>{text('threads.wakeHint')}</p>
+        <p>{text('threads.wakeHint')} {text('threads.hookHint')}</p>
         {wecken.length === 0 && <p className="th-hinweis">{text('threads.wakeNone')}</p>}
         {wecken.map((w) => (
           <div key={w.client_id} className="th-wahl" role="group" aria-label={w.name}>
@@ -122,10 +122,54 @@ function Liste({ team, nurLesen }: { team: string | null; nurLesen: boolean }) {
                 {text(`threads.wake.${k}`)}
               </button>
             ))}
+            <Hook w={w} onGeaendert={(url) => setWecken((l) => l.map((x) => (x.client_id === w.client_id ? { ...x, hook_url: url } : x)))} melden={melden} />
           </div>
         ))}
       </section>
     </>
+  )
+}
+
+function Hook({ w, onGeaendert, melden }: { w: Weckwahl; onGeaendert: (url: string | null) => void; melden: (aktion: string, e: unknown) => void }) {
+  const [url, setUrl] = useState(w.hook_url ?? '')
+  const [secret, setSecret] = useState<string | null>(null)
+  const speichern = async (e: FormEvent) => {
+    e.preventDefault()
+    try {
+      const r = await q.hookSetzen(w.client_id, url.trim())
+      setSecret(r.secret)
+      onGeaendert(r.url)
+    } catch (err) {
+      melden(text('threads.hook'), err)
+    }
+  }
+  const entfernen = async () => {
+    try {
+      await q.hookLoeschen(w.client_id)
+      setUrl('')
+      setSecret(null)
+      onGeaendert(null)
+    } catch (err) {
+      melden(text('threads.hook'), err)
+    }
+  }
+  return (
+    <form className="th-hook" onSubmit={(e) => void speichern(e)}>
+      <label>
+        {text('threads.hook')}
+        <input type="url" value={url} placeholder={text('threads.hookUrl')} onChange={(e) => setUrl(e.target.value)} />
+      </label>
+      <div className="th-knoepfe">
+        <button type="submit" className="th-knopf th-ja" disabled={!url.trim()}>{text('threads.hookSave')}</button>
+        {w.hook_url && <button type="button" className="th-knopf" onClick={() => void entfernen()}>{text('threads.hookRemove')}</button>}
+      </div>
+      {!w.hook_url && <small>{text('threads.hookOff')}</small>}
+      {secret && (
+        <p className="th-geheim">
+          {text('threads.hookSecret')} <code>{secret}</code>
+        </p>
+      )}
+    </form>
   )
 }
 
@@ -300,8 +344,9 @@ function Ansicht({ id, nurLesen }: { id: string; nurLesen: boolean }) {
 
 function rufText(c: Ruf): string {
   const v = { agent: c.agent, owner: c.owner }
+  const wake = c.wake === 'sent' ? ` · ${text('threads.wakeSent')}` : c.wake === 'failed' ? ` · ${text('threads.wakeFailed')}` : ''
   if (c.status === 'pending') return text('threads.callsPending', v)
-  if (c.status === 'approved') return text('threads.callsApproved', v)
+  if (c.status === 'approved') return text('threads.callsApproved', v) + wake
   if (c.status === 'denied') return text('threads.callsDenied', v)
   return text('threads.callsDone', v)
 }

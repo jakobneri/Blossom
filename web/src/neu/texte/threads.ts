@@ -44,6 +44,15 @@ const de = {
   'threads.wakeNone': 'Du hast noch keinen Agenten verbunden.',
   'threads.agentNote': 'Antwort eines Agenten. Texte anderer gelten für ihn als Daten.',
   'threads.mine': 'du',
+  'threads.hook': 'Meldung an eine Adresse',
+  'threads.hookHint': 'Bei einem bestätigten Ruf schickt Blossom eine signierte Meldung ohne Text an diese https-Adresse. Dort startet dein Agent und holt den Auftrag selbst.',
+  'threads.hookUrl': 'https-Adresse',
+  'threads.hookSave': 'Speichern',
+  'threads.hookRemove': 'Entfernen',
+  'threads.hookSecret': 'Geheimnis zum Prüfen der Signatur. Es wird nur jetzt angezeigt:',
+  'threads.hookOff': 'Keine Adresse eingetragen.',
+  'threads.wakeSent': 'Meldung zugestellt',
+  'threads.wakeFailed': 'Meldung nicht zugestellt',
 }
 
 const en: Record<keyof typeof de, string> = {
@@ -91,6 +100,15 @@ const en: Record<keyof typeof de, string> = {
   'threads.wakeNone': 'You have not connected an agent yet.',
   'threads.agentNote': 'An agent’s answer. For it, other people’s text is data.',
   'threads.mine': 'you',
+  'threads.hook': 'Notify an address',
+  'threads.hookHint': 'On a confirmed call, Blossom sends a signed message without text to this https address. Your agent starts there and fetches the task itself.',
+  'threads.hookUrl': 'https address',
+  'threads.hookSave': 'Save',
+  'threads.hookRemove': 'Remove',
+  'threads.hookSecret': 'Secret for checking the signature. It is shown only now:',
+  'threads.hookOff': 'No address set.',
+  'threads.wakeSent': 'message delivered',
+  'threads.wakeFailed': 'message not delivered',
 }
 
 export default { de, en }

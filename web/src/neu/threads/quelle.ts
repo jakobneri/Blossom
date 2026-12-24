@@ -12,5 +12,7 @@ export const threadQuelle = {
   anfragen: () => request<Anfrage[]>('GET', '/agent-calls'),
   entscheiden: (id: string, ja: boolean) => request<void>('POST', `/agent-calls/${id}/${ja ? 'approve' : 'deny'}`),
   weckwahl: () => request<Weckwahl[]>('GET', '/agent-wake'),
+  hookSetzen: (id: string, url: string) => request<{ url: string; secret: string }>('PUT', `/agent-wake/${id}/hook`, { url }),
+  hookLoeschen: (id: string) => request<void>('DELETE', `/agent-wake/${id}/hook`),
   weckenSetzen: (id: string, wake_by: string) => request<void>('PUT', `/agent-wake/${id}`, { wake_by }),
 }

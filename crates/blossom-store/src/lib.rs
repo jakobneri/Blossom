@@ -17,7 +17,8 @@ pub use repo::{
     KnowledgeFilter, MemberRow, MembershipRow, MessageRow, MetricDailyRow, MetricRow, NewToken,
     NewestRow, NoteFilter, OAuthClientRow, PasskeyRow, PendingChunk, PlacementCount, ProposalRow,
     RemoteAgentGrantRow, RemoteInstanceRow, Repo, RevisionRow, RuleRow, SessionRow, TextRow,
-    ThreadAgentRow, ThreadRow, TokenRow, TopicRow, UserRow, VecHit, Visible, WorkspaceRow,
+    ThreadAgentRow, ThreadRow, TokenRow, TopicRow, UserRow, VecHit, Visible, WakeHookRow,
+    WorkspaceRow,
 };
 
 #[derive(Debug, thiserror::Error)]

@@ -45,3 +45,9 @@
 
 .th-pille { position: fixed; top: 10px; right: 10px; z-index: 60; min-height: 32px; padding: 4px 14px; border-radius: 999px; cursor: pointer; font: 14px var(--font-body); background: rgba(255, 255, 255, 0.9); color: #0a0a0a; border: 1.5px solid #0a0a0a; display: flex; gap: 8px; align-items: center; }
 .th-pille b { background: #0a0a0a; color: #fff; border-radius: 999px; min-width: 20px; text-align: center; font-size: 12px; padding: 1px 6px; }
+
+.th-hook { flex: 1 1 100%; display: grid; gap: 6px; margin-top: 4px; }
+.th-hook label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+.th-hook input { padding: 10px 14px; border: 0; border-radius: 14px; background: #fff; color: #0a0a0a; }
+.th-geheim { background: #0a0a0a; color: #fff; border-radius: 12px; padding: 10px 14px; overflow-wrap: anywhere; font-size: 13px; }
+.th-geheim code { font-family: var(--font-code); }

@@ -93,6 +93,9 @@ pub struct ThreadCall {
     pub created_at: i64,
     /// Du bist der Besitzer des Agenten.
     pub mine: bool,
+    /// Zustellung an die Weck-Adresse: `sent` oder `failed`; leer ohne Wecker.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wake: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -163,6 +166,8 @@ pub struct WakeSetting {
     pub name: String,
     /// `owner` (Standard), `members` oder `off`.
     pub wake_by: String,
+    /// Adresse, an die ein bestätigter Ruf gemeldet wird (ohne Geheimnis).
+    pub hook_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
@@ -323,13 +328,18 @@ impl Service {
                 &t.id.to_string(),
                 ts,
             )?;
+            let mut made = Vec::new();
             if let Some(body) = req.body_md.as_deref().filter(|b| !b.trim().is_empty()) {
-                self.add_message(repo, actor, &s, me, &t, body, None, &req.call, ts)?;
+                made = self
+                    .add_message(repo, actor, &s, me, &t, body, None, &req.call, ts)?
+                    .1;
             } else if !req.call.is_empty() {
                 return Err(invalid("call", "calling an agent needs a message"));
             }
-            Ok::<_, Error>(t.id)
+            Ok::<_, Error>((t.id, made))
         })?;
+        self.dispatch_wakes(&id.1);
+        let id = id.0;
         self.get_thread(actor, workspace, id, None)
     }
 
@@ -357,11 +367,16 @@ impl Service {
                 .iter()
                 .map(|m| self.message_view(repo, actor, m, agent))
                 .collect::<Result<Vec<_>>>()?;
+            let wakes = repo.thread_wakes(id)?;
             let calls = repo
                 .thread_calls(id)?
                 .iter()
                 .map(|c| {
                     Ok(ThreadCall {
+                        wake: wakes
+                            .iter()
+                            .find(|(w, _)| *w == c.id)
+                            .map(|(_, st)| st.clone()),
                         id: c.id,
                         message_id: c.message_id,
                         client_id: c.client_id,
@@ -444,7 +459,7 @@ impl Service {
             return Err(Error::UserOnly);
         }
         let ts = now();
-        self.store.write(|repo| {
+        let (view, made) = self.store.write(|repo| {
             let me = crate::neu::reader(repo, actor)?;
             let t = repo
                 .get_thread(s.owner_id, me, thread)?
@@ -461,7 +476,7 @@ impl Service {
                     ));
                 }
             }
-            let (m, _) = self.add_message(
+            let (m, made) = self.add_message(
                 repo,
                 actor,
                 &s,
@@ -475,8 +490,10 @@ impl Service {
             if agent && let Some(client) = actor.client_id {
                 repo.finish_calls(thread, client, ts)?;
             }
-            self.message_view(repo, actor, &m, agent)
-        })
+            Ok::<_, Error>((self.message_view(repo, actor, &m, agent)?, made))
+        })?;
+        self.dispatch_wakes(&made);
+        Ok(view)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -717,7 +734,7 @@ impl Service {
             return Err(Error::UserOnly);
         }
         let ts = now();
-        self.store.write(|repo| {
+        let decided = self.store.write(|repo| {
             let me = crate::neu::reader(repo, actor)?;
             let c = repo
                 .call(id)?
@@ -744,8 +761,13 @@ impl Service {
                 &format!("{}:{}", c.thread_id, c.client_id),
                 ts,
             )?;
-            Ok(())
-        })
+            Ok::<_, Error>(CallRow {
+                status: to.into(),
+                ..c
+            })
+        })?;
+        self.dispatch_wakes(&[decided]);
+        Ok(())
     }
 
     /// Bestätigte Rufe an diese Agent-Verbindung im Team: was sie jetzt beantworten soll.
@@ -797,6 +819,7 @@ impl Service {
                 .filter(|c| c.kind == "agent")
             {
                 out.push(WakeSetting {
+                    hook_url: repo.wake_hook(c.id)?.map(|h| h.url),
                     wake_by: repo.wake_policy(c.id)?,
                     client_id: c.id,
                     name: c.name,

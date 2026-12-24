@@ -12,6 +12,7 @@ pub use code_graph::{
 };
 pub use forward::{
     ForwardRequest, ForwardResponse, MAX_RESPONSE_BYTES, forward, is_public_ip, normalize_base_url,
+    normalize_hook_url, post_json,
 };
 pub use remote::RemoteBlossom;
 pub use repo_import::{RepoBuild, RepoImportError, RepoImporter, parse_repo};

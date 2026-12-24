@@ -96,7 +96,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         workspaces::accept_share_proposal, workspaces::reject_share_proposal,
         threads::list, threads::create, threads::get, threads::patch, threads::post_message,
         threads::agents, threads::requests, threads::approve, threads::deny, threads::wake_list,
-        threads::wake_set,
+        threads::wake_set, threads::hook_set, threads::hook_clear,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -260,6 +260,10 @@ pub fn router(service: AppState) -> Router {
         .route("/agent-calls/{id}/deny", post(threads::deny))
         .route("/agent-wake", get(threads::wake_list))
         .route("/agent-wake/{id}", axum::routing::put(threads::wake_set))
+        .route(
+            "/agent-wake/{id}/hook",
+            axum::routing::put(threads::hook_set).delete(threads::hook_clear),
+        )
         .route("/share-proposals", get(workspaces::share_proposals))
         .route(
             "/share-proposals/{id}/accept",
