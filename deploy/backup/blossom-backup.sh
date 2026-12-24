@@ -14,6 +14,8 @@ BIN="${BLOSSOM_BIN:-/usr/local/bin/blossomd}"
 CONFIG="${BLOSSOM_CONFIG:-/etc/blossom/config.toml}"
 SNAP_DIR="${BLOSSOM_SNAPSHOT_DIR:-/var/lib/blossom/snapshots}"
 KEEP_LOCAL="${BLOSSOM_KEEP_LOCAL:-7}"
+# Schlüsseldatei für die Tokens verknüpfter Instanzen (ADR 0030); liegt im Datenverzeichnis.
+KEY_FILE="${BLOSSOM_REMOTE_KEY:-$(dirname "$SNAP_DIR")/remote.key}"
 export RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-$(dirname "$SNAP_DIR")/restic-cache}"
 
 umask 077
@@ -56,6 +58,12 @@ if [[ -n "${RESTIC_REPOSITORY:-}" ]]; then
     restic backup --tag blossom --host blossom --stdin-filename blossom.db --stdin < "$snap"
     restic forget --tag blossom --host blossom \
         --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune
+    # Der Schlüssel gehört mit ins (verschlüsselte) Backup, sonst sind die Tokens verknüpfter
+    # Instanzen nach einer Wiederherstellung nicht lesbar. Eigener Tag, damit `latest` der DB bleibt.
+    if [[ -f "$KEY_FILE" ]]; then
+        restic backup --tag blossom-key --host blossom --stdin-filename remote.key --stdin < "$KEY_FILE"
+        restic forget --tag blossom-key --host blossom --keep-last 5 --prune
+    fi
     # Sonntags zusätzlich Stichprobe: Struktur prüfen und letzten Stand wiederherstellen.
     if [[ "$(date +%u)" == "7" ]]; then
         verify

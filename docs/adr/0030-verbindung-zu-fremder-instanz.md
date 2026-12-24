@@ -28,5 +28,5 @@ Wer sein Blossom privat hostet, soll ein Team auf der Instanz einer Firma oder v
 
 ## Folgen
 
-- Neue Abhängigkeit `chacha20poly1305` (ohne Standard-Features), neue Datei `remote.key` im Datenverzeichnis. Sie gehört in die Sicherung des Datenverzeichnisses, sonst sind die Tokens nach einer Wiederherstellung nicht lesbar.
+- Neue Abhängigkeit `chacha20poly1305` (ohne Standard-Features), neue Datei `remote.key` im Datenverzeichnis. `deploy/backup/blossom-backup.sh` sichert sie mit in das restic-Repo (Tag `blossom-key`, clientseitig verschlüsselt wie die Datenbank); Wiederherstellen steht in `deploy/README.md`. Ohne Schlüssel startet der Server weiter, nur die Verbindungen müssen neu eingetragen werden.
 - Tests: Einheiten für Adressprüfung, Pfad-Erlaubnisliste und Verschlüsselung; `crates/blossom-api/tests/remote.rs` mit zwei Instanzen (B auf einem lokalen Port).
