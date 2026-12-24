@@ -3,6 +3,7 @@ import { useState, type CSSProperties } from 'react'
 import type { EntryDetail } from '../api-typen.ts'
 import { errorText, type Fassung } from '../kern/api.ts'
 import { useNeu } from '../kern/kontext.ts'
+import { useBereich } from '../kern/bereich.ts'
 import { currentLocale, text } from '../texte/index.ts'
 import { useLoad } from '../eintrag/laden.ts'
 import Symbol from '../kern/Symbol.tsx'
@@ -28,6 +29,7 @@ const when = (ts: number) => new Date(ts).toLocaleString(currentLocale(), { day:
 
 export default function Werkzeug({ paint, entry, editing, onEdit, onMove, onDeleted, onChanged }: Props) {
   const { api } = useNeu()
+  const nurLesen = useBereich().nurLesen
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -45,6 +47,8 @@ export default function Werkzeug({ paint, entry, editing, onEdit, onMove, onDele
     }
     setBusy(false)
   }
+
+  if (nurLesen) return <p className="gesperrt">{text('bereich.guestNote')}</p>
 
   return (
     <div className="werkzeug">

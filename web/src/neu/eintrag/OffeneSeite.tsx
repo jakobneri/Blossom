@@ -8,6 +8,7 @@ import { useZiehen, type Fracht, type Ziel } from '../bearbeiten/Ziehen.tsx'
 import Werkzeug from '../bearbeiten/Werkzeug.tsx'
 import { useKeyboardInset } from '../kern/tastatur.ts'
 import { useNeu } from '../kern/kontext.ts'
+import { useBereich } from '../kern/bereich.ts'
 import { BODY_FONTS, HEADING_FONTS } from '../kern/schriften.ts'
 import { useMeasure } from '../felder/messen.ts'
 import { currentLocale, text } from '../texte/index.ts'
@@ -281,6 +282,7 @@ const short = (value: string, limit: number) => (value.length > limit ? `${value
 function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, notice, actions, loose, busy }: Props) {
   useKeyboardInset()
   const { api, dark } = useNeu()
+  const nurLesen = useBereich().nurLesen
   const ref = route.entry!
   // `again` zählt, wenn der Eintrag sich geändert hat (gespeichert, gesperrt, Fassung wiederhergestellt).
   const [again, setAgain] = useState(0)
@@ -352,7 +354,7 @@ function EintragSeite({ field, fields, route, go, size, compact, scale, onRead, 
       <h1 className={`titel${brief ? ' kurz' : ''}${data.expired ? ' alt' : ''}`} style={heading}>
         {data.title}
       </h1>
-      {!data.placement && (
+      {!data.placement && !nurLesen && (
         <div className="lose-ziel">
           {data.suggestion && (
             <Vorschlag

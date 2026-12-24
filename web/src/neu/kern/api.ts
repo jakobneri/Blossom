@@ -27,6 +27,7 @@ import type { CodeSymbolHit } from '../../api.ts'
 import type { CodeAnsicht, Stelle } from '../code/typen.ts'
 import { text, type TextKey } from '../texte/index.ts'
 import { readUi } from './standard.ts'
+import { verbotenFuerGast, workspaceHeader } from './bereich.ts'
 
 export interface NeuApi {
   /** Meldet die Sitzung an und merkt sich das CSRF-Token für schreibende Anfragen. */
@@ -120,6 +121,9 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf
+  const workspace = workspaceHeader(path)
+  if (workspace) headers['X-Workspace'] = workspace
+  if (verbotenFuerGast(method, path)) throw new ApiError(403, { error: 'forbidden' })
   let res: Response
   try {
     res = await fetch(`/api/v1${path}`, {

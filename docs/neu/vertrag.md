@@ -8,6 +8,7 @@ Verbindlich für Server, Web und Android. Entscheidungen: [ADR 0026](../adr/0026
 
 - Alles liegt unter `/api/v1`. Anmeldung wie bisher: Session-Cookie mit CSRF-Token (Web) oder Bearer-Token (Android, Agenten).
 - Alle Endpunkte hier außer `/settings` arbeiten im Workspace aus dem Header `X-Workspace` (ID oder Slug, ohne Header der persönliche). Ein fremder Workspace ist 404.
+- Wechsel in der Weboberfläche: Die Anzeige oben links (Persönlich oder Teamname, bei Gästen „· nur lesen“) merkt sich den Bereich (`neu_bereich` im localStorage) und schickt `X-Workspace` für Einträge, Felder, Themen, Regeln, Suche, Papierkorb und Fassungen; Teams auf verbundenen Servern erscheinen als `remote:<verbindung>/<slug>`. Gäste stellen keine ändernden Anfragen. Beim Wechsel gehen offene Entwürfe nur nach Rückfrage verloren, die Seiten starten neu. Entfällt das Team, fällt der Bereich auf Persönlich zurück.
 - IDs sind UUIDv7, Zeiten Unix-Millisekunden (UTC), Bezeichner englisch in `snake_case`.
 - Clients ignorieren unbekannte Schlüssel in Antworten. Der Server lehnt unbekannte Schlüssel in Anfragen mit 422 ab.
 - Rechte: Notizen brauchen `notes:read` oder `notes:write`, Agent-Wissen `knowledge:read` oder `knowledge:write`. Fehlt eines davon, enthalten Listen und Zahlen nur den anderen Teil.
