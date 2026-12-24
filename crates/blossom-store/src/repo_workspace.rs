@@ -238,3 +238,119 @@ impl Repo<'_> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteRow {
+    pub id: Id,
+    pub workspace_id: Id,
+    pub email: Option<String>,
+    pub role: String,
+    pub created_by: Id,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
+    pub used_at: Option<Timestamp>,
+}
+
+fn invite_row(r: &Row<'_>) -> rusqlite::Result<InviteRow> {
+    Ok(InviteRow {
+        id: id_at(r, 0)?,
+        workspace_id: id_at(r, 1)?,
+        email: r.get(2)?,
+        role: r.get(3)?,
+        created_by: id_at(r, 4)?,
+        created_at: r.get(5)?,
+        expires_at: r.get(6)?,
+        used_at: r.get(7)?,
+    })
+}
+
+const INVITE_COLS: &str =
+    "id, workspace_id, email, role, created_by, created_at, expires_at, used_at";
+
+impl Repo<'_> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_invite(
+        &self,
+        id: Id,
+        workspace: Id,
+        email: Option<&str>,
+        role: &str,
+        token_hash: &[u8],
+        created_by: Id,
+        now: Timestamp,
+        expires_at: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO invite (id, workspace_id, email, role, token_hash, created_by, created_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                blob(&id),
+                blob(&workspace),
+                email,
+                role,
+                token_hash,
+                blob(&created_by),
+                now,
+                expires_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Offene (nicht benutzte, nicht abgelaufene) Einladung zu einem Token-Hash.
+    pub fn open_invite_by_hash(
+        &self,
+        token_hash: &[u8],
+        now: Timestamp,
+    ) -> Result<Option<InviteRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {INVITE_COLS} FROM invite
+                     WHERE token_hash = ?1 AND used_at IS NULL AND expires_at > ?2"
+                ),
+                params![token_hash, now],
+                invite_row,
+            )
+            .optional()?)
+    }
+
+    pub fn open_invites(&self, workspace: Id, now: Timestamp) -> Result<Vec<InviteRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {INVITE_COLS} FROM invite
+             WHERE workspace_id = ?1 AND used_at IS NULL AND expires_at > ?2
+             ORDER BY created_at DESC"
+        ))?;
+        let rows = stmt.query_map(params![blob(&workspace), now], invite_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Markiert die Einladung als benutzt. `false`, wenn sie inzwischen benutzt oder abgelaufen ist.
+    pub fn use_invite(&self, id: Id, user: Id, now: Timestamp) -> Result<bool> {
+        let n = self.conn.execute(
+            "UPDATE invite SET used_by = ?2, used_at = ?3
+             WHERE id = ?1 AND used_at IS NULL AND expires_at > ?3",
+            params![blob(&id), blob(&user), now],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn delete_invite(&self, workspace: Id, id: Id) -> Result<bool> {
+        let n = self.conn.execute(
+            "DELETE FROM invite WHERE id = ?1 AND workspace_id = ?2 AND used_at IS NULL",
+            params![blob(&id), blob(&workspace)],
+        )?;
+        Ok(n > 0)
+    }
+}
+
+impl Repo<'_> {
+    pub fn set_user_name(&self, user: Id, name: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE user SET name = ?2 WHERE id = ?1",
+            params![blob(&user), name],
+        )?;
+        Ok(())
+    }
+}

@@ -19,8 +19,8 @@ use crate::{
 };
 
 const METHODS_KEY: &str = "login_methods";
-const MIN_PASSWORD: usize = 10;
-const MAX_PASSWORD: usize = 256;
+pub(crate) const MIN_PASSWORD: usize = 10;
+pub(crate) const MAX_PASSWORD: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -57,11 +57,11 @@ pub struct SetupRequest {
     pub password: String,
 }
 
-fn invalid(field: &'static str, msg: &str) -> Error {
+pub(crate) fn invalid(field: &'static str, msg: &str) -> Error {
     Error::Validation(ValidationError::new(field, msg))
 }
 
-fn hash_password(password: &str) -> Result<String> {
+pub(crate) fn hash_password(password: &str) -> Result<String> {
     let mut salt = [0u8; 16];
     getrandom::fill(&mut salt).map_err(Error::internal)?;
     let salt = SaltString::encode_b64(&salt).map_err(|e| Error::internal(e.to_string()))?;

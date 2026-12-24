@@ -17,6 +17,7 @@ pub mod graph_analysis;
 mod graphview;
 mod health;
 mod import;
+mod invites;
 mod knowledge;
 mod maintenance;
 pub mod metrics;
@@ -75,6 +76,7 @@ pub use import::{
     ImportItem, ImportJob, ImportOptions, ImportReport, ImportStatus, SOURCE_VAULT,
     open_remote_blossom, open_vault,
 };
+pub use invites::{InviteInfo, InvitePreview, NewInvite};
 pub use knowledge::KnowledgeQuery;
 pub use maintenance::{
     ConflictPair, DuplicatePair, MAINTENANCE_CAP, MaintenanceList, MaintenanceReport,

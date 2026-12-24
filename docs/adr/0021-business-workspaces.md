@@ -44,3 +44,9 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 - Rollen: guest liest, member schreibt Notizen und Wissen, admin und owner verwalten Mitglieder und behalten den Scope `admin`. Ein Team braucht immer mindestens einen Owner. Admins dürfen keine Owner anlegen oder ändern.
 - Workspace-Wahl: Header `X-Workspace` (ID oder Slug) bei den Inhalts-Endpunkten (Notizen, Ordner, Wissen, Graph, Suche, Code-Graphen, Wartung, Import). `Service::scoped_actor` prüft die Membership und setzt `owner_id` auf den Workspace; die bestehende Fachlogik arbeitet unverändert darin. Fremde Workspaces sind 404. Einstellungen, Statistik, Audit und Clients bleiben persönlich.
 - Noch offen in B3: `visibility = private` für einzelne Notizen im Team (F5), Einladungslinks, Teilen/Verschieben zwischen Workspaces (B4), Team-Standard für Einstellungen.
+
+## Umsetzung B3c (Einladungen)
+
+- Tabelle `invite` (Migration 20): Token nur als SHA-256-Hash, Rolle guest, member oder admin, optional an eine E-Mail gebunden, 1 bis 30 Tage gültig, einmal benutzbar. Admin-Einladungen erzeugen nur Owner.
+- Beitritt mit bestehendem Konto per `accept` (eingeloggt) oder ohne Konto per `signup`, das ein lokales Konto mit eigenem persönlichen Workspace anlegt. Kein Verknüpfen über die E-Mail (Account-Takeover, Spec §9). `signup` braucht den lokalen Login der Instanz.
+- Mit dem Ende-zu-Ende-Test `crates/blossom-api/tests/teams.rs` (Setup, Team, Link, zweites Konto, Isolation) und einem Lauf gegen das echte Binary geprüft.

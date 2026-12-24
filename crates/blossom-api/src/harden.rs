@@ -152,6 +152,7 @@ fn class_of(path: &str) -> Class {
     if path.starts_with("/oauth/")
         || path.starts_with("/api/v1/session")
         || path.starts_with("/api/v1/setup")
+        || path.starts_with("/api/v1/invites")
     {
         Class::Auth
     } else {

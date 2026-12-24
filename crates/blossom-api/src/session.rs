@@ -34,7 +34,7 @@ pub async fn login_token(
     Ok(with_session_cookie(info, &session))
 }
 
-fn with_session_cookie(info: SessionInfo, session: &NewSession) -> Response {
+pub(crate) fn with_session_cookie(info: SessionInfo, session: &NewSession) -> Response {
     let max_age = (SESSION_TTL_MS / 1000).max(0);
     let mut res = Json(info).into_response();
     res.headers_mut().insert(

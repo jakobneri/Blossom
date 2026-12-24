@@ -65,6 +65,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "code_signature",
         include_str!("../migrations/0019_code_signature.sql"),
     ),
+    ("invite", include_str!("../migrations/0020_invite.sql")),
 ];
 
 /// Schema-Version, die dieses Binary erwartet.
