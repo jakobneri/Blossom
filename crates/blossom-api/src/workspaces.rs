@@ -5,7 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use blossom_service::{
-    InviteInfo, InvitePreview, NewInvite,
+    InviteInfo, InvitePreview, NewInvite, ShareKind, ShareMode, Shared,
     domain::{Id, WorkspaceRole},
 };
 use serde::{Deserialize, Serialize};
@@ -287,4 +287,41 @@ pub async fn set_client_workspaces(
     })
     .await?;
     Ok(Json(ClientWorkspaces { workspaces }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShareRequest {
+    /// Ziel-Workspace (ID oder Slug).
+    pub to: String,
+    pub kind: ShareKind,
+    #[schema(value_type = String)]
+    pub id: Id,
+    /// `copy` (Standard) oder `move`.
+    pub mode: Option<ShareMode>,
+}
+
+/// Teilt einen Eintrag bewusst in einen anderen Workspace (Kopie mit Herkunft oder Verschieben).
+/// Nur Nutzer, nie ein Agent. `{from}` ist der Quell-Workspace (ID oder Slug).
+#[utoipa::path(post, path = "/workspaces/{from}/share", tag = "workspaces", request_body = ShareRequest,
+    responses((status = 201, body = Shared), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn share(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(from): Path<String>,
+    Json(body): Json<ShareRequest>,
+) -> ApiResult<(StatusCode, Json<Shared>)> {
+    let shared = blocking(&s, move |svc| {
+        svc.share_entry(
+            &a,
+            &from,
+            &body.to,
+            body.kind,
+            body.id,
+            body.mode.unwrap_or(ShareMode::Copy),
+        )
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(shared)))
 }

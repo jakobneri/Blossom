@@ -86,7 +86,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         workspaces::remove_member, workspaces::create_invite, workspaces::list_invites,
         workspaces::revoke_invite, workspaces::invite_preview, workspaces::accept_invite,
         workspaces::invite_signup, workspaces::patch, workspaces::client_workspaces,
-        workspaces::set_client_workspaces,
+        workspaces::set_client_workspaces, workspaces::share,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -239,6 +239,7 @@ pub fn router(service: AppState) -> Router {
             get(workspaces::list).post(workspaces::create),
         )
         .route("/workspaces/{id}", axum::routing::patch(workspaces::patch))
+        .route("/workspaces/{from}/share", post(workspaces::share))
         .route(
             "/clients/{id}/workspaces",
             get(workspaces::client_workspaces).put(workspaces::set_client_workspaces),

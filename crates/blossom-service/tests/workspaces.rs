@@ -320,3 +320,132 @@ fn agents_need_a_grant_per_team_and_obey_the_write_policy() {
         Err(Error::NotFound)
     ));
 }
+
+#[test]
+fn sharing_copies_or_moves_between_workspaces_with_provenance() {
+    use blossom_service::{ShareKind, ShareMode};
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let admin = actor_for(&svc, "admin@example.com");
+    let bob = plain_user(&svc, "bob@example.com");
+    let team = svc.create_team(&admin, "Planung").unwrap();
+    svc.set_member(&admin, team.id, "bob@example.com", WorkspaceRole::Guest)
+        .unwrap();
+
+    let draft = svc
+        .create_note(
+            &admin,
+            NewNote {
+                title: "Entwurf".into(),
+                path: Some("Projekte/".into()),
+                body_md: "Erst privat".into(),
+                tags: vec!["plan".into()],
+                ..NewNote::default()
+            },
+        )
+        .unwrap();
+    let fact = svc
+        .add_knowledge(
+            &admin,
+            NewKnowledge {
+                content: "Budget liegt bei 5000".into(),
+                ..NewKnowledge::default()
+            },
+        )
+        .unwrap()
+        .knowledge;
+
+    // Kopie ins Team: Original bleibt, Kopie ist im Team lesbar und unabhängig.
+    let shared = svc
+        .share_entry(
+            &admin,
+            &admin.owner_id.to_string(),
+            "planung",
+            ShareKind::Note,
+            draft.id,
+            ShareMode::Copy,
+        )
+        .unwrap();
+    assert_eq!(shared.workspace_id, team.id);
+    let team_actor = svc.scoped_actor(&admin, Some("planung")).unwrap();
+    let copy = svc.get_note(&team_actor, shared.id).unwrap();
+    assert_eq!(
+        (copy.title.as_str(), copy.body_md.as_str()),
+        ("Entwurf", "Erst privat")
+    );
+    assert!(copy.path.as_str().starts_with("Projekte/"));
+    assert_eq!(copy.tags, ["plan"]);
+    assert!(svc.get_note(&admin, draft.id).unwrap().deleted_at.is_none());
+
+    // Verschieben: Original landet im Papierkorb des Quell-Workspaces.
+    svc.share_entry(
+        &admin,
+        "planung",
+        "planung",
+        ShareKind::Note,
+        copy.id,
+        ShareMode::Copy,
+    )
+    .expect_err("same workspace");
+    let moved = svc
+        .share_entry(
+            &admin,
+            &admin.owner_id.to_string(),
+            "planung",
+            ShareKind::Knowledge,
+            fact.id,
+            ShareMode::Move,
+        )
+        .unwrap();
+    assert!(
+        svc.get_knowledge(&admin, fact.id)
+            .unwrap()
+            .knowledge
+            .deleted_at
+            .is_some()
+    );
+    assert_eq!(
+        svc.get_knowledge(&team_actor, moved.id)
+            .unwrap()
+            .knowledge
+            .content,
+        "Budget liegt bei 5000"
+    );
+
+    // Gäste dürfen nichts ins Team teilen, Fremde kennen das Team nicht, Agenten teilen nie.
+    let bob_note = svc.create_note(&bob, note("Bobs Idee")).unwrap();
+    assert!(matches!(
+        svc.share_entry(
+            &bob,
+            &bob.owner_id.to_string(),
+            "planung",
+            ShareKind::Note,
+            bob_note.id,
+            ShareMode::Copy
+        ),
+        Err(Error::Forbidden(_))
+    ));
+    let outsider = plain_user(&svc, "mallory@example.com");
+    assert!(matches!(
+        svc.share_entry(
+            &outsider,
+            &outsider.owner_id.to_string(),
+            "planung",
+            ShareKind::Note,
+            bob_note.id,
+            ShareMode::Copy
+        ),
+        Err(Error::NotFound)
+    ));
+    // Fremde Einträge lassen sich nicht über einen anderen Quell-Workspace holen.
+    assert!(matches!(
+        svc.share_entry(
+            &admin,
+            &admin.owner_id.to_string(),
+            "planung",
+            ShareKind::Note,
+            bob_note.id,
+            ShareMode::Copy
+        ),
+        Err(Error::NotFound)
+    ));
+}

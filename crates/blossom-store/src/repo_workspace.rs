@@ -410,3 +410,35 @@ impl Repo<'_> {
         Ok(())
     }
 }
+
+impl Repo<'_> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_share_link(
+        &self,
+        src_workspace: Id,
+        src_kind: &str,
+        src_id: Id,
+        dst_workspace: Id,
+        dst_id: Id,
+        mode: &str,
+        by_user: Id,
+        now: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO share_link (id, src_workspace, src_kind, src_id, dst_workspace, dst_id, mode, by_user, ts)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                blob(&Id::new()),
+                blob(&src_workspace),
+                src_kind,
+                blob(&src_id),
+                blob(&dst_workspace),
+                blob(&dst_id),
+                mode,
+                blob(&by_user),
+                now
+            ],
+        )?;
+        Ok(())
+    }
+}
