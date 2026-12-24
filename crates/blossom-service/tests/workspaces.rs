@@ -702,7 +702,7 @@ fn team_entries_and_versions_name_the_other_member_but_not_yourself() {
     .unwrap();
 
     // Eigene Clients, damit Einträge einem Nutzer zugeordnet sind.
-    let mut with_client = |a: &Actor, name: &str| {
+    let with_client = |a: &Actor, name: &str| {
         let (client, _) = svc
             .create_api_token(a.owner_id, name, ClientKind::Web, &[Scope::Admin])
             .unwrap();
