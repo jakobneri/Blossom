@@ -91,6 +91,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "remote_agent_grant",
         include_str!("../migrations/0027_remote_agent_grant.sql"),
     ),
+    ("threads", include_str!("../migrations/0028_threads.sql")),
 ];
 
 /// Schema-Version, die dieses Binary erwartet.

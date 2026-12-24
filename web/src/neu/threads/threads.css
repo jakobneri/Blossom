@@ -1,0 +1,47 @@
+/* Threads liegen auf der Farbe des Teams. Schwarz heißt: kommt nicht von dir (Agenten). */
+.neu-threads { --th-grund: #8ed1ae; padding: 56px var(--edge) 120px; background: var(--th-grund); color: #0a0a0a; min-height: 100%; font-family: var(--font-body); font-size: var(--text-size); }
+.neu-threads button, .neu-threads input, .neu-threads textarea { font: inherit; box-sizing: border-box; letter-spacing: normal; text-transform: none; }
+.th-krume { margin: 0; font-size: 14px; font-weight: 600; }
+.th-titel { font-family: var(--font-heading); font-weight: var(--heading-weight); letter-spacing: var(--heading-spacing); font-size: clamp(44px, 8vw, 110px); line-height: 0.98; margin: 0.15em 0 0.3em; }
+.th-titel.th-klein { font-size: clamp(34px, 5.5vw, 64px); }
+.th-hinweis { max-width: 36em; opacity: 0.8; }
+.th-fehler { background: #fff; padding: 10px 14px; border-radius: 12px; max-width: 36em; }
+.th-knopf { min-height: var(--touch); padding: 8px 18px; border: 0; border-radius: 999px; background: rgba(0, 0, 0, 0.14); color: inherit; cursor: pointer; text-align: left; }
+.th-knopf strong, .th-knopf small { display: block; }
+.th-knopf small { opacity: 0.75; font-size: 12px; }
+.th-knopf[aria-pressed='true'] { background: #0a0a0a; color: #fff; }
+.th-knopf:disabled { opacity: 0.45; cursor: default; }
+.th-knopf.th-ja { background: #0a0a0a; color: #fff; }
+.th-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.th-zurueck { margin-bottom: 8px; }
+.th-liste { list-style: none; padding: 0; margin: 24px 0; display: grid; gap: 4px; max-width: 720px; }
+.th-zeile { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 12px 0; border: 0; background: none; color: inherit; cursor: pointer; text-align: left; min-height: var(--touch); }
+.th-zeile strong { font-family: var(--font-heading); font-weight: var(--heading-weight); letter-spacing: var(--heading-spacing); font-size: 24px; flex: 1 1 100%; }
+.th-zeile span { font-size: 14px; opacity: 0.75; }
+.th-chip { font-style: normal; font-size: 12px; font-weight: 700; background: #0a0a0a; color: #fff; border-radius: 999px; padding: 2px 10px; }
+.th-chip.th-neu { background: #fff; color: #0a0a0a; }
+.th-karte { background: #fff; border-radius: 20px; padding: 16px 18px; margin: 12px 0; max-width: 520px; }
+.th-karte h2 { font-family: var(--font-heading); font-weight: var(--heading-weight); letter-spacing: var(--heading-spacing); font-size: 24px; line-height: 1.05; margin: 0 0 8px; }
+.th-karte blockquote { margin: 8px 0; padding: 8px 12px; background: #f1f1f1; border-radius: 10px; font-size: 15px; }
+.th-recht { font-size: 13px; background: #f1f1f1; border-radius: 10px; padding: 8px 12px; }
+.th-form, .th-schreiben { display: grid; gap: 12px; max-width: 640px; margin: 16px 0 24px; }
+.th-form label { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
+.th-form input, .th-form textarea, .th-schreiben textarea { padding: 10px 14px; border: 0; border-radius: 14px; background: #fff; color: #0a0a0a; }
+.th-agenten { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.th-agenten legend { font-size: 14px; font-weight: 600; margin-bottom: 6px; padding: 0; }
+.th-nachrichten { list-style: none; padding: 0; margin: 20px 0; display: grid; gap: 14px; max-width: 680px; }
+.th-msg { display: grid; gap: 2px; }
+.th-von { font-size: 13px; font-weight: 700; opacity: 0.7; }
+.th-von i { font-style: normal; background: #fda98c; color: #0a0a0a; border-radius: 999px; padding: 1px 9px; margin-left: 4px; }
+.th-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.th-agent { background: #0a0a0a; color: #fff; border-radius: 16px; padding: 12px 14px; }
+.th-agent .th-von { opacity: 0.85; }
+.th-agent small { opacity: 0.55; font-size: 11px; margin-top: 6px; }
+.th-rufe { list-style: none; padding: 0; margin: 0 0 12px; font-size: 14px; opacity: 0.85; display: grid; gap: 2px; }
+.th-wecken { margin-top: 48px; max-width: 640px; }
+.th-wecken h2 { font-family: var(--font-heading); font-weight: var(--heading-weight); letter-spacing: var(--heading-spacing); font-size: 28px; margin: 0 0 6px; }
+.th-wahl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.th-wahl strong { flex: 1 1 100%; }
+
+.th-pille { position: fixed; top: 10px; right: 10px; z-index: 60; min-height: 32px; padding: 4px 14px; border-radius: 999px; cursor: pointer; font: 14px var(--font-body); background: rgba(255, 255, 255, 0.9); color: #0a0a0a; border: 1.5px solid #0a0a0a; display: flex; gap: 8px; align-items: center; }
+.th-pille b { background: #0a0a0a; color: #fff; border-radius: 999px; min-width: 20px; text-align: center; font-size: 12px; padding: 1px 6px; }

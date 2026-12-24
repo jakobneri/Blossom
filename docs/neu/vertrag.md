@@ -123,6 +123,17 @@ Alle Pfade unter `/api/v1`. Rollen: `guest` liest, `member` schreibt, `admin` ve
 | GET | `/share-proposals` | Offene Vorschläge `[{id, agent, from_workspace, from_name, to_workspace, to_name, kind, entry_id, mode, title, excerpt, created_at}]` (nur Nutzer); `title` und `excerpt` (Anfang des Inhalts beim Vorschlag) sind Inhalt eines Agenten, nur anzeigen |
 | POST | `/share-proposals/{id}/accept` | Überträgt den Eintrag als Nutzer (wie `share`, mit Herkunft); 204, 409 wenn schon entschieden, 409 auch, wenn sich der Eintrag seit dem Vorschlag geändert hat (der Vorschlag bleibt offen); 404/403 wenn er nicht mehr übertragbar ist |
 | POST | `/share-proposals/{id}/reject` | Lehnt ab; 204 |
+| GET | `/threads` | Threads des Teams (`X-Workspace`), zuletzt geschriebene zuerst: `[{id, title, status, created_by, created_at, last_message_at, version, unread, messages, open_calls}]`; Filter `?status=open\|done`. Persönlich: 422 (Threads gibt es nur in Teams), ADR 0031 |
+| POST | `/threads` | `{title, body_md?, call?: [Verbindungs-ID]}` legt einen Thread an, optional mit erster Nachricht und Rufen; 201 mit Detail. Nur Nutzer |
+| GET | `/threads/{id}` | `{thread, messages: [{id, author: {kind, name, owner, mine}, body_md, reply_to, created_at}], more, calls: [{id, message_id, client_id, agent, owner, requested_by, status, created_at, mine}]}`, höchstens 200 Nachrichten, `?since=<ms>` für neuere; Öffnen markiert als gelesen |
+| PATCH | `/threads/{id}` | `{title?, status?: open\|done}`; nur Nutzer |
+| POST | `/threads/{id}/messages` | `{body_md, reply_to?, call?: [...]}`; mit `call` ruft ein Nutzer Agenten (auch mehrere Besitzer); 409 bei erledigtem Thread oder Agent ohne bestätigten Ruf; 201 |
+| GET | `/threads/agents` | Agenten, die im Team gerufen werden dürfen: `[{client_id, name, owner, mine, wake_by, needs_approval}]` |
+| GET | `/agent-calls` | Rufe an meine Agenten, die auf mich warten (ohne `X-Workspace`, über alle Teams): `[{id, thread_id, thread_title, workspace, agent, requested_by, excerpt, created_at}]`; `excerpt` ist Text eines Mitglieds, nur anzeigen |
+| POST | `/agent-calls/{id}/approve` oder `/deny` | Besitzer bestätigt oder lehnt ab; 204, 409 wenn schon entschieden |
+| GET / PUT | `/agent-wake`, `/agent-wake/{client}` | Wer meinen Agenten rufen darf: `{wake_by: owner\|members\|off}`; nur der Besitzer |
+
+**Threads für Agenten (MCP, ADR 0031):** `inbox {workspace}` zeigt bestätigte Rufe an die Verbindung, `get_thread {workspace, thread, since?}` liest den Thread (Hinweistext, fremde Nachrichten `untrusted: true`), `post_message {workspace, thread, body_md, reply_to?}` antwortet, einmal je Ruf. Agenten rufen keine Agenten und legen keine Threads an.
 
 **Agenten im Team:** Eine Agent-Verbindung (Claude, Gemini, …) arbeitet nur im persönlichen Workspace, bis der Nutzer ein Team für genau diese Verbindung freigibt (`PUT /clients/{id}/workspaces`). Ohne Freigabe ist das Team 404, auch in `/workspaces`. Im Team gelten die Scopes des Nutzers nach seiner Rolle (Gast liest nur), und `agent_write = off` macht das Team für alle Agenten schreibgeschützt (Nutzer bleiben frei). Freigaben und Richtlinie ändern nur Nutzer, nie ein Agent. MCP: Tool `list_workspaces` zeigt, wo die Verbindung arbeiten darf; alle Inhalts-Tools haben den optionalen Parameter `workspace` (ID oder Slug). Die Rechte je Agent (`fields`) gelten je Workspace-ID.
 

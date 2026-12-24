@@ -10,6 +10,7 @@ import { findPage } from './registry.ts'
 import { text } from './texte/index.ts'
 import { useBereich } from './kern/bereich.ts'
 import Bereichsanzeige from './teams/Bereichsanzeige.tsx'
+import ThreadsPille from './threads/Pille.tsx'
 
 type State = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; api: NeuApi; ui: UiConfig }
 
@@ -61,6 +62,7 @@ function Shell({ api, ui }: { api: NeuApi; ui: UiConfig }) {
   return (
     <Context value={context}>
       <Bereichsanzeige onWechsel={wechsel} />
+      <ThreadsPille />
       <Suspense fallback={<p className="message">{text('kern.loading')}</p>}>
         <page.component key={bereich ?? 'persoenlich'} />
       </Suspense>
