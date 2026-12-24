@@ -1,4 +1,5 @@
 // Titel und Text eines Eintrags an Ort und Stelle ändern; Notizen und Agent-Wissen sehen gleich aus.
+import { useEntwurf } from '../kern/bereich.ts'
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { EntryDetail } from '../api-typen.ts'
 import { ApiError, errorText } from '../kern/api.ts'
@@ -24,6 +25,7 @@ export default function Aendern({ paint, entry, preview, onDone }: Props) {
   const [title, setTitle] = useState(entry.title)
   const [body, setBody] = useState(entry.text)
   const [view, setView] = useState<'write' | 'preview'>('write')
+  useEntwurf(title !== entry.title || body !== entry.text)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** Stand, gegen den gespeichert wird; nach einem Konflikt der neue. */

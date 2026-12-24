@@ -3,6 +3,7 @@ import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode, Ref } from 're
 import type { Route } from '../eintrag/route.ts'
 import Symbol, { type SymbolName } from '../kern/Symbol.tsx'
 import type { TypingGroup } from './szene.ts'
+import { useEntwurf } from '../kern/bereich.ts'
 
 export interface Pill {
   label: string
@@ -47,6 +48,7 @@ interface Props {
 }
 
 export default function Leiste(p: Props) {
+  useEntwurf(p.value.trim() !== '')
   const key = (e: KeyboardEvent) => {
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
     e.preventDefault()

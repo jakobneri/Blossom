@@ -21,6 +21,14 @@ const de = {
   'teams.loading': 'Lädt …',
   'teams.loadFailed': 'Laden fehlgeschlagen: {reason}',
   'teams.switchFailed': 'Wechseln fehlgeschlagen: {reason}',
+  'bereich.title': 'Bereich wählen',
+  'bereich.readOnly': '{name} · nur lesen',
+  'bereich.draft': 'Ungespeicherter Text geht beim Wechsel verloren.',
+  'bereich.switch': 'Wechseln',
+  'bereich.stay': 'Bleiben',
+  'bereich.loadFailed': 'Die Liste ließ sich nicht laden.',
+  'bereich.hint': 'Was du siehst und speicherst, gehört zu Persönlich oder zum gewählten Team. Einstellungen gelten für dich, nicht für das Team.',
+  'bereich.guestNote': 'Als Gast kannst du hier nur lesen.',
 }
 
 const en: Record<keyof typeof de, string> = {
@@ -45,6 +53,14 @@ const en: Record<keyof typeof de, string> = {
   'teams.loading': 'Loading …',
   'teams.loadFailed': 'Loading failed: {reason}',
   'teams.switchFailed': 'Switching failed: {reason}',
+  'bereich.title': 'Choose area',
+  'bereich.readOnly': '{name} · read only',
+  'bereich.draft': 'Unsaved text is lost when you switch.',
+  'bereich.switch': 'Switch',
+  'bereich.stay': 'Stay',
+  'bereich.loadFailed': 'The list could not be loaded.',
+  'bereich.hint': 'What you see and save belongs to Personal or the chosen team. Settings apply to you, not to the team.',
+  'bereich.guestNote': 'As a guest you can only read here.',
 }
 
 export default { de, en }
