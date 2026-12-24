@@ -107,5 +107,39 @@ private fun RightsBlock(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Paint,
             Option(stringResource(R.string.neu_agents_unassigned), rights.unassigned, ground) { save(rights.copy(unassigned = !rights.unassigned)) }
             Text(stringResource(R.string.neu_agents_hint_fields), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
         }
+        if (client != null) TeamGrants(api, store, ground, client)
+    }
+}
+
+/** In welchen Teams eine Agent-Verbindung arbeiten darf. Nur der Nutzer gibt frei. */
+@Composable
+private fun TeamGrants(api: NeuApi, store: Vorrat, ground: Paint, client: String) {
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    Load(store, "teams:$client", ground, { shareTargets(api.workspaces()).let { teams -> teams to api.clientWorkspaces(client) } }, page = { it() }) { (teams, granted) ->
+        if (teams.isEmpty()) return@Load
+        SettingName(stringResource(R.string.neu_agents_teams), ground)
+        error?.let { Text(it, color = ground.ink, fontSize = 17.sp) }
+        for (team in teams) {
+            val label = if (team.agentWrite == "off") stringResource(R.string.neu_agents_team_readonly, team.name) else team.name
+            Option(label, team.id in granted, ground) {
+                if (busy) return@Option
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        api.putClientWorkspaces(client, toggledTeam(granted.filter { id -> teams.any { it.id == id } }, team.id))
+                    } catch (e: ApiError) {
+                        error = resources.failure(R.string.neu_agents_saving, e)
+                    } finally {
+                        store.stamp++
+                        busy = false
+                    }
+                }
+            }
+        }
+        Text(stringResource(R.string.neu_agents_teams_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
     }
 }

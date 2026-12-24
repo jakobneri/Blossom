@@ -45,12 +45,13 @@ internal fun Team(api: NeuApi, store: Vorrat, ground: Paint, paint: (String?) ->
         Page(ground) {
             Title(stringResource(R.string.neu_team_title), ground)
             if (teams.isEmpty()) Text(stringResource(R.string.neu_team_only_you), color = ground.ink, fontSize = 17.sp)
-            for (team in teams) TeamBlock(api, team, ground)
+            for (team in teams) TeamBlock(api, store, team, ground)
+            Join(api, store, ground)
         }
     }
 
 @Composable
-private fun TeamBlock(api: NeuApi, team: WorkspaceInfo, ground: Paint) {
+private fun TeamBlock(api: NeuApi, outer: Vorrat, team: WorkspaceInfo, ground: Paint) {
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val store = remember(team.id) { Vorrat() }
@@ -99,6 +100,10 @@ private fun TeamBlock(api: NeuApi, team: WorkspaceInfo, ground: Paint) {
             }
         }
         if (manage) {
+            Option(stringResource(R.string.neu_team_agents_write), team.agentWrite == "on", ground) {
+                act { api.setAgentWrite(team.id, team.agentWrite != "on"); outer.stamp++ }
+            }
+            Text(stringResource(R.string.neu_team_agents_write_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
             TextInput(email, { email = it }, stringResource(R.string.neu_team_email), ground, bold = false, singleLine = true)
             val roles = grantable(team.role).filter { it != "owner" }
             Knopf(stringResource(R.string.neu_team_invite_role, stringResource(roleLabel(role))), ground) { role = roles[(roles.indexOf(role) + 1) % roles.size] }
@@ -107,6 +112,50 @@ private fun TeamBlock(api: NeuApi, team: WorkspaceInfo, ground: Paint) {
                 if (address.isNotEmpty()) act { api.setMember(team.id, address, role); email = "" }
             }
             Text(stringResource(R.string.neu_team_invite_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
+        }
+    }
+}
+
+/** Einladungslink oder Code einfügen, prüfen und beitreten. */
+@Composable
+private fun Join(api: NeuApi, store: Vorrat, ground: Paint) {
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    var preview by remember { mutableStateOf<Pair<String, InvitePreview>?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val token = inviteToken(text)
+
+    fun act(work: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        problem = null
+        scope.launch {
+            try {
+                work()
+            } catch (e: ApiError) {
+                problem = if (e.status == 404) resources.getString(R.string.neu_join_invalid) else resources.failure(R.string.neu_join_action, e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+        SettingName(stringResource(R.string.neu_join_title), ground)
+        Text(stringResource(R.string.neu_join_hint), color = ground.ink.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 20.sp)
+        TextInput(text, { text = it; preview = null; problem = null }, stringResource(R.string.neu_join_title), ground, bold = false, singleLine = true)
+        problem?.let { Text(it, Modifier.padding(bottom = 6.dp), color = ground.ink, fontSize = 17.sp) }
+        val shown = preview?.takeIf { it.first == token }
+        if (shown == null) {
+            if (token != null) Knopf(stringResource(R.string.neu_join_check), ground) { act { preview = token to api.invite(token) } }
+        } else {
+            val invite = shown.second
+            Text(stringResource(R.string.neu_join_as, invite.workspaceName, stringResource(roleLabel(invite.role))), Modifier.padding(bottom = 8.dp), color = ground.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Knopf(stringResource(R.string.neu_join_accept), ground, primary = true) {
+                act { api.acceptInvite(shown.first); text = ""; preview = null; store.stamp++ }
+            }
         }
     }
 }
