@@ -33,7 +33,7 @@ pub use font::FontRow;
 
 #[path = "repo_workspace.rs"]
 mod workspace;
-pub use workspace::{InviteRow, MemberRow, MembershipRow, WorkspaceRow};
+pub use workspace::{InviteRow, MemberRow, MembershipRow, RemoteInstanceRow, WorkspaceRow};
 
 #[path = "repo_code_graph.rs"]
 mod code_graph;

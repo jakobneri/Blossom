@@ -74,6 +74,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "share_link",
         include_str!("../migrations/0022_share_link.sql"),
     ),
+    (
+        "remote_instance",
+        include_str!("../migrations/0024_remote_instance.sql"),
+    ),
 ];
 
 /// Schema-Version, die dieses Binary erwartet.

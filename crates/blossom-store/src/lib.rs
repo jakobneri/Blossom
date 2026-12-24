@@ -15,8 +15,8 @@ pub use repo::{
     AuditRow, ChunkHit, ClientRow, CodeRow, CodeSymbolSearchRow, EntityBrief, EntityKind,
     EntryFilter, EntryRow, FontRow, GraphNodeRow, ImportJobRow, ImportMapRow, InviteRow,
     KnowledgeFilter, MemberRow, MembershipRow, MetricDailyRow, MetricRow, NewToken, NewestRow,
-    NoteFilter, OAuthClientRow, PendingChunk, PlacementCount, Repo, RevisionRow, RuleRow,
-    SessionRow, TextRow, TokenRow, TopicRow, UserRow, VecHit, Visible, WorkspaceRow,
+    NoteFilter, OAuthClientRow, PendingChunk, PlacementCount, RemoteInstanceRow, Repo, RevisionRow,
+    RuleRow, SessionRow, TextRow, TokenRow, TopicRow, UserRow, VecHit, Visible, WorkspaceRow,
 };
 
 #[derive(Debug, thiserror::Error)]

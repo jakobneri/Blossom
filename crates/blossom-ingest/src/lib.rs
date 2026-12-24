@@ -1,6 +1,7 @@
 //! Importer: Graphify code-graph JSON (und später Obsidian, Markdown, PDF, DOCX, Chat-Exports).
 
 mod code_graph;
+mod forward;
 mod remote;
 mod repo_import;
 mod source;
@@ -8,6 +9,9 @@ mod vault;
 
 pub use code_graph::{
     IngestError, MAX_CODE_EDGES, MAX_CODE_NODES, MAX_LABEL_LEN, ParsedCodeGraph, parse_code_graph,
+};
+pub use forward::{
+    ForwardRequest, ForwardResponse, MAX_RESPONSE_BYTES, forward, is_public_ip, normalize_base_url,
 };
 pub use remote::RemoteBlossom;
 pub use repo_import::{RepoBuild, RepoImportError, RepoImporter, parse_repo};
