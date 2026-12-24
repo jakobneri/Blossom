@@ -222,6 +222,8 @@ impl Service {
             let client = repo
                 .get_client(actor.owner_id, id)?
                 .ok_or(Error::NotFound)?;
+            // Freigaben für Teams verfallen mit der Verbindung.
+            repo.set_agent_grants(id, &[], now())?;
             let Some(oauth_id) = client.oauth_client_id else {
                 return Ok(0);
             };

@@ -95,8 +95,13 @@ impl Service {
                 if n.deleted_at.is_some() {
                     return Err(Error::NotFound);
                 }
+                // Importierte Inhalte bleiben als Import gekennzeichnet (Prompt-Injection-Schutz).
+                let mut dst_note = dst.clone();
+                if n.source == blossom_domain::Source::Import {
+                    dst_note.source = blossom_domain::Source::Import;
+                }
                 self.create_note(
-                    &dst,
+                    &dst_note,
                     NewNote {
                         path: Some(n.path.folder())
                             .filter(|f| !f.is_root())

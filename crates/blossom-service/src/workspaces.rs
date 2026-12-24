@@ -151,6 +151,8 @@ impl Service {
             if !allowed {
                 return Err(Error::NotFound);
             }
+            // Team-Verwaltung bleibt Nutzern vorbehalten, auch bei Admin-Scope des Agenten.
+            scopes.retain(|s| *s != Scope::Admin);
             if !write {
                 scopes.retain(|s| {
                     matches!(
@@ -169,6 +171,7 @@ impl Service {
 
     /// Legt einen Team-Workspace an. Nur Instanz-Admins; der Ersteller wird Owner.
     pub fn create_team(&self, actor: &Actor, name: &str) -> Result<WorkspaceInfo> {
+        require_user(actor)?;
         let name = name.trim();
         if name.is_empty() || name.chars().count() > MAX_WORKSPACE_NAME_LEN {
             return Err(ValidationError::new("name", "must be 1-80 characters").into());
@@ -209,6 +212,7 @@ impl Service {
     }
 
     fn require_workspace_admin(&self, actor: &Actor, workspace: Id) -> Result<WorkspaceCtx> {
+        require_user(actor)?;
         let ctx = self.workspace_ctx(actor, Some(workspace))?;
         if ctx.role < WorkspaceRole::Admin {
             return Err(Error::Forbidden(Scope::Admin));
@@ -228,6 +232,7 @@ impl Service {
     }
 
     pub fn list_members(&self, actor: &Actor, workspace: Id) -> Result<Vec<Member>> {
+        require_user(actor)?;
         self.workspace_ctx(actor, Some(workspace))?;
         let rows = self.store.read(|repo| repo.members_of(workspace))?;
         Ok(rows.into_iter().filter_map(member).collect())
@@ -280,6 +285,7 @@ impl Service {
 
     /// Entfernt ein Mitglied; man darf sich selbst verlassen, solange ein Owner bleibt.
     pub fn remove_member(&self, actor: &Actor, workspace: Id, user: Id) -> Result<()> {
+        require_user(actor)?;
         self.team_only(workspace)?;
         let ctx = self.workspace_ctx(actor, Some(workspace))?;
         if user != ctx.user_id && ctx.role < WorkspaceRole::Admin {
@@ -390,7 +396,7 @@ impl Service {
     }
 }
 
-fn require_user(actor: &Actor) -> Result<()> {
+pub(crate) fn require_user(actor: &Actor) -> Result<()> {
     if crate::server_config::is_user(actor) {
         Ok(())
     } else {

@@ -449,3 +449,43 @@ fn sharing_copies_or_moves_between_workspaces_with_provenance() {
         Err(Error::NotFound)
     ));
 }
+
+#[test]
+fn agents_cannot_manage_teams_even_with_admin_scope_and_grant() {
+    use blossom_service::ClientKind;
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let admin = actor_for(&svc, "admin@example.com");
+    let team = svc.create_team(&admin, "Labor").unwrap();
+    let (client, token) = svc
+        .create_api_token(
+            admin.owner_id,
+            "claude",
+            ClientKind::Agent,
+            &[Scope::NotesRead, Scope::NotesWrite, Scope::Admin],
+        )
+        .unwrap();
+    let agent = svc.authenticate(&token).unwrap();
+    svc.set_client_workspaces(&admin, client.id, &[team.id])
+        .unwrap();
+
+    let user_only = |r: Result<(), Error>| assert!(matches!(r, Err(Error::UserOnly)), "{r:?}");
+    user_only(svc.create_team(&agent, "X").map(|_| ()));
+    user_only(svc.list_members(&agent, team.id).map(|_| ()));
+    user_only(svc.set_member(&agent, team.id, "evil@example.com", WorkspaceRole::Admin));
+    user_only(svc.remove_member(&agent, team.id, admin.owner_id));
+    user_only(
+        svc.create_invite(&agent, team.id, WorkspaceRole::Member, None, None)
+            .map(|_| ()),
+    );
+    user_only(svc.list_invites(&agent, team.id).map(|_| ()));
+    user_only(svc.accept_invite(&agent, "token").map(|_| ()));
+
+    // Im freigegebenen Team behält der Agent kein Admin.
+    let scoped = svc.scoped_actor(&agent, Some("labor")).unwrap();
+    assert!(!scoped.has(Scope::Admin));
+    assert!(scoped.has(Scope::NotesWrite));
+
+    // Mit dem Widerruf verfallen die Freigaben.
+    svc.revoke_client(&admin, client.id).unwrap();
+    assert!(svc.client_workspaces(&admin, client.id).unwrap().is_empty());
+}
