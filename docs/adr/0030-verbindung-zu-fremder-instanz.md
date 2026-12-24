@@ -22,7 +22,7 @@ Wer sein Blossom privat hostet, soll ein Team auf der Instanz einer Firma oder v
 
 ## Nicht Teil dieses Schritts
 
-- Konto-Typ `linked` ohne persönlichen Workspace auf der Team-Instanz (Spec §2), `require_sso`, JIT-Anlage, Export beim Verlassen.
+- `require_sso`, JIT-Anlage, Export beim Verlassen.
 - Agenten-Freigabe je Verbindung und `workspace`-Parameter `remote:…` im MCP.
 - Code-Graphen über die Verbindung, Oberfläche (Team-Umschalter).
 - Der bestehende Import „Blossom-Server“ (ADR 0022) nutzt noch nicht denselben geschützten Client (nur Admins, Token nur im Speicher).
@@ -31,3 +31,28 @@ Wer sein Blossom privat hostet, soll ein Team auf der Instanz einer Firma oder v
 
 - Neue Abhängigkeit `chacha20poly1305` (ohne Standard-Features), neue Datei `remote.key` im Datenverzeichnis. `deploy/backup/blossom-backup.sh` sichert sie mit in das restic-Repo (Tag `blossom-key`, clientseitig verschlüsselt wie die Datenbank; Schlüssel und Datenbank liegen damit im selben Backup, wer es entschlüsseln kann, liest auch die Tokens); Wiederherstellen steht in `deploy/README.md`. Ohne Schlüssel startet der Server weiter, nur die Verbindungen müssen neu eingetragen werden.
 - Tests: Einheiten für Adressprüfung, Pfad-Erlaubnisliste und Verschlüsselung; `crates/blossom-api/tests/remote.rs` mit zwei Instanzen (B auf einem lokalen Port).
+
+## Verknüpfte Konten (Spec §2, Kontoarten)
+
+- Eine Einladung kann `linked` sein (Admin-Wahl beim Erzeugen, Tabelle `invite_linked`, Migration 26). Meldet sich jemand damit neu an, entsteht ein Konto ohne persönlichen Workspace (Tabelle `linked_user`) mit Mitgliedschaft im Team. Sein Privates liegt auf seiner eigenen Instanz. Bestehende Konten behalten ihren persönlichen Bereich, auch wenn sie so eine Einladung annehmen.
+- Ein verknüpftes Konto sieht ohne `X-Workspace` nichts: `scoped_actor` ohne Team-Angabe gibt 404, für Nutzer und Agenten. Mit Team-Angabe gilt die Mitgliedschaft wie immer. Die Prüfung kostet auf Instanzen ohne verknüpfte Konten nichts (ein Merker im Speicher, beim Start aus der Datenbank gelesen).
+- Offene Kante: Endpunkte, die den persönlichen Workspace voraussetzen und nicht über `WsAuth` laufen (Sperren, Einstellungen), liefern für verknüpfte Konten leere Ergebnisse oder Fehler statt Daten. Es entsteht kein Zugriff auf fremde Daten.
+
+## Agenten-Freigabe je Verbindung (Migration 27)
+
+Ziel: Ein Agent (Claude, Gemini) darf ein Team einer verbundenen Instanz lesen und, wenn der Nutzer es will, dort schreiben. Heute gehen Agenten nicht durch (403).
+
+- **Eigener Agent-Token je Freigabe, nicht der Token des Nutzers.** Beim Freigeben trägt der Nutzer einen zweiten Token der fremden Instanz ein, der dort als Agent-Verbindung angelegt ist. So gelten dort `agent_write`, Agentenrechte, Sichtbarkeit und Sperren, und das Audit der anderen Seite zeigt den Agenten. Tabelle `remote_agent_grant (client_id, remote_id, workspace_slug, token_enc, created_at)`, Token verschlüsselt wie bisher mit Nutzer, Client und Verbindung als zusätzliche Daten. Ohne eigenen Token gibt es keine Freigabe; ein reiner Lese-Modus mit dem Nutzer-Token entfällt, weil dort Agent und Nutzer nicht zu unterscheiden wären.
+- **Standard verboten.** Freigabe nur durch den Nutzer (Web oder Android), je Agent-Client, Verbindung und Team. Sie verfällt beim Trennen der Verbindung und beim Widerruf der Agent-Verbindung (Löschen der Zeilen im selben Schritt).
+- **Keine generische Weiterleitung für Agenten.** Feste MCP-Tools mit festem Pfad und fester Methode je Tool (Suchen, Lesen, Notiz oder Wissen anlegen, Ändern mit `version`), jeweils mit dem optionalen `workspace = "remote:<id>/<team>"`. `list_workspaces` nennt nur freigegebene Verbindungen und enthält nie Adressen oder Tokens.
+- **Fremde Inhalte sind Daten.** Antworten aus verbundenen Teams werden wie `source=import` gekennzeichnet (mit Herkunft), die Antwortgröße für Agenten ist klein begrenzt (nur Seiten mit wenigen Einträgen, keine Anhänge).
+- **Eigenes Audit hier** je Agent-Aufruf an eine fremde Instanz (`remote.agent.call` mit Client, Verbindung, Werkzeug), zusätzlich zum Audit dort.
+- **Kein Übertrag zwischen Instanzen durch Agenten.** Kein Tool kopiert oder verschiebt Einträge zwischen persönlichem Bereich oder lokalen Teams und einer fremden Instanz (wie `share_entry` bleibt das Nutzern vorbehalten).
+
+Umsetzung (Abweichungen und Ergänzungen zum Plan, nach der Prüfung):
+
+- Beim Freigeben muss der Token auf der fremden Instanz ein Agent-Client sein: `GET /clients/me/rights` meldet dafür neu das Feld `kind` (`agent`, `web`, `android`); ein Nutzer-Token oder eine ältere Instanz ohne das Feld wird abgelehnt. Das Team muss in `GET /workspaces` des Agent-Tokens stehen, der Slug wird fest je Freigabe gespeichert.
+- REST: `GET /clients/{id}/remote-grants`, `PUT` und `DELETE /clients/{id}/remote-grants/{remote}` (nur Nutzer). MCP: `list_workspaces` nennt freigegebene Verbindungen als `kind: remote` mit `id = remote:<id>/<team>` (ohne Adresse, ohne Token); vier feste Tools `remote_search`, `remote_get_note`, `remote_create_note`, `remote_update_note`. Scopes (`notes:read`/`notes:write`) und Rechte (`read`/`save`) des Agenten gelten auch hier.
+- Antworten sind `{source: remote, origin, notice, data}`, höchstens 64 KiB; Titel, Text und Tags sind begrenzt. Höchstens zwei gleichzeitige Aufrufe je Agent-Client, dazu die vier der Verbindung insgesamt. Lokales Audit `remote.agent.call` je Aufruf, `remote.agent.grant` und `remote.agent.revoke`.
+- Freigaben verschwinden beim Trennen der Verbindung und beim Widerruf des Agent-Clients.
+- Die Oberfläche muss beim Freigeben sagen: Der Agent liest dann dort und kann dort schreiben (wenn das Team es erlaubt), und kann Inhalte aus anderen Workspaces in zwei Schritten dorthin bringen, auch wenn es kein Werkzeug für das Übertragen gibt.

@@ -88,7 +88,8 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         workspaces::list, workspaces::create, workspaces::members, workspaces::set_member,
         workspaces::remove_member, workspaces::create_invite, workspaces::list_invites,
         workspaces::revoke_invite, workspaces::invite_preview,
-        remote::list, remote::link, remote::unlink, remote::teams, workspaces::accept_invite,
+        remote::list, remote::link, remote::unlink, remote::teams, remote::grants, remote::grant,
+        remote::revoke, workspaces::accept_invite,
         workspaces::invite_signup, workspaces::patch, workspaces::client_workspaces,
         workspaces::set_client_workspaces, workspaces::share, workspaces::share_proposals,
         workspaces::accept_share_proposal, workspaces::reject_share_proposal,
@@ -283,6 +284,11 @@ pub fn router(service: AppState) -> Router {
             axum::routing::delete(remote::unlink),
         )
         .route("/remote-instances/{id}/teams", get(remote::teams))
+        .route("/clients/{id}/remote-grants", get(remote::grants))
+        .route(
+            "/clients/{id}/remote-grants/{remote}",
+            axum::routing::put(remote::grant).delete(remote::revoke),
+        )
         .route("/session", get(session::info))
         .route("/session/token", post(session::login_token))
         .route("/session/login", post(session::login_password))

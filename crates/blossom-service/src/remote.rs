@@ -27,9 +27,9 @@ const FORMAT_V1: u8 = 1;
 /// Schlüssel und Betriebsart für verknüpfte Instanzen.
 #[derive(Clone)]
 pub struct RemoteConfig {
-    key: [u8; 32],
+    pub(crate) key: [u8; 32],
     /// Erlaubt `http` und lokale Adressen. Nur für Tests, nie im Betrieb.
-    allow_local: bool,
+    pub(crate) allow_local: bool,
 }
 
 impl RemoteConfig {
@@ -106,7 +106,7 @@ pub struct RemoteLinked {
     pub teams: Vec<RemoteTeam>,
 }
 
-fn seal(key: &[u8; 32], aad: &[u8], token: &str) -> Result<Vec<u8>> {
+pub(crate) fn seal(key: &[u8; 32], aad: &[u8], token: &str) -> Result<Vec<u8>> {
     let mut nonce = [0u8; 12];
     getrandom::fill(&mut nonce).map_err(Error::internal)?;
     let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
@@ -126,7 +126,7 @@ fn seal(key: &[u8; 32], aad: &[u8], token: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn open(key: &[u8; 32], aad: &[u8], blob: &[u8]) -> Result<String> {
+pub(crate) fn open(key: &[u8; 32], aad: &[u8], blob: &[u8]) -> Result<String> {
     if blob.len() < 1 + 12 + 16 || blob[0] != FORMAT_V1 {
         return Err(Error::Upstream(
             "the stored token cannot be read, link the server again".into(),
@@ -148,7 +148,7 @@ fn open(key: &[u8; 32], aad: &[u8], blob: &[u8]) -> Result<String> {
 }
 
 /// Der Token gehört zu genau dieser Zeile: Nutzer und ID gehen als zusätzliche Daten ein.
-fn aad(user: Id, id: Id) -> Vec<u8> {
+pub(crate) fn aad(user: Id, id: Id) -> Vec<u8> {
     let mut v = Vec::with_capacity(32);
     v.extend_from_slice(user.as_bytes());
     v.extend_from_slice(id.as_bytes());
@@ -196,7 +196,7 @@ fn check_path(path_and_query: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_slug(slug: &str) -> Result<()> {
+pub(crate) fn check_slug(slug: &str) -> Result<()> {
     if slug.is_empty()
         || slug.len() > 64
         || !slug
@@ -213,7 +213,7 @@ fn check_slug(slug: &str) -> Result<()> {
 
 /// Die Fehlertexte des HTTP-Clients gehen nicht an den Nutzer (sie könnten verraten, was die
 /// Instanz intern erreichen kann); sie landen nur im Log.
-fn upstream(e: blossom_ingest::SourceError) -> Error {
+pub(crate) fn upstream(e: blossom_ingest::SourceError) -> Error {
     tracing::warn!(error = %e.0, "linked server call failed");
     Error::Upstream("cannot reach the server".into())
 }
@@ -221,10 +221,10 @@ fn upstream(e: blossom_ingest::SourceError) -> Error {
 /// Höchstens so viele Weiterleitungen gleichzeitig (RAM auf dem Pi, Antworten bis 32 MiB).
 const MAX_IN_FLIGHT: usize = 4;
 
-struct Slot<'a>(&'a std::sync::atomic::AtomicUsize);
+pub(crate) struct Slot<'a>(&'a std::sync::atomic::AtomicUsize);
 
 impl<'a> Slot<'a> {
-    fn take(counter: &'a std::sync::atomic::AtomicUsize) -> Result<Self> {
+    pub(crate) fn take(counter: &'a std::sync::atomic::AtomicUsize) -> Result<Self> {
         use std::sync::atomic::Ordering::SeqCst;
         if counter.fetch_add(1, SeqCst) >= MAX_IN_FLIGHT {
             counter.fetch_sub(1, SeqCst);
@@ -249,11 +249,11 @@ impl Service {
         self
     }
 
-    fn remote_config(&self) -> Result<&RemoteConfig> {
+    pub(crate) fn remote_config(&self) -> Result<&RemoteConfig> {
         self.remote.as_ref().ok_or(Error::ReadOnly)
     }
 
-    fn remote_row(&self, actor: &Actor, id: Id) -> Result<RemoteInstanceRow> {
+    pub(crate) fn remote_row(&self, actor: &Actor, id: Id) -> Result<RemoteInstanceRow> {
         self.store
             .read(|repo| repo.remote_instance(actor.owner_id, id))?
             .ok_or(Error::NotFound)
@@ -323,7 +323,12 @@ impl Service {
     }
 
     /// Fragt die Teams ab, die der Token auf der fremden Instanz sieht.
-    fn probe_remote(&self, base: &str, token: &str, allow_local: bool) -> Result<Vec<RemoteTeam>> {
+    pub(crate) fn probe_remote(
+        &self,
+        base: &str,
+        token: &str,
+        allow_local: bool,
+    ) -> Result<Vec<RemoteTeam>> {
         let res = blossom_ingest::forward(
             base,
             token,
@@ -378,6 +383,11 @@ impl Service {
         require_user(actor)?;
         let ts = now();
         self.store.write(|repo| {
+            // Freigaben für Agenten verfallen mit der Verbindung.
+            if repo.remote_instance(actor.owner_id, id)?.is_none() {
+                return Err(Error::NotFound);
+            }
+            repo.delete_remote_agent_grants_for_remote(id)?;
             if !repo.delete_remote_instance(actor.owner_id, id)? {
                 return Err(Error::NotFound);
             }
