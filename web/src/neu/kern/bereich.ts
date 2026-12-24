@@ -55,7 +55,7 @@ export function useBereich(): Bereich {
 }
 
 /** Inhalte, die zum gewählten Bereich gehören. Einstellungen, Zugänge, Teams und Einladungen gehören zum Nutzer. */
-const INHALT = /^\/(entries|fields|topics|rules|search|notes|knowledge|code-graphs|entities|graph|wege|maintenance)(\/|\?|$)/
+const INHALT = /^\/(entries|fields|topics|rules|search|notes|knowledge|code-graphs|threads|entities|graph|wege|maintenance)(\/|\?|$)/
 
 /** Lesende Anfragen per POST, die auch Gäste stellen dürfen. */
 const LESEND = /^\/entries\/(read|suggest)(\?|$)/

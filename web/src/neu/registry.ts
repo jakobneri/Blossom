@@ -14,6 +14,7 @@ export const PAGES: Page[] = [
   { path: '', title: 'kern.fields', component: lazy(() => import('./felder/Start.tsx')) },
   { path: 'code', title: 'code.title', component: lazy(() => import('./code/Seite.tsx')) },
   { path: 'teams', title: 'teams.title', component: lazy(() => import('./teams/Seite.tsx')) },
+  { path: 'threads', title: 'threads.title', component: lazy(() => import('./threads/Seite.tsx')) },
   { path: 'papierkorb', title: 'papierkorb.title', component: lazy(() => import('./bearbeiten/Papierkorb.tsx')) },
   { path: 'einstellungen', title: 'einstellungen.title', component: lazy(() => import('./einstellungen/Einstellungen.tsx')) },
 ]

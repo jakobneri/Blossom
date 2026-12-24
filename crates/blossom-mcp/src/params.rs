@@ -516,3 +516,31 @@ pub struct ProposeShare {
     /// `copy` (Standard, das Original bleibt) oder `move`.
     pub mode: Option<ShareModeParam>,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct Inbox {
+    /// Team (ID oder Slug) aus `list_workspaces`. Threads gibt es nur in Teams.
+    pub workspace: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct GetThread {
+    /// Team (ID oder Slug) aus `list_workspaces`.
+    pub workspace: String,
+    /// Thread-ID aus `inbox`.
+    pub thread: String,
+    /// Nur Nachrichten nach diesem Zeitpunkt (Unix-Millisekunden, `created_at`), für lange Threads.
+    pub since: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PostMessage {
+    /// Team (ID oder Slug) aus `list_workspaces`.
+    pub workspace: String,
+    /// Thread-ID aus `inbox`.
+    pub thread: String,
+    /// Deine Antwort als Markdown (höchstens 20000 Zeichen).
+    pub body_md: String,
+    /// Optional: ID der Nachricht, auf die du antwortest.
+    pub reply_to: Option<String>,
+}

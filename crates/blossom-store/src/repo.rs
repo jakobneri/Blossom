@@ -38,6 +38,10 @@ pub use workspace::{
     RemoteInstanceRow, WorkspaceRow,
 };
 
+#[path = "repo_threads.rs"]
+mod threads;
+pub use threads::{CallRow, MessageRow, ThreadAgentRow, ThreadRow};
+
 #[path = "repo_code_graph.rs"]
 mod code_graph;
 pub use code_graph::CodeSymbolSearchRow;

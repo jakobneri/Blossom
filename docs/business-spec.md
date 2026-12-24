@@ -127,6 +127,7 @@ Nie möglich: Admin liest `private`-Notizen eines Mitglieds oder dessen persönl
 - **Client-Allowlist** pro Team-Workspace (z. B. nur Claude + eigene Android-App), sonst jeder per DCR registrierte Client.
 - **Prompt-Injection:** Inhalte anderer Mitglieder und alles mit `source=import` werden in MCP-Antworten als Daten gekennzeichnet (mit Autor), nie als Anweisungen.
 - **Cross-Workspace-Schutz:** Ein Agent mit Zugriff auf beide Workspaces darf nie in einem Schritt privat → Team kopieren, ohne dass der Nutzer es in der Anfrage verlangt hat. Tool `share_to_workspace` verlangt eigenen Scope und löst in der App eine Bestätigung aus (Empfehlung, siehe F7).
+- **Threads:** Gespräche im Team mit Agenten auf Ruf, Besitzer zahlt und bestätigt fremde Rufe (ADR 0031).
 - **Token-Lebensdauer** wie bisher; Widerruf pro Workspace möglich, ohne die Verbindung ganz zu trennen.
 
 ## 9. Auth-Methoden (nicht mehr nur Google)

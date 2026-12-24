@@ -5,13 +5,14 @@ import einladung from './einladung.ts'
 import einstellungen from './einstellungen.ts'
 import kern from './kern.ts'
 import teams from './teams.ts'
+import threads from './threads.ts'
 import verbunden from './verbunden.ts'
 
 export type Locale = 'de' | 'en'
 
-const de = { ...kern.de, ...einstellungen.de, ...code.de, ...teams.de, ...bearbeiten.de, ...einladung.de, ...verbunden.de }
+const de = { ...kern.de, ...einstellungen.de, ...code.de, ...teams.de, ...threads.de, ...bearbeiten.de, ...einladung.de, ...verbunden.de }
 export type TextKey = keyof typeof de
-const en: Record<TextKey, string> = { ...kern.en, ...einstellungen.en, ...code.en, ...teams.en, ...bearbeiten.en, ...einladung.en, ...verbunden.en }
+const en: Record<TextKey, string> = { ...kern.en, ...einstellungen.en, ...code.en, ...teams.en, ...threads.en, ...bearbeiten.en, ...einladung.en, ...verbunden.en }
 
 export const TEXTS: Record<Locale, Record<TextKey, string>> = { de, en }
 

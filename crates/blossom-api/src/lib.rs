@@ -22,6 +22,7 @@ mod rights;
 mod server_config;
 mod session;
 mod settings;
+mod threads;
 mod wege;
 mod workspaces;
 
@@ -93,6 +94,9 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         workspaces::invite_signup, workspaces::patch, workspaces::client_workspaces,
         workspaces::set_client_workspaces, workspaces::share, workspaces::share_proposals,
         workspaces::accept_share_proposal, workspaces::reject_share_proposal,
+        threads::list, threads::create, threads::get, threads::patch, threads::post_message,
+        threads::agents, threads::requests, threads::approve, threads::deny, threads::wake_list,
+        threads::wake_set,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -106,6 +110,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         (name = "fonts", description = "Eigene Schriften (nur Nutzer)"),
         (name = "settings", description = "Nutzer-Einstellungen (TOML-Datei, ADR 0012)"),
         (name = "neu", description = "Felder, Themen und Gelesen-Marken der neuen Oberfläche (ADR 0026)"),
+        (name = "threads", description = "Threads in Teams mit Agenten auf Ruf (ADR 0031); Workspace per Header X-Workspace"),
         (name = "workspaces", description = "Teams, Mitglieder und Rollen (ADR 0021); Workspace-Wahl per Header X-Workspace"),
         (name = "system", description = "Status, Audit, Clients"),
     )
@@ -246,6 +251,15 @@ pub fn router(service: AppState) -> Router {
         )
         .route("/workspaces/{id}", axum::routing::patch(workspaces::patch))
         .route("/workspaces/{from}/share", post(workspaces::share))
+        .route("/threads", get(threads::list).post(threads::create))
+        .route("/threads/agents", get(threads::agents))
+        .route("/threads/{id}", get(threads::get).patch(threads::patch))
+        .route("/threads/{id}/messages", post(threads::post_message))
+        .route("/agent-calls", get(threads::requests))
+        .route("/agent-calls/{id}/approve", post(threads::approve))
+        .route("/agent-calls/{id}/deny", post(threads::deny))
+        .route("/agent-wake", get(threads::wake_list))
+        .route("/agent-wake/{id}", axum::routing::put(threads::wake_set))
         .route("/share-proposals", get(workspaces::share_proposals))
         .route(
             "/share-proposals/{id}/accept",

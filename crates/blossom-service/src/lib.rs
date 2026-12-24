@@ -39,6 +39,7 @@ mod share;
 mod snapshot;
 mod stats;
 mod suggestions;
+mod threads;
 mod tokens;
 mod topics;
 mod users;
@@ -120,6 +121,10 @@ pub use stats::{
     QueryEntry, SearchStats, StatsReport, Timing,
 };
 pub use suggestions::{FolderSuggestion, LinkSuggestion, NoteSuggestions, TagSuggestion};
+pub use threads::{
+    CallRequest, InboxItem, NewThread, NewThreadMessage, ThreadAgent, ThreadAuthor, ThreadCall,
+    ThreadDetail, ThreadMessage, ThreadPatch, ThreadSummary, WakeSetting,
+};
 pub use tokens::{Client, ClientKind};
 pub use topics::Target;
 pub use topics::{MergeRequest, NewTopic, TopicPatch};
