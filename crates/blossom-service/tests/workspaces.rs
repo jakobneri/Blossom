@@ -480,6 +480,20 @@ fn agents_cannot_manage_teams_even_with_admin_scope_and_grant() {
     user_only(svc.list_invites(&agent, team.id).map(|_| ()));
     user_only(svc.accept_invite(&agent, "token").map(|_| ()));
 
+    // Übertragen (Teilen) bleibt Nutzern vorbehalten, auch mit Freigabe.
+    let n = svc.create_note(&admin, note("Privat")).unwrap();
+    assert!(matches!(
+        svc.share_entry(
+            &agent,
+            &admin.owner_id.to_string(),
+            "labor",
+            blossom_service::ShareKind::Note,
+            n.id,
+            blossom_service::ShareMode::Copy,
+        ),
+        Err(Error::UserOnly)
+    ));
+
     // Im freigegebenen Team behält der Agent kein Admin.
     let scoped = svc.scoped_actor(&agent, Some("labor")).unwrap();
     assert!(!scoped.has(Scope::Admin));

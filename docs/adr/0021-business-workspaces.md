@@ -60,8 +60,9 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 - Vorschlag zu F5 (Entscheidung von Jakob steht aus, Karte im Projektchat): Statt `visibility = private` pro Eintrag im Team „privat bleibt im persönlichen Workspace, geteilt wird bewusst“. Das gibt denselben Nutzen (Entwurf privat, dann veröffentlichen), ohne Filter an über 30 Lese-Stellen, an denen ein Fehler Privates preisgäbe. Ein Admin sieht dadurch nie Privates, weil es nie im Team liegt. Ändert Jakob das, wäre es eine eigene Etappe mit Leck-Audit.
 - Abweichung von der Spec (§7 F7): Die Policy `review` (Agent legt nur Vorschläge an, Mensch bestätigt) ist noch nicht gebaut; es gibt `on` und `off`. `review` folgt mit privat zu Team teilen.
 
-## Umsetzung B4: Agenten im Team (Abweichung von F7)
+## Umsetzung B4: Agenten im Team
 
-- Die Freigabe einer Verbindung für ein Team gilt als Zustimmung des Nutzers: Die Verbindung liest dann persönlich und schreibt per `workspace` ins Team. Die Richtlinie `agent_write` kennt nur `on` und `off`; `review` (Vorschläge statt Schreiben, Spec F7) ist nicht gebaut. Die Oberfläche muss beim Freigeben sagen, dass die Verbindung beides sieht und schreibt.
+- Direktes Schreiben einer freigegebenen Verbindung ins Team (Spec §8, `agent_write = on`) ist gebaut. Die Richtlinie kennt nur `on` und `off`; `review` (Vorschläge statt Schreiben) folgt später. Die Oberfläche muss beim Freigeben sagen, dass die Verbindung beides sieht und schreibt.
+- Übertragen von Einträgen zwischen Workspaces (Teilen: kopieren oder verschieben, Spec F7) ist Nutzern vorbehalten: `share_entry` lehnt Agenten ab und es gibt kein MCP-Tool dafür. Agenten dürfen Übertragungen erst vorschlagen, wenn es Vorschläge gibt (Folge-PR); ein Mensch bestätigt. Restrisiko: Eine freigegebene Verbindung kann Inhalte lesen und mit eigenem Aufruf im Team neu anlegen. Das deckt die Freigabe ab, ist aber kein Übertragen mit Herkunft.
 - Team-Verwaltung (Mitglieder, Einladungen, Teams anlegen) ist Nutzern vorbehalten (`UserOnly`); Agenten behalten im Team nie den Scope `admin`.
 - Teilen übernimmt die Kennzeichnung `import` bei Notizen. Freigaben verfallen mit dem Widerruf der Verbindung.
