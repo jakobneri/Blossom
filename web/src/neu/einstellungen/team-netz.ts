@@ -51,6 +51,28 @@ export { passkeysSupported }
 const post = <T>(path: string, body?: unknown) => request<T>('POST', path, body)
 export const addPasskey = (name: string) => registerPasskey<PasskeyInfo>(post, name)
 
+export interface RemoteTeam {
+  id: string
+  name: string
+  slug: string
+  role: string
+}
+export interface RemoteInstance {
+  id: string
+  name: string
+  base_url: string
+  created_at: number
+  last_ok_at: number | null
+}
+export interface RemoteLinked extends RemoteInstance {
+  teams: RemoteTeam[]
+}
+
+export const listRemotes = () => request<RemoteInstance[]>('GET', '/remote-instances')
+export const linkRemote = (body: { name: string; url: string; token: string }) => request<RemoteLinked>('POST', '/remote-instances', body)
+export const unlinkRemote = (id: string) => request<void>('DELETE', `/remote-instances/${id}`)
+export const remoteTeams = (id: string) => request<RemoteTeam[]>('GET', `/remote-instances/${id}/teams`)
+
 export interface Proposal {
   id: string
   agent: string
