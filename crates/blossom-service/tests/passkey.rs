@@ -239,3 +239,28 @@ fn passkeys_need_an_https_public_url() {
     svc.set_public_url("http://localhost:8081");
     assert!(svc.passkey_login_begin().is_ok());
 }
+
+#[test]
+fn flooding_login_challenges_does_not_block_registration_or_login() {
+    let (svc, alice, _) = setup();
+    let first = svc.passkey_login_begin().unwrap().challenge_id;
+    for _ in 0..1100 {
+        svc.passkey_login_begin().unwrap();
+    }
+    // Registrierung und neue Anmeldungen gehen weiter; die älteste Anfrage ist verworfen.
+    assert!(svc.passkey_register_begin(&alice).is_ok());
+    assert!(svc.passkey_login_begin().is_ok());
+    let key = SigningKey::from_bytes(&[3u8; 32].into()).unwrap();
+    register(&svc, &alice, &key, b"alice-phone");
+    let req = PasskeyLoginFinish {
+        challenge_id: first,
+        credential_id: b64(b"alice-phone"),
+        client_data_json: b64(b"{}"),
+        authenticator_data: b64(&[0u8; 37]),
+        signature: b64(&[0u8; 8]),
+    };
+    assert!(matches!(
+        svc.passkey_login_finish(&req),
+        Err(Error::Unauthorized)
+    ));
+}

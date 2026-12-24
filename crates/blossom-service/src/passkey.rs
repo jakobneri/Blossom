@@ -35,6 +35,7 @@ struct Pending {
     /// Registrierung: der Nutzer; Anmeldung: `None`.
     user: Option<Id>,
     expires: Instant,
+    created: Instant,
 }
 
 /// Optionen für `navigator.credentials.create` bzw. `.get`, plus die ID der Challenge.
@@ -125,14 +126,24 @@ impl Service {
             .unwrap_or_else(|e| e.into_inner());
         let t = Instant::now();
         map.retain(|_, p| p.expires > t);
-        if map.len() >= MAX_CHALLENGES {
-            return Err(Error::conflict("too many pending passkey requests", None));
+        // Getrennte Grenze je Art: Das öffentliche login/begin darf Registrierungen nicht verdrängen.
+        // Beim Überlauf fällt die älteste Anfrage der gleichen Art weg.
+        let same = |p: &Pending| p.user.is_none() == user.is_none();
+        if map.values().filter(|p| same(p)).count() >= MAX_CHALLENGES
+            && let Some(oldest) = map
+                .iter()
+                .filter(|(_, p)| same(p))
+                .min_by_key(|(_, p)| p.created)
+                .map(|(k, _)| k.clone())
+        {
+            map.remove(&oldest);
         }
         map.insert(
             id.clone(),
             Pending {
                 challenge: challenge.to_vec(),
                 user,
+                created: t,
                 expires: t + std::time::Duration::from_secs(CHALLENGE_TTL_SECS),
             },
         );
@@ -186,7 +197,7 @@ impl Service {
                 },
                 "pubKeyCredParams": [{"type": "public-key", "alg": -7}],
                 "excludeCredentials": exclude,
-                "authenticatorSelection": {"residentKey": "required", "userVerification": "preferred"},
+                "authenticatorSelection": {"residentKey": "required", "userVerification": "required"},
                 "attestation": "none",
                 "timeout": 60000,
             }),
@@ -304,7 +315,7 @@ impl Service {
                 "challenge": b64(&challenge),
                 "rpId": rp_id,
                 "allowCredentials": [],
-                "userVerification": "preferred",
+                "userVerification": "required",
                 "timeout": 60000,
             }),
         })

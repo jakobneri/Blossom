@@ -26,6 +26,9 @@ pub enum WebauthnError {
     RpId,
     #[error("user presence missing")]
     Presence,
+    /// Der Authenticator hat den Nutzer nicht verifiziert (PIN, Fingerabdruck, Gesicht).
+    #[error("user verification missing")]
+    Verification,
     #[error("unsupported key algorithm")]
     Algorithm,
     #[error("bad signature")]
@@ -92,6 +95,10 @@ fn parse_auth_data<'a>(data: &'a [u8], rp_id: &str) -> Result<AuthData<'a>> {
     let flags = data[32];
     if flags & 0x01 == 0 {
         return Err(WebauthnError::Presence);
+    }
+    // Der Passkey ersetzt das Passwort: Nutzerverifikation ist Pflicht, nicht nur Anwesenheit.
+    if flags & 0x04 == 0 {
+        return Err(WebauthnError::Verification);
     }
     Ok(AuthData {
         flags,
@@ -476,6 +483,17 @@ mod tests {
             ),
             Err(WebauthnError::Presence)
         );
+        // Ohne Nutzerverifikation (UP gesetzt, UV nicht).
+        let no_uv = attestation(&auth_data(RP, 0x41, 0, Some((b"id", &key))));
+        assert_eq!(
+            ok(
+                &client_data("webauthn.create", chal, ORIGIN),
+                &no_uv,
+                ORIGIN,
+                RP
+            ),
+            Err(WebauthnError::Verification)
+        );
         // Müll und abgeschnittene Daten.
         assert!(
             ok(
@@ -531,6 +549,31 @@ mod tests {
                 RP
             ),
             Err(WebauthnError::Signature)
+        );
+    }
+
+    #[test]
+    fn assertion_without_user_verification_is_rejected() {
+        let key = SigningKey::from_bytes(&[7u8; 32].into()).unwrap();
+        let chal = b"chal-uv";
+        let cd = client_data("webauthn.get", chal, ORIGIN);
+        let pk = key.verifying_key().to_sec1_point(false);
+        let ad = auth_data(RP, 0x01, 1, None); // UP, aber kein UV
+        let mut signed = ad.clone();
+        signed.extend(Sha256::digest(&cd));
+        let sig: Signature = key.sign(&signed);
+        assert_eq!(
+            verify_assertion(
+                &cd,
+                &ad,
+                sig.to_der().as_bytes(),
+                pk.as_bytes(),
+                0,
+                chal,
+                ORIGIN,
+                RP
+            ),
+            Err(WebauthnError::Verification)
         );
     }
 
