@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, errorText } from '../kern/api.ts'
 import { text, type TextKey } from '../texte/index.ts'
-import { members as loadMembers, removeMember, setMember, workspaces as loadWorkspaces } from './netz2.ts'
+import Einladung, { Richtlinie } from './Einladung.tsx'
+import { teamsWithPolicy } from './team-netz.ts'
+import { members as loadMembers, removeMember, setMember } from './netz2.ts'
 import type { Member, Role, Workspace } from './s2-typen.ts'
 
 const ROLES: [Role, TextKey][] = [
@@ -21,11 +23,11 @@ function memberError(error: unknown): string {
 }
 
 export default function Team() {
-  const [teams, setTeams] = useState<Workspace[] | null>(null)
+  const [teams, setTeams] = useState<(Workspace & { agent_write?: 'on' | 'off' })[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   useEffect(() => {
     let active = true
-    loadWorkspaces().then((all) => active && setTeams(all.filter((w) => w.kind === 'team')), (e: unknown) => active && setError(e))
+    teamsWithPolicy().then((all) => active && setTeams(all as never), (e: unknown) => active && setError(e))
     return () => {
       active = false
     }
@@ -41,7 +43,7 @@ export default function Team() {
   )
 }
 
-function TeamBlock({ team }: { team: Workspace }) {
+function TeamBlock({ team }: { team: Workspace & { agent_write?: 'on' | 'off' } }) {
   const [list, setList] = useState<Member[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -107,6 +109,8 @@ function TeamBlock({ team }: { team: Workspace }) {
         </form>
       )}
       {canManage && <p className="hint">{text('einstellungen.team.invite_hint')}</p>}
+      {canManage && <Einladung team={team.id} isOwner={team.role === 'owner'} />}
+      {canManage && <Richtlinie team={team.id} value={team.agent_write ?? 'on'} />}
     </section>
   )
 }
