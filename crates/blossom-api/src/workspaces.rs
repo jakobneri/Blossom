@@ -2,8 +2,12 @@ use axum::{
     Json,
     extract::{Path, State},
     http::StatusCode,
+    response::{IntoResponse, Response},
 };
-use blossom_service::domain::{Id, WorkspaceRole};
+use blossom_service::{
+    InviteInfo, InvitePreview, NewInvite,
+    domain::{Id, WorkspaceRole},
+};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -12,6 +16,7 @@ use crate::{
     auth::Auth,
     blocking,
     error::{ApiResult, ErrorBody},
+    session::with_session_cookie,
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -123,4 +128,101 @@ pub async fn remove_member(
 ) -> ApiResult<StatusCode> {
     blocking(&s, move |svc| svc.remove_member(&a, id, user_id)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewInviteRequest {
+    /// `guest`, `member` oder `admin` (Admin-Einladungen nur Owner).
+    pub role: WorkspaceRole,
+    /// Optional: Einladung gilt nur für diese E-Mail.
+    pub email: Option<String>,
+    /// Gültigkeit in Tagen (1 bis 30, Standard 7).
+    pub days: Option<u32>,
+}
+
+/// Erzeugt einen Einladungslink. Der Token steht nur in dieser Antwort.
+#[utoipa::path(post, path = "/workspaces/{id}/invites", tag = "workspaces", request_body = NewInviteRequest,
+    responses((status = 201, body = NewInvite), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn create_invite(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+    Json(body): Json<NewInviteRequest>,
+) -> ApiResult<(StatusCode, Json<NewInvite>)> {
+    let inv = blocking(&s, move |svc| {
+        svc.create_invite(&a, id, body.role, body.email.as_deref(), body.days)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(inv)))
+}
+
+#[utoipa::path(get, path = "/workspaces/{id}/invites", tag = "workspaces",
+    responses((status = 200, body = Vec<InviteInfo>), (status = 403, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn list_invites(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Vec<InviteInfo>>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.list_invites(&a, id)).await?,
+    ))
+}
+
+#[utoipa::path(delete, path = "/workspaces/{id}/invites/{invite_id}", tag = "workspaces",
+    responses((status = 204), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn revoke_invite(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path((id, invite_id)): Path<(Id, Id)>,
+) -> ApiResult<StatusCode> {
+    blocking(&s, move |svc| svc.revoke_invite(&a, id, invite_id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Öffentlich: zeigt Team, Rolle und eine feste E-Mail. Ungültig, benutzt und abgelaufen sind alle 404.
+#[utoipa::path(get, path = "/invites/{token}", tag = "workspaces",
+    responses((status = 200, body = InvitePreview), (status = 404, body = ErrorBody)))]
+pub async fn invite_preview(
+    State(s): State<AppState>,
+    Path(token): Path<String>,
+) -> ApiResult<Json<InvitePreview>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.invite_preview(&token)).await?,
+    ))
+}
+
+/// Beitritt mit dem eingeloggten Konto.
+#[utoipa::path(post, path = "/invites/{token}/accept", tag = "workspaces",
+    responses((status = 200, body = WorkspaceDto), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn accept_invite(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(token): Path<String>,
+) -> ApiResult<Json<WorkspaceDto>> {
+    let ws = blocking(&s, move |svc| svc.accept_invite(&a, &token)).await?;
+    Ok(Json(ws.into()))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SignupRequest {
+    pub email: String,
+    pub password: String,
+    pub name: Option<String>,
+}
+
+/// Beitritt ohne Konto: legt ein lokales Konto an und meldet es an (setzt das Session-Cookie).
+#[utoipa::path(post, path = "/invites/{token}/signup", tag = "workspaces", request_body = SignupRequest,
+    responses((status = 200, body = blossom_service::SessionInfo), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn invite_signup(
+    State(s): State<AppState>,
+    Path(token): Path<String>,
+    Json(req): Json<SignupRequest>,
+) -> ApiResult<Response> {
+    let (session, info, _ws) = blocking(&s, move |svc| {
+        svc.accept_invite_new_account(&token, &req.email, &req.password, req.name.as_deref())
+    })
+    .await?;
+    Ok(with_session_cookie(info, &session).into_response())
 }

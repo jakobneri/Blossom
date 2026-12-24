@@ -78,6 +78,23 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 | DELETE | `/fonts/{id}` | Eigene Schrift löschen | |
 | GET | `/fonts/{id}/file` | Schriftdatei | |
 
+### Teams und Einladungen
+
+Alle Pfade unter `/api/v1`. Rollen: `guest` liest, `member` schreibt, `admin` verwaltet Mitglieder und Einladungen, `owner` kann zusätzlich Admins und Owner bestimmen. Ein Team behält immer mindestens einen Owner. Teams legen nur Admins der Instanz an.
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET, POST | `/workspaces` | Eigene Workspaces (persönlich und Teams), Team anlegen `{name}` |
+| GET, PUT | `/workspaces/{id}/members` | Mitglieder; `PUT {email, role}` fügt ein bestehendes Konto hinzu oder ändert die Rolle |
+| DELETE | `/workspaces/{id}/members/{user_id}` | Mitglied entfernen oder selbst austreten |
+| GET, POST | `/workspaces/{id}/invites` | Offene Einladungen; `POST {role, email?, days?}` erzeugt einen Link, `token` steht nur in dieser Antwort |
+| DELETE | `/workspaces/{id}/invites/{invite_id}` | Einladung widerrufen |
+| GET | `/invites/{token}` | Öffentlich: `{workspace_name, role, email, signup_allowed}` |
+| POST | `/invites/{token}/accept` | Beitritt mit dem eingeloggten Konto |
+| POST | `/invites/{token}/signup` | Beitritt ohne Konto: `{email, password, name?}` legt ein lokales Konto an und meldet es an (Cookie) |
+
+Einladungen gelten 1 bis 30 Tage (Standard 7) und genau einmal. Ungültige, benutzte und abgelaufene Token sind gleichermaßen 404. Eine an eine E-Mail gebundene Einladung löst nur diese Adresse ein. Ein bestehendes Konto wird nie über die E-Mail verknüpft: Es meldet sich an und nutzt `accept` (409 bei `signup` mit bekannter Adresse). `signup` braucht aktiven lokalen Login. Die öffentlichen Pfade fallen unter das strenge Limit der Anmeldung.
+
 Ändern, Löschen, frühere Fassungen und Wiederherstellen eines Eintrags laufen weiter über `/notes/{id}` und `/knowledge/{id}`. `kind` und `id` eines Eintrags passen dort direkt.
 
 ### Felder

@@ -83,7 +83,9 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         neu::save_entry, neu::purge_entry, neu::create_topic, neu::update_topic, neu::merge_topic, neu::delete_topic,
         fonts::list, fonts::upload, fonts::delete, fonts::file,
         workspaces::list, workspaces::create, workspaces::members, workspaces::set_member,
-        workspaces::remove_member,
+        workspaces::remove_member, workspaces::create_invite, workspaces::list_invites,
+        workspaces::revoke_invite, workspaces::invite_preview, workspaces::accept_invite,
+        workspaces::invite_signup,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -239,6 +241,17 @@ pub fn router(service: AppState) -> Router {
             "/workspaces/{id}/members",
             get(workspaces::members).put(workspaces::set_member),
         )
+        .route(
+            "/workspaces/{id}/invites",
+            get(workspaces::list_invites).post(workspaces::create_invite),
+        )
+        .route(
+            "/workspaces/{id}/invites/{invite_id}",
+            axum::routing::delete(workspaces::revoke_invite),
+        )
+        .route("/invites/{token}", get(workspaces::invite_preview))
+        .route("/invites/{token}/accept", post(workspaces::accept_invite))
+        .route("/invites/{token}/signup", post(workspaces::invite_signup))
         .route(
             "/workspaces/{id}/members/{user_id}",
             axum::routing::delete(workspaces::remove_member),

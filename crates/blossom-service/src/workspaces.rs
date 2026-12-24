@@ -187,7 +187,7 @@ impl Service {
         Ok(ctx)
     }
 
-    fn team_only(&self, workspace: Id) -> Result<()> {
+    pub(crate) fn team_only(&self, workspace: Id) -> Result<()> {
         let ws = self
             .store
             .read(|repo| repo.workspace_by_id(workspace))?
