@@ -74,6 +74,9 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 - Nutzerverifikation ist Pflicht (`userVerification: required`, UV-Flag wird geprüft), weil der Passkey das Passwort ersetzt. Offene Challenges: getrennte Grenze je Art (Anmeldung, Registrierung), beim Überlauf fällt die älteste weg.
 - Bekannte Grenze: Ein Passkey lässt sich mit der laufenden Sitzung registrieren. Wer ein Sitzungs-Cookie stiehlt, kann sich so dauerhaften Zugang anlegen. Folgearbeit: frische Anmeldung oder Passwort vor dem Registrieren verlangen.
 
+## Umsetzung B5 (Verbindung zu fremder Instanz)
+
+- Siehe [ADR 0030](0030-verbindung-zu-fremder-instanz.md): Verknüpfung per Token, verschlüsselt gespeichert, Weiterleitung per `X-Workspace: remote:<id>/<team>`, SSRF-Schutz beim Verbinden, nur für Nutzer. Abweichung von Plan B5: erst Token statt OAuth.
 ## Umsetzung F7: Vorschläge statt Übertragen durch Agenten
 
 - Migration 25 (`share_proposal`). Ein Agent legt mit `propose_share` einen Vorschlag an (Titel, Namen und Agent als Momentaufnahme); übertragen wird erst beim Übernehmen durch den Nutzer, über denselben Weg wie `share_entry` (Herkunft, Audit). Vorschläge sehen und entscheiden nur Nutzer. Höchstens 50 offene je Nutzer.

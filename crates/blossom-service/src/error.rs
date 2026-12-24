@@ -93,6 +93,9 @@ pub enum Error {
     /// Die `config.toml` ist nicht beschreibbar (z. B. im Container).
     #[error("the config file is read-only")]
     ReadOnly,
+    /// Die verknüpfte Instanz ist nicht erreichbar oder antwortet unbrauchbar.
+    #[error("linked server: {0}")]
+    Upstream(String),
     #[error(transparent)]
     Store(StoreError),
 }

@@ -127,7 +127,7 @@ restic verschlüsselt clientseitig (AES-256, Passwort nur bei dir); Google sieht
 **Das restic-Passwort in den Passwortmanager legen: ohne es sind die Backups unlesbar.** Es steht nur in `/etc/blossom/restic-password`, nie im Repo.
 
 Prüfen: `sudo -u blossom bash -c 'set -a; . /etc/blossom/backup.env; /usr/local/lib/blossom/blossom-backup.sh verify'`.
-Wiederherstellen (auf neuem Rechner mit Passwort und rclone-Config): `restic dump --tag blossom latest blossom.db > blossom.db`, bei gestopptem `blossomd` nach `/var/lib/blossom/blossom.db` kopieren (Besitzer `blossom`).
+Wiederherstellen (auf neuem Rechner mit Passwort und rclone-Config): `restic dump --tag blossom latest blossom.db > blossom.db`, bei gestopptem `blossomd` nach `/var/lib/blossom/blossom.db` kopieren (Besitzer `blossom`). Dazu den Schlüssel für verknüpfte Instanzen: `restic dump --tag blossom-key latest remote.key > /var/lib/blossom/remote.key` (Rechte 0600, Besitzer `blossom`). Fehlt er, startet Blossom trotzdem; die Verbindungen zu fremden Instanzen müssen dann neu eingetragen werden.
 
 Synology statt Drive: `backup.env.example` (SFTP-Variante), `restic init` übernimmt das Skript beim ersten Lauf.
 

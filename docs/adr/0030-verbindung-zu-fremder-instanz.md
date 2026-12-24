@@ -1,0 +1,33 @@
+# 0030: Verbindung zu einer fremden Instanz (Modell B)
+
+- Status: angenommen
+- Datum: 2026-12-24
+
+Baut auf [ADR 0021](0021-business-workspaces.md) auf (Spec §3 Modell B, [Plan B5](../plans/business-b5.md)).
+
+## Kontext
+
+Wer sein Blossom privat hostet, soll ein Team auf der Instanz einer Firma oder von Freunden in der eigenen Oberfläche sehen. Die Daten bleiben dort, nichts wird kopiert (Spec §3).
+
+## Entscheidung
+
+- **Verknüpfung per API-Token statt OAuth.** Der Nutzer legt auf der anderen Instanz einen Token an (am besten ohne Admin-Scope) und trägt Adresse und Token ein. Das ist der kleinste sichere Schritt: kein zweiter Authorization-Server-Ablauf, keine Weiterleitungen. OAuth mit PKCE kann später als bequemerer Weg dazukommen, die Tabelle und die Weiterleitung bleiben gleich. Ein Widerruf geschieht auf der anderen Instanz (Clients) und hier durch Trennen.
+- **Tabelle `remote_instance`** (Migration 24): pro Nutzer Name, Adresse, verschlüsselter Token. Nur `https://host[:port]`, ohne Pfad, Zugangsdaten oder Query; je Nutzer höchstens 10, je Adresse eine.
+- **Token nie im Klartext in der Datenbank.** ChaCha20-Poly1305 (reine Rust-Kryptographie, RustCrypto), Schlüssel in `<data_dir>/remote.key` (32 Byte, Rechte 0600, beim ersten Start erzeugt). Nutzer-ID und Verbindungs-ID gehen als zusätzliche Daten ein, eine Zeile lässt sich also nicht in eine andere kopieren. Fehlt der Schlüssel nach einer Wiederherstellung, müssen die Verbindungen neu eingetragen werden; der Server sagt das, statt zu stürzen.
+- **Weiterleitung statt Kopie.** Eine Anfrage an einen Inhalts-Endpunkt mit `X-Workspace: remote:<id>/<team>` geht mit dem gespeicherten Token an `<Adresse>/api/v1<Pfad>` mit `X-Workspace: <team>`. Kein Cache, keine Replikation. Erlaubt sind nur die Wurzeln `notes`, `folders`, `knowledge`, `entries`, `fields`, `topics`, `rules`, `search`, `entities`, `graph`, `wege`, `maintenance`; nie Konto, Einstellungen, Clients, Import, Teams, Einladungen. Pfade nur aus `[A-Za-z0-9/_.-]` ohne `.`/`..`/leere Segmente, Body höchstens 2 MiB, Antwort höchstens 32 MiB. Weitergegeben werden Methode, Pfad mit Query, Inhaltstyp und Body, nie Cookies oder Header des Aufrufers. Fehler der anderen Seite kommen unverändert durch; nur ein abgelehnter Token (401) wird zu 502, damit die Oberfläche die eigene Sitzung nicht für abgelaufen hält.
+- **Nur Nutzer, nie Agenten.** Verbinden, Trennen und Weiterleiten verlangen eine Web- oder Android-Sitzung (mit CSRF-Prüfung bei Cookies). Agent-Verbindungen bekommen 403, auch MCP kennt `remote:` noch nicht. Eine Freigabe je Verbindung für Agenten (Plan B5 Punkt 5) ist ein eigener Schritt mit eigener Prüfung.
+- **SSRF-Schutz beim Verbinden, nicht nur beim Eintragen.** Der HTTP-Client nutzt einen eigenen Resolver, der nur öffentliche Adressen durchlässt (IPv4: Sperrliste für Loopback, privat, Link-Local, CGNAT, Multicast, reserviert, 6to4-Relay; IPv6: Erlaubnisliste, nur globales Unicast 2000::/3 ohne Teredo, Dokumentation und 3fff::/20; eingebettetes IPv4 in `::ffff:`, NAT64 und 6to4 wird mitgeprüft). Die geprüften Adressen sind genau die, die verbunden werden, DNS-Rebinding hilft also nicht. Keine Weiterleitungen, kein Proxy aus der Umgebung.
+- **Nur Instanz-Admins verbinden.** Verbinden lässt den Server beliebige öffentliche Hosts anfragen; deshalb Scope `admin`. Fehlertexte des HTTP-Clients gehen nur ins Log, der Nutzer sieht „cannot reach the server“. Höchstens 4 Weiterleitungen gleichzeitig. Fremde Antworten kommen nur als `application/json` durch, alles andere als `application/octet-stream` mit `attachment` und `nosniff`.
+- **Audit** der eigenen Instanz für Verbinden und Trennen (`remote.link`, `remote.unlink`). Inhalts-Aufrufe protokolliert die andere Instanz unter dem Client des Tokens.
+
+## Nicht Teil dieses Schritts
+
+- Konto-Typ `linked` ohne persönlichen Workspace auf der Team-Instanz (Spec §2), `require_sso`, JIT-Anlage, Export beim Verlassen.
+- Agenten-Freigabe je Verbindung und `workspace`-Parameter `remote:…` im MCP.
+- Code-Graphen über die Verbindung, Oberfläche (Team-Umschalter).
+- Der bestehende Import „Blossom-Server“ (ADR 0022) nutzt noch nicht denselben geschützten Client (nur Admins, Token nur im Speicher).
+
+## Folgen
+
+- Neue Abhängigkeit `chacha20poly1305` (ohne Standard-Features), neue Datei `remote.key` im Datenverzeichnis. `deploy/backup/blossom-backup.sh` sichert sie mit in das restic-Repo (Tag `blossom-key`, clientseitig verschlüsselt wie die Datenbank; Schlüssel und Datenbank liegen damit im selben Backup, wer es entschlüsseln kann, liest auch die Tokens); Wiederherstellen steht in `deploy/README.md`. Ohne Schlüssel startet der Server weiter, nur die Verbindungen müssen neu eingetragen werden.
+- Tests: Einheiten für Adressprüfung, Pfad-Erlaubnisliste und Verschlüsselung; `crates/blossom-api/tests/remote.rs` mit zwei Instanzen (B auf einem lokalen Port).

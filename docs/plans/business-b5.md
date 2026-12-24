@@ -24,6 +24,8 @@ Sicherheitsregeln: nur über HTTPS-Origin der `public_url`, RP-ID = Host, Zähle
 
 ## 2. Verbindung mit einer fremden Instanz (Modell B)
 
+> Stand 2026-12-24: Bausteine 1, 2 und 4 sind als Server-Teil umgesetzt, mit Token statt OAuth ([ADR 0030](../adr/0030-verbindung-zu-fremder-instanz.md)). Offen: 3 (Konto-Typ `linked`), 5 (Agenten), Oberfläche.
+
 Ziel: Die eigene private Instanz zeigt einen Team-Workspace einer anderen Instanz zusätzlich an. Daten bleiben bei der Firma, nichts wird repliziert (Spec §3).
 
 Bausteine:

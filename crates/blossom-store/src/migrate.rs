@@ -76,6 +76,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ),
     ("passkey", include_str!("../migrations/0023_passkey.sql")),
     (
+        "remote_instance",
+        include_str!("../migrations/0024_remote_instance.sql"),
+    ),
+    (
         "share_proposal",
         include_str!("../migrations/0025_share_proposal.sql"),
     ),

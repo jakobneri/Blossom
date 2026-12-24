@@ -27,6 +27,7 @@ pub mod oauth;
 mod passkey;
 mod proposals;
 mod recall;
+mod remote;
 pub mod rights;
 mod rules;
 mod server_config;
@@ -93,6 +94,9 @@ pub use notes::{NoteQuery, Revision};
 pub use passkey::{PasskeyInfo, PasskeyLoginFinish, PasskeyOptions, PasskeyRegisterFinish};
 pub use proposals::ShareProposal;
 pub use recall::RecallItem;
+pub use remote::{
+    MAX_FORWARD_BODY, RemoteCall, RemoteConfig, RemoteInstanceInfo, RemoteLinked, RemoteTeam,
+};
 pub use rights::{ClientRights, DefaultRights, LockRef, LockState, MAX_LOCK_BATCH, RightsUpdate};
 pub use rules::{NewRule, Rule, RuleList, RulePatch, SavedRule};
 pub use server_config::{
@@ -155,6 +159,9 @@ pub struct Service {
     setup_token: Mutex<Option<String>>,
     /// Betriebswerte aus der `config.toml` (S1b); `None` = nicht verfügbar.
     server_config: Option<Arc<dyn ServerConfigBackend>>,
+    /// Verbindung zu fremden Instanzen (ADR 0030); `None` = aus.
+    remote: Option<remote::RemoteConfig>,
+    remote_in_flight: std::sync::atomic::AtomicUsize,
     /// Passkeys: Origin und RP-ID aus `server.public_url`, offene Challenges (5 min).
     passkeys: passkey::State,
 }
@@ -202,6 +209,8 @@ impl Service {
             repo_import_lock: Mutex::new(()),
             setup_token: Mutex::new(None),
             server_config: None,
+            remote: None,
+            remote_in_flight: std::sync::atomic::AtomicUsize::new(0),
             passkeys: passkey::State::default(),
         }
     }
