@@ -526,3 +526,97 @@ impl Repo<'_> {
         Ok(n > 0)
     }
 }
+
+/// Vorschlag eines Agenten, einen Eintrag in einen anderen Workspace zu übertragen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalRow {
+    pub id: Id,
+    pub user_id: Id,
+    pub client_id: Option<Id>,
+    pub agent_name: String,
+    pub src_workspace: Id,
+    pub src_name: String,
+    pub dst_workspace: Id,
+    pub dst_name: String,
+    pub kind: String,
+    pub entry_id: Id,
+    pub mode: String,
+    pub title: String,
+    pub status: String,
+    pub created_at: Timestamp,
+}
+
+const PROPOSAL_COLS: &str = "id, user_id, client_id, agent_name, src_workspace, src_name, dst_workspace, dst_name, kind, entry_id, mode, title, status, created_at";
+
+fn proposal_row(r: &Row<'_>) -> rusqlite::Result<ProposalRow> {
+    Ok(ProposalRow {
+        id: id_at(r, 0)?,
+        user_id: id_at(r, 1)?,
+        client_id: opt_id_at(r, 2)?,
+        agent_name: r.get(3)?,
+        src_workspace: id_at(r, 4)?,
+        src_name: r.get(5)?,
+        dst_workspace: id_at(r, 6)?,
+        dst_name: r.get(7)?,
+        kind: r.get(8)?,
+        entry_id: id_at(r, 9)?,
+        mode: r.get(10)?,
+        title: r.get(11)?,
+        status: r.get(12)?,
+        created_at: r.get(13)?,
+    })
+}
+
+impl Repo<'_> {
+    pub fn insert_proposal(&self, p: &ProposalRow) -> Result<()> {
+        self.conn.execute(
+            &format!("INSERT INTO share_proposal ({PROPOSAL_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"),
+            params![
+                blob(&p.id),
+                blob(&p.user_id),
+                p.client_id.as_ref().map(blob),
+                p.agent_name,
+                blob(&p.src_workspace),
+                p.src_name,
+                blob(&p.dst_workspace),
+                p.dst_name,
+                p.kind,
+                blob(&p.entry_id),
+                p.mode,
+                p.title,
+                p.status,
+                p.created_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn open_proposals(&self, user: Id) -> Result<Vec<ProposalRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {PROPOSAL_COLS} FROM share_proposal WHERE user_id = ?1 AND status = 'open' ORDER BY created_at DESC"
+        ))?;
+        let rows = stmt.query_map([blob(&user)], proposal_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn proposal(&self, user: Id, id: Id) -> Result<Option<ProposalRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {PROPOSAL_COLS} FROM share_proposal WHERE id = ?1 AND user_id = ?2"
+                ),
+                params![blob(&id), blob(&user)],
+                proposal_row,
+            )
+            .optional()?)
+    }
+
+    pub fn decide_proposal(&self, id: Id, status: &str, now: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "UPDATE share_proposal SET status = ?2, decided_at = ?3 WHERE id = ?1",
+            params![blob(&id), status, now],
+        )?;
+        Ok(())
+    }
+}

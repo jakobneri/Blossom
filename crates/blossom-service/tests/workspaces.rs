@@ -503,3 +503,88 @@ fn agents_cannot_manage_teams_even_with_admin_scope_and_grant() {
     svc.revoke_client(&admin, client.id).unwrap();
     assert!(svc.client_workspaces(&admin, client.id).unwrap().is_empty());
 }
+
+#[test]
+fn proposals_can_be_rejected_and_are_limited_per_user() {
+    use blossom_service::{ClientKind, ShareKind, ShareMode};
+    let svc = Service::new(Store::open_in_memory().unwrap());
+    let admin = actor_for(&svc, "admin@example.com");
+    let team = svc.create_team(&admin, "Labor").unwrap();
+    let (client, token) = svc
+        .create_api_token(
+            admin.owner_id,
+            "claude",
+            ClientKind::Agent,
+            &[Scope::NotesRead, Scope::NotesWrite],
+        )
+        .unwrap();
+    let agent = svc.authenticate(&token).unwrap();
+    svc.set_client_workspaces(&admin, client.id, &[team.id])
+        .unwrap();
+    let n = svc.create_note(&admin, note("Privat")).unwrap();
+
+    let p = svc
+        .propose_share(
+            &agent,
+            None,
+            "labor",
+            ShareKind::Note,
+            n.id,
+            ShareMode::Move,
+        )
+        .unwrap();
+    assert_eq!(p.agent, "claude");
+    // Gleiche Quelle und Ziel, fremde Einträge und ungültige Workspaces scheitern.
+    assert!(
+        svc.propose_share(
+            &agent,
+            Some("labor"),
+            "labor",
+            ShareKind::Note,
+            n.id,
+            ShareMode::Copy
+        )
+        .is_err()
+    );
+    assert!(
+        svc.propose_share(
+            &agent,
+            None,
+            "unbekannt",
+            ShareKind::Note,
+            n.id,
+            ShareMode::Copy
+        )
+        .is_err()
+    );
+
+    svc.decide_share_proposal(&admin, p.id, false).unwrap();
+    assert!(svc.list_share_proposals(&admin).unwrap().is_empty());
+    // Nach der Ablehnung liegt nichts im Team und das Original ist unberührt.
+    let scoped = svc.scoped_actor(&admin, Some("labor")).unwrap();
+    assert!(svc.get_note(&scoped, n.id).is_err());
+    assert!(svc.get_note(&admin, n.id).unwrap().deleted_at.is_none());
+
+    for _ in 0..50 {
+        svc.propose_share(
+            &agent,
+            None,
+            "labor",
+            ShareKind::Note,
+            n.id,
+            ShareMode::Copy,
+        )
+        .unwrap();
+    }
+    assert!(
+        svc.propose_share(
+            &agent,
+            None,
+            "labor",
+            ShareKind::Note,
+            n.id,
+            ShareMode::Copy
+        )
+        .is_err()
+    );
+}

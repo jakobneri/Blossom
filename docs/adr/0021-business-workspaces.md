@@ -73,3 +73,8 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 - Passkeys sind nur ein Login-Faktor; Registrieren nur aus eingeloggter Sitzung.
 - Nutzerverifikation ist Pflicht (`userVerification: required`, UV-Flag wird geprüft), weil der Passkey das Passwort ersetzt. Offene Challenges: getrennte Grenze je Art (Anmeldung, Registrierung), beim Überlauf fällt die älteste weg.
 - Bekannte Grenze: Ein Passkey lässt sich mit der laufenden Sitzung registrieren. Wer ein Sitzungs-Cookie stiehlt, kann sich so dauerhaften Zugang anlegen. Folgearbeit: frische Anmeldung oder Passwort vor dem Registrieren verlangen.
+
+## Umsetzung F7: Vorschläge statt Übertragen durch Agenten
+
+- Migration 25 (`share_proposal`). Ein Agent legt mit `propose_share` einen Vorschlag an (Titel, Namen und Agent als Momentaufnahme); übertragen wird erst beim Übernehmen durch den Nutzer, über denselben Weg wie `share_entry` (Herkunft, Audit). Vorschläge sehen und entscheiden nur Nutzer. Höchstens 50 offene je Nutzer.
+- Der Titel im Vorschlag stammt vom Agenten und wird nur angezeigt. Restrisiko bleibt: Eine freigegebene Verbindung kann Inhalte weiterhin lesen und im Team neu anlegen (Freigabe = Zustimmung, siehe oben).

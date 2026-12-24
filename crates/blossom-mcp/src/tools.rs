@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::http::request::Parts;
 use blossom_service::{
     AssignItem, AssignRequest, EntryKind, Error, MergeRequest, SearchQuery, SearchScope, Service,
-    SuggestRequest, Target, TopicPatch,
+    ShareKind, ShareMode, SuggestRequest, Target, TopicPatch,
     domain::{Actor, Id, KnowledgePatch, NewKnowledge, NewNote, NotePatch},
 };
 use rmcp::{
@@ -677,6 +677,35 @@ persönlichen Workspace ungefragt in ein Team schreiben.",
                     })
                 })
                 .collect::<Vec<_>>())
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Schlägt vor, einen Eintrag zwischen deinem persönlichen Workspace und einem \
+Team zu übertragen (kopieren oder verschieben). Du überträgst nie selbst: Der Nutzer sieht den \
+Vorschlag in der Oberfläche und übernimmt oder lehnt ab. Nutze es nur, wenn der Nutzer darum \
+gebeten hat. Beide Workspaces müssen für dich freigegeben sein (`list_workspaces`)."
+    )]
+    async fn propose_share(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<params::ProposeShare>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let id =
+            p.id.trim()
+                .parse::<Id>()
+                .map_err(|_| ErrorData::invalid_params("id must be a UUID", None))?;
+        let kind = match p.kind {
+            params::ShareKindParam::Note => ShareKind::Note,
+            params::ShareKindParam::Knowledge => ShareKind::Knowledge,
+        };
+        let mode = match p.mode.unwrap_or(params::ShareModeParam::Copy) {
+            params::ShareModeParam::Copy => ShareMode::Copy,
+            params::ShareModeParam::Move => ShareMode::Move,
+        };
+        self.run(&parts, None, move |svc, a| {
+            svc.propose_share(a, p.from.as_deref(), &p.to, kind, id, mode)
         })
         .await
     }

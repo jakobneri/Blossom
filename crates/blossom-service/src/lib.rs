@@ -25,6 +25,7 @@ mod neu;
 mod notes;
 pub mod oauth;
 mod passkey;
+mod proposals;
 mod recall;
 pub mod rights;
 mod rules;
@@ -90,6 +91,7 @@ pub use neu::{
 };
 pub use notes::{NoteQuery, Revision};
 pub use passkey::{PasskeyInfo, PasskeyLoginFinish, PasskeyOptions, PasskeyRegisterFinish};
+pub use proposals::ShareProposal;
 pub use recall::RecallItem;
 pub use rights::{ClientRights, DefaultRights, LockRef, LockState, MAX_LOCK_BATCH, RightsUpdate};
 pub use rules::{NewRule, Rule, RuleList, RulePatch, SavedRule};

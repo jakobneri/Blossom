@@ -5,7 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use blossom_service::{
-    InviteInfo, InvitePreview, NewInvite, ShareKind, ShareMode, Shared,
+    InviteInfo, InvitePreview, NewInvite, ShareKind, ShareMode, ShareProposal, Shared,
     domain::{Id, WorkspaceRole},
 };
 use serde::{Deserialize, Serialize};
@@ -324,4 +324,43 @@ pub async fn share(
     })
     .await?;
     Ok((StatusCode::CREATED, Json(shared)))
+}
+
+/// Offene Vorschläge von Agenten, Einträge zwischen Workspaces zu übertragen (nur Nutzer).
+#[utoipa::path(get, path = "/share-proposals", tag = "workspaces",
+    responses((status = 200, body = Vec<ShareProposal>), (status = 403, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn share_proposals(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+) -> ApiResult<Json<Vec<ShareProposal>>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.list_share_proposals(&a)).await?,
+    ))
+}
+
+/// Übernimmt einen Vorschlag: überträgt den Eintrag als Nutzer, mit Herkunft.
+#[utoipa::path(post, path = "/share-proposals/{id}/accept", tag = "workspaces",
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn accept_share_proposal(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    blocking(&s, move |svc| svc.decide_share_proposal(&a, id, true)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Lehnt einen Vorschlag ab.
+#[utoipa::path(post, path = "/share-proposals/{id}/reject", tag = "workspaces",
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn reject_share_proposal(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    blocking(&s, move |svc| svc.decide_share_proposal(&a, id, false)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
