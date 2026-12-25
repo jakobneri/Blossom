@@ -432,3 +432,73 @@ impl Repo<'_> {
         )?)
     }
 }
+
+/// Weck-Empfänger einer Verbindung.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WakeHookRow {
+    pub client_id: Id,
+    pub url: String,
+    pub secret_enc: Vec<u8>,
+}
+
+impl Repo<'_> {
+    pub fn wake_hook(&self, client: Id) -> Result<Option<WakeHookRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT url, secret_enc FROM agent_wake_hook WHERE client_id = ?1",
+                [blob(&client)],
+                |r| {
+                    Ok(WakeHookRow {
+                        client_id: client,
+                        url: r.get(0)?,
+                        secret_enc: r.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn set_wake_hook(
+        &self,
+        client: Id,
+        url: &str,
+        secret_enc: &[u8],
+        ts: Timestamp,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO agent_wake_hook (client_id, url, secret_enc, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (client_id) DO UPDATE SET url = excluded.url, secret_enc = excluded.secret_enc,
+                                                    updated_at = excluded.updated_at",
+            params![blob(&client), url, secret_enc, ts],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_wake_hook(&self, client: Id) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM agent_wake_hook WHERE client_id = ?1",
+            [blob(&client)],
+        )?;
+        Ok(())
+    }
+
+    pub fn record_wake(&self, call: Id, status: &str, attempts: i64, ts: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO thread_wake (call_id, status, attempts, at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (call_id) DO UPDATE SET status = excluded.status, attempts = excluded.attempts, at = excluded.at",
+            params![blob(&call), status, attempts, ts],
+        )?;
+        Ok(())
+    }
+
+    /// Zustellstand der Rufe eines Threads: `(Ruf, Status)`.
+    pub fn thread_wakes(&self, thread: Id) -> Result<Vec<(Id, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT w.call_id, w.status FROM thread_wake w JOIN thread_call c ON c.id = w.call_id
+             WHERE c.thread_id = ?1",
+        )?;
+        let rows = stmt.query_map([blob(&thread)], |r| Ok((id_at(r, 0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}

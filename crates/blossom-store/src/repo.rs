@@ -40,7 +40,7 @@ pub use workspace::{
 
 #[path = "repo_threads.rs"]
 mod threads;
-pub use threads::{CallRow, MessageRow, ThreadAgentRow, ThreadRow};
+pub use threads::{CallRow, MessageRow, ThreadAgentRow, ThreadRow, WakeHookRow};
 
 #[path = "repo_code_graph.rs"]
 mod code_graph;

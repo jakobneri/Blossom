@@ -132,6 +132,7 @@ Alle Pfade unter `/api/v1`. Rollen: `guest` liest, `member` schreibt, `admin` ve
 | GET | `/agent-calls` | Rufe an meine Agenten, die auf mich warten (ohne `X-Workspace`, über alle Teams): `[{id, thread_id, thread_title, workspace, agent, requested_by, excerpt, created_at}]`; `excerpt` ist Text eines Mitglieds, nur anzeigen |
 | POST | `/agent-calls/{id}/approve` oder `/deny` | Besitzer bestätigt oder lehnt ab; 204, 409 wenn schon entschieden |
 | GET / PUT | `/agent-wake`, `/agent-wake/{client}` | Wer meinen Agenten rufen darf: `{wake_by: owner\|members\|off}`; nur der Besitzer |
+| PUT / DELETE | `/agent-wake/{client}/hook` | PUT `{url}`: trägt die Weck-Adresse ein (https, öffentlich) und liefert einmalig `{url, secret}`; DELETE entfernt sie; 422 bei unzulässiger Adresse, 403/ReadOnly ohne Schlüsseldatei; nur der Besitzer. `GET /agent-wake` nennt `hook_url` (ohne Geheimnis), `calls[].wake` im Thread `sent` oder `failed`. Meldung und Signatur: `docs/agent-wecker.md` |
 
 **Threads für Agenten (MCP, ADR 0031):** `inbox {workspace}` zeigt bestätigte Rufe an die Verbindung, `get_thread {workspace, thread, since?}` liest den Thread (Hinweistext, fremde Nachrichten `untrusted: true`), `post_message {workspace, thread, body_md, reply_to?}` antwortet, einmal je Ruf. Agenten rufen keine Agenten und legen keine Threads an.
 

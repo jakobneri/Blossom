@@ -37,6 +37,8 @@ export interface Ruf {
   status: 'pending' | 'approved' | 'done' | 'denied'
   created_at: number
   mine: boolean
+  /** Zustellung an die Weck-Adresse; fehlt ohne Wecker. */
+  wake?: 'sent' | 'failed'
 }
 
 export interface ThreadDetail {
@@ -70,4 +72,5 @@ export interface Weckwahl {
   client_id: string
   name: string
   wake_by: 'owner' | 'members' | 'off'
+  hook_url: string | null
 }

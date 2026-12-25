@@ -44,6 +44,7 @@ mod tokens;
 mod topics;
 mod users;
 mod visibility;
+mod wake;
 pub mod webauthn;
 mod wege;
 mod workspaces;
@@ -128,6 +129,7 @@ pub use threads::{
 pub use tokens::{Client, ClientKind};
 pub use topics::Target;
 pub use topics::{MergeRequest, NewTopic, TopicPatch};
+pub use wake::{WakeHookCreated, WakeJob, wake_signature};
 pub use wege::definitions as wege_definitions;
 pub use workspaces::{Member, WorkspaceInfo};
 
@@ -169,6 +171,8 @@ pub struct Service {
     /// Verbindung zu fremden Instanzen (ADR 0030); `None` = aus.
     remote: Option<remote::RemoteConfig>,
     remote_in_flight: std::sync::atomic::AtomicUsize,
+    /// Zustell-Worker für Weck-Aufträge (ADR 0031); `None` = aus.
+    wake: Option<Arc<dyn Fn(wake::WakeJob) -> bool + Send + Sync>>,
     /// Gleichzeitige Aufrufe je Agent-Client an fremde Instanzen.
     remote_agent_in_flight: Mutex<HashMap<blossom_domain::Id, usize>>,
     /// Gibt es verknüpfte Konten (ohne persönlichen Workspace)? Nur dann kostet die Prüfung etwas.
@@ -223,6 +227,7 @@ impl Service {
             server_config: None,
             remote: None,
             remote_in_flight: std::sync::atomic::AtomicUsize::new(0),
+            wake: None,
             remote_agent_in_flight: Mutex::new(HashMap::new()),
             linked_possible: std::sync::atomic::AtomicBool::new(linked),
             passkeys: passkey::State::default(),

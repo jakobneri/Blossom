@@ -10,6 +10,7 @@ mod remote_key;
 mod schedule;
 mod setup;
 mod update;
+mod wake;
 mod web;
 
 use std::{
@@ -113,6 +114,9 @@ async fn run(
             timeout: std::time::Duration::from_secs(config.code.timeout_secs.max(10)),
         });
     }
+    // Weck-Meldungen an Agenten (ADR 0031): der Service gibt Aufträge in den Kanal, ein Task sendet.
+    let (wake_tx, wake_rx) = tokio::sync::mpsc::channel::<blossom_service::WakeJob>(wake::QUEUE);
+    service = service.with_wake_worker(move |job| wake_tx.try_send(job).is_ok());
     match remote_key::load_or_create(&config.storage.data_dir) {
         Ok(key) => service = service.with_remote(blossom_service::RemoteConfig::new(key)),
         Err(e) => tracing::error!(error = %e, "linking other servers is off (no usable key file)"),
@@ -138,6 +142,7 @@ async fn run(
     }
     let service = Arc::new(service);
     let _ = service_ref.set(Arc::downgrade(&service));
+    tokio::spawn(wake::run(Arc::clone(&service), wake_rx));
     if service.metrics_enabled() {
         tokio::spawn(metrics_writer(Arc::clone(&service), Arc::clone(&flush)));
     }

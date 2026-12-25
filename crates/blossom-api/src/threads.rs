@@ -7,7 +7,7 @@ use axum::{
 };
 use blossom_service::{
     CallRequest, NewThread, NewThreadMessage, ThreadAgent, ThreadDetail, ThreadMessage,
-    ThreadPatch, ThreadSummary, WakeSetting, domain::Id,
+    ThreadPatch, ThreadSummary, WakeHookCreated, WakeSetting, domain::Id,
 };
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
@@ -218,5 +218,42 @@ pub async fn wake_set(
     Json(body): Json<WakeBody>,
 ) -> ApiResult<StatusCode> {
     blocking(&s, move |svc| svc.set_wake_setting(&a, id, &body.wake_by)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HookBody {
+    /// `https://…`-Adresse, die einen bestätigten Ruf gemeldet bekommt.
+    pub url: String,
+}
+
+/// Trägt die Weck-Adresse einer Agent-Verbindung ein und gibt das Geheimnis zum Prüfen der
+/// Signatur zurück. Es wird nur dieses eine Mal gezeigt. Nur der Besitzer.
+#[utoipa::path(put, path = "/agent-wake/{id}/hook", tag = "threads", request_body = HookBody,
+    params(("id" = String, Path)),
+    responses((status = 200, body = WakeHookCreated), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn hook_set(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+    Json(body): Json<HookBody>,
+) -> ApiResult<Json<WakeHookCreated>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.set_wake_hook(&a, id, &body.url)).await?,
+    ))
+}
+
+/// Entfernt die Weck-Adresse.
+#[utoipa::path(delete, path = "/agent-wake/{id}/hook", tag = "threads",
+    params(("id" = String, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody)), security(("bearer" = [])))]
+pub async fn hook_clear(
+    State(s): State<AppState>,
+    Auth(a): Auth,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    blocking(&s, move |svc| svc.clear_wake_hook(&a, id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
