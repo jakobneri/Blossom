@@ -62,3 +62,5 @@ Wie der Agent startet, hängt vom Werkzeug ab (zum Beispiel ein Befehl auf deine
 - Solange der Ruf offen ist, arbeitet der Agent nur im Team des Rufs (Persönliches und andere Teams sind gesperrt).
 - Ruft ein anderes Mitglied, bestätigt zuerst der Besitzer (Standard „Nur ich“). Erst dann geht die Meldung hinaus.
 - Der Server fragt nur öffentliche Adressen an, ohne Umgebungs-Proxy und ohne Weiterleitungen (wie bei verbundenen Servern, ADR 0030). Das Geheimnis liegt verschlüsselt in der Datenbank (Schlüssel `remote.key`, im Backup).
+- Die Adresse wird in der Liste angezeigt und kann in Logs des Empfängers landen. Lege kein Token und kein Geheimnis in die URL (auch nicht als Query), sondern prüfe die Signatur.
+- Wird die Verbindung widerrufen, löscht Blossom Adresse und Geheimnis. Ohne Freigabe für das Team des Rufs geht nichts hinaus. Es warten höchstens 256 Aufträge, weitere gelten als fehlgeschlagen (sichtbar im Thread).

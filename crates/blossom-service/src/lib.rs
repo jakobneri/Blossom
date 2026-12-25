@@ -172,7 +172,7 @@ pub struct Service {
     remote: Option<remote::RemoteConfig>,
     remote_in_flight: std::sync::atomic::AtomicUsize,
     /// Zustell-Worker für Weck-Aufträge (ADR 0031); `None` = aus.
-    wake: Option<Arc<dyn Fn(wake::WakeJob) + Send + Sync>>,
+    wake: Option<Arc<dyn Fn(wake::WakeJob) -> bool + Send + Sync>>,
     /// Gleichzeitige Aufrufe je Agent-Client an fremde Instanzen.
     remote_agent_in_flight: Mutex<HashMap<blossom_domain::Id, usize>>,
     /// Gibt es verknüpfte Konten (ohne persönlichen Workspace)? Nur dann kostet die Prüfung etwas.

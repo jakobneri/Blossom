@@ -115,10 +115,8 @@ async fn run(
         });
     }
     // Weck-Meldungen an Agenten (ADR 0031): der Service gibt Aufträge in den Kanal, ein Task sendet.
-    let (wake_tx, wake_rx) = tokio::sync::mpsc::unbounded_channel::<blossom_service::WakeJob>();
-    service = service.with_wake_worker(move |job| {
-        let _ = wake_tx.send(job);
-    });
+    let (wake_tx, wake_rx) = tokio::sync::mpsc::channel::<blossom_service::WakeJob>(wake::QUEUE);
+    service = service.with_wake_worker(move |job| wake_tx.try_send(job).is_ok());
     match remote_key::load_or_create(&config.storage.data_dir) {
         Ok(key) => service = service.with_remote(blossom_service::RemoteConfig::new(key)),
         Err(e) => tracing::error!(error = %e, "linking other servers is off (no usable key file)"),

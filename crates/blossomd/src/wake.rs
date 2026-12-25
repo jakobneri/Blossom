@@ -4,14 +4,16 @@
 use std::{sync::Arc, time::Duration};
 
 use blossom_service::{Service, WakeJob};
-use tokio::sync::{Semaphore, mpsc::UnboundedReceiver};
+use tokio::sync::{Semaphore, mpsc::Receiver};
 
 /// Wartezeit vor Versuch 1, 2 und 3.
 const DELAYS: [u64; 3] = [0, 5, 30];
 /// Gleichzeitige Zustellungen (Pi-RAM, und eine hängende Gegenstelle blockiert nicht alles).
 const MAX_PARALLEL: usize = 8;
+/// Wartende Aufträge; ist die Schlange voll, wird ein Auftrag als fehlgeschlagen verbucht.
+pub const QUEUE: usize = 256;
 
-pub async fn run(service: Arc<Service>, mut rx: UnboundedReceiver<WakeJob>) {
+pub async fn run(service: Arc<Service>, mut rx: Receiver<WakeJob>) {
     let limit = Arc::new(Semaphore::new(MAX_PARALLEL));
     while let Some(job) = rx.recv().await {
         let Ok(permit) = Arc::clone(&limit).acquire_owned().await else {

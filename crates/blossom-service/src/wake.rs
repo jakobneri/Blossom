@@ -84,8 +84,9 @@ struct Payload<'a> {
 }
 
 impl Service {
-    /// Der Worker, der Weck-Aufträge sendet (`blossomd`). Ohne ihn werden keine gesendet.
-    pub fn with_wake_worker(mut self, f: impl Fn(WakeJob) + Send + Sync + 'static) -> Self {
+    /// Der Worker, der Weck-Aufträge sendet (`blossomd`). Ohne ihn werden keine gesendet. `false`
+    /// heißt: die Warteschlange ist voll, der Auftrag wird als fehlgeschlagen verbucht.
+    pub fn with_wake_worker(mut self, f: impl Fn(WakeJob) -> bool + Send + Sync + 'static) -> Self {
         self.wake = Some(std::sync::Arc::new(f));
         self
     }
@@ -100,6 +101,10 @@ impl Service {
                 let Some(hook) = repo.wake_hook(c.client_id)? else {
                     return Ok::<_, Error>(None);
                 };
+                // Eine entzogene Freigabe wird nicht mehr geweckt.
+                if !repo.agent_granted(c.client_id, c.workspace_id)? {
+                    return Ok(None);
+                }
                 let secret = open(&cfg.key, &aad(c.owner_id, c.client_id), &hook.secret_enc)?;
                 let slug = repo
                     .workspace_by_id(c.workspace_id)?
@@ -124,7 +129,13 @@ impl Service {
                 }))
             });
             match job {
-                Ok(Some(job)) => wake(job),
+                Ok(Some(job)) => {
+                    let id = job.call_id;
+                    if !wake(job) {
+                        tracing::warn!(call = %id, "wake queue is full");
+                        let _ = self.record_wake(id, false, 0);
+                    }
+                }
                 Ok(None) => {}
                 Err(e) => tracing::warn!(error = %e, "could not prepare a wake job"),
             }

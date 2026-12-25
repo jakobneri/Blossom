@@ -76,9 +76,7 @@ fn a_confirmed_call_reaches_the_hook_without_text_and_signed() {
     let (job_tx, job_rx) = mpsc::channel::<WakeJob>();
     let svc = Service::new(Store::open_in_memory().unwrap())
         .with_remote(RemoteConfig::new([7u8; 32]).allow_local_for_tests())
-        .with_wake_worker(move |job| {
-            let _ = job_tx.send(job);
-        });
+        .with_wake_worker(move |job| job_tx.send(job).is_ok());
     let anna = user(&svc, "anna@example.com");
     let bob = user(&svc, "bob@example.com");
     let team = svc.create_team(&anna, "Labor").unwrap();
@@ -222,4 +220,78 @@ fn hooks_need_a_key_file_and_a_public_https_address() {
         svc.set_wake_hook(&anna, client.id, "https://example.com/hook")
             .is_ok()
     );
+}
+
+#[test]
+fn revoked_or_ungranted_agents_and_a_full_queue_send_nothing() {
+    let (job_tx, job_rx) = mpsc::channel::<WakeJob>();
+    let full = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let f2 = full.clone();
+    let svc = Service::new(Store::open_in_memory().unwrap())
+        .with_remote(RemoteConfig::new([7u8; 32]).allow_local_for_tests())
+        .with_wake_worker(move |job| {
+            !f2.load(std::sync::atomic::Ordering::SeqCst) && job_tx.send(job).is_ok()
+        });
+    let anna = user(&svc, "anna2@example.com");
+    let team = svc.create_team(&anna, "Labor").unwrap();
+    let (client, _) = svc
+        .create_api_token(
+            anna.owner_id,
+            "Claude",
+            ClientKind::Agent,
+            &[Scope::NotesRead, Scope::NotesWrite],
+        )
+        .unwrap();
+    svc.set_client_workspaces(&anna, client.id, &[team.id])
+        .unwrap();
+    let (url, _got) = receiver();
+    svc.set_wake_hook(&anna, client.id, &url).unwrap();
+    let call = |title: &str| {
+        svc.create_thread(
+            &anna,
+            Some(&team.slug),
+            NewThread {
+                title: title.into(),
+                body_md: Some("y".into()),
+                call: vec![client.id],
+            },
+        )
+        .unwrap()
+    };
+
+    // Volle Warteschlange: kein Auftrag, der Ruf zeigt „failed“.
+    full.store(true, std::sync::atomic::Ordering::SeqCst);
+    let t = call("voll");
+    assert!(job_rx.try_recv().is_err());
+    let d = svc
+        .get_thread(&anna, Some(&team.slug), t.thread.id, None)
+        .unwrap();
+    assert_eq!(d.calls[0].wake.as_deref(), Some("failed"));
+    full.store(false, std::sync::atomic::Ordering::SeqCst);
+
+    // Freigabe nach dem Ruf entzogen: die Bestätigung weckt nicht mehr.
+    let bob = user(&svc, "bob2@example.com");
+    svc.set_member(&anna, team.id, "bob2@example.com", WorkspaceRole::Member)
+        .unwrap();
+    svc.create_thread(
+        &bob,
+        Some(&team.slug),
+        NewThread {
+            title: "wartet".into(),
+            body_md: Some("y".into()),
+            call: vec![client.id],
+        },
+    )
+    .unwrap();
+    svc.set_client_workspaces(&anna, client.id, &[]).unwrap();
+    let req = svc.list_call_requests(&anna).unwrap();
+    svc.decide_call(&anna, req[0].id, true).unwrap();
+    assert!(job_rx.try_recv().is_err());
+
+    // Widerruf löscht die Adresse.
+    svc.set_client_workspaces(&anna, client.id, &[team.id])
+        .unwrap();
+    svc.revoke_client(&anna, client.id).unwrap();
+    let list = svc.list_wake_settings(&anna).unwrap();
+    assert!(list.iter().all(|w| w.hook_url.is_none()));
 }
