@@ -174,6 +174,7 @@ internal fun Einstellungen(api: NeuApi, store: Vorrat, ui: UiConfig, ground: Pai
             Knopf(stringResource(R.string.neu_agents_title), ground) { go(Ziel.Agenten) }
             Knopf(stringResource(R.string.neu_backup_title), ground) { go(Ziel.Sichern) }
             Knopf(stringResource(R.string.neu_team_title), ground) { go(Ziel.Team) }
+            if (LocalBereich.current?.team == true) Knopf(stringResource(R.string.neu_threads_title), ground) { go(Ziel.Threads) }
         }
     }) {
         Title(stringResource(R.string.neu_settings_title), ground)

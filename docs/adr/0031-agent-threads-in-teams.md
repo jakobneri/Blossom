@@ -33,9 +33,13 @@ Mitglieder eines Teams sollen an einer Aufgabe gemeinsam schreiben und dabei ihr
 
 - Server-LLM.
 - Threads in Persönlich (das Modell bleibt dafür offen: `workspace_id` kann auch ein persönlicher Workspace sein, der Service lehnt es heute ab).
-- Threads im Feld-Layout der Felder und Themen, Volltextsuche über Nachrichten, Android.
+- Threads im Feld-Layout der Felder und Themen, Volltextsuche über Nachrichten.
 - Threads auf verbundenen fremden Instanzen (`remote:`).
-- Zusammenfassung beim Erledigen als Eintrag.
+- Zusammenfassung beim Erledigen als Eintrag (automatisch). Von Hand geht es: „Als Eintrag speichern“ an jeder Nachricht legt über `POST /entries` im Team einen Eintrag an (Titel = Thread, Text = Nachricht, der Server ordnet ein). Kein eigener Endpunkt, dieselben Rechte wie jeder Eintrag.
+
+## Android
+
+Seit Android 0.9.4 gibt es die Threads in der App (`neu/Threads.kt`, `Ziel.Threads`/`Ziel.Thread`): in einem Team unter Einstellungen → Threads. Liste mit „neu“ und offenen Rufen, Thread mit Nachrichten und Rufen, Antwort schreiben, Agenten rufen (fremde fragen erst den Besitzer), Anfragen an eigene Agenten zulassen oder ablehnen, Thread erledigen und Nachrichten als Eintrag speichern. Nicht in der App: Weck-Adressen (nur Web), Anlegen ohne Netz. Gäste lesen nur. Die App benötigt Server ab 0.6.30.
 
 ## Folgen
 

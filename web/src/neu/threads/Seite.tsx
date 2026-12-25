@@ -305,7 +305,7 @@ function Ansicht({ id, nurLesen }: { id: string; nurLesen: boolean }) {
       {fertig && <p className="th-hinweis">{text('threads.statusDone')}</p>}
       <ol className="th-nachrichten">
         {d.messages.map((m) => (
-          <Zeile key={m.id} m={m} />
+          <Zeile key={m.id} m={m} titel={d.thread.title} nurLesen={nurLesen} />
         ))}
       </ol>
       <ul className="th-rufe">
@@ -351,7 +351,22 @@ function rufText(c: Ruf): string {
   return text('threads.callsDone', v)
 }
 
-function Zeile({ m }: { m: Nachricht }) {
+function Zeile({ m, titel, nurLesen }: { m: Nachricht; titel: string; nurLesen: boolean }) {
+  const [gespeichert, setGespeichert] = useState(false)
+  const [laeuft, setLaeuft] = useState(false)
+  const { fehler, melden, loeschen } = useFehler()
+  const speichern = async () => {
+    setLaeuft(true)
+    loeschen()
+    try {
+      await q.alsEintrag(titel.slice(0, 120), m.body_md.trim())
+      setGespeichert(true)
+    } catch (e) {
+      melden(text('threads.saveEntry'), e)
+    } finally {
+      setLaeuft(false)
+    }
+  }
   const agent = m.author.kind === 'agent'
   const zeit = new Date(m.created_at).toLocaleString('de-DE', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
   return (
@@ -363,6 +378,11 @@ function Zeile({ m }: { m: Nachricht }) {
       </span>
       <div className="th-text">{m.body_md}</div>
       {agent && <small>{text('threads.agentNote')}</small>}
+      {!nurLesen && !gespeichert && (
+        <button type="button" className="th-knopf" disabled={laeuft} onClick={() => void speichern()}>{text('threads.saveEntry')}</button>
+      )}
+      {gespeichert && <small>{text('threads.savedEntry')}</small>}
+      {fehler && <small role="alert" className="th-fehler">{fehler}</small>}
     </li>
   )
 }

@@ -42,6 +42,17 @@ interface NeuApi {
     suspend fun setAgentWrite(workspace: String, on: Boolean)
     /** Überträgt einen Eintrag als Kopie oder (mit [move]) durch Verschieben vom Workspace [from] in [to]. */
     suspend fun share(from: String, to: String, kind: EntryKind, id: String, move: Boolean)
+    /** Threads des gewählten Teams. */
+    suspend fun threads(): List<ThreadKurz>
+    suspend fun thread(id: String): ThreadDetail
+    suspend fun startThread(title: String, body: String?, call: List<String>): ThreadDetail
+    suspend fun writeThread(id: String, body: String, call: List<String>)
+    suspend fun setThreadStatus(id: String, done: Boolean)
+    /** Agenten, die man im gewählten Team rufen kann. */
+    suspend fun threadAgents(): List<RufbarerAgent>
+    /** Fremde Rufe, die der Nutzer als Besitzer des Agenten bestätigen soll. */
+    suspend fun callRequests(): List<Anfrage>
+    suspend fun decideCall(id: String, accept: Boolean)
     suspend fun backup(): BackupStatus
     suspend fun runBackup()
     /** Zeitpläne für Sicherung und Update; unbekannte Teile bleiben beim Zurückschreiben erhalten. */
