@@ -177,6 +177,8 @@ private fun NeuRoot(api: NeuApi, bereich: Bereich, workspace: String?, onClose: 
                         }
                     Ziel.Einstellungen -> Einstellungen(api, store, ui, ground, go)
                     Ziel.Team -> Team(api, store, ground, ::paint)
+                    Ziel.Threads -> Threads(api, store, ground, go)
+                    is Ziel.Thread -> ThreadSeite(api, store, target.id, ground)
                     Ziel.Felder -> Felder(api, store, ui, ground)
                     Ziel.Sichern -> Sichern(api, store, ground)
                     Ziel.Agenten -> Agenten(api, store, ui, ground)

@@ -160,6 +160,29 @@ class HttpApi(
         call(HttpMethod.Delete, "/entries/${segment(kind)}/$id", null, listOf("permanent" to "true", "version" to version.toString()))
     }
 
+    override suspend fun threads(): List<ThreadKurz> = get("/threads")
+
+    override suspend fun thread(id: String): ThreadDetail = get("/threads/$id")
+
+    override suspend fun startThread(title: String, body: String?, call: List<String>): ThreadDetail =
+        post("/threads", NewThreadRequest(title, body, call))
+
+    override suspend fun writeThread(id: String, body: String, call: List<String>) {
+        call(HttpMethod.Post, "/threads/$id/messages", BlossomJson.encodeToString(NewMessageRequest(body, call)))
+    }
+
+    override suspend fun setThreadStatus(id: String, done: Boolean) {
+        call(HttpMethod.Patch, "/threads/$id", BlossomJson.encodeToString(ThreadStatusRequest(if (done) "done" else "open")))
+    }
+
+    override suspend fun threadAgents(): List<RufbarerAgent> = get("/threads/agents")
+
+    override suspend fun callRequests(): List<Anfrage> = get("/agent-calls")
+
+    override suspend fun decideCall(id: String, accept: Boolean) {
+        call(HttpMethod.Post, "/agent-calls/$id/${if (accept) "approve" else "deny"}", null)
+    }
+
     private fun kindPath(kind: EntryKind) = if (kind == EntryKind.Note) "notes" else "knowledge"
 
     override suspend fun remove(kind: EntryKind, id: String, version: Long) {
@@ -265,7 +288,7 @@ internal fun settingRequest(key: String, value: JsonElement?): String = buildJso
 }.toString()
 
 /** Pfade, die immer dem Nutzer gehören und keinen Workspace kennen. Alles andere arbeitet im gewählten. */
-private val PERSONAL = listOf("/settings", "/workspaces", "/clients", "/invites", "/backup", "/schedule", "/fonts", "/health")
+private val PERSONAL = listOf("/settings", "/workspaces", "/clients", "/invites", "/backup", "/schedule", "/fonts", "/health", "/agent-calls", "/agent-wake")
 
 /** Der Wert für `X-Workspace`, oder `null`, wo er nicht gilt. */
 internal fun workspaceHeader(path: String, workspace: String?): String? =

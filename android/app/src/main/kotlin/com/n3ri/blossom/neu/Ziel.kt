@@ -14,6 +14,9 @@ sealed interface Ziel {
     data object Agenten : Ziel { override val key = "agenten" }
     data object Sichern : Ziel { override val key = "sichern" }
     data object Felder : Ziel { override val key = "felder" }
+    /** Threads des Teams; mit [Thread] einer davon. */
+    data object Threads : Ziel { override val key = "threads" }
+    data class Thread(val id: String) : Ziel { override val key = "thread:$id" }
     data object Team : Ziel { override val key = "team" }
     /** Wahl zwischen „Persönlich“ und den Teams. */
     data object Bereiche : Ziel { override val key = "bereiche" }
@@ -37,6 +40,8 @@ sealed interface Ziel {
                 "papierkorb" -> Papierkorb
                 "wohin" -> Wohin
                 "team" -> Team
+                "threads" -> Threads
+                "thread" -> parts.getOrNull(1)?.let(::Thread)
                 "bereiche" -> Bereiche
                 "felder" -> Felder
                 "sichern" -> Sichern
@@ -55,7 +60,7 @@ sealed interface Ziel {
 /** Stapel nach [target]. Ein Eintrag und die Leiste führen zurück, wo man herkam, alles andere zum Start. */
 fun open(stack: List<Ziel>, target: Ziel): List<Ziel> = when (target) {
     stack.last() -> stack
-    is Ziel.Eintrag, Ziel.Leiste, Ziel.Wohin -> stack + target
+    is Ziel.Eintrag, Ziel.Leiste, Ziel.Wohin, is Ziel.Thread -> stack + target
     is Ziel.Wege -> if (target.id != null) stack + target else listOf(Ziel.Start, target)
     Ziel.Start -> listOf(Ziel.Start)
     else -> listOf(Ziel.Start, target)

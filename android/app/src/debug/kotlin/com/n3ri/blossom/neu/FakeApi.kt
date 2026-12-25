@@ -263,6 +263,60 @@ class FakeApi(
         plan
     }
 
+    // Threads: je Team eine Liste; ein gerufener Agent antwortet sofort mit einem festen Text.
+    private class FakeThread(var head: ThreadKurz, val messages: MutableList<Nachricht>, val calls: MutableList<Ruf>)
+    private val threadsOf = mutableMapOf<String, LinkedHashMap<String, FakeThread>>()
+    private val fakeAgents = listOf(RufbarerAgent("c1", "Claude", "Ich", mine = true), RufbarerAgent("g1", "Gemini", "Jannik", mine = false, needsApproval = true))
+    private val fakeRequests = mutableListOf(Anfrage("r1", "th0", "Reifen vergleichen", "t1", "Claude", "Jannik", "Kannst du die Preise prüfen?", 0))
+    private fun threadMap(): LinkedHashMap<String, FakeThread> {
+        val team = scope ?: throw error(404, "not_found", "threads live in teams")
+        return threadsOf.getOrPut(team) { LinkedHashMap() }
+    }
+    private fun fakeThread(id: String) = threadMap()[id] ?: missing()
+    private fun fakeCalls(t: FakeThread, message: String, call: List<String>) {
+        for (client in call) {
+            val agent = fakeAgents.find { it.clientId == client } ?: invalid("unknown agent")
+            val id = UuidV7.generate()
+            t.calls += Ruf(id, message, client, agent.name, agent.owner, "Ich", if (agent.needsApproval) "pending" else "done", now(), agent.mine)
+            if (!agent.needsApproval) t.messages += Nachricht(UuidV7.generate(), ThreadAutor("agent", agent.name, agent.owner, agent.mine), "Erledigt, **kurze Antwort** von ${agent.name}.", message, now())
+        }
+        t.head = t.head.copy(messages = t.messages.size.toLong(), openCalls = t.calls.count { it.status == "pending" }.toLong(), lastMessageAt = now())
+    }
+
+    override suspend fun threads() = answer { threadMap().values.map { it.head }.sortedByDescending { it.lastMessageAt } }
+
+    override suspend fun thread(id: String) = answer { fakeThread(id).let { ThreadDetail(it.head, it.messages.toList(), false, it.calls.toList()) } }
+
+    override suspend fun startThread(title: String, body: String?, call: List<String>) = answer {
+        val id = UuidV7.generate()
+        val t = FakeThread(ThreadKurz(id, title, "open", "Ich", now(), now(), 1), mutableListOf(), mutableListOf())
+        threadMap()[id] = t
+        val message = UuidV7.generate()
+        t.messages += Nachricht(message, ThreadAutor("user", "Ich", mine = true), body ?: title, null, now())
+        fakeCalls(t, message, call)
+        ThreadDetail(t.head, t.messages.toList(), false, t.calls.toList())
+    }
+
+    override suspend fun writeThread(id: String, body: String, call: List<String>) = answer {
+        val t = fakeThread(id)
+        val message = UuidV7.generate()
+        t.messages += Nachricht(message, ThreadAutor("user", "Ich", mine = true), body, null, now())
+        fakeCalls(t, message, call)
+    }
+
+    override suspend fun setThreadStatus(id: String, done: Boolean) = answer {
+        val t = fakeThread(id)
+        t.head = t.head.copy(status = if (done) "done" else "open", version = t.head.version + 1)
+    }
+
+    override suspend fun threadAgents() = answer { fakeAgents }
+
+    override suspend fun callRequests() = answer { fakeRequests.toList() }
+
+    override suspend fun decideCall(id: String, accept: Boolean) = answer {
+        if (!fakeRequests.removeAll { it.id == id }) missing()
+    }
+
     override suspend fun clients() = answer { clientList }
 
     override suspend fun rights(client: String?) = answer {
