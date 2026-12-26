@@ -135,7 +135,9 @@ private fun NeuRoot(api: NeuApi, bereich: Bereich, workspace: String?, onClose: 
     val store = remember(api) { Vorrat() }
     val stage = remember { StageState() }
     val query = rememberSaveable { mutableStateOf("") }
-    val finder = remember(api) { Finder(query, bereich) }
+    // Der Scope gehört der ganzen Oberfläche: Zuordnen und Speichern laufen weiter, auch wenn der Bildschirm, der sie auslöste, schon zu ist.
+    val scope = rememberCoroutineScope()
+    val finder = remember(api) { Finder(query, bereich, scope) }
     // Name und Rolle der Workspaces: beim Start und nach Änderungen neu, sonst gilt der letzte bekannte Stand.
     LaunchedEffect(api, store.stamp) {
         try { bereich.learn(api.workspaces()) } catch (_: ApiError) { }
@@ -364,7 +366,7 @@ private class Choice(val title: String, val draft: String?, val items: List<Assi
  * Eingabe und letzte Antwort der Suche, dazu Speichern und Zuordnen. Bleibt beim Öffnen eines Treffers und beim
  * Schließen der Leiste stehen.
  */
-private class Finder(query: MutableState<String>, private val bereich: Bereich) {
+private class Finder(query: MutableState<String>, private val bereich: Bereich, private val scope: CoroutineScope) {
     var query by query
     /** Letzte Antwort und die Eingabe, zu der sie gehört. */
     var answer by mutableStateOf<Pair<String, FieldSearch>?>(null)
@@ -385,7 +387,6 @@ private class Finder(query: MutableState<String>, private val bereich: Bereich) 
     private var store: Vorrat? = null
     private var fields: List<Field> = emptyList()
     private var filing = "auto"
-    private var scope: CoroutineScope? = null
     private var context: Context? = null
     private var go: (Ziel) -> Unit = {}
     /** Bleibt gleich, bis der Eintrag angekommen ist: ein zweiter Versuch darf nichts doppelt anlegen. */
@@ -397,7 +398,7 @@ private class Finder(query: MutableState<String>, private val bereich: Bereich) 
     private fun launch(work: suspend () -> Unit) {
         if (busy) return
         busy = true
-        scope?.launch {
+        scope.launch {
             try { work() } finally { busy = false }
         }
     }
@@ -483,7 +484,7 @@ private class Finder(query: MutableState<String>, private val bereich: Bereich) 
 
     private fun ask(draft: String) {
         val title = splitNote(draft).title ?: draft.trim().lines().first()
-        scope?.launch {
+        scope.launch {
             val known = suggested?.takeIf { it.first == draft.trim() }
             val suggestion = if (filing == "auto") null else if (known != null) known.second?.suggestion else try {
                 val split = splitNote(draft)
@@ -502,7 +503,6 @@ private class Finder(query: MutableState<String>, private val bereich: Bereich) 
     @Composable
     fun shown(api: NeuApi, store: Vorrat, all: FieldsResponse, ui: UiConfig, go: (Ziel) -> Unit): Search {
         this.api = api; this.store = store; this.fields = all.fields; this.filing = ui.filing.mode; this.go = go
-        scope = rememberCoroutineScope()
         context = LocalContext.current
         val wanted = query.trim()
         // Auch nach der Rückkehr von einem Eintrag oder neuen Zahlen der Felder wird neu gesucht.
@@ -621,7 +621,6 @@ private class Finder(query: MutableState<String>, private val bereich: Bereich) 
     @Composable
     fun attach(api: NeuApi, store: Vorrat, all: FieldsResponse, ui: UiConfig, go: (Ziel) -> Unit) {
         this.api = api; this.store = store; this.fields = all.fields; this.filing = ui.filing.mode; this.go = go
-        scope = rememberCoroutineScope()
         context = LocalContext.current
     }
 
