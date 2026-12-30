@@ -33,8 +33,9 @@ Ohne Skript: eine `.env` mit den Variablen aus `setup.sh` (z. B. `BLOSSOM_ADMIN_
 Einstellungen → Update zeigt installierte und neueste Version (GitHub-Releases, nur beim Öffnen der Seite, höchstens alle 6 Stunden; abschaltbar mit `[update] check = false` in `config.toml`). Der Knopf „Jetzt aktualisieren“ braucht den Updater-Container:
 
 ```bash
-# setup.sh fragt danach; von Hand: BLOSSOM_UPDATER_URL=http://updater:8080 und BLOSSOM_UPDATER_TOKEN=<zufällig> in .env, dann
-docker compose --profile updater up -d
+# setup.sh fragt danach; von Hand in .env: BLOSSOM_UPDATER_URL=http://updater:8080, BLOSSOM_UPDATER_TOKEN=<zufällig>
+# und COMPOSE_FILE=docker-compose.yml:deploy/docker/updater.compose.yml, dann
+docker compose up -d
 ```
 
 Der Updater (Watchtower-Fork, `nickfedor/watchtower`) läuft nur auf Knopfdruck, ersetzt ausschließlich den Blossom-Container und lässt das Volume unberührt. Er braucht den Docker-Socket, das entspricht Root auf dem Host; deshalb ist er optional. Ohne ihn zeigt die Seite den Befehl `docker compose pull && docker compose up -d`.
