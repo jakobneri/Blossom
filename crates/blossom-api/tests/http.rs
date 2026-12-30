@@ -20,6 +20,7 @@ fn app() -> App {
     let svc = Service::new(Store::open_in_memory().unwrap())
         .with_metrics(blossom_service::MetricsConfig::default(), |_| {});
     let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    svc.use_start_fields(owner).unwrap();
     let (_, admin) = svc
         .create_api_token(owner, "test admin", ClientKind::Web, &[Scope::Admin])
         .unwrap();

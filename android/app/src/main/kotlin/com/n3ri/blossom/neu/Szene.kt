@@ -135,7 +135,7 @@ fun searchScene(input: SceneInput, typing: Typing): Scene {
     val results = typing.results?.takeIf { found -> !typing.drafting && found.groups.any { it.field in input.ids } }
     val draft = if (typing.drafting) draftShares(input.ids, typing.suggest, input.parts) else null
     val weights = draft?.weights ?: if (results == null) input.parts else searchWeights(input.ids.map { id -> results.groups.find { it.field == id }?.share ?: 0.0 })
-    val lead = draft?.lead ?: if (results == null) -1 else weights.indexOf(weights.max())
+    val lead = draft?.lead ?: if (results == null) -1 else weights.maxOrNull()?.let { weights.indexOf(it) } ?: -1
     val layout = searchLayout(weights, lead, typing.bar, Size(size.width, typing.visible), scale)
     val textScale = scale * input.textSize
     // Die Leiste hält schon Abstand zum unteren Rand.

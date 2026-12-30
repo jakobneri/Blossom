@@ -163,9 +163,10 @@ const EXTRA: SampleField[] = [
   ] },
 ]
 
-/** Felder für 1 bis 12: die fünf Startfelder, dazwischen die weiteren in der Reihenfolge des Konzepts. */
+/** Felder für 0 bis 12 (0: wie eine neue Instanz): die fünf Startfelder, dazwischen die weiteren in der Reihenfolge des Konzepts. */
 export function sampleFields(count: number): SampleField[] {
-  const n = Math.min(12, Math.max(1, count))
+  const n = Math.min(12, Math.max(0, count))
+  if (n === 0) return []
   if (n <= 5) {
     const order = [4, 3, 2, 0, 1] // Arbeit, Projekte, Netzwerk, Privat, Gaming zuerst weglassen von hinten
     const keep = new Set(order.slice(0, n))

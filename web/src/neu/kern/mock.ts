@@ -318,7 +318,7 @@ function find(store: Store, kind: string, id: string): EntryDetail {
 
 export function mockApi(): NeuApi {
   const wanted = Number(new URLSearchParams(location.search).get('felder') ?? 5)
-  const count = Math.min(12, Math.max(1, Math.round(wanted) || 5))
+  const count = Number.isNaN(wanted) ? 5 : Math.min(12, Math.max(0, Math.round(wanted)))
   const ui = mockUi(count)
   const store = build(sampleFields(count))
   const wait = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 40))

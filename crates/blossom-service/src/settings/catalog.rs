@@ -925,6 +925,12 @@ pub const FIELDS: &[Field] = &[
         int(100, 0, 100),
     ),
     neu(
+        "ui.fields_auto",
+        "Felder aus dem Inhalt",
+        "Blossom legt Felder aus dem Inhalt an und entfernt von ihm angelegte, wenn sie leer werden. Felder, die du selbst anlegst oder änderst, bleiben unangetastet.",
+        Kind::Bool(true),
+    ),
+    neu(
         "ui.filing.mode",
         "Einsortieren",
         "`auto`: Regel, Thema, Ähnlichkeit. `unsure`: Ähnlichkeit nur ab 0,9. `ask`: nur feste Regeln.",

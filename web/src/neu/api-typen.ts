@@ -325,6 +325,8 @@ export interface FieldConfig {
   text_dark: string
   weight_day: number
   weight_evening: number
+  /** Von Blossom aus dem Inhalt angelegt und noch nie vom Nutzer geändert. */
+  auto?: boolean
 }
 
 export interface Motion {

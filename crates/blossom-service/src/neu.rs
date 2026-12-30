@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use blossom_domain::{Actor, Id, Scope, Timestamp, ValidationError, now};
+use blossom_domain::{Actor, Id, Scope, Source, Timestamp, ValidationError, now};
 use blossom_store::{PlacementCount, Repo};
 use serde::{Deserialize, Serialize};
 
@@ -153,6 +153,10 @@ impl Service {
 
     /// Felder aus den Einstellungen mit Themen, Zahlen, Gewicht und Farbtönen.
     pub fn list_fields(&self, actor: &Actor) -> Result<FieldsView> {
+        self.list_fields_inner(actor, true)
+    }
+
+    fn list_fields_inner(&self, actor: &Actor, allow_grow: bool) -> Result<FieldsView> {
         crate::require_right(actor, blossom_domain::Right::Read)?;
         let (notes, knowledge) = readable(actor)?;
         let ws = actor.workspace_id();
@@ -198,6 +202,24 @@ impl Service {
         for f in &views {
             in_fields += f.entries;
             new_in_fields += f.new_entries;
+        }
+        // Felder wachsen mit dem Inhalt (ADR 0027). Nur wenn der Nutzer selbst die Übersicht
+        // lädt, nie auf Ruf eines Agenten, und nur, wenn sich seit dem letzten Mal etwas
+        // geändert hat.
+        if allow_grow && actor.source != Source::Agent && actor.has(Scope::NotesWrite) {
+            let open = (total - in_fields).max(0);
+            let key = format!("autogrow:{ws}");
+            let fingerprint = total * 1_000_003 + open * 101 + configured.len() as i64;
+            let relevant =
+                open >= settings::grow::MIN_ENTRIES as i64 || configured.iter().any(|f| f.auto);
+            if relevant && self.store.read(|r| r.meta_get(&key))? != Some(fingerprint) {
+                let changed = self.store.write(|repo| settings::grow::run(repo, actor))?;
+                self.store
+                    .write(|r| Ok::<_, Error>(r.meta_set(&key, fingerprint)?))?;
+                if changed {
+                    return self.list_fields_inner(actor, false);
+                }
+            }
         }
         // Ein eingeschränkter Agent kennt nur seine Felder und, wenn erlaubt, die nicht
         // zugeordneten Einträge; Gewichte und Zahlen rechnen nur darüber.
@@ -383,6 +405,7 @@ mod tests {
     fn setup(email: &str) -> (Service, Actor) {
         let svc = Service::new(Store::open_in_memory().unwrap());
         let user = svc.ensure_owner(email).unwrap();
+        svc.use_start_fields(user).unwrap();
         let actor = Actor {
             owner_id: user,
             client_id: None,
@@ -447,6 +470,22 @@ mod tests {
         svc.store
             .write(|repo| repo.set_placement(ws, kind, entry, target, "derived", None, 5))
             .unwrap();
+    }
+
+    #[test]
+    fn new_instance_has_no_fields() {
+        let svc = Service::new(Store::open_in_memory().unwrap());
+        let user = svc.ensure_owner("n@example.com").unwrap();
+        let a = Actor {
+            owner_id: user,
+            client_id: None,
+            source: Source::Web,
+            scopes: vec![Scope::Admin],
+            rights: Default::default(),
+        };
+        let v = svc.list_fields(&a).unwrap();
+        assert!(v.fields.is_empty());
+        assert_eq!((v.unassigned.entries, v.settings_version), (0, 0));
     }
 
     #[test]
@@ -858,5 +897,139 @@ mod tests {
         );
         assert_eq!(v.unassigned.entries, 0);
         let _ = zettel;
+    }
+
+    // ---- Felder aus dem Inhalt (ADR 0027) ----
+
+    fn fresh(email: &str) -> (Service, Actor) {
+        let svc = Service::new(Store::open_in_memory().unwrap());
+        let user = svc.ensure_owner(email).unwrap();
+        let a = Actor {
+            owner_id: user,
+            client_id: None,
+            source: Source::Web,
+            scopes: vec![Scope::Admin],
+            rights: Default::default(),
+        };
+        (svc, a)
+    }
+
+    fn in_folder(svc: &Service, a: &Actor, folder: &str, n: usize) -> Vec<Id> {
+        let start = svc
+            .store
+            .read(|r| r.unplaced_notes(a.workspace_id()))
+            .unwrap()
+            .iter()
+            .filter(|(_, p)| p.starts_with(&format!("{folder}/")))
+            .count();
+        (start..start + n)
+            .map(|i| {
+                svc.create_note(
+                    a,
+                    NewNote {
+                        title: format!("{folder} {i}"),
+                        path: Some(format!("{folder}/Notiz {i}.md")),
+                        body_md: "x".into(),
+                        ..NewNote::default()
+                    },
+                )
+                .unwrap()
+                .id
+            })
+            .collect()
+    }
+
+    fn names(v: &FieldsView) -> Vec<&str> {
+        v.fields.iter().map(|f| f.name.as_str()).collect()
+    }
+
+    #[test]
+    fn fields_grow_from_content_and_stay_put() {
+        let (svc, a) = fresh("g@example.com");
+        in_folder(&svc, &a, "Garten", 3);
+        in_folder(&svc, &a, "Reisen", 4);
+        in_folder(&svc, &a, "Kochen", 2);
+        let v = svc.list_fields(&a).unwrap();
+        // Absteigend nach Zahl; „Kochen“ hat zu wenig Einträge.
+        assert_eq!(names(&v), ["Reisen", "Garten"]);
+        assert_eq!(
+            v.fields.iter().map(|f| f.entries).collect::<Vec<_>>(),
+            [4, 3]
+        );
+        assert_eq!(v.unassigned.entries, 2);
+        // Ein zweiter Aufruf ändert nichts, auch die Reihenfolge nicht.
+        let again = svc.list_fields(&a).unwrap();
+        assert_eq!(names(&again), ["Reisen", "Garten"]);
+        assert_eq!(again.settings_version, v.settings_version);
+        // Kommt mehr dazu, entsteht ein neues Feld am Ende; die alten bleiben, wie sie sind.
+        in_folder(&svc, &a, "Kochen", 1);
+        let more = svc.list_fields(&a).unwrap();
+        assert_eq!(names(&more), ["Reisen", "Garten", "Kochen"]);
+        assert_eq!(more.fields[0].tones.day, v.fields[0].tones.day);
+    }
+
+    #[test]
+    fn auto_fields_vanish_when_empty_but_user_fields_stay() {
+        let (svc, a) = fresh("s@example.com");
+        let garten = in_folder(&svc, &a, "Garten", 3);
+        let reisen = in_folder(&svc, &a, "Reisen", 3);
+        assert_eq!(names(&svc.list_fields(&a).unwrap()), ["Garten", "Reisen"]);
+        // Der Nutzer ändert „Reisen“: ab da gehört es ihm.
+        svc.update_settings(
+            &a,
+            SettingsPatch {
+                set: serde_json::from_value(json!({"ui.fields.reisen.weight_day": 2.0})).unwrap(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        for id in garten.iter().chain(&reisen) {
+            svc.delete_note(&a, *id, None).unwrap();
+        }
+        let v = svc.list_fields(&a).unwrap();
+        assert_eq!(names(&v), ["Reisen"]);
+    }
+
+    #[test]
+    fn agents_and_the_switch_do_not_create_fields() {
+        let (svc, a) = fresh("x@example.com");
+        in_folder(&svc, &a, "Garten", 3);
+        let bot = agent(&svc, a.owner_id);
+        assert!(svc.list_fields(&bot).unwrap().fields.is_empty());
+        svc.update_settings(
+            &a,
+            SettingsPatch {
+                set: serde_json::from_value(json!({"ui.fields_auto": false})).unwrap(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(svc.list_fields(&a).unwrap().fields.is_empty());
+    }
+
+    #[test]
+    fn existing_instances_keep_their_five_fields() {
+        let (svc, a) = fresh("old@example.com");
+        let ids = in_folder(&svc, &a, "Garten", 3);
+        place(
+            &svc,
+            a.workspace_id(),
+            "note",
+            ids[0],
+            (None, Some("privat")),
+        );
+        let (empty, e) = fresh("leer@example.com");
+        assert_eq!(svc.pin_legacy_fields().unwrap(), 1);
+        let v = svc.list_fields(&a).unwrap();
+        assert_eq!(
+            names(&v),
+            ["Privat", "Gaming", "Netzwerk", "Projekte", "Arbeit"]
+        );
+        assert_eq!(v.fields[0].entries, 1);
+        // Pinnen schaltet das Wachsen aus: „Garten“ wird kein sechstes Feld.
+        assert_eq!(svc.list_fields(&a).unwrap().fields.len(), 5);
+        // Eine leere Instanz bekommt keine Felder.
+        assert_eq!(empty.pin_legacy_fields().unwrap(), 0);
+        assert!(empty.list_fields(&e).unwrap().fields.is_empty());
     }
 }
