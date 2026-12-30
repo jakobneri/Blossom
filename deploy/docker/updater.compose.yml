@@ -1,0 +1,19 @@
+services:
+  # Optional, als Zusatzdatei, damit `docker compose up` ohne Updater-Token läuft (ein `:?` wird
+  # sonst auch für nicht aktivierte Dienste ausgewertet). Aktivieren: BLOSSOM_UPDATER_TOKEN und
+  # BLOSSOM_UPDATER_URL=http://updater:8080 in .env, dazu
+  # COMPOSE_FILE=docker-compose.yml:deploy/docker/updater.compose.yml (setup.sh macht das).
+  # Zieht auf Knopfdruck in Einstellungen → Update das neue Image und startet Blossom neu. Hat
+  # Zugriff auf den Docker-Socket (Root-Äquivalent auf dem Host); nur Blossom ist freigegeben,
+  # der Port ist nicht veröffentlicht. Läuft nie von selbst (keine Abfrage-Schleife).
+  updater:
+    image: nickfedor/watchtower:latest
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_HTTP_API_UPDATE: "true"
+      WATCHTOWER_HTTP_API_TOKEN: "${BLOSSOM_UPDATER_TOKEN:?run setup.sh or set BLOSSOM_UPDATER_TOKEN in .env}"
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    mem_limit: 128m
