@@ -60,7 +60,7 @@ pub struct Search {
     pub workspace: Option<String>,
     /// Suchbegriffe (Volltext, alle Wörter; letzter Begriff auch als Wortanfang)
     pub query: String,
-    /// notes = Jakobs Notizen, knowledge = Agent-Wissen, all = beides (Standard)
+    /// notes = Notizen des Nutzers, knowledge = Agent-Wissen, all = beides (Standard)
     pub scope: Option<Scope>,
     /// Nur Notizen in diesem Ordner (rekursiv), z. B. "Projekte/Blossom"
     pub path: Option<String>,
