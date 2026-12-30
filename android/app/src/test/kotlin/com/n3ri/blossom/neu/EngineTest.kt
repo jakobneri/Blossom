@@ -179,4 +179,13 @@ class EngineTest {
             }
         }
     }
+
+    @Test
+    fun `no fields at all still give a frame, right or left, on every size`() {
+        for ((_, size) in sizes) for (right in listOf(true, false)) {
+            val frame = startFrame(emptyList(), size, right)
+            assertEquals(1, frame.bounds.size)
+        }
+        assertEquals(emptyList<Double>(), shares(emptyList(), evening = false, compact = true))
+    }
 }

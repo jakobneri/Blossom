@@ -506,7 +506,7 @@ dry_run=true (nur auflisten); dry_run=false löscht sie.",
     }
 
     #[tool(
-        description = "Beziehung setzen, z. B. Anna works_on Blossom. Quelle und Ziel: ID, \
+        description = "Beziehung setzen, z. B. Nutzer works_on Blossom. Quelle und Ziel: ID, \
 Notizpfad oder Entitätsname (unbekannte Entitäten werden angelegt). Oberthemen im Graph: \
 `part_of` zwischen zwei Themen-Entitäten (Minecraft part_of Gaming); nur Themen, nie Personen \
 oder den Nutzer selbst; je Entität ein Oberthema, Zyklen werden abgelehnt."

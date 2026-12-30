@@ -29,6 +29,7 @@ const ALL: [Scope; 5] = [
 fn app() -> App {
     let svc = Arc::new(Service::new(Store::open_in_memory().unwrap()));
     let owner = svc.ensure_owner("owner@example.com").unwrap();
+    svc.use_start_fields(owner).unwrap();
     let user = svc
         .create_api_token(owner, "web", ClientKind::Web, &ALL)
         .unwrap()

@@ -302,6 +302,159 @@ pub(crate) fn run(repo: &Repo<'_>, actor: &Actor, fields: &[FieldConfig]) -> Res
     Ok(report)
 }
 
+/// Was ein Eintrag ohne Feld über sich verrät, rein: der erste sinnvolle Ordner einer Notiz
+/// und für Wissen das oberste Thema, das es erwähnt.
+#[derive(Debug, Default)]
+pub(crate) struct Votes {
+    /// Normalisierter Name zu (Anzeigename, Zahl Einträge).
+    counts: HashMap<String, (String, usize)>,
+}
+
+impl Votes {
+    fn add(&mut self, display_name: &str) {
+        let norm = normalize_entity_name(display_name);
+        let e = self
+            .counts
+            .entry(norm)
+            .or_insert_with(|| (display_name.to_owned(), 0));
+        e.1 += 1;
+    }
+
+    /// Absteigend nach Zahl, bei Gleichstand nach Namen: stabil von Lauf zu Lauf.
+    pub(crate) fn ranked(self) -> Vec<(String, usize)> {
+        let mut v: Vec<(String, usize)> = self.counts.into_values().collect();
+        v.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+        });
+        v
+    }
+}
+
+/// Wörter, unter denen sich ein Feld sammeln könnte, aus den Einträgen ohne Feld (rein, ohne
+/// Datenbank). `notes` sind Pfade, `knowledge` die Erwähnungen je Eintrag.
+pub(crate) fn candidate_labels(
+    fields: &[FieldConfig],
+    entities: &[EntityBrief],
+    parent: &HashMap<Id, Id>,
+    topic_field: &HashMap<Id, String>,
+    notes: &[String],
+    knowledge: &[Vec<Id>],
+) -> Votes {
+    let by_id: HashMap<Id, &EntityBrief> = entities.iter().map(|e| (e.id, e)).collect();
+    let named = |norm: &str| {
+        fields
+            .iter()
+            .any(|f| clean(&f.name) == norm || f.id == norm)
+    };
+    let mut votes = Votes::default();
+    for path in notes {
+        let mut parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+        parts.pop();
+        if let Some(seg) = parts.iter().find(|s| meaningful(s))
+            && !named(&clean(seg))
+        {
+            votes.add(&display(seg));
+        }
+    }
+    // Oberstes Thema einer Erwähnung; Personen und Themen mit Feld zählen nicht.
+    let root_of = |start: Id| {
+        let mut cur = start;
+        for _ in 0..MAX_CHAIN {
+            match parent.get(&cur) {
+                Some(p) => cur = *p,
+                None => break,
+            }
+        }
+        cur
+    };
+    let usable = |id: Id| {
+        by_id.get(&id).is_some_and(|e| {
+            e.entity_type != "person"
+                && meaningful(&e.name)
+                && !named(&e.norm_name)
+                && !topic_field.contains_key(&id)
+        })
+    };
+    let mut freq: HashMap<Id, usize> = HashMap::new();
+    let per_entry: Vec<Vec<Id>> = knowledge
+        .iter()
+        .map(|m| {
+            let mut roots: Vec<Id> = m
+                .iter()
+                .map(|e| root_of(*e))
+                .filter(|r| usable(*r))
+                .collect();
+            roots.sort();
+            roots.dedup();
+            roots
+        })
+        .collect();
+    for roots in &per_entry {
+        for r in roots {
+            *freq.entry(*r).or_default() += 1;
+        }
+    }
+    for roots in &per_entry {
+        // Jeder Eintrag stimmt für das Thema, das am meisten Einträge verbindet.
+        let best = roots.iter().max_by(|a, b| {
+            freq[*a]
+                .cmp(&freq[*b])
+                .then_with(|| by_id[*b].name.cmp(&by_id[*a].name))
+        });
+        if let Some(b) = best {
+            votes.add(&by_id[b].name);
+        }
+    }
+    votes
+}
+
+/// Lädt, was `candidate_labels` braucht, aus der Datenbank.
+pub(crate) fn load_candidates(
+    repo: &Repo<'_>,
+    actor: &Actor,
+    fields: &[FieldConfig],
+) -> Result<Votes> {
+    let ws = actor.workspace_id();
+    let entities = repo.entity_briefs(ws)?;
+    let edges = repo.all_edges(ws)?;
+    let parent: HashMap<Id, Id> = edges
+        .iter()
+        .filter(|e| e.relation == REL_PART_OF)
+        .map(|e| (e.src_id, e.dst_id))
+        .collect();
+    let topic_field: HashMap<Id, String> = repo
+        .list_topics(ws)?
+        .into_iter()
+        .map(|t| (t.id, t.field_id))
+        .collect();
+    let mut mentions: HashMap<Id, Vec<Id>> = HashMap::new();
+    for e in edges
+        .iter()
+        .filter(|e| e.relation == REL_MENTIONS && e.src_kind == NodeKind::Knowledge)
+    {
+        mentions.entry(e.src_id).or_default().push(e.dst_id);
+    }
+    let notes: Vec<String> = repo
+        .unplaced_notes(ws)?
+        .into_iter()
+        .map(|(_, path)| path)
+        .collect();
+    let knowledge: Vec<Vec<Id>> = repo
+        .unplaced_knowledge(ws)?
+        .into_iter()
+        .map(|id| mentions.get(&id).cloned().unwrap_or_default())
+        .collect();
+    Ok(candidate_labels(
+        fields,
+        &entities,
+        &parent,
+        &topic_field,
+        &notes,
+        &knowledge,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,6 +469,7 @@ mod tests {
             text_dark: "auto".into(),
             weight_day: 1.0,
             weight_evening: 1.0,
+            auto: false,
         }
     }
 
@@ -324,6 +478,7 @@ mod tests {
             id: Id::new(),
             name: name.into(),
             norm_name: normalize_entity_name(name),
+            entity_type: "concept".into(),
         }
     }
 
@@ -332,6 +487,39 @@ mod tests {
     }
 
     /// Tabelle aus ADR 0026.
+    #[test]
+    fn labels_follow_part_of_roots_and_skip_people() {
+        let (gaming, mc, sims, jakob) = (ent("Gaming"), ent("Minecraft"), ent("Sims"), {
+            let mut e = ent("Anna");
+            e.entity_type = "person".into();
+            e
+        });
+        let all = [gaming.clone(), mc.clone(), sims.clone(), jakob.clone()];
+        let parent = HashMap::from([(mc.id, gaming.id), (sims.id, gaming.id)]);
+        let knowledge = vec![
+            vec![mc.id, jakob.id],
+            vec![sims.id],
+            vec![mc.id],
+            vec![jakob.id],
+            vec![],
+        ];
+        let votes = candidate_labels(&[], &all, &parent, &HashMap::new(), &[], &knowledge);
+        // Beide Spiele zählen für ihr Oberthema, die Person und der leere Eintrag nicht.
+        assert_eq!(votes.ranked(), vec![("Gaming".to_owned(), 3)]);
+    }
+
+    #[test]
+    fn notes_vote_by_first_meaningful_folder() {
+        let notes = [
+            "2025/Garten/a.md".to_owned(),
+            "Garten/b.md".into(),
+            "Inbox/c.md".into(),
+        ];
+        let f = [field("projekte", "Projekte")];
+        let v = candidate_labels(&f, &[], &HashMap::new(), &HashMap::new(), &notes, &[]);
+        assert_eq!(v.ranked(), vec![("Garten".to_owned(), 2)]);
+    }
+
     #[test]
     fn adr_examples() {
         let fields = [field("projekte", "Projekte"), field("reisen", "Reisen")];

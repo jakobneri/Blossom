@@ -328,6 +328,8 @@ data class FieldConfig(
     val textDark: String = "auto",
     val weightDay: Double = 1.0,
     val weightEvening: Double = 1.0,
+    /** Von Blossom aus dem Inhalt angelegt und vom Nutzer noch nie geändert. */
+    val auto: Boolean = false,
 )
 
 @Serializable

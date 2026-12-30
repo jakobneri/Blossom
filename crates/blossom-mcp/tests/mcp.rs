@@ -23,6 +23,7 @@ struct T {
 fn setup() -> T {
     let svc = Arc::new(Service::new(Store::open_in_memory().unwrap()));
     let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    svc.use_start_fields(owner).unwrap();
     let all = [
         Scope::NotesRead,
         Scope::NotesWrite,

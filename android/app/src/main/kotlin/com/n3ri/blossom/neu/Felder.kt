@@ -58,6 +58,7 @@ fun fieldsJson(fields: List<FieldConfig>): JsonElement = JsonArray(fields.map { 
         put("text_dark", f.textDark)
         put("weight_day", f.weightDay)
         put("weight_evening", f.weightEvening)
+        if (f.auto) put("auto", true)
     }
 })
 

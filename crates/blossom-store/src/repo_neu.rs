@@ -60,6 +60,7 @@ pub struct EntityBrief {
     pub id: Id,
     pub name: String,
     pub norm_name: String,
+    pub entity_type: String,
 }
 
 /// Ein neuer, zugeordneter Eintrag für die Zeile unter dem Feldnamen.
@@ -463,18 +464,55 @@ impl Repo<'_> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Notizen (ID, Pfad) ohne Feld und Thema.
+    pub fn unplaced_notes(&self, ws: Id) -> Result<Vec<(Id, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT n.id, n.path FROM note n
+              WHERE n.owner_id = ?1 AND n.deleted_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM entry_placement p
+                                 WHERE p.kind = 'note' AND p.entry_id = n.id
+                                   AND (p.field_id IS NOT NULL OR p.topic_id IS NOT NULL))",
+        )?;
+        let rows = stmt.query_map(params![blob(&ws)], |r| Ok((id_at(r, 0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Wie [`Self::unplaced_notes`] für Agent-Wissen.
+    pub fn unplaced_knowledge(&self, ws: Id) -> Result<Vec<Id>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT k.id FROM knowledge k
+              WHERE k.owner_id = ?1 AND k.deleted_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM entry_placement p
+                                 WHERE p.kind = 'knowledge' AND p.entry_id = k.id
+                                   AND (p.field_id IS NOT NULL OR p.topic_id IS NOT NULL))",
+        )?;
+        let rows = stmt.query_map(params![blob(&ws)], |r| id_at(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Alle nicht gelöschten Entitäten.
     pub fn entity_briefs(&self, ws: Id) -> Result<Vec<EntityBrief>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, norm_name FROM entity WHERE owner_id = ?1 AND deleted_at IS NULL",
+            "SELECT id, name, norm_name, type FROM entity WHERE owner_id = ?1 AND deleted_at IS NULL",
         )?;
         let rows = stmt.query_map(params![blob(&ws)], |r| {
             Ok(EntityBrief {
                 id: id_at(r, 0)?,
                 name: r.get(1)?,
                 norm_name: r.get(2)?,
+                entity_type: r.get(3)?,
             })
         })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Workspaces, in denen schon etwas einem Feld oder einem Thema zugeordnet ist.
+    pub fn workspaces_with_placements(&self) -> Result<Vec<Id>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT owner_id FROM entry_placement WHERE field_id IS NOT NULL OR topic_id IS NOT NULL
+             UNION SELECT owner_id FROM topic_field",
+        )?;
+        let rows = stmt.query_map([], |r| id_at(r, 0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }

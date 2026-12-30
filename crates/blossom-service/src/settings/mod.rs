@@ -4,6 +4,7 @@
 
 mod catalog;
 mod fields;
+pub(crate) mod grow;
 mod history;
 mod tones;
 
@@ -449,7 +450,7 @@ fn view(toml: String, version: i64, updated_at: Option<Timestamp>) -> Settings {
             }
             fields::effective(&doc).0
         }
-        Err(_) => start_fields(),
+        Err(_) => Vec::new(),
     };
     insert_nested(
         &mut values,
@@ -476,10 +477,10 @@ fn view(toml: String, version: i64, updated_at: Option<Timestamp>) -> Settings {
     }
 }
 
-/// Wirksame Felder aus einer gespeicherten Datei; ohne Datei oder ohne Liste die Startfelder.
+/// Wirksame Felder aus einer gespeicherten Datei; ohne Datei oder ohne Liste keine.
 pub(crate) fn fields_in(toml: Option<&str>) -> Vec<FieldConfig> {
     toml.and_then(|t| parse(t).ok())
-        .map_or_else(start_fields, |doc| fields::effective(&doc).0)
+        .map_or_else(Vec::new, |doc| fields::effective(&doc).0)
 }
 
 /// Wirksamer Wert eines Schlüssels: aus der gespeicherten Datei, sonst der Standard.

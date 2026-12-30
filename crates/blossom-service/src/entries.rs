@@ -729,6 +729,7 @@ mod tests {
     fn setup() -> (Service, Actor) {
         let svc = Service::new(Store::open_in_memory().unwrap());
         let owner = svc.ensure_owner("a@example.com").unwrap();
+        svc.use_start_fields(owner).unwrap();
         let a = Actor {
             owner_id: owner,
             client_id: None,

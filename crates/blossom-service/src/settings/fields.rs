@@ -21,6 +21,7 @@ const KEYS: &[&str] = &[
     "text_dark",
     "weight_day",
     "weight_evening",
+    "auto",
 ];
 
 /// Farben der Palette in der Reihenfolge, in der sie vergeben werden.
@@ -42,6 +43,10 @@ pub struct FieldConfig {
     pub text_dark: String,
     pub weight_day: f64,
     pub weight_evening: f64,
+    /// Von Blossom aus dem Inhalt angelegt und nie vom Nutzer geändert: Blossom darf es
+    /// wieder entfernen, wenn es leer wird. Jede Änderung durch den Nutzer löscht das Merkmal.
+    #[serde(default)]
+    pub auto: bool,
 }
 
 /// Die fünf Startfelder (`id`, Name, Farbe, Gewicht Tag, Gewicht Abend).
@@ -63,15 +68,33 @@ fn field(id: &str, name: &str, color: &str, day: f64, evening: f64) -> FieldConf
         text_dark: "auto".into(),
         weight_day: day,
         weight_evening: evening,
+        auto: false,
     }
 }
 
-/// Fehlen `[[ui.fields]]` in der Datei, gelten diese.
+/// Die Startfelder bestehender Instanzen. Eine neue Instanz hat keine Felder; diese Liste
+/// dient nur dazu, Instanzen vor dem Umstieg ihre bisherigen Felder fest in die Datei zu
+/// schreiben, und als Vorgabe beim Zurücksetzen von Farbe und Gewicht.
 pub fn start_fields() -> Vec<FieldConfig> {
     START
         .iter()
         .map(|&(id, name, color, d, e)| field(id, name, color, d, e))
         .collect()
+}
+
+/// Ein von Blossom angelegtes Feld: nächste freie Farbe, Gewicht 1, Merkmal `auto`.
+pub(super) fn new_auto_field(existing: &[FieldConfig], name: &str) -> FieldConfig {
+    let ids: Vec<String> = existing.iter().map(|f| f.id.clone()).collect();
+    let used: Vec<String> = existing.iter().map(|f| f.color.clone()).collect();
+    let mut f = field(&make_id(name, &ids), name, next_color(&used), 1.0, 1.0);
+    f.auto = true;
+    f
+}
+
+/// Ob ein Wort als Feldname taugt: 1 bis 14 Zeichen ohne Steuerzeichen.
+pub(super) fn valid_name(name: &str) -> bool {
+    let n = name.trim().chars().count();
+    (1..=MAX_NAME_CHARS).contains(&n) && !name.chars().any(char::is_control)
 }
 
 /// `id` aus dem Namen: `ä` wird `ae`, der Rest wird `-`, bei Gleichheit `-2`, `-3` …
@@ -234,6 +257,14 @@ fn build(raw: &[Map<String, Json>]) -> (Vec<FieldConfig>, Vec<String>) {
         let dark = color("color_dark", "auto", true);
         let text = color("text", "auto", true);
         let text_dark = color("text_dark", "auto", true);
+        let auto = match block.get("auto") {
+            None => false,
+            Some(Json::Bool(b)) => *b,
+            Some(_) => {
+                problems.push(format!("{at}.auto: expected true or false"));
+                false
+            }
+        };
         let mut weight = |key: &str| match block.get(key) {
             None => 1.0,
             Some(Json::Number(n)) => match n.as_f64() {
@@ -257,10 +288,8 @@ fn build(raw: &[Map<String, Json>]) -> (Vec<FieldConfig>, Vec<String>) {
             text_dark,
             weight_day: weight("weight_day"),
             weight_evening: weight("weight_evening"),
+            auto,
         });
-    }
-    if raw.is_empty() {
-        problems.push("ui.fields: at least one field needed".into());
     }
     (out, problems)
 }
@@ -278,17 +307,15 @@ pub(super) fn explicit(doc: &DocumentMut) -> Option<Json> {
     serde_json::to_value(fields).ok()
 }
 
-/// Wirksame Felder: die gültigen aus der Datei, sonst die Startfelder. Das zweite ist die
-/// Liste der Probleme, die beim Lesen nachsichtig zu Warnungen werden.
+/// Wirksame Felder: die gültigen aus der Datei. Ohne Liste gibt es keine Felder (eine neue
+/// Instanz startet mit 0). Das zweite ist die Liste der Probleme, die beim Lesen nachsichtig
+/// zu Warnungen werden.
 pub(super) fn effective(doc: &DocumentMut) -> (Vec<FieldConfig>, Vec<String>) {
     let Some(raw) = raw_from_doc(doc) else {
-        return (start_fields(), Vec::new());
+        return (Vec::new(), Vec::new());
     };
     let (mut fields, problems) = build(&raw);
     fields.truncate(MAX_FIELDS);
-    if fields.is_empty() {
-        fields = start_fields();
-    }
     (fields, problems)
 }
 
@@ -318,6 +345,9 @@ fn item(fields: &[FieldConfig]) -> Item {
         if f.text_dark != "auto" {
             t.insert("text_dark", toml_edit::value(f.text_dark.as_str()));
         }
+        if f.auto {
+            t.insert("auto", toml_edit::value(true));
+        }
         t.insert("weight_day", toml_edit::value(f.weight_day));
         t.insert("weight_evening", toml_edit::value(f.weight_evening));
         array.push(t);
@@ -343,7 +373,7 @@ pub(super) fn write(
     Ok(())
 }
 
-/// Entfernt die Liste; danach gelten die Startfelder.
+/// Entfernt die Liste; danach gibt es keine Felder.
 pub(super) fn remove(doc: &mut DocumentMut) {
     if let Some(ui) = doc.get_mut("ui").and_then(Item::as_table_like_mut) {
         ui.remove("fields");
@@ -359,7 +389,16 @@ pub(super) fn set_all(doc: &mut DocumentMut, value: &Json) -> std::result::Resul
         .iter()
         .map(|v| v.as_object().cloned().ok_or("expected a list of fields"))
         .collect::<std::result::Result<_, _>>()?;
-    write(doc, &strict(&raw)?)
+    let mut next = strict(&raw)?;
+    // `auto` bleibt nur bei Feldern, die der Nutzer in dieser Änderung nicht angefasst hat.
+    let before = effective(doc).0;
+    for f in next.iter_mut().filter(|f| f.auto) {
+        let same = before.iter().find(|o| o.id == f.id).is_some_and(|o| o == f);
+        if !same {
+            f.auto = false;
+        }
+    }
+    write(doc, &next)
 }
 
 /// `set "ui.fields.<id>.<name>"`: ändert einen Wert; Startfelder werden dabei vollständig
@@ -389,6 +428,9 @@ pub(super) fn set_one(
         })
         .collect();
     raw[at].insert(key.to_owned(), value.clone());
+    if key != "auto" {
+        raw[at].remove("auto");
+    }
     write(doc, &strict(&raw)?)
 }
 
@@ -453,11 +495,36 @@ mod tests {
     }
 
     #[test]
-    fn no_list_means_start_fields() {
+    fn no_list_means_no_fields() {
         let (fields, warnings) = effective(&doc("[ui]\nside = \"right\"\n"));
-        assert_eq!(fields.len(), 5);
-        assert_eq!(fields[4].id, "arbeit");
+        assert!(fields.is_empty());
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn auto_marks_generated_fields_and_any_user_change_clears_it() {
+        let mut d = doc("");
+        let made = new_auto_field(&[], "Garten");
+        assert!(made.auto && made.id == "garten");
+        write(&mut d, &[made]).unwrap();
+        assert!(effective(&d).0[0].auto);
+        set_one(&mut d, "garten", "weight_day", &Json::from(2.0)).unwrap();
+        assert!(!effective(&d).0[0].auto);
+        assert!(!d.to_string().contains("auto"));
+    }
+
+    #[test]
+    fn replacing_the_list_keeps_auto_only_for_untouched_fields() {
+        let mut d = doc("");
+        let a = new_auto_field(&[], "Garten");
+        let b = new_auto_field(std::slice::from_ref(&a), "Reisen");
+        write(&mut d, &[a.clone(), b.clone()]).unwrap();
+        let mut renamed = serde_json::to_value(&b).unwrap();
+        renamed["name"] = "Urlaub".into();
+        let list = Json::Array(vec![serde_json::to_value(&a).unwrap(), renamed]);
+        set_all(&mut d, &list).unwrap();
+        let (fields, _) = effective(&d);
+        assert!(fields[0].auto && !fields[1].auto);
     }
 
     #[test]
@@ -497,7 +564,8 @@ mod tests {
             .map(|i| serde_json::json!({ "name": format!("F{i}") }))
             .collect();
         assert!(set_all(&mut doc(""), &Json::Array(twelve)).is_ok());
-        assert!(set_all(&mut doc(""), &Json::Array(vec![])).is_err());
+        // Null Felder sind erlaubt: Blossom legt sie aus dem Inhalt an.
+        assert!(set_all(&mut doc(""), &Json::Array(vec![])).is_ok());
         let twice = serde_json::json!([{ "name": "A" }, { "name": "a" }]);
         assert!(set_all(&mut doc(""), &twice).is_err());
     }
@@ -505,6 +573,7 @@ mod tests {
     #[test]
     fn set_one_writes_start_fields_completely() {
         let mut d = doc("");
+        write(&mut d, &start_fields()).unwrap();
         set_one(&mut d, "arbeit", "weight_day", &Json::from(2.0)).unwrap();
         let (fields, _) = effective(&d);
         assert_eq!(fields.len(), 5);

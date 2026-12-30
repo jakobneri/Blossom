@@ -207,7 +207,7 @@ fun startFrame(parts: List<Double>, size: Size, right: Boolean): Frame {
     }
     // Links beginnt das größte Feld oben, sonst stünden seine Zeilen unter der Hand.
     val dot = Point(50 * scale, size.height * 0.535)
-    val first = parts.indexOf(parts.max())
+    val first = parts.indexOf(parts.maxOrNull() ?: 0.0).coerceAtLeast(0)
     val ordered = parts.indices.map { parts[(first + it) % parts.size] }
     return Frame(dot, radius, rotate(splitByArea(dot, size, PI, ordered), first))
 }

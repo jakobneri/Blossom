@@ -542,7 +542,13 @@ async fn embed_worker(service: Arc<Service>, notify: Arc<tokio::sync::Notify>) {
 }
 
 fn open_service(config: &Config) -> anyhow::Result<Service> {
-    Ok(Service::new(open_store(config)?))
+    let svc = Service::new(open_store(config)?);
+    // Einmalig: Instanzen vor dem Umstieg auf „Felder aus dem Inhalt“ behalten ihre Felder.
+    let pinned = svc.pin_legacy_fields()?;
+    if pinned > 0 {
+        tracing::info!(pinned, "kept the previous fields of existing workspaces");
+    }
+    Ok(svc)
 }
 
 /// Besitzer der Daten: das erste zugelassene Google-Konto (Spec §11), sonst ein Platzhalter.

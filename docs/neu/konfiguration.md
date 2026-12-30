@@ -16,7 +16,7 @@ Farben sind `"#rrggbb"` oder `"oklch(L C H)"` (L 0 bis 1 oder in %, C 0 bis 0.4,
 
 ### `[[ui.fields]]`
 
-1 bis 12 Blöcke in der Reihenfolge um den Punkt, empfohlen bis 8. Fehlen sie ganz, gelten die fünf Startfelder. Steht mindestens einer in der Datei, gelten nur die in der Datei.
+0 bis 12 Blöcke in der Reihenfolge um den Punkt, empfohlen bis 8. Fehlen sie ganz, gibt es keine Felder: Eine neue Instanz startet so, und Blossom legt Felder aus dem Inhalt an ([ADR 0032](../adr/0032-felder-aus-dem-inhalt.md)). Instanzen, die vorher schon Einträge in Feldern hatten, bekommen die fünf bisherigen Felder einmalig fest in die Datei.
 
 | Name | Standard | Möglich |
 |---|---|---|
@@ -26,8 +26,9 @@ Farben sind `"#rrggbb"` oder `"oklch(L C H)"` (L 0 bis 1 oder in %, C 0 bis 0.4,
 | `color_dark` | `"auto"`: aus `color` gerechnet | `"auto"` oder Farbe |
 | `text`, `text_dark` | `"auto"`: Schwarz oder Weiß, was besser lesbar ist | `"auto"` oder Farbe |
 | `weight_day`, `weight_evening` | `1.0` | 0.1 bis 5 |
+| `auto` | `false` | `true`: von Blossom aus dem Inhalt angelegt. Blossom entfernt das Feld wieder, wenn es leer wird. Jede Änderung durch den Nutzer löscht das Merkmal |
 
-Startfelder:
+Die fünf bisherigen Startfelder (nur noch für bestehende Instanzen und als Vorgabe beim Zurücksetzen von Farbe und Gewicht):
 
 | `id` | `name` | `color` | Abend, gerechnet | `weight_day` | `weight_evening` |
 |---|---|---|---|---|---|
@@ -40,6 +41,10 @@ Startfelder:
 Weitere Farben der Palette, in dieser Reihenfolge vergeben: `#ffc629`, `#62b4ff`, `#bfd941`, `#d9c39b`, `#53cbc8`, `#cf8550`, `#ff6fb0`.
 
 Fehlt die `id`, bildet der Server sie beim Speichern aus dem Namen (`ä` wird `ae`, Rest wird `-`, bei Gleichheit mit `-2`) und schreibt sie in die Datei. Danach lässt sich der Name frei ändern.
+
+### `ui.fields_auto`
+
+`true` (Standard) oder `false`. Blossom legt Felder aus Einträgen ohne Feld an (ab 3 Einträgen unter einem Wort, bis 8 Felder) und entfernt selbst angelegte, leere Felder wieder. Es läuft nur, wenn der Nutzer die Übersicht lädt, nie auf Ruf eines Agenten. Bestehende Instanzen stehen auf `false`.
 
 ### `[ui.colors]`
 
@@ -166,7 +171,7 @@ Beim Lesen ist der Server nachsichtig (ADR 0012): Ein ungültiger Wert wird zum 
   - `"ui.fields": [ … ]` ersetzt die Liste, zum Anlegen, Entfernen und Ordnen.
   - `"ui.fields.<id>.<name>": Wert` ändert einen Wert eines Felds.
   - Alle anderen Schlüssel wie bisher, z. B. `"ui.motion.open.curve": [0.34, 1.56, 0.64, 1]`.
-- `reset` nimmt auch `ui.fields.<id>.<name>`. Startfelder werden beim ersten Ändern vollständig in die Datei geschrieben.
+- `reset` nimmt auch `ui.fields.<id>.<name>`. Felder, die nur aus den bisherigen Startfeldern stammen, stehen nach dem Umstieg ohnehin vollständig in der Datei.
 - `GET /settings/schema` zeigt die Schlüssel der neuen Oberfläche nur mit `?include=neu`. Die alte Einstellungsseite baut sich aus dem Schema und bliebe sonst nicht unverändert. Neue Arten: `any_color`, `time`, `curve`, `fields`.
 
 ## Verlauf und Rechte

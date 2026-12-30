@@ -153,7 +153,7 @@ Einladungen gelten 1 bis 30 Tage (Standard 7) und genau einmal. Ungültige, benu
 - `unassigned` nennt die nicht zugeordneten Einträge. Bei `entries: 0` zeigt die Oberfläche keinen Hinweis am Punkt.
 - Einträge, deren Feld in den Einstellungen fehlt, zählen als nicht zugeordnet, bis das Feld wieder da ist.
 - Felder werden über [`PATCH /settings`](konfiguration.md) angelegt, geändert und entfernt.
-- Annahmen der Umsetzung: Ohne geöffnete oder neue Einträge ist `usage` 1 (gleicher Anteil für alle). `tones` rechnet mit `calm = 100`, bis `ui.colors.calm` im Server steht. Teams haben bis W4 keine eigene Datei und zeigen die fünf Startfelder.
+- Annahmen der Umsetzung: Ohne geöffnete oder neue Einträge ist `usage` 1 (gleicher Anteil für alle). `tones` rechnet mit `calm = 100`, bis `ui.colors.calm` im Server steht. Teams haben bis W4 keine eigene Datei und starten ohne Felder (ADR 0032).
 - Eintragszahlen zählen nicht gelöschte Einträge, die der Aufrufer lesen darf (`notes:read`, `knowledge:read`). Neu ist ein Eintrag, dessen aktuelle Version ein Agent geschrieben hat (oder ein neu importierter) und die der Nutzer nicht gelesen hat. Was vor der Einführung zuletzt geändert wurde, gilt als gelesen.
 
 Die vorhandenen Metriken kennen keinen Eintrag. Deshalb zählt das Öffnen über `POST /entries/read`.
@@ -381,4 +381,4 @@ Schriften gehören dem Nutzer, nicht dem Workspace (kein `X-Workspace`). `GET`, 
 
 | Thema | Vorgesehen |
 |---|---|
-| Felder je Team (W4) | eigener Satz je Workspace; bis dahin zeigt `GET /fields` in Teams die fünf Startfelder |
+| Felder je Team (W4) | eigener Satz je Workspace; bis dahin startet `GET /fields` in Teams ohne Felder (ADR 0032) |
