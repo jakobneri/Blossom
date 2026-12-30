@@ -51,7 +51,7 @@ docker run -d --name blossom -p 127.0.0.1:8081:8081 -v blossom-data:/data ghcr.i
 docker logs blossom | grep "setup required"    # setup URL and one-time token
 ```
 
-Open `http://127.0.0.1:8081/setup`, enter the token and create the first admin (email and password, or Google). All data lives in the `blossom-data` volume. Runs on x86_64 and aarch64.
+Open `http://127.0.0.1:8081/setup`, enter the token and create the first admin (email and password, or Google). All data lives in the `blossom-data` volume. The image is multi-arch (linux/amd64, linux/arm64): Linux, Windows and macOS via Docker Desktop, and Raspberry Pi.
 
 For access from outside, put a reverse proxy with HTTPS ([`deploy/Caddyfile.example`](deploy/Caddyfile.example)) or a Cloudflare Tunnel in front and set the public URL. Compose, setup script, backup, code graphs and updates: [deploy/docker/README.md](deploy/docker/README.md). Without Docker there is a systemd unit: [deploy/README.md](deploy/README.md). Images are tagged `v<server version>` and `latest`.
 
