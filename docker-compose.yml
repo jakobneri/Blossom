@@ -5,7 +5,9 @@ services:
     # Selbst bauen statt Image ziehen: `docker compose up -d --build`
     build: .
     restart: unless-stopped
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false   # ohne .env startet Blossom mit Browser-Setup
     ports:
       # Standard nur lokal; für Zugriff von außen Reverse-Proxy/Tunnel davorsetzen (HTTPS).
       - "${BLOSSOM_BIND:-127.0.0.1}:${BLOSSOM_PORT:-8081}:8081"

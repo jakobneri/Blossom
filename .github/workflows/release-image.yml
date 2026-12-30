@@ -1,7 +1,6 @@
-# Baut das Docker-Image auf dem self-hosted Runner (Pi, arm64; keine Actions-Minuten) und
-# pusht es nach ghcr. Nur manuell; der Pre-Job-Hook deploy/runner/job-guard.sh erlaubt
-# diese Datei nur von main. Voraussetzung auf dem Server: Docker (Runner-Benutzer in der
-# Gruppe docker).
+# Baut das Docker-Image für linux/amd64 und linux/arm64 und pusht es als ein Multi-Arch-Manifest
+# nach ghcr. Jede Architektur baut nativ auf einem GitHub-Runner (das Repo ist öffentlich,
+# Standard-Runner kosten keine Actions-Minuten); der Pi-Runner wird dafür nicht gebraucht.
 name: Release image
 
 on:
@@ -31,47 +30,127 @@ concurrency:
   group: release-image
   cancel-in-progress: false
 
+env:
+  GRAPHIFY: ${{ inputs.graphify && '1' || '0' }}
+
 jobs:
-  image:
+  prepare:
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, blossom-deploy]
-    timeout-minutes: 90
-    env:
-      TAG: ${{ inputs.tag }}
-      GRAPHIFY: ${{ inputs.graphify && '1' || '0' }}
-      GH_TOKEN: ${{ github.token }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      image: ${{ steps.v.outputs.image }}
+      skip: ${{ steps.v.outputs.skip }}
     steps:
       - uses: actions/checkout@v7
-      - name: Build and push
+      - id: v
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Server-Version = [workspace.package].version; die Android-App hat eigene Tags (android-v*).
           version="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml | head -n1)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || { echo "::error::Version in Cargo.toml nicht lesbar"; exit 1; }
-          TAG="${TAG:-v$version}"
-          [[ "$TAG" == "v$version" ]] || { echo "::error::Tag $TAG passt nicht zur Server-Version v$version (Cargo.toml)"; exit 1; }
+          tag="${INPUT_TAG:-v$version}"
+          [[ "$tag" == "v$version" ]] || { echo "::error::Tag $tag passt nicht zur Server-Version v$version (Cargo.toml)"; exit 1; }
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/blossom"
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          fresh=()
+          skip=false
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            if docker manifest inspect "$image:$TAG" >/dev/null 2>&1; then
-              echo "::notice::$image:$TAG existiert schon, übersprungen (Version in Cargo.toml nicht geändert)."
-              exit 0
+            echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            # Nur überspringen, wenn der Tag schon beide Architekturen hat.
+            if docker buildx imagetools inspect "$image:$tag" 2>/dev/null | grep -q 'linux/amd64'; then
+              echo "::notice::$image:$tag existiert schon, übersprungen (Version in Cargo.toml nicht geändert)."
+              skip=true
             fi
-          elif [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-            fresh=(--pull --no-cache)
           fi
-          docker build "${fresh[@]}" --build-arg INSTALL_GRAPHIFY="$GRAPHIFY" --label "org.opencontainers.image.version=$version" -t "$image:$TAG" -t "$image:latest" .
-          docker push "$image:$TAG"
-          docker push "$image:latest"
+          { echo "version=$version"; echo "tag=$tag"; echo "image=$image"; echo "skip=$skip"; } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          build-args: INSTALL_GRAPHIFY=${{ env.GRAPHIFY }}
+          labels: org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+          # Push nur per Digest ohne Tag; das Manifest setzt den Tag danach.
+          outputs: type=image,name=${{ needs.prepare.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+          no-cache: ${{ github.event_name == 'schedule' }}
+          pull: ${{ github.event_name == 'schedule' }}
+      - name: Export digest
+        run: |
+          mkdir -p "${RUNNER_TEMP}/digests"
+          digest="${{ steps.build.outputs.digest }}"
+          touch "${RUNNER_TEMP}/digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Create manifest
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          [[ "$(ls | wc -l)" == 2 ]] || { echo "::error::Es fehlen Digests (erwartet amd64 und arm64)"; exit 1; }
+          docker buildx imagetools create -t "$IMAGE:$TAG" -t "$IMAGE:latest" $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools inspect "$IMAGE:$TAG"
       - name: Publish release
         # Quelle der Update-Prüfung in Einstellungen → Update. Tag server-v<Version>
-        # (nicht v*, sonst startet release.yml Cross-Builds auf bezahlten Runnern).
+        # (nicht v*, sonst startet release.yml Cross-Builds).
         if: github.event_name != 'schedule'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          version="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml | head -n1)"
-          if gh release view "server-v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::notice::Release server-v$version existiert schon."
+          if gh release view "server-v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Release server-v$VERSION existiert schon."
           else
-            gh release create "server-v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Blossom Server $version" --generate-notes
+            gh release create "server-v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Blossom Server $VERSION" --generate-notes
           fi
