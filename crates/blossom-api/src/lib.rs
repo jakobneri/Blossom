@@ -100,7 +100,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
     ),
     modifiers(&BearerAuth),
     tags(
-        (name = "notes", description = "Notizen für Jakob (Ordner, Editor)"),
+        (name = "notes", description = "Notizen des Nutzers (Ordner, Editor)"),
         (name = "folders", description = "Virtuelle Ordner"),
         (name = "knowledge", description = "Agent-Wissen"),
         (name = "search", description = "Suche und Entitäten"),
