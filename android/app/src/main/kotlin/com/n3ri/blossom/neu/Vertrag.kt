@@ -330,6 +330,8 @@ data class FieldConfig(
     val weightEvening: Double = 1.0,
     /** Von Blossom aus dem Inhalt angelegt und vom Nutzer noch nie geändert. */
     val auto: Boolean = false,
+    /** „Bleibt so“: Blossom legt das Feld nicht mit einem anderen zusammen, teilt oder löst es nicht auf. */
+    val lock: Boolean = false,
 )
 
 @Serializable

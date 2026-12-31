@@ -24,8 +24,8 @@ pub use import::{ImportJobRow, ImportMapRow};
 #[path = "repo_neu.rs"]
 mod neu;
 pub use neu::{
-    EntityBrief, EntryFilter, EntryRow, NewestRow, PlacementCount, RuleRow, TextRow, TopicRow,
-    Visible,
+    EntityBrief, EntryFilter, EntryRow, FullPlacement, NewestRow, PlacementCount, ReshapeRow,
+    RuleRow, TextRow, TopicRow, Visible,
 };
 #[path = "repo_font.rs"]
 mod font;

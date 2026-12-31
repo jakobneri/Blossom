@@ -82,7 +82,7 @@ const CODE_GRAPH_BODY_LIMIT: usize = 16 * 1024 * 1024;
         session::passkey_login_begin, session::passkey_login_finish,
         settings::get, settings::schema, settings::update, settings::history, settings::undo,
         server_config::get, server_config::update,
-        neu::fields, neu::mark_read, neu::entries, neu::entry, neu::search_fields,
+        neu::fields, neu::reshapes, neu::undo_reshape, neu::mark_read, neu::entries, neu::entry, neu::search_fields,
         neu::suggest, neu::assign, neu::rules, neu::create_rule, neu::update_rule, neu::delete_rule,
         neu::save_entry, neu::purge_entry, neu::create_topic, neu::update_topic, neu::merge_topic, neu::delete_topic,
         fonts::list, fonts::upload, fonts::delete, fonts::file,
@@ -211,6 +211,8 @@ pub fn router(service: AppState) -> Router {
         .route("/import", get(import::list))
         .route("/import/{id}", get(import::get))
         .route("/fields", get(neu::fields))
+        .route("/fields/reshapes", get(neu::reshapes))
+        .route("/fields/reshapes/{id}/undo", post(neu::undo_reshape))
         .route("/entries", get(neu::entries).post(neu::save_entry))
         .route("/entries/read", post(neu::mark_read))
         .route("/entries/suggest", post(neu::suggest))

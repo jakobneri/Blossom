@@ -96,6 +96,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "wake_hook",
         include_str!("../migrations/0029_wake_hook.sql"),
     ),
+    (
+        "field_reshape",
+        include_str!("../migrations/0030_field_reshape.sql"),
+    ),
 ];
 
 /// Schema-Version, die dieses Binary erwartet.

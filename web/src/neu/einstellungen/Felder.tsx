@@ -1,11 +1,12 @@
-// Bereich „Felder“: Anzahl, Namen, Farben, Reihenfolge und Gewichte (1 bis 12, Empfehlung 8).
+// Bereich „Felder“: Anzahl, Namen, Farben, Reihenfolge und Gewichte (0 bis 12, Empfehlung 8), Schloss, Umbau.
 import { useState } from 'react'
 import type { ApiErrorBody, FieldConfig } from '../api-typen.ts'
 import { ApiError } from '../kern/api.ts'
 import { contrast, fieldTones, parseColor, readableText } from '../kern/farben.ts'
 import { text } from '../texte/index.ts'
 import { makeId, newField, type SettingsApi } from './daten.ts'
-import { ColorPicker } from './Regler.tsx'
+import { ColorPicker, Choice } from './Regler.tsx'
+import Umbauten from './Umbauten.tsx'
 
 export const MAX_FIELDS = 12
 export const RECOMMENDED_FIELDS = 8
@@ -76,6 +77,11 @@ export default function Felder({ c }: { c: SettingsApi }) {
         <span className="quiet">{text('einstellungen.fields.free', { count: Math.max(0, MAX_FIELDS - fields.length) })}</span>
       </div>
       <p className="hint">{text('einstellungen.fields.agents')}</p>
+      <Choice c={c} id="ui.fields_auto" label="einstellungen.fields.auto" hint="einstellungen.fields.auto_hint"
+        options={[[true, 'einstellungen.yes'], [false, 'einstellungen.no']]} />
+      <Choice c={c} id="ui.fields_reshape" label="einstellungen.fields.reshape" hint="einstellungen.fields.reshape_hint"
+        options={[[true, 'einstellungen.yes'], [false, 'einstellungen.no']]} />
+      <Umbauten c={c} />
     </div>
   )
 }
@@ -123,10 +129,15 @@ function FieldEditor({
         {weight('weight_evening', 'einstellungen.fields.weight_evening')}
       </div>
       <p className="hint">{text('einstellungen.fields.weight_hint')}</p>
+      <label className="inline">
+        <input type="checkbox" checked={field.lock === true} onChange={(e) => patch(field.id, { lock: e.target.checked })} />
+        <span className="label">{text('einstellungen.fields.lock')}</span>
+      </label>
+      <p className="hint">{text('einstellungen.fields.lock_hint')}</p>
       <div className="actions">
         <button type="button" className="link" disabled={index === 0} onClick={() => move(index, -1)}>{text('einstellungen.fields.up')}</button>
         <button type="button" className="link" disabled={index === count - 1} onClick={() => move(index, 1)}>{text('einstellungen.fields.down')}</button>
-        <button type="button" className="link" disabled={count <= 1} onClick={() => c.setFields(c.ui.fields.filter((f) => f.id !== field.id))}>
+        <button type="button" className="link" onClick={() => c.setFields(c.ui.fields.filter((f) => f.id !== field.id))}>
           {text('einstellungen.fields.remove')}
         </button>
       </div>

@@ -22,6 +22,7 @@ const KEYS: &[&str] = &[
     "weight_day",
     "weight_evening",
     "auto",
+    "lock",
 ];
 
 /// Farben der Palette in der Reihenfolge, in der sie vergeben werden.
@@ -47,6 +48,10 @@ pub struct FieldConfig {
     /// wieder entfernen, wenn es leer wird. Jede Änderung durch den Nutzer löscht das Merkmal.
     #[serde(default)]
     pub auto: bool,
+    /// „Bleibt so“: Blossom legt dieses Feld weder mit einem anderen zusammen noch löst es
+    /// es auf oder teilt es (ADR 0033).
+    #[serde(default)]
+    pub lock: bool,
 }
 
 /// Die fünf Startfelder (`id`, Name, Farbe, Gewicht Tag, Gewicht Abend).
@@ -69,6 +74,7 @@ fn field(id: &str, name: &str, color: &str, day: f64, evening: f64) -> FieldConf
         weight_day: day,
         weight_evening: evening,
         auto: false,
+        lock: false,
     }
 }
 
@@ -83,7 +89,7 @@ pub fn start_fields() -> Vec<FieldConfig> {
 }
 
 /// Ein von Blossom angelegtes Feld: nächste freie Farbe, Gewicht 1, Merkmal `auto`.
-pub(super) fn new_auto_field(existing: &[FieldConfig], name: &str) -> FieldConfig {
+pub(crate) fn new_auto_field(existing: &[FieldConfig], name: &str) -> FieldConfig {
     let ids: Vec<String> = existing.iter().map(|f| f.id.clone()).collect();
     let used: Vec<String> = existing.iter().map(|f| f.color.clone()).collect();
     let mut f = field(&make_id(name, &ids), name, next_color(&used), 1.0, 1.0);
@@ -92,7 +98,7 @@ pub(super) fn new_auto_field(existing: &[FieldConfig], name: &str) -> FieldConfi
 }
 
 /// Ob ein Wort als Feldname taugt: 1 bis 14 Zeichen ohne Steuerzeichen.
-pub(super) fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     let n = name.trim().chars().count();
     (1..=MAX_NAME_CHARS).contains(&n) && !name.chars().any(char::is_control)
 }
@@ -265,6 +271,14 @@ fn build(raw: &[Map<String, Json>]) -> (Vec<FieldConfig>, Vec<String>) {
                 false
             }
         };
+        let lock = match block.get("lock") {
+            None => false,
+            Some(Json::Bool(b)) => *b,
+            Some(_) => {
+                problems.push(format!("{at}.lock: expected true or false"));
+                false
+            }
+        };
         let mut weight = |key: &str| match block.get(key) {
             None => 1.0,
             Some(Json::Number(n)) => match n.as_f64() {
@@ -289,6 +303,7 @@ fn build(raw: &[Map<String, Json>]) -> (Vec<FieldConfig>, Vec<String>) {
             weight_day: weight("weight_day"),
             weight_evening: weight("weight_evening"),
             auto,
+            lock,
         });
     }
     (out, problems)
@@ -348,6 +363,9 @@ fn item(fields: &[FieldConfig]) -> Item {
         if f.auto {
             t.insert("auto", toml_edit::value(true));
         }
+        if f.lock {
+            t.insert("lock", toml_edit::value(true));
+        }
         t.insert("weight_day", toml_edit::value(f.weight_day));
         t.insert("weight_evening", toml_edit::value(f.weight_evening));
         array.push(t);
@@ -393,7 +411,13 @@ pub(super) fn set_all(doc: &mut DocumentMut, value: &Json) -> std::result::Resul
     // `auto` bleibt nur bei Feldern, die der Nutzer in dieser Änderung nicht angefasst hat.
     let before = effective(doc).0;
     for f in next.iter_mut().filter(|f| f.auto) {
-        let same = before.iter().find(|o| o.id == f.id).is_some_and(|o| o == f);
+        // Das Schloss allein ist keine Änderung am Inhalt des Felds.
+        let same = before.iter().find(|o| o.id == f.id).is_some_and(|o| {
+            FieldConfig {
+                lock: f.lock,
+                ..o.clone()
+            } == *f
+        });
         if !same {
             f.auto = false;
         }
@@ -428,7 +452,7 @@ pub(super) fn set_one(
         })
         .collect();
     raw[at].insert(key.to_owned(), value.clone());
-    if key != "auto" {
+    if key != "auto" && key != "lock" {
         raw[at].remove("auto");
     }
     write(doc, &strict(&raw)?)

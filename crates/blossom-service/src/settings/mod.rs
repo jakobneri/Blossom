@@ -10,6 +10,7 @@ mod tones;
 
 pub use catalog::{FIELDS, Field, Kind, SECTIONS, SHAPES, Section};
 pub use fields::{FieldConfig, MAX_FIELDS, start_fields};
+pub(crate) use fields::{new_auto_field, valid_name as valid_field_name};
 pub use history::{
     HISTORY_MAX_VALUE_BYTES, HISTORY_RETENTION, SettingChange, SettingsAuthor, SettingsChange,
     SettingsHistory,
@@ -286,6 +287,18 @@ fn check_fields_change(
 ) -> Result<()> {
     let list = |text: &str| parse(text).map(|d| fields::effective(&d).0);
     let (old, new) = (list(before)?, list(after)?);
+    // Die Schalter für Wachsen und Umbau stellt nur der Nutzer um; verglichen werden die
+    // wirksamen Werte, damit `set`, `reset` und das Ersetzen der Datei gleich behandelt werden.
+    let switch = |text: &str, key: &str| {
+        effective(Some(text), key)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+    };
+    for key in ["ui.fields_auto", "ui.fields_reshape"] {
+        if actor.source == Source::Agent && switch(before, key) != switch(after, key) {
+            return Err(Error::UserOnly);
+        }
+    }
     if old == new {
         return Ok(());
     }

@@ -27,6 +27,8 @@ pub mod oauth;
 mod passkey;
 mod proposals;
 mod recall;
+mod reshape;
+pub use reshape::ReshapeView;
 mod remote;
 mod remote_agent;
 pub mod rights;

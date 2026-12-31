@@ -54,6 +54,8 @@ Einträge, Themen und Regeln tragen `version`. Schreibende Anfragen nennen die V
 | Methode | Pfad | Zweck | Beispiel |
 |---|---|---|---|
 | GET | `/fields` | Felder mit Themen, Zahlen, Gewicht und Farbtönen | [fields](beispiele/fields.json) |
+| GET | `/fields/reshapes` | Umbauten der Felder (zusammengelegt, geteilt, aufgelöst), neueste zuerst, mit Begründung (ADR 0033) | |
+| POST | `/fields/reshapes/{id}/undo` | Nimmt einen Umbau zurück; nur Nutzer | |
 | GET | `/entries` | Einträge auflisten | [entries](beispiele/entries.json), [nicht zugeordnet](beispiele/entries-unassigned.json) |
 | POST | `/entries` | Eintrag speichern | [Anfrage](beispiele/entry-new.json), [Antwort](beispiele/entry-saved.json) |
 | GET | `/entries/{kind}/{id}` | Ein Eintrag mit Text und Verbindungen | [entry](beispiele/entry.json) |

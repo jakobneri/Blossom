@@ -54,6 +54,35 @@ pub struct TopicRow {
     pub version: i64,
 }
 
+/// Gesperrte Einträge: (Thema, Feld, Anzahl).
+pub type LockedCount = (Option<Id>, Option<String>, i64);
+
+/// Ein Umbau von Feldern im Protokoll (ADR 0033).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReshapeRow {
+    pub id: Id,
+    pub kind: String,
+    /// JSON zur Anzeige: was, warum.
+    pub summary: String,
+    /// JSON zum Zurücknehmen.
+    pub undo: String,
+    pub signature: String,
+    pub created_at: Timestamp,
+    pub undone_at: Option<Timestamp>,
+}
+
+/// Ein Eintrag mit seiner Zuordnung, wie sie in der Datenbank steht.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FullPlacement {
+    pub kind: String,
+    pub entry_id: Id,
+    pub topic_id: Option<Id>,
+    pub field_id: Option<String>,
+    pub origin: String,
+    pub confidence: Option<f64>,
+    pub updated_at: Timestamp,
+}
+
 /// Kurzfassung einer Entität für die Ableitung.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EntityBrief {
@@ -1041,6 +1070,180 @@ impl Repo<'_> {
         )?;
         Ok(())
     }
+    // ---- Umbau von Feldern (ADR 0033) ----------------------------------------------------
+
+    /// Gesperrte Einträge je Feld und Thema: (Thema, Feld, Anzahl).
+    pub fn locked_by_field(&self, ws: Id) -> Result<Vec<LockedCount>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.topic_id, COALESCE(p.field_id, tf.field_id), COUNT(*)
+               FROM entry_lock l
+               JOIN entry_placement p ON p.kind = l.kind AND p.entry_id = l.entry_id
+               LEFT JOIN topic_field tf ON tf.topic_id = p.topic_id
+              WHERE l.owner_id = ?1 GROUP BY 1, 2",
+        )?;
+        let rows = stmt.query_map(params![blob(&ws)], |r| {
+            Ok((opt_id_at(r, 0)?, r.get(1)?, r.get(2)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Welche Entitäten die Einträge eines Felds erwähnen: (Feld, Entität, Anzahl Einträge).
+    pub fn field_mentions(&self, ws: Id) -> Result<Vec<(String, Id, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT COALESCE(p.field_id, tf.field_id), e.dst_id, COUNT(*)
+               FROM entry_placement p
+               LEFT JOIN topic_field tf ON tf.topic_id = p.topic_id
+               JOIN edge e ON e.owner_id = p.owner_id AND e.src_kind = p.kind
+                          AND e.src_id = p.entry_id AND e.relation = 'mentions'
+                          AND e.dst_kind = 'entity'
+              WHERE p.owner_id = ?1 AND COALESCE(p.field_id, tf.field_id) IS NOT NULL
+              GROUP BY 1, 2",
+        )?;
+        let rows = stmt.query_map(params![blob(&ws)], |r| {
+            Ok((r.get::<_, String>(0)?, id_at(r, 1)?, r.get::<_, i64>(2)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Die Einträge, die direkt in einem Feld liegen (nicht über ein Thema).
+    pub fn direct_placements(&self, ws: Id, field: &str) -> Result<Vec<FullPlacement>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT kind, entry_id, topic_id, field_id, origin, confidence, updated_at
+               FROM entry_placement WHERE owner_id = ?1 AND field_id = ?2",
+        )?;
+        let rows = stmt.query_map(params![blob(&ws), field], placement_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn get_full_placement(
+        &self,
+        ws: Id,
+        kind: &str,
+        entry: Id,
+    ) -> Result<Option<FullPlacement>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT kind, entry_id, topic_id, field_id, origin, confidence, updated_at
+                   FROM entry_placement WHERE owner_id = ?1 AND kind = ?2 AND entry_id = ?3",
+                params![blob(&ws), kind, blob(&entry)],
+                placement_row,
+            )
+            .optional()?)
+    }
+
+    pub fn delete_placement(&self, ws: Id, kind: &str, entry: Id) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM entry_placement WHERE owner_id = ?1 AND kind = ?2 AND entry_id = ?3",
+            params![blob(&ws), kind, blob(&entry)],
+        )?;
+        Ok(())
+    }
+
+    /// Schreibt eine Zuordnung genau so, wie sie war (Rücknahme eines Umbaus).
+    pub fn restore_placement(&self, ws: Id, p: &FullPlacement) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO entry_placement
+                 (owner_id, kind, entry_id, topic_id, field_id, origin, confidence, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (kind, entry_id) DO UPDATE SET topic_id = excluded.topic_id,
+                 field_id = excluded.field_id, origin = excluded.origin,
+                 confidence = excluded.confidence, updated_at = excluded.updated_at",
+            params![
+                blob(&ws),
+                p.kind,
+                blob(&p.entry_id),
+                p.topic_id.map(|t| blob(&t).to_vec()),
+                p.field_id,
+                p.origin,
+                p.confidence,
+                p.updated_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Feste Regeln, die auf ein Feld oder eines seiner Themen zeigen (Anzahl).
+    pub fn field_rule_count(&self, ws: Id, field: &str) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM placement_rule
+              WHERE owner_id = ?1 AND field_id = ?2 AND deleted_at IS NULL",
+            params![blob(&ws), field],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn insert_reshape(&self, ws: Id, r: &ReshapeRow) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO field_reshape (id, owner_id, kind, summary, undo, signature, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                blob(&r.id),
+                blob(&ws),
+                r.kind,
+                r.summary,
+                r.undo,
+                r.signature,
+                r.created_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Die letzten Umbauten, neueste zuerst.
+    pub fn list_reshapes(&self, ws: Id, limit: i64) -> Result<Vec<ReshapeRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, kind, summary, undo, signature, created_at, undone_at
+               FROM field_reshape WHERE owner_id = ?1
+              ORDER BY created_at DESC, id DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![blob(&ws), limit], reshape_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn get_reshape(&self, ws: Id, id: Id) -> Result<Option<ReshapeRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, kind, summary, undo, signature, created_at, undone_at
+                   FROM field_reshape WHERE owner_id = ?1 AND id = ?2",
+                params![blob(&ws), blob(&id)],
+                reshape_row,
+            )
+            .optional()?)
+    }
+
+    pub fn mark_reshape_undone(&self, ws: Id, id: Id, ts: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "UPDATE field_reshape SET undone_at = ?3 WHERE owner_id = ?1 AND id = ?2",
+            params![blob(&ws), blob(&id), ts],
+        )?;
+        Ok(())
+    }
+}
+
+fn placement_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<FullPlacement> {
+    Ok(FullPlacement {
+        kind: r.get(0)?,
+        entry_id: id_at(r, 1)?,
+        topic_id: opt_id_at(r, 2)?,
+        field_id: r.get(3)?,
+        origin: r.get(4)?,
+        confidence: r.get(5)?,
+        updated_at: r.get(6)?,
+    })
+}
+
+fn reshape_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ReshapeRow> {
+    Ok(ReshapeRow {
+        id: id_at(r, 0)?,
+        kind: r.get(1)?,
+        summary: r.get(2)?,
+        undo: r.get(3)?,
+        signature: r.get(4)?,
+        created_at: r.get(5)?,
+        undone_at: r.get(6)?,
+    })
 }
 
 impl Repo<'_> {
