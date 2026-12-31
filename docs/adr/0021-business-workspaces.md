@@ -3,7 +3,7 @@
 - Status: angenommen (B0 umgesetzt, 2026-12-21)
 - Datum: 2026-12-11
 
-Herkunft: von Claude (KI-Agent) nach Vorgaben und Entscheidungen von Jakob verfasst; Umsetzer starten bei B0 (siehe business-spec.md, „Einstieg für Umsetzer“).
+Herkunft: von Claude (KI-Agent) nach Vorgaben und Entscheidungen des Projektinhabers verfasst; Umsetzer starten bei B0 (siehe business-spec.md, „Einstieg für Umsetzer“).
 
 ## Kontext
 
@@ -57,7 +57,7 @@ Volltext und Begründung: [business-spec.md](../business-spec.md). Kurz:
 - Gleiche Stelle für REST und MCP: `Service::scoped_actor`. Agent-Verbindungen (`Source::Agent`) kommen nur mit Freigabe in ein Team, sonst 404; bei `agent_write = off` bleiben nur Lese-Scopes. Nutzer sind davon nicht betroffen.
 - MCP: Tool `list_workspaces`, optionaler Parameter `workspace` an allen Inhalts-Tools (nicht an den Einstellungen, die persönlich bleiben). Der Tool-Text sagt dem Modell, Workspaces nie zu vermischen.
 - Teilen (Migration 22, `share_link`): `POST /workspaces/{from}/share` kopiert oder verschiebt Notizen und Wissen zwischen Workspaces. Nur Nutzer, mit Herkunftsvermerk.
-- Entscheidung zu F5 (Jakob, 24.12.: „Teilen statt Sichtbarkeit“): Statt `visibility = private` pro Eintrag im Team „privat bleibt im persönlichen Workspace, geteilt wird bewusst“. Das gibt denselben Nutzen (Entwurf privat, dann veröffentlichen), ohne Filter an über 30 Lese-Stellen, an denen ein Fehler Privates preisgäbe. Ein Admin sieht dadurch nie Privates, weil es nie im Team liegt. Würde das später geändert, wäre es eine eigene Etappe mit Leck-Audit.
+- Entscheidung zu F5 (Projektinhaber, 24.12.: „Teilen statt Sichtbarkeit“): Statt `visibility = private` pro Eintrag im Team „privat bleibt im persönlichen Workspace, geteilt wird bewusst“. Das gibt denselben Nutzen (Entwurf privat, dann veröffentlichen), ohne Filter an über 30 Lese-Stellen, an denen ein Fehler Privates preisgäbe. Ein Admin sieht dadurch nie Privates, weil es nie im Team liegt. Würde das später geändert, wäre es eine eigene Etappe mit Leck-Audit.
 - Abweichung von der Spec (§7 F7): Die Policy `review` (Agent legt nur Vorschläge an, Mensch bestätigt) ist noch nicht gebaut; es gibt `on` und `off`. `review` folgt mit privat zu Team teilen.
 
 ## Umsetzung B4: Agenten im Team

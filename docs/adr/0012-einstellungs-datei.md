@@ -5,7 +5,7 @@
 
 ## Kontext
 
-Jakob will Blossom bis ins Detail selbst anpassen: Graph-Physik (Schwerkraft, Elastizität, Abstoßung, Dämpfung), Farben, Schriften, Knotenformen, Wolken, Labels, Bedienung (#77). Die Werte stecken bisher als Konstanten im Web-Code (`web/src/graph/nebula.ts`, `layout.worker.ts`, `Scene.tsx`, `index.css`). Anforderungen: eine für den User sichtbare und editierbare Datei als einzige Quelle; die Einstellungsseite schreibt in diese Datei; Agenten können sie per MCP für den User ändern. Leitplanken: ein Binary, keine Polling-Loops, Logik im Service, Revision und Audit bei Agenten-Schreibzugriffen, Multi-User-vorbereitet.
+Der Projektinhaber will Blossom bis ins Detail selbst anpassen: Graph-Physik (Schwerkraft, Elastizität, Abstoßung, Dämpfung), Farben, Schriften, Knotenformen, Wolken, Labels, Bedienung (#77). Die Werte stecken bisher als Konstanten im Web-Code (`web/src/graph/nebula.ts`, `layout.worker.ts`, `Scene.tsx`, `index.css`). Anforderungen: eine für den User sichtbare und editierbare Datei als einzige Quelle; die Einstellungsseite schreibt in diese Datei; Agenten können sie per MCP für den User ändern. Leitplanken: ein Binary, keine Polling-Loops, Logik im Service, Revision und Audit bei Agenten-Schreibzugriffen, Multi-User-vorbereitet.
 
 ## Entscheidung
 

@@ -1,6 +1,6 @@
 # Blossom für macOS
 
-Nativer Mac-Client für Blossom in SwiftUI. Er verbindet sich mit einem bestehenden `blossomd` über die REST-API `/api/v1`, wie die Android-App. Aussehen und Funktionen folgen der iOS-App von Julian Rabl, die als Vorlage diente. Anforderungen: [Spec §15a](../docs/spec.md), Entscheidungen: [ADR 0016](../docs/adr/0016-macos-app.md), Konventionen: [CLAUDE.md](CLAUDE.md).
+Nativer Mac-Client für Blossom in SwiftUI. Er verbindet sich mit einem bestehenden `blossomd` über die REST-API `/api/v1`, wie die Android-App. Aussehen und Funktionen folgen der iOS-App von einem Mitwirkenden, die als Vorlage diente. Anforderungen: [Spec §15a](../docs/spec.md), Entscheidungen: [ADR 0016](../docs/adr/0016-macos-app.md), Konventionen: [CLAUDE.md](CLAUDE.md).
 
 ```
 Sources/Blossom/

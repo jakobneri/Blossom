@@ -68,12 +68,12 @@ fn setup_creates_admin_once_and_password_login_works() {
 #[test]
 fn existing_installation_needs_no_setup() {
     let svc = fresh();
-    svc.ensure_owner("jakob@example.com").unwrap();
+    svc.ensure_owner("alex@example.com").unwrap();
     assert!(svc.begin_setup().unwrap().is_none());
     assert!(!svc.setup_status().unwrap().setup_required);
     // Google-Konto ohne Passwort kann sich nicht lokal anmelden.
     assert!(matches!(
-        svc.login_password("jakob@example.com", "anything-long"),
+        svc.login_password("alex@example.com", "anything-long"),
         Err(Error::Unauthorized)
     ));
     assert!(matches!(

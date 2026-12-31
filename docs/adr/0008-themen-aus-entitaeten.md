@@ -5,7 +5,7 @@
 
 ## Kontext
 
-Die Themen-Cluster (ADR 0006) entstehen nur aus `similar`-Kanten. Entitäten, die Agenten oder Jakob gezielt setzen (Blossom, Netzwerk, Star Citizen …), wirkten nur auf den Namen des Themas. Kleine Themen mit ein, zwei Einträgen, die einem großen Thema leicht ähneln, verschwanden darin: Auf dem Pi schluckte die Blossom-Wolke Jakobs persönliche Einträge und Star Citizen. Außerdem hatte das Thema des Besitzers keinen festen Platz.
+Die Themen-Cluster (ADR 0006) entstehen nur aus `similar`-Kanten. Entitäten, die Agenten oder der Projektinhaber gezielt setzen (Blossom, Netzwerk, Star Citizen …), wirkten nur auf den Namen des Themas. Kleine Themen mit ein, zwei Einträgen, die einem großen Thema leicht ähneln, verschwanden darin: Auf dem Pi schluckte die Blossom-Wolke des Projektinhabers persönliche Einträge und Star Citizen. Außerdem hatte das Thema des Besitzers keinen festen Platz.
 
 ## Entscheidung
 
@@ -15,6 +15,6 @@ Die Themen-Cluster (ADR 0006) entstehen nur aus `similar`-Kanten. Entitäten, di
 
 ## Konsequenzen
 
-- Gesetzte Entitäten steuern die Wolken sichtbar; eine falsch gesetzte Hub-Entität (z. B. „Jakob“ an jedem Eintrag) zieht aber auch alles zusammen. Die MCP-Hinweise (PR #51) lenken Agenten deshalb auf Themen-Entitäten.
+- Gesetzte Entitäten steuern die Wolken sichtbar; eine falsch gesetzte Hub-Entität (z. B. „Alex“ an jedem Eintrag) zieht aber auch alles zusammen. Die MCP-Hinweise (PR #51) lenken Agenten deshalb auf Themen-Entitäten.
 - Mindestgröße 3 bleibt; ein Eintrag mit zwei Entitäten reicht dafür.
 - Spec §14 angepasst.

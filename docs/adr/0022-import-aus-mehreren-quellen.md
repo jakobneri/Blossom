@@ -5,7 +5,7 @@
 
 ## Kontext
 
-Jakob will Bestehendes übernehmen: Obsidian-Vaults, ein anderes Blossom (Server oder Backup) und weitere Notiz-Apps. Die Bedienung soll im Browser laufen, ein Import muss wiederholbar sein (keine Duplikate) und vorab zeigen, was passiert. Der Workspace-Umbau (ADR 0021) ersetzt `owner_id` durch `workspace_id`; das Import-Format darf daran nicht hängen.
+Der Projektinhaber will Bestehendes übernehmen: Obsidian-Vaults, ein anderes Blossom (Server oder Backup) und weitere Notiz-Apps. Die Bedienung soll im Browser laufen, ein Import muss wiederholbar sein (keine Duplikate) und vorab zeigen, was passiert. Der Workspace-Umbau (ADR 0021) ersetzt `owner_id` durch `workspace_id`; das Import-Format darf daran nicht hängen.
 
 ## Entscheidung
 

@@ -431,7 +431,7 @@ mod tests {
     fn related_records_metric_with_name_related() {
         let svc = Service::new(Store::open_in_memory().unwrap())
             .with_metrics(MetricsConfig::default(), |_| {});
-        let owner = svc.ensure_owner("jakob@example.com").unwrap();
+        let owner = svc.ensure_owner("alex@example.com").unwrap();
         let actor = Actor {
             owner_id: owner,
             client_id: None,

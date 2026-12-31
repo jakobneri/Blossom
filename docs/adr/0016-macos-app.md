@@ -5,7 +5,7 @@
 
 ## Kontext
 
-Blossom hat bisher die Webapp und die Android-App als Oberflächen für Jakob. Am Mac bleibt nur der Browser. Gewünscht ist ein nativer Mac-Client, der sich wie die Android-App mit einem bestehenden `blossomd` verbindet; am Server ändert sich nichts. Julian Rabl hat auf dem Branch `feat/ios-app` eine SwiftUI-App für iOS gebaut (API-Client, OAuth mit PKCE, Keychain, Outbox, Markdown, WebView-Brücke). Sie dient als Vorlage, soll aber getrennt bleiben: eigener Ordner, eigener PR, keine gemeinsame Xcode-Datei.
+Blossom hat bisher die Webapp und die Android-App als Oberflächen für den Projektinhaber. Am Mac bleibt nur der Browser. Gewünscht ist ein nativer Mac-Client, der sich wie die Android-App mit einem bestehenden `blossomd` verbindet; am Server ändert sich nichts. einem Mitwirkenden hat auf dem Branch `feat/ios-app` eine SwiftUI-App für iOS gebaut (API-Client, OAuth mit PKCE, Keychain, Outbox, Markdown, WebView-Brücke). Sie dient als Vorlage, soll aber getrennt bleiben: eigener Ordner, eigener PR, keine gemeinsame Xcode-Datei.
 
 ## Entscheidung
 
@@ -19,7 +19,7 @@ Blossom hat bisher die Webapp und die Android-App als Oberflächen für Jakob. A
 
 ## Konsequenzen
 
-- Jakob kann Blossom am Mac nativ nutzen; die App bleibt klein (rund 9 MB universal) und braucht im Leerlauf keine Rechenzeit (keine Polling-Schleifen).
+- der Projektinhaber kann Blossom am Mac nativ nutzen; die App bleibt klein (rund 9 MB universal) und braucht im Leerlauf keine Rechenzeit (keine Polling-Schleifen).
 - iOS und macOS haben getrennte Kopien von Core-Code (API, Auth, Modelle). Änderungen an der REST-API müssen in beiden Apps nachgezogen werden. Ein gemeinsames Swift-Paket wäre später möglich, wenn beide Apps gemergt sind.
 - Über OAuth angemeldete Mac-Clients werden wie die iOS-App als `kind = agent` geführt, ihre Inhalte als `source = agent`, weil nur `software_id = blossom-android` erkannt wird (ADR 0007). Eine Kennzeichnung als menschlicher Client braucht eine Server-Änderung und ist nicht Teil dieses ADR. Lokale Tokens mit `--kind web` führen zu `source = web`.
 - Ohne Developer-ID-Signatur und Notarisierung warnt Gatekeeper beim ersten Start; der Schlüsselbund fragt nach jedem Neubau einmal nach, weil sich die Ad-hoc-Signatur ändert.

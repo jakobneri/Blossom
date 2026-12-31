@@ -10,7 +10,7 @@ use blossom_service::{
 
 fn setup() -> (Service, Actor) {
     let svc = Service::new(Store::open_in_memory().unwrap());
-    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = svc.ensure_owner("alex@example.com").unwrap();
     let actor = Actor {
         owner_id: owner,
         client_id: None,
@@ -222,7 +222,7 @@ impl blossom_service::ImportSource for Fake {
 #[test]
 fn imports_notes_knowledge_and_entities_from_a_remote_style_source() {
     let svc = Service::new(Store::open_in_memory().unwrap());
-    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = svc.ensure_owner("alex@example.com").unwrap();
     let a = Actor {
         owner_id: owner,
         client_id: None,
@@ -283,7 +283,7 @@ fn backup_snapshot_restores_into_a_fresh_instance_with_original_ids() {
     use blossom_service::domain::{EntityRef, NewKnowledge, NewNote};
     let (src, sa) = {
         let svc = Service::new(Store::open_in_memory().unwrap());
-        let owner = svc.ensure_owner("jakob@example.com").unwrap();
+        let owner = svc.ensure_owner("alex@example.com").unwrap();
         let a = Actor {
             owner_id: owner,
             client_id: None,

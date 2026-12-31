@@ -7,7 +7,7 @@ use blossom_service::{
 
 fn setup() -> (Service, Actor) {
     let svc = Service::new(Store::open_in_memory().unwrap());
-    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = svc.ensure_owner("alex@example.com").unwrap();
     let actor = Actor {
         owner_id: owner,
         client_id: None,

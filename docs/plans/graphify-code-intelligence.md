@@ -14,7 +14,7 @@ Analyse von [Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify) 
 | **Markdown-Verständnis** | Extrahiert neben `[[Wikilinks]]` auch Inline-Code-Spans (`` `file.rs::fn()` ``), `# WHY:`/`# NOTE:`-Rationale und ADR-Zitate | Parst `[[Wikilinks]]` + Markdown-Links (`links_to`), Agenten übergeben `entities` manuell | **Erweiterter deterministischer Markdown-Parser** (Code-Spans, Rationale, ADR-Refs) |
 | **Kanten-Qualität & Vertrauen** | Jede Kante trägt Konfidenz (`EXTRACTED` / `INFERRED`) und Herkunft; Builtin-Blocklisten verhindern, dass `String`/`Vec`/`Path` zu Hubs werden | `edge` hat `relation`, `weight`, `origin`, aber keine strukturierten Code-Relationen und keine Hub-Unterdrückung | **Kanten-Konfidenz/Evidenz (`source_location`), Builtin-Noise-Filter & Hub-Dämpfung** |
 | **Graph-Analyse & MCP** | `query_graph`, `affected` (Blast-Radius), `shortest_path` (Hub-Penalty + Weakest-Link), `god_nodes`, `surprising_connections`, `import_cycles` | `search`, `recall`, `get_entity`, `link`, Louvain-Themencluster ([`graphview.rs`](../../crates/blossom-service/src/graphview.rs)) | **Neue MCP-/Service-Tools** (`affected`, `shortest_path`, `explain_node`, `graph_insights`) |
-| **Isolation / Scope** | Ein `graph.json` pro lokalem Projektverzeichnis | Ein zentraler Graph für Jakobs Notizen + Agent-Wissen (`notes`, `knowledge`, `entities`) | **Projekt-Scopes / -Filter**, damit Code-AST-Knoten das persönliche Second Brain im 3D-Graph nicht überfluten |
+| **Isolation / Scope** | Ein `graph.json` pro lokalem Projektverzeichnis | Ein zentraler Graph für des Projektinhabers Notizen + Agent-Wissen (`notes`, `knowledge`, `entities`) | **Projekt-Scopes / -Filter**, damit Code-AST-Knoten das persönliche Second Brain im 3D-Graph nicht überfluten |
 
 ---
 

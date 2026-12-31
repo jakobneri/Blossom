@@ -6,7 +6,7 @@
 
 ## Kontext
 
-ADR 0010 ließ Graphify nur auf dem Entwicklerrechner laufen und verlangte einen Upload per Token. Das ist für Jakob zu umständlich: Token erzeugen, Rechner mit Repo, Skript. Er will eine Repo-URL angeben (Webapp, MCP) und fertig.
+ADR 0010 ließ Graphify nur auf dem Entwicklerrechner laufen und verlangte einen Upload per Token. Das ist für den Projektinhaber zu umständlich: Token erzeugen, Rechner mit Repo, Skript. Er will eine Repo-URL angeben (Webapp, MCP) und fertig.
 
 ## Entscheidung
 

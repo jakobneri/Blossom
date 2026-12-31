@@ -342,7 +342,7 @@ def main():
     parser = argparse.ArgumentParser(description="Import local codebase into Blossom")
     parser.add_argument(
         "--repo",
-        default="/Users/julianrabl/Documents/workflow_projects/Minecraft_mods/Vitruvius",
+        default=None, required=True,
     )
     parser.add_argument("--name", default="Vitruvius")
     parser.add_argument("--project", default="Vitruvius")

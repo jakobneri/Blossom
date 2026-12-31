@@ -2,7 +2,7 @@
 
 Status: Entscheidungen F1 bis F10 getroffen (2026-12-11), ADR 0021, Auth-Liste gekürzt (kein Magic-Link, kein SAML/SCIM/LDAP). Baut auf `blossom-spec.md` v1.x auf (D8 Notizen/Agent-Wissen, D10 Login, D14 Multi-User-Vorbereitung, §11 Auth). Kein Code. Entscheidungen stehen in Abschnitt 12.
 
-> **Herkunft:** Diese Spec wurde von Claude (KI-Agent) nach den Anweisungen und Entscheidungen von Jakob erarbeitet und geschrieben. Sie ist ein Entwurf ohne Code; die Umsetzung übernehmen Entwickler. Maßgeblich sind die Entscheidungen in Abschnitt 12 und ADR 0021.
+> **Herkunft:** Diese Spec wurde von Claude (KI-Agent) nach den Anweisungen und Entscheidungen des Projektinhabers erarbeitet und geschrieben. Sie ist ein Entwurf ohne Code; die Umsetzung übernehmen Entwickler. Maßgeblich sind die Entscheidungen in Abschnitt 12 und ADR 0021.
 
 ## Einstieg für Umsetzer
 
@@ -33,7 +33,7 @@ Leitsätze:
 | **Membership** | User ↔ Team-Workspace mit Rolle. |
 | **Agent-Verbindung** | Ein OAuth-Client/Token (Claude, Gemini CLI, Android) mit freigegebenen Workspaces und Scopes. |
 
-**Kontoarten (Jakob, 2026-12-11):**
+**Kontoarten (Projektinhaber, 2026-12-11):**
 
 | Kontoart | Wo liegt das Private? | Im Team |
 |---|---|---|
@@ -48,7 +48,7 @@ Die Person wechselt zwischen beiden Welten über den Workspace-Umschalter; bei �
 
 | Modell | Beschreibung | Phase |
 |---|---|---|
-| **A. Eine Instanz, mehrere Workspaces** | Persönliche und Team-Workspaces liegen in derselben `blossomd`-Instanz. Team lädt Mitglieder per Link/E-Mail ein; deren Konten existieren auf dieser Instanz. Passt für „Jakob hostet für sich + Freunde/Firma“ und für Firmen, die selbst hosten. | **v1 von Business** |
+| **A. Eine Instanz, mehrere Workspaces** | Persönliche und Team-Workspaces liegen in derselben `blossomd`-Instanz. Team lädt Mitglieder per Link/E-Mail ein; deren Konten existieren auf dieser Instanz. Passt für „der Projektinhaber hostet für sich + Freunde/Firma“ und für Firmen, die selbst hosten. | **v1 von Business** |
 | **B. Verbinden mit fremder Instanz (Föderation light)** | Mein privates Blossom (z. B. Pi zuhause) verbindet sich als OAuth-Client mit der Instanz der Firma. Der Firmen-Workspace erscheint in meiner Webapp/App und in meinem MCP als zusätzlicher, **entfernter** Workspace. Daten bleiben bei der Firma, es wird nichts repliziert. Privates verlässt meinen Server nie. | später (B5) |
 
 Empfehlung: erst A sauber bauen (alles Weitere hängt am Workspace-Modell), B danach als dünne Schicht darauf. Hosted-Angebot (Blossom-Cloud) ist ein reiner Betriebsfall von A, siehe Frage F1.
@@ -76,7 +76,7 @@ Inhaltstabellen bekommen zusätzlich **`visibility`**: `team` (Standard im Team-
 
 **Migration (Single-User → Business-fähig):** Beim ersten Start der neuen Version bekommt jeder bestehende User einen `personal`-Workspace; `owner_id` wird auf dessen ID umgeschrieben, `google_sub` wandert in `identity` (Provider `google`). Keine Funktionsänderung für Bestandsinstallationen. Bei verknüpften Konten (Modell B) wird auf der Team-Instanz **kein** `personal`-Workspace angelegt. Ein ADR dokumentiert, dass „owner_id“ aus CLAUDE.md zu „workspace_id“ wird.
 
-**Isolation:** Eine SQLite-Datei pro Instanz (entschieden, Jakob 2026-12-11; auch der persönliche Workspace eines Nur-Team-Kontos liegt darin), alle Queries laufen über einen `WorkspaceCtx` in `blossom-service`, der `workspace_id` zwingend setzt (kein SQL ohne Ctx; Tests prüfen Leckfreiheit). Alternative DB-pro-Workspace siehe F4.
+**Isolation:** Eine SQLite-Datei pro Instanz (entschieden, der Projektinhaber 2026-12-11; auch der persönliche Workspace eines Nur-Team-Kontos liegt darin), alle Queries laufen über einen `WorkspaceCtx` in `blossom-service`, der `workspace_id` zwingend setzt (kein SQL ohne Ctx; Tests prüfen Leckfreiheit). Alternative DB-pro-Workspace siehe F4.
 
 ## 5. Was ist privat, was geteilt
 
@@ -89,7 +89,7 @@ Inhaltstabellen bekommen zusätzlich **`visibility`**: `team` (Standard im Team-
 | Metriken/Statistik | nur ich | Admin sieht aggregierte Team-Nutzung, nie Inhalte privater Notizen |
 | Code-Graphen | persönlich | pro Team-Workspace |
 
-**Zwischen Workspaces:** keine automatische Verknüpfung, keine gemeinsamen Entitäten. „Jakob“ im privaten Graph und „Jakob“ im Firmen-Graph sind getrennte Knoten. Übertrag nur per Aktion **„In Team-Workspace teilen“** (Kopie, Standard) oder **„Verschieben“**; die Kopie trägt Herkunft (`share_link`) und kann danach unabhängig bearbeitet werden. Agenten dürfen das nur mit Scope in beiden Workspaces und nie ohne dass die Anfrage vom Nutzer stammt.
+**Zwischen Workspaces:** keine automatische Verknüpfung, keine gemeinsamen Entitäten. „Alex“ im privaten Graph und „Alex“ im Firmen-Graph sind getrennte Knoten. Übertrag nur per Aktion **„In Team-Workspace teilen“** (Kopie, Standard) oder **„Verschieben“**; die Kopie trägt Herkunft (`share_link`) und kann danach unabhängig bearbeitet werden. Agenten dürfen das nur mit Scope in beiden Workspaces und nie ohne dass die Anfrage vom Nutzer stammt.
 
 **Graph-Ansicht:** Umschalter „Persönlich | Firma X | Beides“. „Beides“ ist eine reine Client-Ansicht (zwei Graphen nebeneinander, Workspace-Farbe/-Badge), keine Zusammenführung. Suche über „alle meine Workspaces“ liefert Treffer mit Workspace-Label.
 
@@ -106,7 +106,7 @@ Inhaltstabellen bekommen zusätzlich **`visibility`**: `team` (Standard im Team-
 | Workspace löschen, Owner übertragen | – | – | – | ✓ |
 | Audit-Log einsehen | – | eigenes | ✓ | ✓ |
 
-**Wer legt Teams an (Jakob, 2026-12-11):** Jeder Server-Owner (Instanz-Owner bzw. -Admin) kann auf seiner Instanz beliebig viele Teams anlegen. Normale Nutzer dürfen das standardmäßig nicht. Wer ein Team anlegt, wird dessen `owner` und lädt von dort aus Mitglieder ein (intern mit Konto auf der Instanz oder extern per Verknüpfung). Instanz-Rolle (`instance_role`: owner/admin/user) ist getrennt von der Team-Rolle; Instanz-Admins sehen Team-Inhalte nicht automatisch, nur Mitglieder.
+**Wer legt Teams an (Projektinhaber, 2026-12-11):** Jeder Server-Owner (Instanz-Owner bzw. -Admin) kann auf seiner Instanz beliebig viele Teams anlegen. Normale Nutzer dürfen das standardmäßig nicht. Wer ein Team anlegt, wird dessen `owner` und lädt von dort aus Mitglieder ein (intern mit Konto auf der Instanz oder extern per Verknüpfung). Instanz-Rolle (`instance_role`: owner/admin/user) ist getrennt von der Team-Rolle; Instanz-Admins sehen Team-Inhalte nicht automatisch, nur Mitglieder.
 
 Nie möglich: Admin liest `private`-Notizen eines Mitglieds oder dessen persönlichen Workspace. Datenschutz-Export (DSGVO) pro User bleibt über dessen eigene Rechte.
 
@@ -171,7 +171,7 @@ Regeln:
 | **B4** | Agent-Grants pro Workspace, MCP `workspace`-Parameter, Policy (`agent_write`, Allowlist), Teilen/Verschieben, Audit-Ansicht. |
 | **B5** | Verbinden mit entfernter Instanz (Modell B), `require_sso`/JIT, Export/Offboarding. |
 
-## 12. Entscheidungen (Jakob, 2026-12-11)
+## 12. Entscheidungen (Projektinhaber, 2026-12-11)
 
 | # | Frage | Entscheidung |
 |---|---|---|
@@ -184,7 +184,7 @@ Regeln:
 | F6 | ACLs | **Ja**: v1 workspace-weit, mehrere Team-Workspaces statt Gruppen, Ordner-ACLs später. |
 | F7 | Agent-Übertrag privat → Team | **Ja**: Agent legt nur Vorschläge an (`review`), Mensch bestätigt. |
 | F8 | Auth-Reihenfolge | **Passt**: lokal + Passkeys, dann generisches OIDC, GitHub-Adapter. |
-| F9 | Lizenz/Positionierung | **Alles zusammen** in einem Binary unter FSL-1.1-MIT (Jakob, 2026-12-11): Self-Hosting frei, konkurrierende Produkte und Hosting-Dienste ausgeschlossen, das gehostete Blossom Business bleibt exklusiv. Jede Version wird nach 2 Jahren MIT. Keine Aufteilung in Open-Source-Kern und kommerzielle Teile. |
+| F9 | Lizenz/Positionierung | **Alles zusammen** in einem Binary unter FSL-1.1-MIT (Projektinhaber, 2026-12-11): Self-Hosting frei, konkurrierende Produkte und Hosting-Dienste ausgeschlossen, das gehostete Blossom Business bleibt exklusiv. Jede Version wird nach 2 Jahren MIT. Keine Aufteilung in Open-Source-Kern und kommerzielle Teile. |
 | F10 | Teamgröße | **Nicht limitieren.** Last-Test in B4 liefert Richtwerte für Pi-Klasse, kein hartes Limit im Code. |
 
 Ableitungen: F1 „beides“ heißt, dass Mandantentrennung (`WorkspaceCtx`, Leck-Tests), Quoten pro Workspace (optional, Konfiguration) und Export/Löschung pro Workspace von Anfang an im Modell stecken. F10 „kein Limit“ heißt, dass Skalierungsgrenzen nur dokumentiert, nicht erzwungen werden.

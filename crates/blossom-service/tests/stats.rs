@@ -14,7 +14,7 @@ fn setup(cfg: MetricsConfig) -> (Service, Actor, Arc<AtomicUsize>) {
     let svc = Service::new(Store::open_in_memory().unwrap()).with_metrics(cfg, move |_| {
         w.fetch_add(1, Ordering::Relaxed);
     });
-    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = svc.ensure_owner("alex@example.com").unwrap();
     let actor = Actor {
         owner_id: owner,
         client_id: None,

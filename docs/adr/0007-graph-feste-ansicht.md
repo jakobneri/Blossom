@@ -5,7 +5,7 @@
 
 ## Kontext
 
-Die Spec sah im 3D-Graph ein- und ausblendbare Ebenen sowie Filter nach Ordner, Tag, Zeit und Herkunft vor, dazu „Farbe nach Typ oder Thema“ und eine Themen-Legende. Am Handy nimmt die Filterleiste ein Drittel des Bildschirms ein, Jakob nutzt sie nicht und will immer dieselbe Ansicht. Seit die Themen-Wolken beschriftet sind, ist die Legende doppelt. Umgesetzt in PR #49.
+Die Spec sah im 3D-Graph ein- und ausblendbare Ebenen sowie Filter nach Ordner, Tag, Zeit und Herkunft vor, dazu „Farbe nach Typ oder Thema“ und eine Themen-Legende. Am Handy nimmt die Filterleiste ein Drittel des Bildschirms ein, der Projektinhaber nutzt sie nicht und will immer dieselbe Ansicht. Seit die Themen-Wolken beschriftet sind, ist die Legende doppelt. Umgesetzt in PR #49.
 
 ## Entscheidung
 

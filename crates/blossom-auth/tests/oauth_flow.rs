@@ -23,16 +23,16 @@ struct T {
 
 fn setup() -> T {
     let svc = Arc::new(Service::new(Store::open_in_memory().unwrap()));
-    svc.ensure_owner("jakob@example.com").unwrap();
+    svc.ensure_owner("alex@example.com").unwrap();
     let s = svc
         .login_google(
             &GoogleIdentity {
                 sub: "g".into(),
-                email: "jakob@example.com".into(),
+                email: "alex@example.com".into(),
                 email_verified: true,
                 name: None,
             },
-            &["jakob@example.com".into()],
+            &["alex@example.com".into()],
         )
         .unwrap();
     let csrf = svc.authenticate_session(&s.token).unwrap().csrf;

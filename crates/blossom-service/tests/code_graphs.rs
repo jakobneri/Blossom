@@ -78,7 +78,7 @@ const FIXTURE_EDGES_INTERNAL: &[u8] = br#"{
 fn import_reimport_project_edge_and_soft_delete() {
     let store = Store::open_in_memory().unwrap();
     let svc = Service::new(store);
-    let a = actor(&svc, "jakob@example.com", vec![Scope::Admin]);
+    let a = actor(&svc, "alex@example.com", vec![Scope::Admin]);
 
     let g1 = svc
         .import_code_graph(
@@ -268,7 +268,7 @@ fn owner_isolation_and_scopes() {
 #[test]
 fn rejects_invalid_schema_and_limits() {
     let svc = Service::new(Store::open_in_memory().unwrap());
-    let a = actor(&svc, "jakob@example.com", vec![Scope::NotesWrite]);
+    let a = actor(&svc, "alex@example.com", vec![Scope::NotesWrite]);
 
     let bad_ver = br#"{"schema_version": 2, "nodes": [], "links": []}"#;
     let err = svc
@@ -312,7 +312,7 @@ fn rejects_invalid_schema_and_limits() {
 #[test]
 fn code_graph_view_clusters_kinds_and_truncates_by_degree() {
     let svc = Service::new(Store::open_in_memory().unwrap());
-    let a = actor(&svc, "jakob@example.com", vec![Scope::Admin]);
+    let a = actor(&svc, "alex@example.com", vec![Scope::Admin]);
 
     let json = serde_json::json!({
         "schema_version": 1,
@@ -388,7 +388,7 @@ fn code_analysis_resolves_symbols_and_hub_penalty() {
     let svc = Service::new(Store::open_in_memory().unwrap());
     let a = actor(
         &svc,
-        "jakob@example.com",
+        "alex@example.com",
         vec![Scope::NotesRead, Scope::NotesWrite],
     );
 
@@ -673,7 +673,7 @@ fn code_graph_view_focus_keeps_node_and_neighbors_under_limit() {
     let svc = Service::new(Store::open_in_memory().unwrap());
     let a = actor(
         &svc,
-        "jakob@example.com",
+        "alex@example.com",
         vec![Scope::NotesRead, Scope::NotesWrite],
     );
 
@@ -822,7 +822,7 @@ fn import_code_repo_is_off_without_importer() {
 fn reimport_replaces_graph_by_url_or_case_insensitive_name() {
     let store = Store::open_in_memory().unwrap();
     let svc = Service::new(store);
-    let a = actor(&svc, "jakob@example.com", vec![Scope::Admin]);
+    let a = actor(&svc, "alex@example.com", vec![Scope::Admin]);
     let g1 = svc
         .import_code_graph(
             &a,
@@ -872,7 +872,7 @@ fn reimport_replaces_graph_by_url_or_case_insensitive_name() {
 #[test]
 fn symbols_carry_signature_and_first_doc_line() {
     let svc = Service::new(Store::open_in_memory().unwrap());
-    let a = actor(&svc, "jakob@example.com", vec![Scope::Admin]);
+    let a = actor(&svc, "alex@example.com", vec![Scope::Admin]);
     let long = "x".repeat(500);
     let json = serde_json::json!({
         "schema_version": 1,
