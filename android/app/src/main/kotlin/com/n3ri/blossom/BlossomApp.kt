@@ -34,7 +34,9 @@ class AppContainer(context: Context) {
             requestTimeoutMillis = 30_000
         }
     }
-    val auth = AuthManager(settings, TokenStore(context), http)
+    private val tokenStore = TokenStore(context)
+    init { settings.keepLegacyServer(loggedIn = tokenStore.tokens.value != null) }
+    val auth = AuthManager(settings, tokenStore, http)
     val api = BlossomApi(http, settings)
     val outbox = Outbox(context)
     val updater = AppUpdater(context.applicationContext, http)

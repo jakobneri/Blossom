@@ -47,6 +47,7 @@ internal fun Eingabe(
     actions: KeyboardActions = KeyboardActions.Default,
     minHeight: androidx.compose.ui.unit.Dp = 56.dp,
     modifier: Modifier = Modifier,
+    hint: String = "",
 ) {
     Column(modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         Text(label, color = paint.ink.copy(alpha = 0.75f), fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -63,6 +64,10 @@ internal fun Eingabe(
                 .heightIn(min = minHeight)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
                 .semantics { contentDescription = label },
+            decorationBox = { inner ->
+                if (value.isEmpty() && hint.isNotEmpty()) Text(hint, color = paint.ink.copy(alpha = 0.4f), fontSize = 17.sp, lineHeight = 24.sp)
+                inner()
+            },
         )
     }
 }

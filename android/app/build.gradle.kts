@@ -19,13 +19,13 @@ android {
         applicationId = "com.n3ri.blossom"
         minSdk = 26
         targetSdk = 36
-        versionCode = 23
-        versionName = "0.9.5"
-        // Vorbelegung des Server-Felds beim ersten Start; in den Einstellungen änderbar.
+        versionCode = 24
+        versionName = "0.9.6"
+        // Vorbelegung des Server-Felds beim ersten Start; standardmäßig leer, per -Pblossom.defaultServer=… setzbar.
         buildConfigField(
             "String",
             "DEFAULT_SERVER",
-            "\"${findProperty("blossom.defaultServer") ?: "https://blossom.n3ri.com"}\"",
+            "\"${findProperty("blossom.defaultServer") ?: ""}\"",
         )
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

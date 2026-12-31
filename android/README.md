@@ -30,4 +30,4 @@ Debug- und Mess-APK haben eigene App-IDs (`com.n3ri.blossom.neu`, `com.n3ri.blos
 
 Ohne Schlüssel signiert Release mit dem Debug-Schlüssel des Rechners. Updates lassen sich nur mit demselben Schlüssel über eine installierte App spielen.
 
-Der Server ist beim ersten Start mit `https://blossom.n3ri.com` vorbelegt (`-Pblossom.defaultServer=…` ändert das) und auf dem Login-Screen änderbar.
+Das Server-Feld auf dem Login-Screen ist beim ersten Start leer (`-Pblossom.defaultServer=…` belegt es vor). Wer mit 0.9.5 oder früher angemeldet war, behält seine Adresse.

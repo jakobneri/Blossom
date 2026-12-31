@@ -66,7 +66,7 @@ fun LoginScreen(error: MutableState<String?>, busy: MutableState<Boolean>) {
             Text("Blossom", color = paint.ink, fontFamily = HeadingFamily, fontWeight = FontWeight.Bold, fontSize = 48.sp, letterSpacing = (-1.7).sp)
             Text("Dein Gedächtnis", color = paint.ink.copy(alpha = 0.75f), fontSize = 17.sp)
             Spacer(Modifier.height(40.dp))
-            Eingabe(server, { server = it }, "Server", paint, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            Eingabe(server, { server = it }, "Server", paint, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri), hint = "https://blossom.example.com")
             Spacer(Modifier.height(4.dp))
             Knopf(
                 if (busy.value) "Anmeldung läuft …" else "Mit Google anmelden",
