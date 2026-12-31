@@ -5,7 +5,7 @@
 
 ## Kontext
 
-Der Graph zeigt eine flache Ebene von Themen-Wolken (ADR 0006, 0008, 0014). Jakob will große Wolken (z. B. „Gaming“), die beim Hineinzoomen in kleinere Themen („Minecraft“, „Star Citizen“) zerfallen. Themen werden bei jeder `/graph`-Abfrage berechnet (Louvain, nichts gespeichert); der Root-Knoten (ADR 0014) und die Wolken-Physik (ADR 0015) bleiben unverändert. Ein anderer Thread arbeitet an der Graph-Performance; diese ADR ändert nur die Themen-Zuordnung und fügt Felder an, kein neues Rendering-Verfahren.
+Der Graph zeigt eine flache Ebene von Themen-Wolken (ADR 0006, 0008, 0014). Der Projektinhaber will große Wolken (z. B. „Gaming“), die beim Hineinzoomen in kleinere Themen („Minecraft“, „Star Citizen“) zerfallen. Themen werden bei jeder `/graph`-Abfrage berechnet (Louvain, nichts gespeichert); der Root-Knoten (ADR 0014) und die Wolken-Physik (ADR 0015) bleiben unverändert. Ein anderer Thread arbeitet an der Graph-Performance; diese ADR ändert nur die Themen-Zuordnung und fügt Felder an, kein neues Rendering-Verfahren.
 
 ## Entscheidung
 
@@ -33,13 +33,13 @@ Der Graph zeigt eine flache Ebene von Themen-Wolken (ADR 0006, 0008, 0014). Jako
 
 - Keine Migration: `part_of` ist eine normale Kante (`relation:part_of`, `origin=agent|user`). Es werden keine Themen gespeichert, also gibt es keinen Pflegeaufwand und nichts, was verwaisen kann.
 - Abgeleitete Hierarchie schwankt wie die Themen selbst (ADR 0006); wer Stabilität will, setzt `part_of`.
-- Entschieden (Jakob, 2026-12-10): `part_of` setzen zunächst nur Agenten, nicht die Webapp.
+- Entschieden (Projektinhaber, 2026-12-10): `part_of` setzen zunächst nur Agenten, nicht die Webapp.
 - `link` mit `part_of` ersetzt ein vorhandenes Oberthema derselben Entität und lehnt Zyklen sowie Nicht-Entitäten ab.
 - Umsetzung: Backend (`graphview.rs`, Validierung in `link`, MCP-Texte, Tests), danach Zoom-UI per Gemini-Prompt. Spec §14, §9, §10 beim Umsetzen anpassen.
 
 ## Nachtrag (2026-12-10): automatische Oberthemen
 
-Jakob will keine festen Listen: Ähnliche Themen sollen sich selbst unter ein Oberthema stellen. Nach den expliziten und den abgeleiteten Unterthemen läuft ein zweiter Louvain-Lauf über den Themen-Graph (Kantensumme zwischen zwei Wurzel-Themen, `similar` mit Faktor 0,15, normiert durch √(Größe·Größe)). Gruppen mit mindestens 2 Themen und höchstens der Hälfte aller Wurzel-Themen werden zu einem neuen Oberthema. Der Root-Cluster und Themen mit tieferem Unterbau bleiben außen vor. Name vorläufig nach den zwei größten Kindern („Netzwerk · Microsoft 365“); ein Agent vergibt einen schöneren Namen per `part_of` auf eine benannte Entität (Jakob, 2026-12-10).
+Der Projektinhaber will keine festen Listen: Ähnliche Themen sollen sich selbst unter ein Oberthema stellen. Nach den expliziten und den abgeleiteten Unterthemen läuft ein zweiter Louvain-Lauf über den Themen-Graph (Kantensumme zwischen zwei Wurzel-Themen, `similar` mit Faktor 0,15, normiert durch √(Größe·Größe)). Gruppen mit mindestens 2 Themen und höchstens der Hälfte aller Wurzel-Themen werden zu einem neuen Oberthema. Der Root-Cluster und Themen mit tieferem Unterbau bleiben außen vor. Name vorläufig nach den zwei größten Kindern („Netzwerk · Microsoft 365“); ein Agent vergibt einen schöneren Namen per `part_of` auf eine benannte Entität (Projektinhaber, 2026-12-10).
 
 ## Nachtrag (2026-12-10): Hauptgruppen per Wortliste
 

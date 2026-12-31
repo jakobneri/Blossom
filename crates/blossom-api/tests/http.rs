@@ -19,7 +19,7 @@ struct App {
 fn app() -> App {
     let svc = Service::new(Store::open_in_memory().unwrap())
         .with_metrics(blossom_service::MetricsConfig::default(), |_| {});
-    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = svc.ensure_owner("alex@example.com").unwrap();
     svc.use_start_fields(owner).unwrap();
     let (_, admin) = svc
         .create_api_token(owner, "test admin", ClientKind::Web, &[Scope::Admin])
@@ -287,7 +287,7 @@ async fn knowledge_and_scopes() {
         .admin(
             Method::POST,
             "/api/v1/knowledge",
-            Some(json!({"content": "Jakob nutzt einen Pi 5", "kind": "fact"})),
+            Some(json!({"content": "Alex nutzt einen Pi 5", "kind": "fact"})),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED);
@@ -296,7 +296,7 @@ async fn knowledge_and_scopes() {
         .admin(
             Method::POST,
             "/api/v1/knowledge",
-            Some(json!({"content": "Jakob nutzt einen Pi 5."})),
+            Some(json!({"content": "Alex nutzt einen Pi 5."})),
         )
         .await;
     assert_eq!(
@@ -1015,7 +1015,7 @@ async fn maintenance_endpoint_auth_and_report() {
     let (s, _) = a.call(Method::GET, "/api/v1/maintenance", None, None).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 
-    let owner = a.svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = a.svc.ensure_owner("alex@example.com").unwrap();
     let (_, notes_only) = a
         .svc
         .create_api_token(owner, "notes", ClientKind::Agent, &[Scope::NotesRead])
@@ -1279,7 +1279,7 @@ async fn teams_and_workspace_header() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(members[0]["email"], "jakob@example.com");
+    assert_eq!(members[0]["email"], "alex@example.com");
     assert_eq!(members[0]["role"], "owner");
 }
 
@@ -1298,7 +1298,7 @@ async fn fields_and_read_marks() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     // Eine Notiz von einem Agenten ist neu, bis der Nutzer sie liest.
-    let owner = app.svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = app.svc.ensure_owner("alex@example.com").unwrap();
     let (_, writer) = app
         .svc
         .create_api_token(

@@ -47,4 +47,4 @@ Offen: Das geladene Modell liegt mit ≈ 490 MB über dem Ziel < 300 MB (Spec §
 
 ## Nachtrag 3: Nie entladen als Option (2026-12-07)
 
-Nach Nachtrag 2 liegt die Spitze beim Embedden auf dem Pi 5 bei ≈ 443 MB, geladen ≈ 436 MB (≈ 408 MB anonym). Jakob findet das auch dauerhaft in Ordnung (Pi 5 mit 8 GB, sonst nur n8n, Runner und Tunnel). Deshalb: `unload_after_idle_secs = 0` heißt „nie entladen“, `preload = true` lädt das Modell beim Start im Hintergrund. Der Standard für generisches Self-Hosting bleibt 600 s und lazy. Das Budget idle < 50 MB gilt für den Betrieb ohne geladenes Modell.
+Nach Nachtrag 2 liegt die Spitze beim Embedden auf dem Pi 5 bei ≈ 443 MB, geladen ≈ 436 MB (≈ 408 MB anonym). Der Projektinhaber findet das auch dauerhaft in Ordnung (Pi 5 mit 8 GB, sonst nur n8n, Runner und Tunnel). Deshalb: `unload_after_idle_secs = 0` heißt „nie entladen“, `preload = true` lädt das Modell beim Start im Hintergrund. Der Standard für generisches Self-Hosting bleibt 600 s und lazy. Das Budget idle < 50 MB gilt für den Betrieb ohne geladenes Modell.

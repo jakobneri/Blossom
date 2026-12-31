@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn normalizes_names() {
-        assert_eq!(normalize_entity_name("  Jakob   Neri "), "jakob neri");
+        assert_eq!(normalize_entity_name("  Alex   Muster "), "alex muster");
         assert_eq!(
             validate_entity_name(" Raspberry  Pi ").unwrap(),
             "Raspberry Pi"

@@ -22,7 +22,7 @@ struct T {
 
 fn setup() -> T {
     let svc = Arc::new(Service::new(Store::open_in_memory().unwrap()));
-    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = svc.ensure_owner("alex@example.com").unwrap();
     svc.use_start_fields(owner).unwrap();
     let all = [
         Scope::NotesRead,
@@ -177,8 +177,8 @@ async fn tools_roundtrip() {
         .call(
             &t.token,
             "add_knowledge",
-            json!({"content": "Jakob trinkt Kaffee schwarz.", "kind": "preference",
-                   "entities": [{"name": "Jakob", "type": "person"}]}),
+            json!({"content": "Alex trinkt Kaffee schwarz.", "kind": "preference",
+                   "entities": [{"name": "Alex", "type": "person"}]}),
         )
         .await;
     assert_eq!(k["kind"], "preference");
@@ -191,7 +191,7 @@ async fn tools_roundtrip() {
         .call(
             &t.token,
             "recall",
-            json!({"context": "Wir richten gerade den Tunnel ein und Jakob will dabei Kaffee."}),
+            json!({"context": "Wir richten gerade den Tunnel ein und Alex will dabei Kaffee."}),
         )
         .await;
     assert!(!err, "{items}");
@@ -202,7 +202,7 @@ async fn tools_roundtrip() {
         "{items:?}"
     );
     let k_item = items.iter().find(|i| i["kind"] == "knowledge").unwrap();
-    assert_eq!(k_item["text"], "Jakob trinkt Kaffee schwarz.");
+    assert_eq!(k_item["text"], "Alex trinkt Kaffee schwarz.");
     let (_, n) = t
         .call(&t.token, "get_note", json!({"note": "Ops/Pi Setup.md"}))
         .await;
@@ -235,14 +235,14 @@ async fn tools_roundtrip() {
         .call(
             &t.token,
             "link",
-            json!({"src": "Jakob", "dst": "Raspberry Pi", "relation": "owns"}),
+            json!({"src": "Alex", "dst": "Raspberry Pi", "relation": "owns"}),
         )
         .await;
     assert!(!err);
     let (_, e) = t
-        .call(&t.token, "get_entity", json!({"name_or_id": "jakob"}))
+        .call(&t.token, "get_entity", json!({"name_or_id": "alex"}))
         .await;
-    assert_eq!(e["knowledge"][0]["content"], "Jakob trinkt Kaffee schwarz.");
+    assert_eq!(e["knowledge"][0]["content"], "Alex trinkt Kaffee schwarz.");
     assert_eq!(e["relations"][0]["node"]["label"], "Raspberry Pi");
 
     // Ohne Schreibrecht: Tool-Fehler, kein Protokollfehler.
@@ -368,7 +368,7 @@ async fn graph_analysis_tools_roundtrip_and_mark_imports() {
         .call(
             &t.token,
             "link",
-            json!({"src": "Jakob", "dst": "Blossom", "relation": "builds"}),
+            json!({"src": "Alex", "dst": "Blossom", "relation": "builds"}),
         )
         .await;
     assert!(!err);
@@ -422,12 +422,12 @@ async fn graph_analysis_tools_roundtrip_and_mark_imports() {
         .unwrap();
     assert!(imp_hit["node"]["notice"].as_str().is_some());
 
-    // 4. graph_insights (ohne Besitzer-Entität "Jakob")
+    // 4. graph_insights (ohne Besitzer-Entität "Alex")
     let (err, ins) = t.call(&t.token, "graph_insights", json!({})).await;
     assert!(!err, "{ins}");
     let central = ins["central_nodes"].as_array().unwrap();
     assert!(!central.is_empty());
-    assert!(central.iter().all(|c| c["node"]["label"] != "Jakob"));
+    assert!(central.iter().all(|c| c["node"]["label"] != "Alex"));
 }
 
 fn import_sample_code_graph(t: &T) -> blossom_service::domain::CodeGraph {

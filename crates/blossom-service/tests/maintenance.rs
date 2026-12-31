@@ -23,7 +23,7 @@ fn setup_with_embedder(
             related_threshold,
         },
     );
-    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = svc.ensure_owner("alex@example.com").unwrap();
     let actor = Actor {
         owner_id: owner,
         client_id: None,
@@ -98,7 +98,7 @@ fn maintenance_report_covers_all_sections_and_filters() {
         .add_knowledge(
             &agent,
             NewKnowledge {
-                content: "Jakob trinkt morgens gerne schwarzen Kaffee mit Hafermilch".into(),
+                content: "Alex trinkt morgens gerne schwarzen Kaffee mit Hafermilch".into(),
                 entities: vec![ent("Kaffee")],
                 ..NewKnowledge::default()
             },
@@ -109,7 +109,7 @@ fn maintenance_report_covers_all_sections_and_filters() {
         .add_knowledge(
             &agent,
             NewKnowledge {
-                content: "Jakob trinkt morgens gerne schwarzen Kaffee mit Mandelmilch".into(),
+                content: "Alex trinkt morgens gerne schwarzen Kaffee mit Mandelmilch".into(),
                 entities: vec![ent("Kaffee")],
                 ..NewKnowledge::default()
             },
@@ -305,7 +305,7 @@ fn maintenance_report_caps_each_list_at_50_and_reports_total() {
         svc.add_knowledge(
             &agent,
             NewKnowledge {
-                content: format!("Jakob trinkt morgens gerne schwarzen Kaffee mit ZutatNr{i:02}"),
+                content: format!("Alex trinkt morgens gerne schwarzen Kaffee mit ZutatNr{i:02}"),
                 entities: vec![ent("Kaffee")],
                 ..NewKnowledge::default()
             },

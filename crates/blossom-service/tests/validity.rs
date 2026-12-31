@@ -11,7 +11,7 @@ use blossom_service::{
 
 fn setup() -> (Service, Actor) {
     let svc = Service::new(Store::open_in_memory().unwrap());
-    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = svc.ensure_owner("alex@example.com").unwrap();
     let actor = Actor {
         owner_id: owner,
         client_id: None,
@@ -41,7 +41,7 @@ fn setup_with_embedder(related_threshold: f64, duplicate_threshold: f64) -> (Ser
             related_threshold,
         },
     );
-    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = svc.ensure_owner("alex@example.com").unwrap();
     let actor = Actor {
         owner_id: owner,
         client_id: None,
@@ -196,7 +196,7 @@ fn validity_filters_vector_search_and_dedupe_in_sql() {
         .add_knowledge(
             &a,
             NewKnowledge {
-                content: "Jakob nutzt im Projekt Blossom aktuell Port 8080".into(),
+                content: "Alex nutzt im Projekt Blossom aktuell Port 8080".into(),
                 valid_to: Some(ts - 1),
                 ..NewKnowledge::default()
             },
@@ -237,7 +237,7 @@ fn validity_filters_vector_search_and_dedupe_in_sql() {
         .add_knowledge(
             &a,
             NewKnowledge {
-                content: "Jakob nutzt im Projekt Blossom aktuell Port 8081".into(),
+                content: "Alex nutzt im Projekt Blossom aktuell Port 8081".into(),
                 ..NewKnowledge::default()
             },
         )
@@ -596,8 +596,8 @@ fn related_facts_with_embedding_model_respects_threshold_band_and_duplicate() {
         .add_knowledge(
             &a,
             NewKnowledge {
-                content: "Jakob trinkt morgens gerne schwarzen Kaffee mit Hafermilch".into(),
-                entities: vec![ent("Jakob")],
+                content: "Alex trinkt morgens gerne schwarzen Kaffee mit Hafermilch".into(),
+                entities: vec![ent("Alex")],
                 ..NewKnowledge::default()
             },
         )
@@ -609,9 +609,9 @@ fn related_facts_with_embedding_model_respects_threshold_band_and_duplicate() {
         .add_knowledge(
             &a,
             NewKnowledge {
-                content: "Jakob trinkt morgens gerne schwarzen Kaffee mit Sojamilch".into(),
+                content: "Alex trinkt morgens gerne schwarzen Kaffee mit Sojamilch".into(),
                 valid_to: Some(ts - 10),
-                entities: vec![ent("Jakob")],
+                entities: vec![ent("Alex")],
                 ..NewKnowledge::default()
             },
         )
@@ -623,8 +623,8 @@ fn related_facts_with_embedding_model_respects_threshold_band_and_duplicate() {
         .add_knowledge(
             &a,
             NewKnowledge {
-                content: "Jakob pflegt Tomaten Zucchini Basilikum Garten Beet".into(),
-                entities: vec![ent("Jakob")],
+                content: "Alex pflegt Tomaten Zucchini Basilikum Garten Beet".into(),
+                entities: vec![ent("Alex")],
                 ..NewKnowledge::default()
             },
         )
@@ -637,8 +637,8 @@ fn related_facts_with_embedding_model_respects_threshold_band_and_duplicate() {
         .add_knowledge(
             &a,
             NewKnowledge {
-                content: "Jakob trinkt morgens gerne schwarzen Kaffee mit Mandelmilch".into(),
-                entities: vec![ent("Jakob")],
+                content: "Alex trinkt morgens gerne schwarzen Kaffee mit Mandelmilch".into(),
+                entities: vec![ent("Alex")],
                 ..NewKnowledge::default()
             },
         )
@@ -648,7 +648,7 @@ fn related_facts_with_embedding_model_respects_threshold_band_and_duplicate() {
     assert_eq!(added.related[0].id, near.id);
     let sim = added.related[0].similarity.expect("embedding similarity");
     assert!((0.70..0.95).contains(&sim), "sim={sim}");
-    assert_eq!(added.related[0].shared_entities, vec!["Jakob"]);
+    assert_eq!(added.related[0].shared_entities, vec!["Alex"]);
     assert!(added.hint.is_some());
 
     while svc.embed_pending().unwrap() > 0 {}
@@ -658,8 +658,8 @@ fn related_facts_with_embedding_model_respects_threshold_band_and_duplicate() {
         .add_knowledge(
             &a,
             NewKnowledge {
-                content: "Jakob trinkt morgens gerne schwarzen Kaffee mit Mandelmilch".into(),
-                entities: vec![ent("Jakob")],
+                content: "Alex trinkt morgens gerne schwarzen Kaffee mit Mandelmilch".into(),
+                entities: vec![ent("Alex")],
                 ..NewKnowledge::default()
             },
         )

@@ -15,7 +15,7 @@ Wer Blossom selbst hostet (Docker), musste bisher Updates per Kommandozeile eins
 
 **Android:** Die App prüft die Releases `android-v*` (einmal täglich beim Start und auf Knopfdruck), lädt die APK in den App-Cache, prüft SHA-256 (GitHub-`digest`), Paketname und Versionscode und übergibt sie dem `PackageInstaller`. Android erlaubt ein Update nur mit demselben Signaturschlüssel. Grenzen von Android: Beim ersten Mal muss der Nutzer „Installation aus dieser Quelle“ freigeben, und beim Installieren fragt Android in der Regel nach. Ab Android 12 kann das System bei Updates der selbst installierten App auf die Rückfrage verzichten, garantiert ist das nicht.
 
-Nicht Teil dieser Entscheidung: Server-Updates für systemd-Installationen im Browser (dort bleibt `deploy/update.sh`; Jakobs Pi hat Auto-Deploy per Runner) und APK-Builds in CI (Release-APKs entstehen weiter lokal und werden per `release-apk.yml` veröffentlicht).
+Nicht Teil dieser Entscheidung: Server-Updates für systemd-Installationen im Browser (dort bleibt `deploy/update.sh`; des Projektinhabers Pi hat Auto-Deploy per Runner) und APK-Builds in CI (Release-APKs entstehen weiter lokal und werden per `release-apk.yml` veröffentlicht).
 
 ## Folgen
 

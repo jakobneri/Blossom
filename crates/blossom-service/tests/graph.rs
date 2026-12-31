@@ -7,7 +7,7 @@ use blossom_service::{
 
 fn setup() -> (Service, Actor) {
     let svc = Service::new(Store::open_in_memory().unwrap());
-    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = svc.ensure_owner("alex@example.com").unwrap();
     let actor = Actor {
         owner_id: owner,
         client_id: None,
@@ -56,7 +56,7 @@ fn search_finds_notes_and_knowledge() {
         .add_knowledge(
             &a,
             NewKnowledge {
-                content: "Jakob mag keine Tomaten roh.".into(),
+                content: "Alex mag keine Tomaten roh.".into(),
                 ..NewKnowledge::default()
             },
         )
@@ -162,17 +162,17 @@ fn entities_and_links() {
     assert_eq!(d.notes.len(), 1);
     assert_eq!(d.knowledge[0].id, k.id);
 
-    let e = svc.link(&a, "Jakob", "Blossom", "Works On").unwrap();
+    let e = svc.link(&a, "Alex", "Blossom", "Works On").unwrap();
     assert_eq!(e.relation, "works_on");
     // Doppelt setzen ist idempotent.
-    svc.link(&a, "jakob", "blossom", "works_on").unwrap();
+    svc.link(&a, "alex", "blossom", "works_on").unwrap();
     let d = svc.get_entity(&a, &d.entity.id.to_string()).unwrap();
     assert_eq!(d.relations.len(), 1);
     assert_eq!(d.relations[0].direction, "in");
-    assert_eq!(d.relations[0].node.label, "Jakob");
-    let jakob = svc.get_entity(&a, "jakob").unwrap();
-    assert_eq!(jakob.entity.entity_type, "concept");
-    assert_eq!(jakob.relations[0].direction, "out");
+    assert_eq!(d.relations[0].node.label, "Alex");
+    let alex = svc.get_entity(&a, "alex").unwrap();
+    assert_eq!(alex.entity.entity_type, "concept");
+    assert_eq!(alex.relations[0].direction, "out");
 
     // Notiz-Link per Pfad, Entitäten ersetzen.
     let n2 = svc

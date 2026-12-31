@@ -31,7 +31,7 @@ fn setup() -> (Service, Actor, Arc<AtomicU32>) {
         .with_change_hook(move || {
             c.fetch_add(1, Ordering::SeqCst);
         });
-    let owner = svc.ensure_owner("jakob@example.com").unwrap();
+    let owner = svc.ensure_owner("alex@example.com").unwrap();
     let actor = Actor {
         owner_id: owner,
         client_id: None,
@@ -172,7 +172,7 @@ fn add_knowledge_reports_near_duplicates_by_embedding() {
     let first = svc
         .add_knowledge(
             &a,
-            fact("Jakob trinkt morgens gerne schwarzen Kaffee ohne Zucker"),
+            fact("Alex trinkt morgens gerne schwarzen Kaffee ohne Zucker"),
         )
         .unwrap();
     assert!(first.duplicate.is_none());
@@ -181,7 +181,7 @@ fn add_knowledge_reports_near_duplicates_by_embedding() {
     let again = svc
         .add_knowledge(
             &a,
-            fact("Morgens trinkt Jakob gerne Kaffee schwarz ohne Zucker"),
+            fact("Morgens trinkt Alex gerne Kaffee schwarz ohne Zucker"),
         )
         .unwrap();
     let dup = again.duplicate.expect("near duplicate");

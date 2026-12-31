@@ -5,7 +5,7 @@
 
 ## Kontext
 
-Vor dem ersten Code wurden Zweck, Architektur, Hosting, Storage, Auth und Clients mit Jakob abgestimmt.
+Vor dem ersten Code wurden Zweck, Architektur, Hosting, Storage, Auth und Clients mit dem Projektinhaber abgestimmt.
 
 ## Entscheidung
 

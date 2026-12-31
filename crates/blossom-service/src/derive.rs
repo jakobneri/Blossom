@@ -489,18 +489,18 @@ mod tests {
     /// Tabelle aus ADR 0026.
     #[test]
     fn labels_follow_part_of_roots_and_skip_people() {
-        let (gaming, mc, sims, jakob) = (ent("Gaming"), ent("Minecraft"), ent("Sims"), {
+        let (gaming, mc, sims, alex) = (ent("Gaming"), ent("Minecraft"), ent("Sims"), {
             let mut e = ent("Anna");
             e.entity_type = "person".into();
             e
         });
-        let all = [gaming.clone(), mc.clone(), sims.clone(), jakob.clone()];
+        let all = [gaming.clone(), mc.clone(), sims.clone(), alex.clone()];
         let parent = HashMap::from([(mc.id, gaming.id), (sims.id, gaming.id)]);
         let knowledge = vec![
-            vec![mc.id, jakob.id],
+            vec![mc.id, alex.id],
             vec![sims.id],
             vec![mc.id],
-            vec![jakob.id],
+            vec![alex.id],
             vec![],
         ];
         let votes = candidate_labels(&[], &all, &parent, &HashMap::new(), &[], &knowledge);

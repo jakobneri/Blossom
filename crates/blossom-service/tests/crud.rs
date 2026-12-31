@@ -7,8 +7,8 @@ use blossom_service::{
 
 fn setup() -> (Service, Actor) {
     let svc = Service::new(Store::open_in_memory().unwrap());
-    let owner = svc.ensure_owner("Jakob@Example.com").unwrap();
-    assert_eq!(svc.ensure_owner("jakob@example.com").unwrap(), owner);
+    let owner = svc.ensure_owner("Alex@Example.com").unwrap();
+    assert_eq!(svc.ensure_owner("alex@example.com").unwrap(), owner);
     let actor = Actor {
         owner_id: owner,
         client_id: None,
@@ -272,7 +272,7 @@ fn knowledge_lifecycle() {
         .add_knowledge(
             &agent,
             NewKnowledge {
-                content: " Jakob mag Rust. ".into(),
+                content: " Alex mag Rust. ".into(),
                 kind: KnowledgeKind::Preference,
                 scope: Some("tech".into()),
                 confidence: Some(0.9),
@@ -281,14 +281,14 @@ fn knowledge_lifecycle() {
         )
         .unwrap()
         .knowledge;
-    assert_eq!(k.content, "Jakob mag Rust.");
+    assert_eq!(k.content, "Alex mag Rust.");
 
     // Dubletten-Schutz ohne Modell: gleicher Text (Groß-/Kleinschreibung, Satzzeichen egal).
     let again = svc
         .add_knowledge(
             &agent,
             NewKnowledge {
-                content: "jakob mag  Rust!".into(),
+                content: "alex mag  Rust!".into(),
                 ..NewKnowledge::default()
             },
         )
@@ -300,7 +300,7 @@ fn knowledge_lifecycle() {
         .add_knowledge(
             &agent,
             NewKnowledge {
-                content: "jakob mag  Rust!".into(),
+                content: "alex mag  Rust!".into(),
                 allow_duplicate: true,
                 ..NewKnowledge::default()
             },
@@ -403,12 +403,12 @@ fn api_tokens() {
 fn google_sessions() {
     use blossom_service::GoogleIdentity;
     let (svc, a) = setup();
-    let allowed = vec!["jakob@example.com".to_owned()];
+    let allowed = vec!["alex@example.com".to_owned()];
     let id = GoogleIdentity {
         sub: "g-123".into(),
-        email: "Jakob@example.com".into(),
+        email: "Alex@example.com".into(),
         email_verified: true,
-        name: Some("Jakob".into()),
+        name: Some("Alex".into()),
     };
     let s = svc.login_google(&id, &allowed).unwrap();
     let auth = svc.authenticate_session(&s.token).unwrap();
@@ -418,7 +418,7 @@ fn google_sessions() {
     );
     assert!(auth.actor.has(Scope::Admin));
     let info = svc.session_info(&s.token).unwrap();
-    assert_eq!(info.name.as_deref(), Some("Jakob"));
+    assert_eq!(info.name.as_deref(), Some("Alex"));
     assert_eq!(info.csrf_token, auth.csrf);
 
     // Gleicher Web-Client bei weiteren Sessions.

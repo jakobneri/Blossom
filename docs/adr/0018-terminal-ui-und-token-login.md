@@ -5,7 +5,7 @@
 
 ## Kontext
 
-Julian Rabl hat die Webapp im Terminal-Stil umgebaut (Seitenleiste, Befehlspalette, Themes, i18n de/en) und den 3D-Graph auf `WebGPURenderer` (WebGL2-Fallback) mit InstancedMesh, Layout im Worker und Profiler umgestellt. Für lokale Tests ohne Google-Login braucht die Webapp außerdem eine Anmeldung per API-Token.
+Ein Mitwirkender hat die Webapp im Terminal-Stil umgebaut (Seitenleiste, Befehlspalette, Themes, i18n de/en) und den 3D-Graph auf `WebGPURenderer` (WebGL2-Fallback) mit InstancedMesh, Layout im Worker und Profiler umgestellt. Für lokale Tests ohne Google-Login braucht die Webapp außerdem eine Anmeldung per API-Token.
 
 ## Entscheidung
 

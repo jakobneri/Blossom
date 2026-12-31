@@ -17,7 +17,7 @@ use tower::ServiceExt;
 fn id_token(nonce: &str, email: &str) -> String {
     let claims = json!({
         "iss": "https://accounts.google.com", "aud": "cid", "exp": 4_000_000_000i64,
-        "sub": "google-1", "nonce": nonce, "email": email, "email_verified": true, "name": "Jakob"
+        "sub": "google-1", "nonce": nonce, "email": email, "email_verified": true, "name": "Alex"
     });
     format!("e30.{}.sig", URL_SAFE_NO_PAD.encode(claims.to_string()))
 }
@@ -54,7 +54,7 @@ async fn setup(email: &'static str) -> (Router, Arc<Mutex<String>>) {
     tokio::spawn(async move { axum::serve(listener, fake).await.unwrap() });
 
     let svc = Arc::new(Service::new(Store::open_in_memory().unwrap()));
-    svc.ensure_owner("jakob@example.com").unwrap();
+    svc.ensure_owner("alex@example.com").unwrap();
     let google = GoogleLogin {
         oidc: Arc::new(GoogleOidc::with_endpoints(
             "cid".into(),
@@ -63,7 +63,7 @@ async fn setup(email: &'static str) -> (Router, Arc<Mutex<String>>) {
             "https://accounts.example/auth".into(),
             format!("http://{addr}/token"),
         )),
-        allowed_accounts: Arc::new(vec!["jakob@example.com".into()]),
+        allowed_accounts: Arc::new(vec!["alex@example.com".into()]),
         secure_cookies: false,
         backup: None,
     };
@@ -91,7 +91,7 @@ async fn start_login(app: &Router, nonce: &Arc<Mutex<String>>) -> (String, Strin
 
 #[tokio::test(flavor = "multi_thread")]
 async fn login_session_csrf_logout() {
-    let (app, nonce) = setup("jakob@example.com").await;
+    let (app, nonce) = setup("alex@example.com").await;
     let (state, login_cookie) = start_login(&app, &nonce).await;
 
     // Ohne Login-Cookie (anderer Browser): abgelehnt.
@@ -153,7 +153,7 @@ async fn login_session_csrf_logout() {
     assert_eq!(res.status(), StatusCode::OK);
     let info: serde_json::Value =
         serde_json::from_slice(&to_bytes(res.into_body(), 4096).await.unwrap()).unwrap();
-    assert_eq!(info["email"], "jakob@example.com");
+    assert_eq!(info["email"], "alex@example.com");
     assert_eq!(info["role"], "admin");
     let csrf = info["csrf_token"].as_str().unwrap().to_owned();
 
@@ -245,7 +245,7 @@ async fn foreign_account_is_rejected() {
 
 #[tokio::test]
 async fn backup_consent_needs_a_configured_sink() {
-    let (app, _) = setup("jakob@example.com").await;
+    let (app, _) = setup("alex@example.com").await;
     let res = app
         .oneshot(
             Request::get("/oauth/google/backup")

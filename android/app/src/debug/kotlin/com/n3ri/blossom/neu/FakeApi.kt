@@ -266,8 +266,8 @@ class FakeApi(
     // Threads: je Team eine Liste; ein gerufener Agent antwortet sofort mit einem festen Text.
     private class FakeThread(var head: ThreadKurz, val messages: MutableList<Nachricht>, val calls: MutableList<Ruf>)
     private val threadsOf = mutableMapOf<String, LinkedHashMap<String, FakeThread>>()
-    private val fakeAgents = listOf(RufbarerAgent("c1", "Claude", "Ich", mine = true), RufbarerAgent("g1", "Gemini", "Jannik", mine = false, needsApproval = true))
-    private val fakeRequests = mutableListOf(Anfrage("r1", "th0", "Reifen vergleichen", "t1", "Claude", "Jannik", "Kannst du die Preise prüfen?", 0))
+    private val fakeAgents = listOf(RufbarerAgent("c1", "Claude", "Ich", mine = true), RufbarerAgent("g1", "Gemini", "Sam", mine = false, needsApproval = true))
+    private val fakeRequests = mutableListOf(Anfrage("r1", "th0", "Reifen vergleichen", "t1", "Claude", "Sam", "Kannst du die Preise prüfen?", 0))
     private fun threadMap(): LinkedHashMap<String, FakeThread> {
         val team = scope ?: throw error(404, "not_found", "threads live in teams")
         return threadsOf.getOrPut(team) { LinkedHashMap() }

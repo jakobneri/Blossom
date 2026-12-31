@@ -1206,7 +1206,7 @@ mod tests {
     #[test]
     fn shortest_path_hub_penalty_picks_detour_over_hub() {
         let svc = Service::new(Store::open_in_memory().unwrap());
-        let a = setup_actor(&svc, "jakob@example.com");
+        let a = setup_actor(&svc, "alex@example.com");
 
         // Hub ist mit 10 Knoten verbunden; direkter Weg A - Hub - B hat 2 Hops,
         // Umweg A - C - D - B hat 3 Hops über Grad-2-Knoten.
@@ -1230,7 +1230,7 @@ mod tests {
     #[test]
     fn shortest_path_reports_weakest_confidence() {
         let svc = Service::new(Store::open_in_memory().unwrap());
-        let a = setup_actor(&svc, "jakob@example.com");
+        let a = setup_actor(&svc, "alex@example.com");
 
         let n1 = mk_note(&svc, &a, "NoteOne", &[], &[]);
         let n2 = mk_note(&svc, &a, "NoteTwo", &["Inbox/NoteOne.md"], &[]);
@@ -1303,7 +1303,7 @@ mod tests {
     #[test]
     fn affected_applies_hub_damping_and_skips_similar() {
         let svc = Service::new(Store::open_in_memory().unwrap());
-        let a = setup_actor(&svc, "jakob@example.com");
+        let a = setup_actor(&svc, "alex@example.com");
 
         // Seed -> Mid (deg 2) -> LeafA
         // Seed -> BigHub (deg 8 > 6) -> HiddenBehindHub (darf nicht mehr erreicht werden)
@@ -1361,7 +1361,7 @@ mod tests {
     #[test]
     fn insights_exclude_owner_and_tags_and_find_bridges() {
         let svc = Service::new(Store::open_in_memory().unwrap());
-        let a = setup_actor(&svc, "jakob@example.com");
+        let a = setup_actor(&svc, "alex@example.com");
 
         // Zwei getrennte Louvain-Cluster (je 4 Notizen mit starken internen similar-Kanten).
         let mut cluster_a = Vec::new();
@@ -1396,9 +1396,9 @@ mod tests {
             })
             .unwrap();
 
-        // Owner-Entität "Jakob" hat viele Kanten, muss aber ausgeschlossen werden.
+        // Owner-Entität "Alex" hat viele Kanten, muss aber ausgeschlossen werden.
         for id in &cluster_a {
-            svc.link(&a, &id.to_string(), "Jakob", "about").unwrap();
+            svc.link(&a, &id.to_string(), "Alex", "about").unwrap();
         }
         // Echte Konzept-Entität "Blossom" hat 3 Kanten und verbindet Cluster A & B.
         svc.link(&a, &cluster_a[0].to_string(), "Blossom", "mentions")
@@ -1414,7 +1414,7 @@ mod tests {
             insights
                 .central_nodes
                 .iter()
-                .all(|c| c.node.kind != NodeKind::Tag && c.node.label != "Jakob")
+                .all(|c| c.node.kind != NodeKind::Tag && c.node.label != "Alex")
         );
         assert_eq!(insights.central_nodes[0].node.label, "Blossom");
         assert!(
@@ -1432,7 +1432,7 @@ mod tests {
     #[test]
     fn explain_node_groups_by_relation_and_confidence_and_preserves_import_source() {
         let svc = Service::new(Store::open_in_memory().unwrap());
-        let agent = setup_actor(&svc, "jakob@example.com");
+        let agent = setup_actor(&svc, "alex@example.com");
         let importer = Actor {
             source: Source::Import,
             ..agent.clone()

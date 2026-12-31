@@ -1,23 +1,23 @@
 # Blossom – Spec v1.0
 
-Stand: 2026-12-07 · Status: final abgestimmt mit Jakob · v1.1: self-hosted statt Pi-only (ADR 0002) · v1.2: M4.5 Statistik + Embedding-Funktionen (ADR 0005) · v1.3: Einstellungs-Datei für Darstellung und Verhalten (ADR 0012) · v1.4: Gültigkeit, Ablösung und verwandte Fakten (ADR 0013) · v1.5: neue Oberfläche mit Feldern und Themen (ADR 0026)
+Stand: 2026-12-07 · Status: final abgestimmt mit dem Projektinhaber · v1.1: self-hosted statt Pi-only (ADR 0002) · v1.2: M4.5 Statistik + Embedding-Funktionen (ADR 0005) · v1.3: Einstellungs-Datei für Darstellung und Verhalten (ADR 0012) · v1.4: Gültigkeit, Ablösung und verwandte Fakten (ADR 0013) · v1.5: neue Oberfläche mit Feldern und Themen (ADR 0026)
 
 ## 1. Vision
 
-Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebiger eigener Linux-Hardware; Referenz und Effizienz-Maßstab ist ein Raspberry Pi 5. Es hat zwei gleichrangige Nutzer: Jakob und seine LLM-Agenten (Claude, Gemini). Agenten lesen und schreiben von überall über MCP. Jakob sieht und bearbeitet alles in einer Webapp (Ordner, Editor, 3D-Graph), einer Android-App und einer macOS-App. Der Server braucht kein LLM: Struktur kommt von den Agenten, Suche und Ähnlichkeit von lokalen Embeddings.
+Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebiger eigener Linux-Hardware; Referenz und Effizienz-Maßstab ist ein Raspberry Pi 5. Es hat zwei gleichrangige Nutzer: der Projektinhaber und seine LLM-Agenten (Claude, Gemini). Agenten lesen und schreiben von überall über MCP. Der Projektinhaber sieht und bearbeitet alles in einer Webapp (Ordner, Editor, 3D-Graph), einer Android-App und einer macOS-App. Der Server braucht kein LLM: Struktur kommt von den Agenten, Suche und Ähnlichkeit von lokalen Embeddings.
 
 ## 2. Leitentscheidungen
 
 | # | Entscheidung |
 |---|---|
-| D1 | Zweck: Second Brain für Jakob **und** Memory-Layer für Agenten |
+| D1 | Zweck: Second Brain für den Projektinhaber **und** Memory-Layer für Agenten |
 | D2 | API-first: REST-API und MCP-Server sind der Kern, alle Clients nutzen dieselbe Service-Schicht |
 | D3 | Backend in Rust, **ein Binary** `blossomd` (API, MCP, Worker, Web-Assets) |
 | D4 | Hosting: self-hosted auf beliebigem Linux-Rechner (x86_64 oder aarch64). Referenz: Raspberry Pi 5, 8 GB RAM, 256 GB M.2 SSD. Öffentlich via Cloudflare Tunnel (Referenz) oder eigenem Reverse-Proxy mit TLS |
 | D5 | Effizienz ist Kernziel: wenig RAM, wenig Strom, flüssig |
 | D6 | Storage: SQLite (WAL) + `sqlite-vec` + FTS5, hinter einem `VectorStore`-Trait |
 | D7 | Kein LLM im Server nötig. Optionales LLM-Modul, standardmäßig aus, kostenoptimiert |
-| D8 | Zwei Bereiche: **Notizen/Doku** (Jakob liest) und **Agent-Wissen** (nur für Agenten, im Graph sichtbar und korrigierbar). In der neuen Oberfläche heißt beides **Eintrag** und sieht gleich aus (ADR 0026) |
+| D8 | Zwei Bereiche: **Notizen/Doku** (der Projektinhaber liest) und **Agent-Wissen** (nur für Agenten, im Graph sichtbar und korrigierbar). In der neuen Oberfläche heißt beides **Eintrag** und sieht gleich aus (ADR 0026) |
 | D9 | Ordneransicht (virtuell in DB) + 3D-Graph, Markdown-Export. Wird mit dem Umstieg auf die neue Oberfläche durch Felder und Themen ersetzt, der Pfad bleibt für den Export (ADR 0026) |
 | D10 | Login: Google OAuth als Identität; Blossom ist eigener OAuth 2.1 Server für Agenten |
 | D11 | Datenquellen: eigene Notizen + externe Quellen (Import) |
@@ -25,7 +25,7 @@ Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebi
 | D13 | Android und macOS: online-first, nur Offline-Warteschlange für neue Notizen (ADR 0016) |
 | D14 | Keine Disk-Verschlüsselung auf dem Server vorausgesetzt; verschlüsselte Backups; Datenmodell multi-user-fähig |
 | D15 | Backup: restic → Synology-NAS (spiegelt auf externes NAS), optional rclone → Google Drive |
-| D16 | Lizenz: FSL-1.1-MIT (Functional Source License), Copyright Jakob Neri. Quelloffen lesbar, Self-Hosting und eigene Anpassung frei; konkurrierende Produkte und Hosting-Dienste ausgeschlossen; jede Version wird nach 2 Jahren MIT (ADR 0023). Ersetzt „vorerst keine Lizenz, später MIT“ |
+| D16 | Lizenz: FSL-1.1-MIT (Functional Source License), Copyright siehe `LICENSE.md`. Quelloffen lesbar, Self-Hosting und eigene Anpassung frei; konkurrierende Produkte und Hosting-Dienste ausgeschlossen; jede Version wird nach 2 Jahren MIT (ADR 0023). Ersetzt „vorerst keine Lizenz, später MIT“ |
 
 ## 3. Nicht-Ziele (v1)
 
@@ -37,11 +37,11 @@ Blossom ist ein persönliches, self-hosted AI-Gedächtnis. Es läuft auf beliebi
 
 ## 4. Nutzungsszenarien
 
-1. **Agent schreibt:** In Claude sagt Jakob „merk dir, dass …“ oder „leg eine Notiz zu X an“. Claude ruft `add_knowledge` bzw. `create_note` mit Pfad, Tags, Entitäten und Links auf.
+1. **Agent schreibt:** In Claude sagt der Projektinhaber „merk dir, dass …“ oder „leg eine Notiz zu X an“. Claude ruft `add_knowledge` bzw. `create_note` mit Pfad, Tags, Entitäten und Links auf.
 2. **Agent liest:** Claude/Gemini ruft `search` oder `get_entity` auf, bevor es antwortet.
-3. **Quick-Capture:** Jakob tippt am Handy eine Notiz, auch offline. Sie landet in `Inbox/`.
+3. **Quick-Capture:** Der Projektinhaber tippt am Handy eine Notiz, auch offline. Sie landet in `Inbox/`.
 4. **Aufräumen:** „Räum meine Inbox auf“ → Agent holt `list_folder("Inbox/")`, setzt Pfad, Tags, Entitäten per `update_note`.
-5. **Erkunden:** In der Webapp navigiert Jakob den 3D-Graph, klickt Nodes, bearbeitet Notizen, korrigiert Agent-Wissen.
+5. **Erkunden:** In der Webapp navigiert der Projektinhaber den 3D-Graph, klickt Nodes, bearbeitet Notizen, korrigiert Agent-Wissen.
 6. **Import:** Obsidian-Vault, Dokumente oder Chat-Exports hochladen → Notizen oder Agent-Wissen.
 
 ## 5. Architektur
@@ -146,7 +146,7 @@ Alle Tabellen tragen `owner_id` (Multi-User-Vorbereitung). IDs sind UUIDv7 (Andr
 | `neu_meta` | key, value; `read_baseline`: Was davor zuletzt geändert wurde, gilt als gelesen |
 | `code_edge` | graph_id, owner_id, src_key, dst_key, relation, confidence (`EXTRACTED`/`INFERRED`/`AMBIGUOUS`) |
 
-**Bereiche:** `note` = für Jakob (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Ein Wissenseintrag gilt als gültig genau dann, wenn `deleted_at IS NULL AND (valid_from IS NULL OR valid_from <= now) AND (valid_to IS NULL OR valid_to > now)` (ADR 0013). Beide teilen Suche, Entitäten und Kanten. Code-Graphen (`code_graph`, `code_node`, `code_edge`, ADR 0010) bilden einen eigenen Speicher-Namespace hinter genau einer `code`-Node im Hauptgraph; ihre Symbole erscheinen nicht in Suche, `recall` oder Embeddings.
+**Bereiche:** `note` = für den Projektinhaber (Ordner, Editor). `knowledge` = Agent-Wissen, in der Webapp nur unter „Agent-Wissen“ und als eigene Ebene im Graph sichtbar. Ein Wissenseintrag gilt als gültig genau dann, wenn `deleted_at IS NULL AND (valid_from IS NULL OR valid_from <= now) AND (valid_to IS NULL OR valid_to > now)` (ADR 0013). Beide teilen Suche, Entitäten und Kanten. Code-Graphen (`code_graph`, `code_node`, `code_edge`, ADR 0010) bilden einen eigenen Speicher-Namespace hinter genau einer `code`-Node im Hauptgraph; ihre Symbole erscheinen nicht in Suche, `recall` oder Embeddings.
 
 **Ordner** sind virtuell über `path`.
 
@@ -334,7 +334,7 @@ Kotlin, Jetpack Compose, Ktor-Client. Seit ADR 0029 gibt es nur die neue Oberfl�
 
 ## 15a. macOS-App
 
-SwiftUI, macOS 14+, Swift Package ohne Fremd-Abhängigkeiten. Vorlage ist die iOS-App von Julian Rabl; Aussehen und Funktionen wie dort (ADR 0016).
+SwiftUI, macOS 14+, Swift Package ohne Fremd-Abhängigkeiten. Vorlage ist die iOS-App eines Mitwirkenden; Aussehen und Funktionen wie dort (ADR 0016).
 
 - **Fenster:** Seitenleiste mit Notizen, Suche, Graph, Wissen, Mehr (die Tabs der iOS-App); jeder Bereich hat einen eigenen Navigationsstapel.
 - **Screens:** Ordner, Notiz (lesen, bearbeiten, löschen, teilen, Markdown kopieren), Suche (Alle, Notizen, Wissen, Code, `#tag`), Agent-Wissen (aufklappen, vergessen), Code-Graphen, Schnellnotiz, Outbox, Server- und Anmeldeinfo.
@@ -360,8 +360,8 @@ SwiftUI, macOS 14+, Swift Package ohne Fremd-Abhängigkeiten. Vorlage ist die iO
 | M1 Kern + Auth | Notes/Folders/Knowledge-CRUD, Revisionen, Google-Login, OAuth-Server, REST + OpenAPI, nächtlicher Backup-Snapshot | Sichere API, Daten gesichert |
 | M2 MCP | `blossom-mcp` mit allen Tools, Tests mit Claude Connector, Claude Code, Gemini CLI | Agenten nutzen Blossom von überall |
 | M3 Suche + Graph | Embedder, FTS5 + `sqlite-vec` hybrid, Kanten (Links, Mentions, Similar), `/graph` | Gedächtnis durchsuchbar und vernetzt |
-| M4 Webapp | Ordner, Editor, 3D-Graph, Agent-Wissen, Einstellungen; Anpassbarkeit per Einstellungs-Datei + Einstellungsseite + MCP (#77, ADR 0012) | Jakob sieht und pflegt alles |
-| M4.5 Statistik + Embedding-Funktionen | Messpunkte, `/stats`, Statistik-Seite; Dubletten-Schutz, Vorschläge, Themen-Cluster, `recall` (ADR 0005) | Jakob sieht, wie gut Blossom läuft und was die Embeddings bringen |
+| M4 Webapp | Ordner, Editor, 3D-Graph, Agent-Wissen, Einstellungen; Anpassbarkeit per Einstellungs-Datei + Einstellungsseite + MCP (#77, ADR 0012) | Der Projektinhaber sieht und pflegt alles |
+| M4.5 Statistik + Embedding-Funktionen | Messpunkte, `/stats`, Statistik-Seite; Dubletten-Schutz, Vorschläge, Themen-Cluster, `recall` (ADR 0005) | Der Projektinhaber sieht, wie gut Blossom läuft und was die Embeddings bringen |
 | M5 Android | Ordner, Notiz, Suche, Quick-Capture, Share-Intent, Outbox | Mobile Erfassung |
 | M6 Import + Backup komplett | Importer, restic-Retention, Google Drive optional, Restore-Test | Externe Quellen, Datensicherheit |
 | M7 Optionales LLM | Feature `llm`, Inbox-Sortierung, Budget | Automatik nach Bedarf |

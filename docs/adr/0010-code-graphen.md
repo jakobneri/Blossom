@@ -5,7 +5,7 @@
 
 ## Kontext
 
-Jakob will Code-Verständnis à la [Graphify](https://github.com/Graphify-Labs/graphify) in Blossom (Plan `docs/plans/graphify-code-intelligence.md`, Phase 2/3). Ein Repo erzeugt Tausende Symbol-Knoten. Im Hauptgraph würden sie Notizen, Themen-Wolken, Suche und Embeddings überfluten. Graphify selbst parst Code deterministisch mit tree-sitter für ~40 Sprachen, mit je Sprache eigenen Resolvern. Das in Rust nachzubauen würde das Binary um viele MB vergrößern und wäre über Jahre Pflegeaufwand.
+Der Projektinhaber will Code-Verständnis à la [Graphify](https://github.com/Graphify-Labs/graphify) in Blossom (Plan `docs/plans/graphify-code-intelligence.md`, Phase 2/3). Ein Repo erzeugt Tausende Symbol-Knoten. Im Hauptgraph würden sie Notizen, Themen-Wolken, Suche und Embeddings überfluten. Graphify selbst parst Code deterministisch mit tree-sitter für ~40 Sprachen, mit je Sprache eigenen Resolvern. Das in Rust nachzubauen würde das Binary um viele MB vergrößern und wäre über Jahre Pflegeaufwand.
 
 ## Entscheidung
 

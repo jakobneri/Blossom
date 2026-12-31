@@ -38,7 +38,7 @@ Bausteine:
 
 Reihenfolge: 3, 1, 2, 4, 5, danach Oberfläche. Zusätzlich `require_sso` und JIT-Anlage (Spec §9) und Export beim Verlassen eines Teams.
 
-## Entscheidungen für Jakob
+## Entscheidungen für den Projektinhaber
 
 - Passkeys: Weg A (reine Rust-Kryptographie, mehr eigener Code) oder Weg B (`webauthn-rs`, größerer Build). Empfehlung A.
 - Modell B nur bauen, wenn es wirklich Teams mit eigener fremder Instanz gibt. Für „ich hoste für mich und Freunde“ reicht Modell A, das jetzt fertig ist.

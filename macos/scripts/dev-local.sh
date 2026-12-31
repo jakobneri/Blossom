@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts a local blossomd on 127.0.0.1:8081 with its own data dir, mints an API token and seeds
-# sample notes, so the macOS app can be tried without OAuth. Based on Julian Rabl's iOS script.
+# sample notes, so the macOS app can be tried without OAuth. Based on a contributor's iOS script.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

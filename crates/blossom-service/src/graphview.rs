@@ -186,7 +186,7 @@ const MAX_LEVELS: usize = 10;
 /// Grundgewicht jeder `similar`-Kante nach dem Spreizen (siehe [`sharpen`]).
 const BASE_WEIGHT: f64 = 0.05;
 /// Gewicht einer `mentions`-Kante im Clustering: so stark wie die engste
-/// Ähnlichkeit, damit von Agenten oder Jakob gesetzte Entitäten ein Thema bilden.
+/// Ähnlichkeit, damit von Agenten oder Alex gesetzte Entitäten ein Thema bilden.
 const MENTION_WEIGHT: f64 = 1.0;
 
 /// Spreizt die Ähnlichkeiten auf 0..1 relativ zum Graphen. Modelle wie e5 liefern
@@ -1932,7 +1932,7 @@ mod tests {
         let mut nodes: Vec<GraphNode> = (0..8)
             .map(|i| gnode(NodeKind::Note, &format!("N{i}")))
             .collect();
-        let me = gnode(NodeKind::Entity, "Jakob");
+        let me = gnode(NodeKind::Entity, "Alex");
         let mut edges: Vec<GraphEdge> = Vec::new();
         for g in [0, 4] {
             for i in g..g + 4 {
@@ -1946,15 +1946,15 @@ mod tests {
         let root = me.id;
         nodes.push(me);
 
-        let names = owner_names(Some("Jakob Neri"), "x@example.org");
-        assert_eq!(names, ["jakob neri", "jakob", "x"]);
+        let names = owner_names(Some("Alex Muster"), "x@example.org");
+        assert_eq!(names, ["alex muster", "alex", "x"]);
         assert_eq!(find_root(&nodes, &names), Some(root));
         assert_eq!(find_root(&nodes, &["blossom".into()]), None);
 
         let clusters = cluster(&mut nodes, &edges, Some(root));
         assert_eq!(clusters.len(), 3, "{clusters:?}");
         let rc = clusters.iter().find(|c| c.center).expect("root cloud");
-        assert_eq!(rc.label, "Jakob");
+        assert_eq!(rc.label, "Alex");
         assert_eq!(rc.size, 3);
         assert_eq!(nodes[8].cluster, Some(rc.id));
         assert_eq!(nodes[0].cluster, Some(rc.id));
@@ -1974,15 +1974,15 @@ mod tests {
             level: 0,
             children_count: 0,
         };
-        let mut clusters = vec![c(0, "Blossom"), c(1, "Jakob"), c(2, "Netzwerk")];
-        mark_center(&mut clusters, Some("Jakob Neri"), "x@example.org");
+        let mut clusters = vec![c(0, "Blossom"), c(1, "Alex"), c(2, "Netzwerk")];
+        mark_center(&mut clusters, Some("Alex Muster"), "x@example.org");
         assert_eq!(
             clusters.iter().map(|c| c.center).collect::<Vec<_>>(),
             [false, true, false]
         );
         // Ohne Namen im Konto: E-Mail-Adresse.
-        let mut clusters = vec![c(0, "Blossom"), c(1, "Jakob")];
-        mark_center(&mut clusters, None, "jakob.n@example.org");
+        let mut clusters = vec![c(0, "Blossom"), c(1, "Alex")];
+        mark_center(&mut clusters, None, "alex.n@example.org");
         assert!(clusters[1].center && !clusters[0].center);
     }
 }

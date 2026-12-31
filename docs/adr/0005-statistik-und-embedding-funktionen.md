@@ -5,7 +5,7 @@
 
 ## Kontext
 
-Jakob will sehen, wie gut Blossom im Alltag funktioniert: Antwortzeiten, Suchen, Embedding-Nutzung, welcher Agent was tut. Ob sich die Embeddings (ADR 0004) lohnen, soll sich an echten Daten zeigen. Außerdem sollen die Embeddings mehr leisten als Suche und „ähnlich“-Kanten. Beides kommt vor Android (M5), damit die App die Statistik gleich mit anzeigen kann.
+Der Projektinhaber will sehen, wie gut Blossom im Alltag funktioniert: Antwortzeiten, Suchen, Embedding-Nutzung, welcher Agent was tut. Ob sich die Embeddings (ADR 0004) lohnen, soll sich an echten Daten zeigen. Außerdem sollen die Embeddings mehr leisten als Suche und „ähnlich“-Kanten. Beides kommt vor Android (M5), damit die App die Statistik gleich mit anzeigen kann.
 
 ## Entscheidung
 
@@ -13,7 +13,7 @@ Jakob will sehen, wie gut Blossom im Alltag funktioniert: Antwortzeiten, Suchen,
 
 - Messpunkte: jede HTTP-Anfrage (Route-Vorlage, Status, Dauer, Client), jeder MCP-Tool-Aufruf (Toolname, Fehler, Dauer, Client), jede Suche (Suchtext, Länge, Trefferzahl, Treffer nur aus Vektoren, Dauer), Embedding-Ereignisse (Laden mit Dauer und RSS, Entladen mit RSS, Batches mit Abschnitten und Dauer).
 - Speicherung lokal in SQLite, nichts verlässt den Server. Rohdaten 30 Tage (`metrics.retention_days`), danach nur Tageswerte (Anzahl, Fehler, Summe und Maximum der Dauer).
-- Suchtexte werden gespeichert (Jakob, 2026-12-07), abschaltbar mit `metrics.store_queries = false`.
+- Suchtexte werden gespeichert (Projektinhaber, 2026-12-07), abschaltbar mit `metrics.store_queries = false`.
 - Schreiben gepuffert: Ereignisse sammeln sich im Speicher und gehen gebündelt in die Datenbank (spätestens nach 5 s oder 256 Ereignissen). Ein Timer läuft nur, solange der Puffer nicht leer ist; im Leerlauf keine Aktivität. Aufräumen und Verdichten beim Schreiben, höchstens einmal pro Stunde.
 - Auswertung `GET /api/v1/stats?days=1|7|30` (Scope `admin`): Kennzahlen, Perzentile je Endpoint und Tool, Zeitreihen, Suchen, Embeddings, Clients, Wachstum. Webseite „Statistik“, später dieselbe API in Android.
 - Abschaltbar mit `metrics.enabled = false`.
