@@ -1017,6 +1017,50 @@ mod tests {
     }
 
     #[test]
+    fn agents_cannot_flip_the_field_switches() {
+        let (svc, a) = fresh("sw@example.com");
+        let bot = agent(&svc, a.owner_id);
+        for key in ["ui.fields_auto", "ui.fields_reshape"] {
+            let set = SettingsPatch {
+                set: serde_json::from_value(json!({ key: false })).unwrap(),
+                ..Default::default()
+            };
+            assert!(matches!(
+                svc.update_settings(&bot, set),
+                Err(Error::UserOnly)
+            ));
+            let text = format!("[ui]\n{} = false\n", &key[3..]);
+            let replace = SettingsPatch {
+                toml: Some(text),
+                ..Default::default()
+            };
+            assert!(matches!(
+                svc.update_settings(&bot, replace),
+                Err(Error::UserOnly)
+            ));
+            // Der Nutzer darf, ein Agent darf danach nicht zurückstellen.
+            svc.update_settings(
+                &a,
+                SettingsPatch {
+                    set: serde_json::from_value(json!({ key: false })).unwrap(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let reset = SettingsPatch {
+                reset: vec![key.to_owned()],
+                ..Default::default()
+            };
+            assert!(matches!(
+                svc.update_settings(&bot, reset),
+                Err(Error::UserOnly)
+            ));
+        }
+        // Lesen bleibt erlaubt.
+        svc.get_settings(&bot).unwrap();
+    }
+
+    #[test]
     fn existing_instances_keep_their_five_fields() {
         let (svc, a) = fresh("old@example.com");
         let ids = in_folder(&svc, &a, "Garten", 3);
