@@ -36,7 +36,7 @@ Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Qu
 
 - **Vor jedem Merge die betroffenen Checks lokal laufen lassen** (Befehle unten). Grün lokal reicht zum Mergen; nicht auf CI warten. So hängt ein Merge nicht an GitHub-Störungen. Das Repo ist öffentlich, Standard-Runner kosten keine Actions-Minuten.
 - Claude darf PRs in diesem Repo selbst mergen (Squash), sobald die lokalen Checks grün sind. Dependabot-PRs ebenso, nach lokalem Check.
-- CI läuft nur auf PRs mit passenden Pfaden (`rust.yml`, `web.yml`), nicht auf `main`. `release.yml` (Cross-Builds) nur bei Tags `v*` oder manuell, `release-image.yml` (Docker-Image amd64 + arm64, GitHub-Runner) bei Server-Releases.
+- CI läuft nur auf PRs mit passenden Pfaden (`rust.yml`, `web.yml`), nicht auf `main`. `release.yml` (Cross-Builds) nur bei Tags `v*` oder manuell, `release-image.yml` (Docker-Image amd64 + arm64, GitHub-Runner) bei Push auf `main`, der `Cargo.toml` ändert, monatlich und manuell.
 - `deploy.yml` rollt Code-Pushes auf `main` über einen self-hosted Runner auf dem Server aus. Ein Merge auf `main` geht also live, sofern der Auto-Deploy nicht pausiert ist (`deploy/README.md`). Bei Server-Änderungen die Version in `Cargo.toml` hochzählen.
 - Keine neuen CI-Jobs ohne Grund; bevorzugt Path-Filter, `timeout-minutes`, Caching.
 
