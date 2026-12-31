@@ -33,11 +33,15 @@ Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Qu
 
 ## CI und Merge
 
-- GitHub-Actions-Minuten sind knapp. **Vor jedem Merge alle betroffenen Checks lokal laufen lassen** (Befehle unten); grün lokal reicht zum Mergen, nicht auf CI warten.
+- **Vor jedem Merge die betroffenen Checks lokal laufen lassen** (Befehle unten). Grün lokal reicht zum Mergen; nicht auf CI warten. Grund: schnell, und ein Merge hängt nicht an GitHub-Störungen (am 30.12.2026 blieben alle Läufe stundenlang `queued`). Das Repo ist öffentlich, Standard-Runner kosten also keine Actions-Minuten.
 - Claude darf PRs in diesem Repo selbst mergen (Squash), sobald die lokalen Checks grün sind. Dependabot-PRs ebenso, nach lokalem Check.
-- CI läuft nur auf PRs mit passenden Pfaden (`rust.yml`, `web.yml`), nicht auf `main`. Release-Cross-Builds (`release.yml`) nur bei Tags `v*` oder manuell.
-- `deploy.yml` rollt Code-Pushes auf `main` über einen self-hosted Runner auf dem Server aus (keine Actions-Minuten). Ein Merge auf `main` geht also live, sofern der Auto-Deploy nicht pausiert ist (`deploy/README.md`).
+- CI läuft nur auf PRs mit passenden Pfaden (`rust.yml`, `web.yml`), nicht auf `main`. `release.yml` (Cross-Builds) nur bei Tags `v*` oder manuell, `release-image.yml` (Docker-Image amd64 + arm64, GitHub-Runner) bei Server-Releases.
+- `deploy.yml` rollt Code-Pushes auf `main` über einen self-hosted Runner auf dem Server aus. Ein Merge auf `main` geht also live, sofern der Auto-Deploy nicht pausiert ist (`deploy/README.md`). Bei Server-Änderungen die Version in `Cargo.toml` hochzählen.
 - Keine neuen CI-Jobs ohne Grund; bevorzugt Path-Filter, `timeout-minutes`, Caching.
+
+## Texte für andere Modelle
+
+MCP-Anweisungen und Tool-Beschreibungen (`crates/blossom-mcp/src/tools.rs`) und API-Texte lesen auch kleinere und fremde Modelle (Gemini, lokale Modelle über Ollama). Dort Regeln nicht streichen, nur weil neuere Claude-Modelle sie nicht brauchen; Schutzregeln (Prompt-Injection, Soft-Delete, `version`) bleiben ausdrücklich stehen. Texte nennen „den Nutzer“, keinen Namen.
 
 ## Befehle
 
