@@ -35,3 +35,4 @@ Die Grundentscheidungen D1 bis D15 stehen in [spec.md §2](../spec.md). Neue ode
 | 0029 | [Die alte Android-Oberfläche entfällt](0029-alte-android-oberflaeche-entfaellt.md) | angenommen |
 | 0030 | [Verbindung zu einer fremden Instanz](0030-verbindung-zu-fremder-instanz.md) | angenommen |
 | 0032 | [Felder entstehen aus dem Inhalt](0032-felder-aus-dem-inhalt.md) | angenommen |
+| 0033 | [Blossom baut Felder um](0033-felder-umbauen.md) | angenommen |

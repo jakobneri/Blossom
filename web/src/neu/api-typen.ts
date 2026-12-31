@@ -327,6 +327,8 @@ export interface FieldConfig {
   weight_evening: number
   /** Von Blossom aus dem Inhalt angelegt und noch nie vom Nutzer geändert. */
   auto?: boolean
+  /** „Bleibt so“: Blossom legt das Feld nicht mit einem anderen zusammen, teilt oder löst es nicht auf. */
+  lock?: boolean
 }
 
 export interface Motion {
@@ -346,6 +348,10 @@ export interface UiConfig {
     calm: number
   }
   filing: { mode: 'auto' | 'unsure' | 'ask'; learn: boolean }
+  /** Blossom legt Felder aus dem Inhalt an und entfernt leere, die es selbst angelegt hat. */
+  fields_auto: boolean
+  /** Blossom legt ähnliche Felder zusammen, teilt zu große und löst kaum genutzte auf. */
+  fields_reshape: boolean
   time: { day_from: string; evening_from: string; dark: 'evening' | 'system' | 'always' | 'never' }
   fonts: { heading: HeadingFont; body: BodyFont; code: CodeFont; size: number }
   motion: {

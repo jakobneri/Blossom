@@ -10,6 +10,7 @@ mod tones;
 
 pub use catalog::{FIELDS, Field, Kind, SECTIONS, SHAPES, Section};
 pub use fields::{FieldConfig, MAX_FIELDS, start_fields};
+pub(crate) use fields::{new_auto_field, valid_name as valid_field_name};
 pub use history::{
     HISTORY_MAX_VALUE_BYTES, HISTORY_RETENTION, SettingChange, SettingsAuthor, SettingsChange,
     SettingsHistory,

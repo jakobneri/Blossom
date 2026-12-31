@@ -8,8 +8,8 @@ use axum::{
 use blossom_service::{
     AssignRequest, AssignResponse, EntryCreated, EntryDetail, EntryKind, EntryPage, EntryQuery,
     FieldSearch, FieldSearchQuery, FieldsView, MergeRequest, NewEntry, NewRule, NewTopic,
-    ReadRequest, RuleList, RulePatch, SavedRule, SuggestRequest, SuggestResponse, TopicPatch,
-    TopicView, domain::Id,
+    ReadRequest, ReshapeView, RuleList, RulePatch, SavedRule, SuggestRequest, SuggestResponse,
+    TopicPatch, TopicView, domain::Id,
 };
 
 use crate::{
@@ -25,6 +25,33 @@ use crate::{
     security(("bearer" = [])))]
 pub async fn fields(State(s): State<AppState>, WsAuth(a): WsAuth) -> ApiResult<Json<FieldsView>> {
     Ok(Json(blocking(&s, move |svc| svc.list_fields(&a)).await?))
+}
+
+/// Die letzten Umbauten der Felder (zusammengelegt, geteilt, aufgelöst), neueste zuerst.
+#[utoipa::path(get, path = "/fields/reshapes", tag = "neu",
+    responses((status = 200, body = Vec<ReshapeView>), (status = 403, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn reshapes(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+) -> ApiResult<Json<Vec<ReshapeView>>> {
+    Ok(Json(blocking(&s, move |svc| svc.list_reshapes(&a)).await?))
+}
+
+/// Nimmt einen Umbau zurück, samt Zuordnungen und Feldern. Nur Nutzer.
+#[utoipa::path(post, path = "/fields/reshapes/{id}/undo", tag = "neu",
+    params(("id" = Id, Path, description = "Umbau")),
+    responses((status = 200, body = ReshapeView), (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody)),
+    security(("bearer" = [])))]
+pub async fn undo_reshape(
+    State(s): State<AppState>,
+    WsAuth(a): WsAuth,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<ReshapeView>> {
+    Ok(Json(
+        blocking(&s, move |svc| svc.undo_reshape(&a, id)).await?,
+    ))
 }
 
 /// Merkt die gelesene Version von Einträgen (höchstens 200). Unbekannte werden übergangen.

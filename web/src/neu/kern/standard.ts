@@ -26,6 +26,8 @@ export const DEFAULT_UI: UiConfig = {
     calm: 100,
   },
   filing: { mode: 'auto', learn: true },
+  fields_auto: true,
+  fields_reshape: true,
   time: { day_from: '07:00', evening_from: '20:00', dark: 'evening' },
   fonts: { heading: 'heros', body: 'atkinson', code: 'atkinson-mono', size: 18 },
   motion: {

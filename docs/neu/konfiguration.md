@@ -26,6 +26,7 @@ Farben sind `"#rrggbb"` oder `"oklch(L C H)"` (L 0 bis 1 oder in %, C 0 bis 0.4,
 | `color_dark` | `"auto"`: aus `color` gerechnet | `"auto"` oder Farbe |
 | `text`, `text_dark` | `"auto"`: Schwarz oder Weiß, was besser lesbar ist | `"auto"` oder Farbe |
 | `weight_day`, `weight_evening` | `1.0` | 0.1 bis 5 |
+| `lock` | `false` | `true`: „Bleibt so“. Blossom legt das Feld nicht mit einem anderen zusammen, teilt oder löst es nicht auf ([ADR 0033](../adr/0033-felder-umbauen.md)) |
 | `auto` | `false` | `true`: von Blossom aus dem Inhalt angelegt. Blossom entfernt das Feld wieder, wenn es leer wird. Jede Änderung durch den Nutzer löscht das Merkmal |
 
 Die fünf bisherigen Startfelder (nur noch für bestehende Instanzen und als Vorgabe beim Zurücksetzen von Farbe und Gewicht):
@@ -45,6 +46,10 @@ Fehlt die `id`, bildet der Server sie beim Speichern aus dem Namen (`ä` wird `a
 ### `ui.fields_auto`
 
 `true` (Standard) oder `false`. Blossom legt Felder aus Einträgen ohne Feld an (ab 3 Einträgen unter einem Wort, bis 8 Felder) und entfernt selbst angelegte, leere Felder wieder. Es läuft nur, wenn der Nutzer die Übersicht lädt, nie auf Ruf eines Agenten. Bestehende Instanzen stehen auf `false`.
+
+### `ui.fields_reshape`
+
+`true` (Standard) oder `false`. Gilt nur mit `ui.fields_auto`. Blossom legt sehr ähnliche Felder zusammen, teilt ein zu großes Feld und löst ein kaum genutztes auf, höchstens einmal in 7 Tagen und nie bei Feldern mit Schloss, gesperrten Einträgen oder festen Regeln. Jeder Umbau steht im Protokoll (`GET /fields/reshapes`) und lässt sich zurücknehmen (`POST /fields/reshapes/{id}/undo`, nur Nutzer). Bestehende Instanzen mit ausgeschalteter Automatik stehen auf `false`.
 
 ### `[ui.colors]`
 

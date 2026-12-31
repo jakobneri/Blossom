@@ -931,6 +931,12 @@ pub const FIELDS: &[Field] = &[
         Kind::Bool(true),
     ),
     neu(
+        "ui.fields_reshape",
+        "Felder umbauen",
+        "Blossom legt ähnliche Felder zusammen, teilt ein zu großes Feld und löst ein kaum genutztes auf. Gilt nur, wenn „Felder aus dem Inhalt“ an ist. Ein Feld mit Schloss bleibt, wie es ist. Jeder Umbau steht im Protokoll und lässt sich zurücknehmen.",
+        Kind::Bool(true),
+    ),
+    neu(
         "ui.filing.mode",
         "Einsortieren",
         "`auto`: Regel, Thema, Ähnlichkeit. `unsure`: Ähnlichkeit nur ab 0,9. `ask`: nur feste Regeln.",

@@ -221,6 +221,15 @@ impl Service {
                 }
             }
         }
+        // Umbau (ADR 0033): höchstens einmal am Tag geprüft, ebenfalls nur auf Aufruf des Nutzers.
+        if allow_grow
+            && actor.source != Source::Agent
+            && actor.has(Scope::NotesWrite)
+            && total >= crate::reshape::MIN_TOTAL
+            && self.reshape_if_due(actor)?
+        {
+            return self.list_fields_inner(actor, false);
+        }
         // Ein eingeschränkter Agent kennt nur seine Felder und, wenn erlaubt, die nicht
         // zugeordneten Einträge; Gewichte und Zahlen rechnen nur darüber.
         let known: Vec<String> = views.iter().map(|f| f.id.clone()).collect();
@@ -1020,6 +1029,14 @@ mod tests {
         );
         let (empty, e) = fresh("leer@example.com");
         assert_eq!(svc.pin_legacy_fields().unwrap(), 1);
+        let toml = svc
+            .store
+            .read(|r| r.get_settings(a.owner_id))
+            .unwrap()
+            .unwrap()
+            .0;
+        // Wer vorher keine Automatik hatte, bekommt weder Wachsen noch Umbau.
+        assert!(toml.contains("fields_auto = false") && toml.contains("fields_reshape = false"));
         let v = svc.list_fields(&a).unwrap();
         assert_eq!(
             names(&v),

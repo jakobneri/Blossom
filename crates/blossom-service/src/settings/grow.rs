@@ -12,8 +12,9 @@ use crate::{Result, Service, audit, derive};
 /// Ab so vielen Einträgen unter einem Wort entsteht ein Feld.
 pub(crate) const MIN_ENTRIES: usize = 3;
 /// Bis zu dieser Zahl legt Blossom von sich aus Felder an (empfohlen sind bis zu 8).
-const AUTO_TARGET: usize = 8;
+pub(crate) const AUTO_TARGET: usize = 8;
 const PIN_KEY: &str = "fields-pinned-v1";
+const PIN_RESHAPE_KEY: &str = "fields-pinned-reshape-v1";
 
 /// Sagt, welche Felder neu entstehen und welche vom Typ `auto` verschwinden. Rein.
 pub(crate) fn plan(
@@ -37,6 +38,34 @@ pub(crate) fn plan(
     (add, empty_auto.to_vec())
 }
 
+/// Schreibt die Feld-Liste in die Einstellungen (Version plus eins, Revision und Audit).
+pub(crate) fn save_fields(
+    repo: &Repo<'_>,
+    actor: &Actor,
+    toml: &str,
+    version: i64,
+    next: &[FieldConfig],
+) -> Result<()> {
+    let mut doc = parse(toml)?;
+    fields::write(&mut doc, next).map_err(|e| {
+        crate::Error::Validation(blossom_domain::ValidationError::new("settings", e))
+    })?;
+    let text = doc.to_string();
+    let (version, ts) = (version + 1, now());
+    repo.put_settings(actor.owner_id, &text, version, ts)?;
+    audit::record(
+        repo,
+        actor,
+        EntityKind::Settings,
+        actor.owner_id,
+        version,
+        &serde_json::json!({ "toml": text }),
+        "update",
+        ts,
+    )?;
+    Ok(())
+}
+
 /// Läuft in der Transaktion des Aufrufers. `true`, wenn sich die Felder geändert haben.
 pub(crate) fn run(repo: &Repo<'_>, actor: &Actor) -> Result<bool> {
     let owner = actor.owner_id;
@@ -52,7 +81,7 @@ pub(crate) fn run(repo: &Repo<'_>, actor: &Actor) -> Result<bool> {
     }
     let current = fields_in(Some(&toml));
     let mut empty_auto = Vec::new();
-    for f in current.iter().filter(|f| f.auto) {
+    for f in current.iter().filter(|f| f.auto && !f.lock) {
         let (topics, entries) = repo.field_usage(actor.workspace_id(), &f.id)?;
         if topics == 0 && entries == 0 {
             empty_auto.push(f.id.clone());
@@ -75,23 +104,7 @@ pub(crate) fn run(repo: &Repo<'_>, actor: &Actor) -> Result<bool> {
         let f = fields::new_auto_field(&next, name);
         next.push(f);
     }
-    let mut doc = parse(&toml)?;
-    fields::write(&mut doc, &next).map_err(|e| {
-        crate::Error::Validation(blossom_domain::ValidationError::new("settings", e))
-    })?;
-    let text = doc.to_string();
-    let (version, ts) = (version + 1, now());
-    repo.put_settings(owner, &text, version, ts)?;
-    audit::record(
-        repo,
-        actor,
-        EntityKind::Settings,
-        owner,
-        version,
-        &serde_json::json!({ "toml": text }),
-        "update",
-        ts,
-    )?;
+    save_fields(repo, actor, &toml, version, &next)?;
     derive::run(repo, actor, &next)?;
     Ok(true)
 }
@@ -131,16 +144,34 @@ impl Service {
     /// `ui.fields_auto`, damit sich für sie nichts ändert. Leere Instanzen starten ohne Felder.
     pub fn pin_legacy_fields(&self) -> Result<usize> {
         self.store.write(|repo| {
-            if repo.meta_get(PIN_KEY)?.is_some() {
-                return Ok(0);
-            }
             let mut pinned = 0;
-            for owner in repo.workspaces_with_placements()? {
-                if pin_start_fields(repo, owner, true)? {
-                    pinned += 1;
+            if repo.meta_get(PIN_KEY)?.is_none() {
+                for owner in repo.workspaces_with_placements()? {
+                    if pin_start_fields(repo, owner, true)? {
+                        pinned += 1;
+                    }
                 }
+                repo.meta_set(PIN_KEY, now())?;
             }
-            repo.meta_set(PIN_KEY, now())?;
+            // ADR 0033: wer das Wachsen ausgeschaltet hat, bekommt auch den Umbau aus.
+            if repo.meta_get(PIN_RESHAPE_KEY)?.is_none() {
+                for owner in repo.workspaces_with_placements()? {
+                    let Some((toml, version, _)) = repo.get_settings(owner)? else {
+                        continue;
+                    };
+                    let mut doc = parse(&toml)?;
+                    let off = effective(Some(&toml), "ui.fields_auto").and_then(|v| v.as_bool())
+                        == Some(false);
+                    let Some(ui) = doc.get_mut("ui").and_then(|i| i.as_table_like_mut()) else {
+                        continue;
+                    };
+                    if off && !ui.contains_key("fields_reshape") {
+                        ui.insert("fields_reshape", toml_edit::value(false));
+                        repo.put_settings(owner, &doc.to_string(), version + 1, now())?;
+                    }
+                }
+                repo.meta_set(PIN_RESHAPE_KEY, now())?;
+            }
             Ok(pinned)
         })
     }

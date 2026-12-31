@@ -470,6 +470,7 @@ mod tests {
             weight_day: 1.0,
             weight_evening: 1.0,
             auto: false,
+            lock: false,
         }
     }
 
