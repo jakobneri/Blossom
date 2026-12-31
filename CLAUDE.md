@@ -1,6 +1,6 @@
 # Blossom: Hinweise für Claude
 
-Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Quelle der Wahrheit (Entscheidungen D1 bis D15, Datenmodell, MCP-Tools, REST-API, Roadmap M0 bis M7). Lies den passenden Abschnitt, bevor du etwas baust. Weicht eine Änderung von der Spec ab, lege ein ADR in `docs/adr/` an und passe die Spec im selben PR an.
+Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Quelle der Wahrheit (Entscheidungen D1 bis D16, Datenmodell, MCP-Tools, REST-API, Roadmap M0 bis M7). Lies den passenden Abschnitt, bevor du etwas baust. Weicht eine Änderung von der Spec ab, lege ein ADR in `docs/adr/` an und passe die Spec im selben PR an.
 
 ## Struktur
 
@@ -8,6 +8,7 @@ Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Qu
 - `web/`: React + TypeScript + Vite. Siehe `web/CLAUDE.md`.
 - `android/`: Kotlin + Compose. Siehe `android/CLAUDE.md`.
 - `macos/`: SwiftUI (Swift Package). Siehe `macos/CLAUDE.md`.
+- `ios/`: SwiftUI-iOS-App (in Vorbereitung), siehe `ios/README.md`.
 - `deploy/`: systemd, cloudflared, Backup. Siehe `deploy/README.md`.
 
 ## Leitplanken
@@ -20,7 +21,7 @@ Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Qu
 - **Multi-User/Workspaces:** Jede Tabelle hat `owner_id`, das seit ADR 0021 die `workspace_id` ist (persönlicher Workspace = Nutzer-ID). Autorisierung in der Service-Schicht über `workspace_ctx`.
 - **IDs:** UUIDv7 überall (Android erzeugt sie offline).
 - **Agenten-Schreibzugriffe:** Jede Änderung erzeugt eine `revision` und einen `audit`-Eintrag. Löschen ist Soft-Delete. Optimistic Locking über `version` (409 bei Konflikt).
-- **Prompt-Injection:** Importierte Inhalte (`source=import`) in MCP-Antworten als Daten kennzeichnen.
+- **Prompt-Injection:** Importierte Inhalte (`source=import`) in MCP-Antworten als Daten kennzeichnen. MCP- und API-Texte lesen auch andere Modelle (Gemini, Ollama): nichts streichen, nur weil Claude es nicht braucht, und „der Nutzer“ statt eines Namens schreiben.
 - **Secrets** nie in DB oder Repo; separate Datei mit Rechten `0600`.
 
 ## Konventionen
@@ -29,19 +30,15 @@ Persönliches, self-hosted AI-Gedächtnis. Die Spec in `docs/spec.md` ist die Qu
 - Migrationen liegen in `blossom-store` und laufen beim Start.
 - Tests neben dem Code; Integrationstests pro Crate in `tests/`.
 - Sprache: Code, Bezeichner und Commit-Messages auf Englisch, Doku und Spec auf Deutsch.
-- Commits im Imperativ, ein Thema pro PR, PR-Vorlage ausfüllen.
+- Commits im Imperativ, ein Thema pro PR, PR-Vorlage ausfüllen. Das Repo ist öffentlich: in PR-Texten und Commits keine Namen und keine Links auf private Projekte oder Chats (`CONTRIBUTING.md`).
 
 ## CI und Merge
 
-- **Vor jedem Merge die betroffenen Checks lokal laufen lassen** (Befehle unten). Grün lokal reicht zum Mergen; nicht auf CI warten. Grund: schnell, und ein Merge hängt nicht an GitHub-Störungen (am 30.12.2026 blieben alle Läufe stundenlang `queued`). Das Repo ist öffentlich, Standard-Runner kosten also keine Actions-Minuten.
+- **Vor jedem Merge die betroffenen Checks lokal laufen lassen** (Befehle unten). Grün lokal reicht zum Mergen; nicht auf CI warten. So hängt ein Merge nicht an GitHub-Störungen. Das Repo ist öffentlich, Standard-Runner kosten keine Actions-Minuten.
 - Claude darf PRs in diesem Repo selbst mergen (Squash), sobald die lokalen Checks grün sind. Dependabot-PRs ebenso, nach lokalem Check.
 - CI läuft nur auf PRs mit passenden Pfaden (`rust.yml`, `web.yml`), nicht auf `main`. `release.yml` (Cross-Builds) nur bei Tags `v*` oder manuell, `release-image.yml` (Docker-Image amd64 + arm64, GitHub-Runner) bei Server-Releases.
 - `deploy.yml` rollt Code-Pushes auf `main` über einen self-hosted Runner auf dem Server aus. Ein Merge auf `main` geht also live, sofern der Auto-Deploy nicht pausiert ist (`deploy/README.md`). Bei Server-Änderungen die Version in `Cargo.toml` hochzählen.
 - Keine neuen CI-Jobs ohne Grund; bevorzugt Path-Filter, `timeout-minutes`, Caching.
-
-## Texte für andere Modelle
-
-MCP-Anweisungen und Tool-Beschreibungen (`crates/blossom-mcp/src/tools.rs`) und API-Texte lesen auch kleinere und fremde Modelle (Gemini, lokale Modelle über Ollama). Dort Regeln nicht streichen, nur weil neuere Claude-Modelle sie nicht brauchen; Schutzregeln (Prompt-Injection, Soft-Delete, `version`) bleiben ausdrücklich stehen. Texte nennen „den Nutzer“, keinen Namen.
 
 ## Befehle
 
